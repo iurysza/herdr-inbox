@@ -140,7 +140,8 @@ reject_preflight "$bad_src_home" t3-tabs 'missing t3-tabs entry in the copied so
 # Run with a legacy toggle block instead: it keeps its own props, independently of the count bar.
 legacy=$(printf '%s\n' "$review" | jq -c '.content.props.toggle = true')
 export_block='{"id":"theme-export","type":"block","size":{"px":0},"content":{"mod":"t3-theme-export"}}'
-mkdir "$app/mods/t3-theme-export"
+mkdir "$app/mods/t3-theme-export" "$app/mods/mentions"
+touch "$app/mods/mentions/main.js"
 jq --argjson legacy "$legacy" --argjson export "$export_block" '
     (.. | objects | select(.id? == "my-review")) = $legacy
   | (.. | objects | select(.id? == "work") | .children) += [$export]
@@ -151,13 +152,13 @@ update >/dev/null
 is "$review_blocks" "$layout" "$(printf '%s\n' "$legacy" | jq -cS '[.]')"
 is '(.. | objects | select(.content?.mod? == "t3-theme-export"))' "$layout" "$(printf '%s\n' "$export_block" | jq -cS .)"
 is '(.. | objects | select(.id? == "panel-body") | .active)' "$layout" review
-is "$pages" "$layout" files,panel-empty,review
+is "$pages" "$layout" files,panel-empty,mentions,review
 is "$unique" "$layout" true
 
 # Uninstall the extras while the layout still names them, including the Review bar in the tab row.
-rm -rf "$app/mods/pulls-review" "$app/mods/review" "$app/mods/t3-theme-export"
+rm -rf "$app/mods/pulls-review" "$app/mods/review" "$app/mods/t3-theme-export" "$app/mods/mentions"
 update >/dev/null
-is '[.. | objects | .mod? | strings | select(. == "pulls-review" or . == "review" or . == "t3-theme-export")]' "$layout" '[]'
+is '[.. | objects | .mod? | strings | select(. == "pulls-review" or . == "review" or . == "t3-theme-export" or . == "mentions")]' "$layout" '[]'
 is "$pages" "$layout" files,panel-empty
 is '(.. | objects | select(.id? == "panel-body") | .active)' "$layout" panel-empty
 ok test ! -e "$app/mods/pulls-review"

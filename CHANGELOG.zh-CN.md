@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-11-29
+
+- 将 agent 切换导航（`cmd-]`／`cmd-[` 与 `ctrl-shift-]`／`ctrl-shift-[`，绑定至 `t3-tabs.next`／`t3-tabs.prev`）限制在 Inbox 与 Lists 当前侧栏可见的行内，遵循当前筛选条件、折叠分组／折栏与 Settled 分页；当前聚焦的 agent 不在可见列表中时，Next 进入第一条可见行，Prev 进入最后一条可见行。
+
+## 2026-11-28
+
+- 将侧栏 **Filter** 按钮移至顶部品牌栏（Inbox／Lists 切换按钮左侧，快捷键 `cmd-k`），由同一份共享状态驱动 Inbox、Spaces 与 Agents 的筛选、**Grouping**（`Space`、`Updated` 按天分组 `Today`/`Yesterday`/`Last 3 days`/`Last 7 days`/`Older`、`Status`、`Machine`；再次点击当前分组可取消回到 `None`）与 **Ordering**（`Updated`、`Status`）。弹层支持方向键与 Vim 键（`j`/`k`/`h`/`l`、`Enter`、`/`）浏览与操作，顶部为带安全三角防误触的级联子菜单，下方为 **Filters**（**Title...**、**Not seen**、**Updated** 时间范围及自定义日期、**Agent**、连接多台机器时全部列出的可叠加 **Machine**，以及沿用主列表图标与字体的可搜索 **Project**），带实时分面计数与底部固定 **Clear filters**（保留 Grouping 与 Ordering）。顶部按钮保持紧凑无文字：未筛选时为筛选图标，仅选 space 时为 space 图标，仅选单机时为高亮机器图标，其余情况显示图标加数字计数；移除原 Agents 标题行上的单机筛选与排序／分组按钮。
+
 ## 2026-11-25
 
 - **Ctrl+Tab 切换 space 面板的标签**：Files、Review 或 Mentions 持有键盘时，切到下一个标签（最后一个之后回到第一个），并让它拿到键盘，下一次按键接着切（`ctrl-shift-tab` 往回）。只有一个标签时不动作；焦点在终端时仍切终端标签。在 `keys.json` 对应页面的 `mod:` 段里绑定（`t3-tabs.panel-next`／`t3-tabs.panel-prev`）。

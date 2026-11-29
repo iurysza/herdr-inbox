@@ -341,15 +341,7 @@ for (const width of [208, 256]) {
   assert.deepEqual(f.calls.pop(), ["space.select", { id: "s0" }]);
   fire(find(st, "space-s2"), "on_mouse_down:right", {}, cx);
   assert.deepEqual(JSON.parse(JSON.stringify(f.overlays.pop().props.target)), { id: "s2" });
-  fire(find(at, "ag-sort"), "on_click", {}, cx);
-  { const o = f.overlays.pop(); assert.equal(o.mod, "t3-agents"); assert.equal(o.at, undefined, "with no press, the app's default place"); }
-  fire(find(at, "ag-sort"), "on_mouse_down:left", { bounds: { x: 300, y: 500, width: 28, height: 28 } }, cx);
-  fire(find(at, "ag-sort"), "on_click", {}, cx);
-  { const z = f.settings().zoom || 1; assert.deepEqual(plain(f.overlays.pop().at), { x: 328 - 200 * z, y: 528 + 4 * z }, "the sort menu hangs from its button, right edges together"); }
-  fire(find(at, "ag-sort"), "on_mouse_down:left", {}, cx);
-  f.load("t3-agents", { sortMenu: true }).close();
-  fire(find(at, "ag-sort"), "on_click", {}, cx);
-  assert.equal(f.overlays.length, 0, "pressing the open sort menu's button closes it without reopening");
+  assert.equal(find(at, "ag-sort"), null, "Agents heading has no separate sort/grouping button");
   fire(find(at, "agent-fold-t0"), "on_click", {}, cx);
   assert.equal(find(ag.render(cx), "sub-grandchild"), null);
   fire(find(ag.render(cx), "agent-fold-t0"), "on_click", {}, cx);
@@ -433,8 +425,8 @@ for (const width of [208, 256]) {
   assert.deepEqual([...f.state["t3.pins"]], ["vps/t2"], "pin acts on the selected remote button");
   const header = f.load("t3-chrome").render(cx);
   // The toggle first, where it stays with the sidebar hidden, then Herdr's tile and name (brand.js), as T3's SidebarBrand; only
-  // here: the hidden sidebar's row keeps the toggle alone. The mode switch ends the row.
-  assert.deepEqual(header.items.map(n => n.key).filter(k => typeof k === "string"), ["tip-sidebar-toggle", "home", "tip-sidebar-mode"], "the header holds the toggle, then Herdr's tile and name (Home, no tooltip), then the mode switch; search is a shortcut");
+  // here: the hidden sidebar's row keeps the toggle alone. The shared filter and the mode switch end the row.
+  assert.deepEqual(header.items.map(n => n.key).filter(k => typeof k === "string"), ["tip-sidebar-toggle", "home", "tip-sidebar-filter", "tip-sidebar-mode"], "the header holds the toggle, then Herdr's tile and name (Home, no tooltip), then the shared filter and mode switch");
   assert.equal(find(header, "sidebar-mode").style.accessibility_label, "Show inbox", "with Lists shown, it offers the Inbox");
   fire(find(header, "sidebar-mode"), "on_click", {}, cx);
   assert.deepEqual(f.calls.pop(), ["t3-tabs.sidebar", {}]);
@@ -447,13 +439,13 @@ for (const width of [208, 256]) {
   assert.deepEqual(f.calls.pop(), ["t3-tabs.home", {}]);
   {
     // Short of room the name goes whole, never cut to "Her…"; the tile stays and still goes Home. 8 in and 8 at the right, the
-    // toggle's 28 and 8 after it, the button's 16 + 4, 40 of name, the mode switch's 28.
+    // toggle's 28 and 8 after it, the button's 16 + 4, 40 of name, the filter's 28, the mode switch's 28.
     const brand = f.load("t3-chrome"), named = () => strings(find(brand.render(cx), "home")).includes("Herdr");
     fire(find(brand.render(cx), "home-name"), "on_size_change", { width: 40 }, cx);
-    fire(brand.render(cx), "on_size_change", { width: 139 }, cx);
+    fire(brand.render(cx), "on_size_change", { width: 167 }, cx);
     assert.ok(!named(), "no room, no name");
-    assert.ok(find(brand.render(cx), "home") && find(brand.render(cx), "sidebar-toggle") && find(brand.render(cx), "sidebar-mode"), "the tile and the buttons stay");
-    fire(brand.render(cx), "on_size_change", { width: 140 }, cx);
+    assert.ok(find(brand.render(cx), "home") && find(brand.render(cx), "sidebar-toggle") && find(brand.render(cx), "sidebar-filter-menu") && find(brand.render(cx), "sidebar-mode"), "the tile and the buttons stay");
+    fire(brand.render(cx), "on_size_change", { width: 168 }, cx);
     assert.ok(named(), "room for it whole, the name");
   }
   const footer = f.load("t3-chrome", { footer: true });
@@ -498,7 +490,7 @@ for (const width of [208, 256]) {
     assert.equal(slot.handlers.on_click, undefined, "status remains an indicator, not a pin target");
   }
   const at = ag.render(cx), heading = find(at, "agents-heading");
-  assert.deepEqual([heading.style.pr, find(heading, "ag-sort").style.h, find(heading, "ag-sort").style.w, find(heading, "ag-sort").style.rounded], [8, 28, 28, 8], "T3's header button, 8 from the edge");
+  assert.equal(find(heading, "ag-sort"), null, "no sort/grouping trigger in Agents heading");
   assert.equal(heading.items[0].style.text_color, f.theme().muted, "section titles are a step brighter than group labels");
   // A space's group is T3's project folder: its mark and name, the chevron where the rows' content ends.
   const group = find(at, "sp-s0"), chevron = inFlow(group).at(-1);
@@ -575,48 +567,103 @@ for (const width of [208, 256]) {
   fireTimers(16); fireTimers(200);
   ag.toggleFold("sp-s2", cx, false);
   ag.render(cx); fireTimers(16); fireTimers(200);
-  // The sort menu, as T3's: nothing lit until a key or the pointer arrives.
-  const f2 = fixture(256), menu = f2.load("t3-agents", { sortMenu: true, overlay: "o" });
-  const m0 = menu.render(cx);
-  assert.equal(find(m0, "sort-priority").style.bg, undefined, "no highlight on opening");
-  assert.equal(find(m0, "sort-priority").style.h, 28);
-  // Lit only while the pointer is on the row, as every menu's (t3-tokens「菜单行」).
-  const sortLit = () => find(menu.render(cx), "sort-priority").style.bg;
-  fire(find(menu.render(cx), "sort-priority"), "on_hover", true, cx);
-  assert.equal(sortLit(), f2.theme().selected, "the pointer on it lights it");
-  fire(find(menu.render(cx), "sort-priority"), "on_hover", false, cx);
-  assert.equal(sortLit(), undefined, "the pointer gone, nothing stays lit");
   assert.equal(find(f.load("t3-spaces").render(cx), "spaces-heading").items[0].style.text_color, f.theme().muted);
 }
 
 {
-  // Show agents on: the list, its groups and the published walk follow the machine; pins still see every agent.
-  const f = fixture(256), ag = f.load("t3-agents");
+  // Shared sidebar filter (in t3-chrome's brand bar): one state in t3.listsFilter shared across Inbox, Spaces, and Agents.
+  const f = fixture(256);
+  f.slots.sidebar.children = [{ id: "brand", content: { mod: "t3-chrome" } }];
+  const ch = f.load("t3-chrome"), sp = f.load("t3-spaces"), ag = f.load("t3-agents"), ib = f.load("t3-inbox");
   f.state["t3.pins"] = ["t0"];
-  fire(find(ag.render(cx), "ag-machine"), "on_click", {}, cx);
-  const opened = plain(f.overlays.pop().props);
-  assert.deepEqual([opened.machineMenu, opened.machine], [true, null], "the menu is told the choice: its own copy has other storage");
-  // The popup: a copy sharing the module, with its own props (and, in Herdr, its own localStorage, so it writes none).
-  const ctx = f.scopes.get("t3-agents"), was = ctx.props, menuProps = { ...opened, overlay: "o" };
-  ctx.props = () => menuProps;
-  const menu = f.also("t3-agents", menuProps), drawn = () => menu.render(cx);
-  assert.deepEqual(["machine-all", "machine-", "machine-vps"].map(id => strings(find(drawn(), id))[0]), ["All machines", "This computer", "vps"]);
-  assert.ok(walk(find(drawn(), "machine-all")).some(n => n.source === "mods/t3-agents/icons/check.svg"), "all, checked");
-  fire(find(drawn(), "machine-vps"), "on_click", {}, cx);
-  ctx.props = was;
-  assert.deepEqual([f.closed.pop(), f.stores.get("t3-agents").get("machine")], ["o", undefined], "the menu closes and stores nothing itself");
-  let at = ag.render(cx);
-  assert.equal(f.stores.get("t3-agents").get("machine"), '"vps"', "the list keeps the pick in its storage");
-  assert.deepEqual([Boolean(find(at, "ag-vps/t2")), find(at, "ag-t0"), find(at, "pinned")], [true, null, null], "only vps's agents, and t0's pin is out of view");
+  assert.equal(find(ag.render(cx), "ag-machine"), null, "Agents no longer has its own bottom machine filter");
+  assert.equal(find(sp.render(cx), "lists-filter-menu"), null, "Spaces no longer draws a duplicate filter button");
+  assert.equal(find(ib.render(cx), "inbox-scope-menu"), null, "Inbox hides its inline filter button when t3-chrome brand bar is present");
+  ch.filterOpen = true;
+  const panel = () => find(ch.render(cx), "sidebar-filter-menu").style.content;
+  const triggerBtn = () => find(find(ch.render(cx), "sidebar-filter-menu").style.trigger, "sidebar-filter");
+  assert.equal(find(panel(), "sidebar-filter-machine-all"), null, "no All machines row");
+  assert.deepEqual(["sidebar-filter-machine-", "sidebar-filter-machine-vps"].map(id => strings(find(panel(), id))[0]), ["This computer", "vps"]);
+  fire(find(panel(), "sidebar-filter-machine-vps"), "on_click", {}, cx);
+  assert.deepEqual(plain(f.state["t3.listsFilter"].machine), ["vps"], "writes shared t3.listsFilter");
+  const st = sp.render(cx), at = ag.render(cx), it = ib.render(cx);
+  assert.deepEqual([Boolean(find(st, "space-s2")), Boolean(find(st, "space-s1"))], [true, false], "Spaces filters to vps");
+  assert.deepEqual([Boolean(find(at, "ag-vps/t2")), find(at, "ag-t0"), find(at, "pinned")], [true, null, null], "Agents filters to vps, and t0's pin is out of view");
+  assert.deepEqual([Boolean(find(it, "card-vps/t2")), find(it, "card-t0")], [true, null], "Inbox shares the same filter state");
   assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["vps/t2"], "the keyboard walks what's shown");
   assert.deepEqual(plain(f.state["t3.pins"]), ["t0"], "the hidden agent keeps its pin");
-  assert.equal(find(at, "ag-machine").style.accessibility_label, "Show agents on: vps");
-  f.stores.get("t3-agents").set("machine", '"gone"');
-  at = ag.render(cx);
-  assert.ok(find(at, "ag-t0") && find(at, "ag-vps/t2"), "a machine not listed reads as all");
-  assert.equal(find(at, "ag-machine").style.accessibility_label, "Show agents on");
-  f.stores.get("t3-agents").set("machine", '""');
+  assert.equal(triggerBtn().style.accessibility_label, "Filter: on vps");
+  assert.deepEqual(strings(triggerBtn()), [], "single machine trigger is icon-only (no text)");
+  // Toggling This computer as well is additive: all machines show again, trigger shows numeric count badge "2".
+  fire(find(panel(), "sidebar-filter-machine-"), "on_click", {}, cx);
+  assert.deepEqual(plain(f.state["t3.listsFilter"].machine), ["vps", ""]);
+  assert.deepEqual(strings(triggerBtn()), ["2"], "multiple active filters show compact numeric count badge");
+  assert.ok(find(sp.render(cx), "space-s1") && find(sp.render(cx), "space-s2"));
+  assert.ok(find(ag.render(cx), "ag-t0") && find(ag.render(cx), "ag-vps/t2"));
+  // Unlisted machine reads as all; Clear filters resets all facets.
+  f.state["t3.listsFilter"] = { ...f.state["t3.listsFilter"], machine: ["gone"] };
+  assert.ok(find(ag.render(cx), "ag-t0") && find(ag.render(cx), "ag-vps/t2"), "a machine not listed reads as all");
+  assert.equal(triggerBtn().style.accessibility_label, "Filter");
+  f.state["t3.listsFilter"] = { ...f.state["t3.listsFilter"], machine: [""] };
   assert.deepEqual(plain(ag.compute().list.map(a => a.address)), ["t0"], "this computer's only");
+  fire(find(panel(), "sidebar-filter-clear"), "on_click", {}, cx);
+  assert.deepEqual(plain(f.state["t3.listsFilter"].machine), []);
+  // Grouping & Ordering submenus at the top of the shared filter popover drive both Inbox and Agents.
+  f.state["t3.pins"] = [];
+  const grpBounds = { x: 100, y: 100, width: 280, height: 32 };
+  const ordBounds = { x: 100, y: 132, width: 280, height: 32 };
+  fire(find(panel(), "sidebar-filter-grouping"), "on_mouse_move", { position: { x: 200, y: 116 }, bounds: grpBounds }, cx);
+  fire(find(panel(), "sidebar-filter-grouping"), "on_click", {}, cx);
+  assert.ok(find(panel(), "sidebar-filter-submenu-grouping"));
+  assert.equal(find(panel(), "sidebar-filter-grouping-none"), null, "no None row; toggling the selected option clears it");
+  // Clicking Grouping again while open keeps it open; grazing Ordering on the way to the submenu does not hijack it.
+  fire(find(panel(), "sidebar-filter-grouping"), "on_click", {}, cx);
+  assert.ok(find(panel(), "sidebar-filter-submenu-grouping"), "clicking open Grouping trigger keeps submenu open");
+  fire(find(panel(), "sidebar-filter-ordering"), "on_mouse_move", { position: { x: 260, y: 144 }, bounds: ordBounds }, cx);
+  assert.equal(ch.subMenu, "grouping", "grazing Ordering inside safe triangle keeps Grouping open");
+  fire(find(panel(), "sidebar-filter-subwrap-grouping"), "on_hover", true, cx);
+  fire(find(panel(), "sidebar-filter-grouping-machine"), "on_click", {}, cx);
+  assert.equal(f.state["t3.listsFilter"].grouping, "machine");
+  const agMach = ag.render(cx), ibMach = ib.render(cx);
+  assert.ok(find(agMach, "mach-") && find(agMach, "mach-vps"), "Machine grouping renders machine headers in Agents");
+  assert.ok(find(ibMach, "inbox-group-mach-") && find(ibMach, "inbox-group-mach-vps"), "Machine grouping renders machine headers in Inbox too");
+  // Clicking the selected Machine grouping option again toggles it off to None.
+  fire(find(panel(), "sidebar-filter-grouping"), "on_click", {}, cx);
+  fire(find(panel(), "sidebar-filter-grouping-machine"), "on_click", {}, cx);
+  assert.equal(f.state["t3.listsFilter"].grouping, "none");
+  const agFlat = ag.render(cx);
+  assert.equal(find(agFlat, "mach-"), null, "None grouping renders flat unpinned rows");
+  assert.ok(find(agFlat, "ag-vps/t2"), "flat list still renders agents");
+  // Vim (j/k/l/h) + Arrow keys + Enter navigate main list and submenus, with Enter acting like a click.
+  ch.filterAt = 0; ch.filterKeys = true;
+  const key = (k) => fire(find(panel(), "sidebar-filter-panel"), "on_key_down", { key: k }, cx);
+  key("l"); // opens Grouping submenu on Space
+  assert.deepEqual([ch.subMenu, ch.subAt, ch.subKeys], ["grouping", 0, true]);
+  key("j"); // moves to Updated
+  assert.equal(ch.subAt, 1);
+  key("h"); // closes submenu back to Grouping
+  assert.equal(ch.subMenu, null);
+  key("j"); // moves to Ordering
+  assert.equal(ch.filterAt, 1);
+  key("enter"); // opens Ordering submenu
+  assert.equal(ch.subMenu, "ordering");
+  key("k"); // wraps/steps to Updated (from default Status at index 1 -> 0)
+  assert.equal(ch.subAt, 0);
+  key("enter"); // picks Ordering: Updated
+  assert.equal(f.state["t3.listsFilter"].ordering, "updated");
+  // Clear filters resets active filters while preserving Grouping and Ordering preferences.
+  fire(find(panel(), "sidebar-filter-machine-vps"), "on_click", {}, cx);
+  fire(find(panel(), "sidebar-filter-clear"), "on_click", {}, cx);
+  assert.deepEqual([plain(f.state["t3.listsFilter"].machine), f.state["t3.listsFilter"].grouping, f.state["t3.listsFilter"].ordering], [[], "none", "updated"]);
+  ch.filterOpen = false;
+  // cmd-k -> t3-tabs.filter opens the brand-bar filter via t3.filterToggle (revealing a hidden sidebar first).
+  const tabs = f.load("t3-tabs", { part: "keys" });
+  f.slots.sidebar.hidden = true;
+  tabs.toggleFilter();
+  assert.deepEqual(f.calls.pop(), ["layout.toggle", { id: "sidebar" }], "reveals hidden sidebar before opening filter");
+  ch.render(cx);
+  assert.deepEqual([ch.filterOpen, ch.filterAt, ch.filterKeys], [true, 0, true], "filter opens with first row highlighted for keyboard nav");
+  ch.filterOpen = false;
 }
 
 {
@@ -722,11 +769,13 @@ async function checkInbox() {
   k.turn = 5;
   inbox.render(run);
   assert.deepEqual(f.labelled.pop(), ["label", "vps/t2", "settled="], "a turn ended since brings it back");
-  // The space filter, as T3's project scope: picking a space hides the others' agents; All spaces brings them back.
-  const scope = (id) => fire(find(find(inbox.render(run), "inbox-scope-menu").style.content, `scope-${id}`), "on_click", { modifiers: {} }, run);
-  scope("s2");
+  // The filter popover: picking a project hides the others' agents; Clear filters brings them back.
+  inbox.scopeOpen = true;
+  const pickFilter = (id) => fire(find(find(inbox.render(run), "inbox-scope-menu").style.content, `filter-${id}`), "on_click", { modifiers: {} }, run);
+  pickFilter("s2");
   assert.ok(find(inbox.render(run), "card-vps/t2") && !find(inbox.render(run), "working-header"), "only the chosen space's agents");
-  scope("all");
+  pickFilter("clear");
+  inbox.scopeOpen = false;
   assert.ok(find(inbox.render(run), "working-header"), "all spaces again");
   // With the inbox showing, a settled agent's done is no news.
   f.slots["sidebar-lists"] = { id: "sidebar-lists", active: "inbox" };
@@ -1413,11 +1462,7 @@ async function checkInbox() {
   assert.equal(inFlow(find(tree, "sub-child"))[0].style.size, 16);
   fire(find(tree, "agent-fold-t0"), "on_click", {}, cx);
   assert.equal(find(ag.render(cx), "sub-grandchild"), null, "missing icons do not disable folding");
-  const menu = f.load("t3-agents", { sortMenu: true }).render(cx);
-  assert.equal(find(menu, "sort-grouped").style.bg, undefined, "as T3's menus, nothing's lit until a key or the pointer arrives");
-  assert.ok(walk(find(menu, "sort-grouped")).some(n => n.source === "mods/t3-agents/icons/check.svg"), "the current sort keeps its check");
-  fire(find(menu, "sort-priority"), "on_click", {}, cx);
-  assert.equal(f.state["agents.sort"], "priority");
+  f.state["agents.sort"] = "priority";
   const byPriority = find(ag.render(cx), "ag-t0"), names = byPriority.items[1];
   assert.deepEqual(strings(names), ["local task", "project 0"], "without a space header the task leads and its space follows; the address stays in the pane header");
   assert.deepEqual([names.items[1].style.text_color, names.items[1].style.text_size], [f.theme().dim, 12], "the space is dim and smaller");
@@ -1838,7 +1883,7 @@ async function checkInbox() {
     fire(views[3].render(cx), "on_hover", true, cx); // A pane's buttons show while its header is hovered.
     for (const view of views) for (const n of walk(view.render(cx))) if (n.hoverStyle.text_color) assert.ok(!walk(n).some(c => c.kind === "svg"), `${n.key}: a hover style can't brighten its icon`);
     const rest = f.theme().dim, bright = f.theme().foreground;
-    for (const [view, id] of [[views[0], "sidebar-toggle"], [views[1], "t3-settings"], [views[7], "tab-new"], [views[4], "space-new"], [views[5], "ag-sort"]]) {
+    for (const [view, id] of [[views[0], "sidebar-toggle"], [views[1], "t3-settings"], [views[7], "tab-new"], [views[4], "space-new"]]) {
       const color = () => find(view.render(cx), id).style.text_color;
       assert.equal(color(), rest, `${id} at rest`);
       fire(find(view.render(cx), id), "on_hover", true, cx);
@@ -1862,7 +1907,7 @@ async function checkInbox() {
     const pane = f.load("t3-pane", { pane: "p0" });
     pane.hovered = true;
     const views = [f.load("t3-chrome"), f.load("t3-chrome", { footer: true }), f.load("t3-tabs"), pane, f.load("t3-spaces"), f.load("t3-agents"), f.load("t3-inbox"),
-      f.load("t3-tabs", { part: "end" }), f.load("t3-agents", { sortMenu: true }), f.load("t3-new-menu")];
+      f.load("t3-tabs", { part: "end" }), f.load("t3-new-menu")];
     for (const view of views) for (const n of walk(view.render(cx))) {
       if (n.handlers.on_click && !String(n.key).startsWith("pane-head")) assert.equal(n.style.role, "button", `${n.key}: a role`);
       if (n.style.role !== "button") continue;
@@ -1888,8 +1933,8 @@ async function checkInbox() {
   }
   {
     // Whatever opens over its button covers it, and the pointer may not move: it doesn't stay lit.
-    const f = fixture(256), footer = f.load("t3-chrome", { footer: true }), agents = f.load("t3-agents"), inbox = f.load("t3-inbox");
-    for (const [view, id] of [[footer, "settings"], [agents, "ag-sort"], [inbox, "inbox-new-tab"]]) {
+    const f = fixture(256), footer = f.load("t3-chrome", { footer: true }), inbox = f.load("t3-inbox");
+    for (const [view, id] of [[footer, "settings"], [inbox, "inbox-new-tab"]]) {
       fire(find(view.render(cx), id), "on_hover", true, cx);
       assert.equal(view.hot, id);
       fire(find(view.render(cx), id), "on_click", {}, cx);
@@ -2109,7 +2154,7 @@ async function checkInbox() {
     inbox.hot = "inbox-scope";
     fire(find(inbox.render(cx), "tip-over-inbox-scope"), "on_hover", true, cx);
     while (cx.timers.length) { const t = cx.timers.shift(); if (!t.gone) t.fn(cx); }
-    assert.deepEqual(strings(card(inbox, "inbox-scope")), ["Filter by space", "Shift+click to pick several"], "a second line only for what can't be seen");
+    assert.deepEqual(strings(card(inbox, "inbox-scope")), ["Filter"], "filter button names itself");
     // A program's icon has no label of its own, as T3's rows.
     f.panes()[0].program = f.agents()[0].program;
     for (const [name, view] of Object.entries({ tabs: f.load("t3-tabs"), inbox, agents: f.load("t3-agents"), pane: f.load("t3-pane", { pane: "p0" }) })) {
@@ -2230,6 +2275,10 @@ async function checkInbox() {
     assert.deepEqual(await press("prev", { order, view: "t0" }), []);
     assert.deepEqual(await press("next", { order, view: null }), [["agent.focus", { terminal: "t0" }]], "none in view: the first");
     assert.deepEqual(await press("prev", { order, view: null }), [["agent.focus", { terminal: "t5" }]], "or the last");
+    assert.deepEqual(await press("next", { order, view: "filtered-out" }), [["agent.focus", { terminal: "t0" }]], "filtered-out view enters the visible list at the first row");
+    assert.deepEqual(await press("prev", { order, view: "filtered-out" }), [["agent.focus", { terminal: "t5" }]], "or the last going back");
+    assert.deepEqual(await press("next", { order: [], view: "filtered-out" }), [], "empty visible list moves nowhere");
+    assert.deepEqual(await press("prev", { order: [], view: "filtered-out" }), [], "empty visible list moves nowhere going back");
     const mixed = ["t0", "pane:p9", "t5"];
     assert.deepEqual(await press("next", { order: mixed, view: "t0" }), [["pane.focus", { pane: "p9" }]], "a mod pane's row has no agent to focus");
     assert.deepEqual(await press("next", { order: mixed, view: "pane:p9" }), [["agent.focus", { terminal: "t5" }]], "and the walk goes on from it");
@@ -2274,39 +2323,24 @@ async function checkInbox() {
   }
   {
     // Every menu goes by arrows and Enter, and says when a search finds nothing.
-    const f = fixture(256), key = (view, id, k) => fire(find(view.render(cx), id), "on_key_down", { key: k }, cx);
-    const sort = f.load("t3-agents", { sortMenu: true });
-    assert.equal(find(sort.render(cx), "sort-grouped").style.bg, undefined, "it opens with nothing lit");
-    key(sort, "sort-menu", "down");
-    assert.equal(find(sort.render(cx), "sort-priority").style.bg, f.theme().selected, "down lights the first row");
-    key(sort, "sort-menu", "enter");
-    assert.equal(f.state["agents.sort"], "priority");
+    const f = fixture(256);
     const inbox = f.load("t3-inbox");
+    inbox.scopeOpen = true;
     const panel = () => find(inbox.render(cx), "inbox-scope-menu").style.content;
     fire(find(panel(), "inbox-scope-panel"), "on_key_down", { key: "down" }, cx);
-    assert.equal(inbox.scopeAt, 1);
-    assert.equal(find(panel(), "scope-all").style.bg, undefined);
+    assert.equal(inbox.scopeAt, 0);
+    assert.equal(find(panel(), `filter-${inbox.matches(cx)[0].id}`).style.bg, f.theme().selected);
     {
-      // Past the rows that show, ↑/↓ keep the highlight in view, round the ends too; empty spaces (s1) stay out of the filter.
-      assert.equal(find(panel(), "scope-s1"), null, "a space with no Inbox entry is omitted unless selected");
-      f.spaces().push(...Array.from({ length: 12 }, (_, i) => ({ id: `x${i}`, name: `extra ${i}`, active: false, folder: `/work/x${i}`, machine: null, tabs: [{ id: `bx${i}` }] })));
-      f.agents().push(...Array.from({ length: 12 }, (_, i) => ({ address: `tx${i}`, pane: `px${i}`, space: `x${i}`, space_name: `extra ${i}`, tab: `bx${i}`, title: `extra ${i}`, seq: 10 + i, status: "idle" })));
-      const rows = () => walk(find(panel(), "inbox-scope-list")).filter((n) => String(n.key).startsWith("scope-")).map((n) => n.key);
-      assert.equal(rows().length, 9, "nine show");
-      const down = () => fire(find(panel(), "inbox-scope-panel"), "on_key_down", { key: "down" }, cx);
-      while (inbox.scopeAt < 9) down();
-      assert.ok(rows().includes(`scope-${inbox.matches()[9].id}`), "the highlight's row is drawn");
-      assert.equal(find(panel(), `scope-${inbox.matches()[9].id}`).style.bg, f.theme().selected);
+      // Spaces with 0 entries (s1) are omitted unless selected; ↑/↓ walk and wrap across all visible filter rows.
+      assert.equal(find(panel(), "filter-s1"), null, "a space with 0 entries is omitted unless selected");
       fire(find(panel(), "inbox-scope-panel"), "on_key_down", { key: "up" }, cx);
-      inbox.scopeAt = 0;
-      fire(find(panel(), "inbox-scope-panel"), "on_key_down", { key: "up" }, cx);
-      assert.ok(rows().includes(`scope-${inbox.matches().at(-1).id}`), "up from the first shows the last");
-      f.agents().splice(-12);
-      f.spaces().splice(-12);
-      inbox.scopeAt = 0;
+      assert.equal(inbox.scopeAt, inbox.matches(cx).length - 1, "up from the first wraps to the last");
+      assert.equal(find(panel(), `filter-${inbox.matches(cx).at(-1).id}`).style.bg, f.theme().selected);
+      inbox.scopeAt = -1;
     }
     // As T3's: hangs from the button's left edge, 288 wide.
     assert.deepEqual([find(inbox.render(cx), "inbox-scope-menu").style.anchor, find(panel(), "inbox-scope-panel").style.w], ["top_left", 288]);
+    inbox.scopeOpen = false;
     const spaces = f.load("t3-new-menu");
     spaces.filter = "no such space";
     assert.ok(strings(spaces.render(cx)).includes("No matching spaces."));
@@ -2316,12 +2350,12 @@ async function checkInbox() {
     // shows with the keyboard on it what it shows hovered, and Enter does what the pointer does.
     const f = fixture(256), tabs = f.load("t3-tabs"), ag = f.load("t3-agents"), sp = f.load("t3-spaces"), footer = f.load("t3-chrome", { footer: true }), brand = f.load("t3-chrome");
     const on = (mod, id) => { mod.fs.keyboard = true; mod.fs.handles.set(id, { focus() {}, is_focused: () => true }); };
-    for (const [view, id] of [[tabs, "tab-b0"], [tabs, "sidebar-toggle"], [ag, "ag-t0"], [ag, "ag-sort"], [sp, "space-s0"], [sp, "space-new"], [footer, "settings"], [brand, "sidebar-toggle"]]) {
+    for (const [view, id] of [[tabs, "tab-b0"], [tabs, "sidebar-toggle"], [ag, "ag-t0"], [sp, "space-s0"], [sp, "space-new"], [footer, "settings"], [brand, "sidebar-toggle"]]) {
       const node = find(view.render(cx), id);
       if (node) assert.equal(node.style.tab_index, undefined, `${id} takes no keyboard from a terminal when pressed`);
     }
     f.state["t3.focus"] = "on";
-    for (const [view, id] of [[ag, "ag-t0"], [ag, "ag-sort"], [ag, "fold-t0"], [sp, "space-s0"], [sp, "space-new"], [footer, "settings"], [footer, "t3-settings"], [brand, "sidebar-toggle"], [brand, "home"], [tabs, "tab-b0"]])
+    for (const [view, id] of [[ag, "ag-t0"], [ag, "fold-t0"], [sp, "space-s0"], [sp, "space-new"], [footer, "settings"], [footer, "t3-settings"], [brand, "sidebar-toggle"], [brand, "home"], [tabs, "tab-b0"]])
       assert.equal(find(view.render(cx), id).style.tab_index, 0, `${id} is a stop`);
     assert.equal(find(f.load("t3-tabs", { part: "end" }).render(cx), "tab-new").style.tab_index, 0);
     // Tab's × and the pin come with the keyboard, as with the pointer.
@@ -2340,14 +2374,6 @@ async function checkInbox() {
     assert.equal(find(ag.render(cx), "pin-t0").style.tab_index, undefined);
     on(ag, "ag-t0");
     assert.equal(find(ag.render(cx), "pin-t0").style.tab_index, 0, "a hidden control is there once the keyboard's on its row");
-    // Menus: Home, End and typing, with the same highlight the arrows move.
-    const sort = f.load("t3-agents", { sortMenu: true }), key = (e) => fire(find(sort.render(cx), "sort-menu"), "on_key_down", e, cx), lit = () => find(sort.render(cx), "sort-priority").style.bg === f.theme().selected ? "priority" : "grouped";
-    key({ key: "home" });
-    assert.equal(lit(), "priority");
-    key({ key: "end" });
-    assert.equal(lit(), "grouped");
-    key({ key: "p", key_char: "p", modifiers: {} });
-    assert.equal(lit(), "priority");
   }
   // At Home the tab bar's row folds to 8px so Home's mod takes the height; it stays with the sidebar hidden (its toggle and
   // the macOS window buttons are there) or the bar's own window buttons, and comes back on leaving. Home's pane shows in
@@ -2696,7 +2722,7 @@ async function checkInbox() {
     assert.deepEqual(f.labelled.map(a => a.join(" ")), ["label N herdr.seen=0"], mode + ": the unread turn comes back");
   }
 
-  // Lists publish the full group order, even hidden; the inactive copy cannot reset the order.
+  // Lists publish only the visible group order (skipping folded groups' hidden rows), even hidden; the inactive copy cannot reset the order.
   {
     const f = fixture(256), firstWatch = cx.watches.length;
     f.slots.lists = { id: "sidebar-lists", active: "lists" }; f.slots.sidebar.hidden = true;
@@ -2704,12 +2730,13 @@ async function checkInbox() {
     ag.folded["sp-s2"] = true; ag.folded.t0 = false;
     const tick = () => cx.watches.slice(firstWatch).find(t => t.ms === 1000).fn(cx);
     ag.render(cx);
-    assert.deepEqual(plain(f.state["t3-agents.rows"]), { order: ["t0", "vps/t2"], view: "t0" }, "a sub-agent, expanded and in view, isn't walked: its parent stands for it; a folded group's agents are");
+    assert.deepEqual(plain(f.state["t3-agents.rows"]), { order: ["t0"], view: "t0" }, "a sub-agent isn't walked (its parent stands for it), and folded groups keep non-viewed rows out of the walk");
+    assert.deepEqual(f.orderWrites.at(-1), ["t0"], "setAgentOrder also excludes hidden rows in folded groups");
     ag.render = () => { throw new Error("hidden Lists must compute without drawing"); };
     ag.folded.t0 = true; tick();
-    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["t0", "vps/t2"], "nor a stuck child under a folded parent");
+    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["t0"], "nor a stuck child under a folded parent");
     f.terminals().find(k => k.address === "child").status = "idle"; tick();
-    assert.deepEqual(plain(f.state["t3-agents.rows"]), { order: ["t0", "vps/t2"], view: "t0" }, "folded-away focus lights its ancestor");
+    assert.deepEqual(plain(f.state["t3-agents.rows"]), { order: ["t0"], view: "t0" }, "folded-away focus lights its ancestor");
     const before = [f.orderWrites.length, f.sharedWrites.length]; tick(); tick();
     assert.deepEqual([f.orderWrites.length, f.sharedWrites.length], before, "unchanged hidden data causes no writes");
     f.slots.lists.active = "inbox"; ag.folded["sp-s2"] = false; tick();
@@ -2726,7 +2753,7 @@ async function checkInbox() {
       assert.deepEqual([plain(f.state["t3.pins"]), "ended" in ag.folded, f.stores.get("t3-agents").get("folded").includes("ended")], [["t0"], false, false], "an ended agent's pin and fold still go");
     }
     f.slots.lists.active = "lists"; tick();
-    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["t0", "vps/t2"]);
+    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["t0", "vps/t2"], "unfolded group is back in the visible walk");
   }
 
   {
@@ -2748,11 +2775,16 @@ async function checkInbox() {
     parent.focused = false;
     Object.assign(f.shown, { space: "s0", tab: "b0", pane: null, terminal: "child", agent: null });
     tick(); // No Lists redraw: the terminal now in view is a child without a pane.
-    assert.deepEqual(await press("next"), [["agent.focus", { terminal: "vps/t2" }]], "next starts at the child's ancestor and walks into the folded space");
+    assert.deepEqual(await press("next"), [], "next does not jump into a folded space");
     remote.focused = true;
     Object.assign(f.shown, { space: "s2", tab: "b2", pane: "p2", terminal: "vps/t2", agent: "vps/t2" });
     tick();
-    assert.deepEqual(await press("prev"), [["agent.focus", { terminal: "t0" }]], "previous returns from that group");
+    assert.deepEqual(await press("prev"), [["agent.focus", { terminal: "t0" }]], "a viewed row inside a folded group stays visible so previous steps out of it");
+    remote.focused = false; parent.focused = true;
+    Object.assign(f.shown, { space: "s0", tab: "b0", pane: "p0", terminal: "t0", agent: "t0" });
+    ag.folded["sp-s2"] = false;
+    tick();
+    assert.deepEqual(await press("next"), [["agent.focus", { terminal: "vps/t2" }]], "once unfolded, next steps into it");
 
     f.slots.lists.active = "inbox";
     f.state["t3-inbox.rows"] = { order: ["vps/t2", "t0"], view: "vps/t2" };
@@ -2959,7 +2991,10 @@ async function checkInbox() {
     Object.assign(f.shown, { pane: "p2", terminal: "vps/t2", agent: "vps/t2" });
     const left = ag.render(cx);
     assert.ok(find(left, "sec-1"), "moves to Idle only after leaving");
-    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["vps/t2", "t0"]);
+    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["vps/t2"], "Idle defaults folded, so leaving hides t0 from the walk");
+    ag.folded["sec-1"] = false;
+    ag.render(cx);
+    assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["vps/t2", "t0"], "unfolding Idle includes t0 in the walk");
   }
 
   // Review is the sole Settle exception: its tab goes back, a split stays with its agent. × does the same in both modes.

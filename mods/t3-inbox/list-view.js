@@ -4,10 +4,11 @@ import { settings, layout } from "herdr";
 import { glow, undoLabel } from "./tip.js";
 import { MOTION, planMotion, flying } from "./motion.js";
 import { focusStop, onStop, stop } from "./focus.js";
-import { inboxTop } from "./filter.js";
+import { inboxTop, hasActiveFilters, activeFilterCount } from "./filter.js";
 import { FIRST, MORE, ago } from "./row-model.js";
 import { projectMark } from "./project.js";
 import { choiceLabel } from "./machine.js";
+import { alpha } from "./color.js";
 
 // T3's slim rows and Show more (h-9) and its shelves' headers (h-8), logical px.
 export const SLIM = 36, SHELF = 32;
@@ -44,14 +45,16 @@ export function searchList(view, t, model, results) {
 }
 
 export function inboxList(view, t, model, drag, draw, cx) {
-  const { now, list, every, sp, scope, machine = null, kids, running, started, pinned, out, work, nap, put, busyRows, napRows, busy } = model;
+  const { now, list, every, sp, ps, scope, machine = [], kids, running, started, pinned, out, outGroups = [{ id: "all", headless: true, members: out }], work, nap, put, busyRows, napRows, busy, viewing } = model;
+  const groupOpen = (g) => g.headless || !view.foldedGroups?.[g.id];
+  const groupRows = (g) => groupOpen(g) ? g.members : g.members.filter(viewing);
   const { d, dragging, lifted, plan, cardH, rows, hot, aim, gap, others, placeholder, boundary, pinTo } = drag;
   const { card, slim } = draw;
   const showMore = view.open && put.length > view.limit;
   const zoom = Number(settings()?.zoom) || 1;
   const lit = (id, color) => view.hot === id ? t.foreground : color;
   const scoped = sp.filter((s) => scope.includes(s.id));
-  const lane = (section, xs, draw, spacing) => drag.lane(section, xs, draw, spacing, fly);
+  const lane = (section, xs, draw, spacing, endGap = true) => drag.lane(section, xs, draw, spacing, fly, endGap);
   // A shelf's header, folding it: label, then count and chevron at the far edge; the chevron is an indicator, lit with its row.
   // As T3's: 2px in from the rows' edges, the count in normal weight.
   const shelf = (id, label, count, open, toggle) => {
@@ -86,7 +89,10 @@ export function inboxList(view, t, model, drag, draw, cx) {
     let y = LIST_TOP + (dragging ? 24 : 0);
     for (const a of pinned) { if (dragging && plan?.gap === a.address) y += gapH; y += put1(a, "card", y); }
     if (dragging) y += (plan?.gap === "end-pinned" || plan?.gap === "head-pinned" ? gapH : 0) + 24;
-    for (const a of out) { if (dragging && plan?.gap === a.address) y += gapH; y += put1(a, "card", y); }
+    for (const [gi, g] of outGroups.entries()) {
+      if (!g.headless) y += mark(`m:grp:${g.id}`, y, SHELF + STACK + (gi > 0 ? 8 : 0));
+      for (const a of groupRows(g)) { if (dragging && plan?.gap === a.address) y += gapH; y += put1(a, "card", y); }
+    }
     if (!out.length && dragging) y += 36 + CARD_GAP;
     if (!list.length) y += mark("m:empty", y);
     const shelf = [];
@@ -175,8 +181,8 @@ export function inboxList(view, t, model, drag, draw, cx) {
     body.child(el);
     index++;
   };
-  const addLane = (section, agents, drawRow, gap, append) =>
-    lane(section, agents, drawRow, gap).forEach((el, i) => append(el, agents[i].address));
+  const addLane = (section, agents, drawRow, gap, append, endGap = true) =>
+    lane(section, agents, drawRow, gap, endGap).forEach((el, i) => append(el, agents[i].address));
   add(div().absolute().left(0).right(0).top(0).children(view.motion.exits.map(leaving).filter(Boolean)));
   add(div().id("inbox-top-pad").flex_none().h(LIST_TOP));
   add(boundary("pinned", "Pinned", "pinned", pinTo(others(pinned)[0]?.address)));
@@ -186,24 +192,57 @@ export function inboxList(view, t, model, drag, draw, cx) {
   if (dragging && others(out).length === 0 && !(out.length > 0 && !plan)) {
     add(plan?.gap === "head-active" ? gap("head-active") : placeholder("active", "Active"));
   }
-  addLane("active", out, card, CARD_GAP, add);
+  const groupHeader = (g, gi) => {
+    const id = `inbox-group-${g.id}`, open = groupOpen(g);
+    const iconEl = g.kind === "space"
+      ? projectMark("mods/t3-inbox", sp.find((s) => s.id === g.space) ?? { name: g.label }, 16, t, ps)
+      : g.kind === "machine"
+        ? svg(g.machine === "" ? "mods/t3-inbox/icons/monitor.svg" : "mods/t3-inbox/icons/server.svg").size(12).flex_none().text_color(t.dim)
+        : null;
+    const header = h_flex().id(id).h(SHELF).mx(2).px(8).gap(8).flex_none().items_center().cursor_pointer()
+      .when(gi > 0, (el) => el.mt(8))
+      .text_size(12).font_medium().text_color(g.kind === "space" ? alpha(t.foreground, "e6") : t.dim)
+      .when(Boolean(iconEl), (el) => el.child(iconEl))
+      .child(div().flex_1().min_w(0).truncate().child(g.label))
+      .child(div().flex_none().font_normal().text_color(t.dim).child(String(g.members.length)))
+      .child(svg(`mods/t3-inbox/icons/chevron-${open ? "down" : "right"}.svg`).size(12).mr(-2).flex_none().text_color(view.overShelf === id ? t.foreground : t.dim));
+    return stop(view, t, id, header.role("button").accessibility_label(`${open ? "Collapse" : "Expand"} ${g.label}`)
+      .on_hover((on, cx) => {
+        if (on) view.overShelf = id;
+        else if (view.overShelf === id) view.overShelf = null;
+        cx.notify();
+      })
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        view.foldedGroups = { ...(view.foldedGroups ?? {}), [g.id]: open };
+        localStorage.setItem("groups.folded", JSON.stringify(view.foldedGroups));
+        cx.notify();
+      }));
+  };
+  for (const [gi, g] of outGroups.entries()) {
+    if (!g.headless) add(fly(`m:grp:${g.id}`, "marker", groupHeader(g, gi)));
+    addLane("active", groupRows(g), card, CARD_GAP, add, gi === outGroups.length - 1);
+  }
   // Only a list with nothing in it says so; Active alone being empty stays blank.
   if (list.length === 0) {
-    const filtered = (scoped.length > 0 || machine != null) && every.length > 0;
-    const where = scoped.length > 1 ? "these spaces" : scoped.length ? scoped[0].name : choiceLabel(machine);
+    const filtered = hasActiveFilters(model.filters) && every.length > 0;
+    const machines = Array.isArray(machine) ? machine : (typeof machine === "string" ? [machine] : []);
+    const onlySpaceOrMachine = filtered && activeFilterCount(model.filters) === (scoped.length + machines.length);
+    const where = scoped.length > 1 ? "these spaces" : scoped.length ? scoped[0].name : machines.length > 1 ? "these machines" : choiceLabel(machines[0]);
     const all = "show-all-spaces";
+    const actionLabel = onlySpaceOrMachine ? "Show all spaces" : "Clear filters";
     add(fly("m:empty", "marker", v_flex().px(8).py(24).gap(4).items_center().text_center().text_size(12).line_height("16px").text_color(t.dim)
       .child(div().child(!every.length ? "Nothing here yet. Agents and panes that report a status show up here."
-        : !filtered ? "No matching cards." : !scoped.length ? `Nothing on ${where} yet` : `Nothing in ${where} yet`))
+        : !filtered ? "No matching cards."
+        : !onlySpaceOrMachine ? "Nothing matches the current filters."
+        : !scoped.length ? `Nothing on ${where} yet` : `Nothing in ${where} yet`))
       .when(filtered, (el) => el.child(stop(view, t, all, div().id(all).px(4).rounded(4).font_medium().text_color(t.foreground)
-        .hover((s) => s.underline()).role("button").accessibility_label("Show all spaces")
+        .hover((s) => s.underline()).role("button").accessibility_label(actionLabel)
         .on_click((_e, cx) => {
           const keyboard = onStop(view) === all;
-          // All of them: every space on every machine.
-          if (machine != null) view.pick({ id: "machine-all", kind: "machine", machine: null }, false, cx);
-          if (scope.length) view.pick({ id: null }, false, cx);
-          if (keyboard) focusStop(view, "inbox-scope");
-        }).child("Show all spaces"), 4)))));
+          view.clearFilters(cx);
+          if (keyboard && !model.sharedFilter) focusStop(view, "inbox-scope");
+        }).child(actionLabel), 4)))));
   }
   // One native viewport: free space pushes the shelves down, but each shelf row is a direct scroll target.
   add(div().id("active-rest").min_h(0).flex_1().on_mouse_move((_e, cx) => aim({ section: "active" }, cx)));

@@ -38,7 +38,7 @@ Each part in more detail than the [README](../../README.md).
 
 ## Everyday use
 
-In Inbox, type a name in **Search**. Matching agents appear in a compact list in the sidebar. Use ↑ or ↓ to pick a result, Enter to open it and Esc to clear the search. `cmd-p` opens Go to across the window. **Filter by space** lists spaces with Inbox entries and keeps any space you've already selected in the filter. With another machine linked, the same menu starts with the machines: pick one to see only its cards and spaces. When the filter leaves the Inbox empty, **Show all spaces** restores the full scope.
+In Inbox, type a name in **Search**. Matching agents appear in a compact list in the sidebar. Use ↑ or ↓ to pick a result, Enter to open it and Esc to clear the search. `cmd-p` opens Go to across the window. The **Filter** button in the top brand bar (beside the Inbox/Lists toggle, or `cmd-k`) shares one filter, grouping and ordering state across both views: **Grouping** (`Space`, `Updated` day buckets including 3 days, `Status`, `Machine`; picking the active option clears grouping to `None`) and **Ordering** (`Updated`, `Status`) submenus at the top, followed by **Filters** (**Title...**, **Not seen**, **Updated** presets and `Custom range...`, **Agent**, additive **Machine** toggles with several machines linked, searchable **Project**) and a sticky **Clear filters** footer. Navigate the menu with arrow keys or Vim keys (`j`/`k`/`h`/`l`), press `Enter` to activate or toggle the selected row, and press `/` to jump to the title filter. Clicking a filter toggles it and keeps the popover open to combine facets; **Clear filters** resets filters while keeping Grouping and Ordering.
 
 Click a card to open the agent. Click its pin to unpin it. Undo restores its place. Hover a card that isn't pinned and click the pin at the left of its corner to pin it; Working cards have it too. Hover the worktree icon beside a branch to see the checkout directory name and branch.
 
@@ -85,7 +85,7 @@ The layout's bindings live in the `layout:herdr-t3` section of `keys.json` and a
 | `cmd-shift-]` / `cmd-shift-[`, `ctrl-tab` / `ctrl-shift-tab`, `ctrl-alt-]` / `ctrl-alt-[` | `t3-tabs.tab-next` / `t3-tabs.tab-prev` | The next or previous tab the bar shows |
 | `cmd-p` | `mod.open:t3-picker` | Go to any pane by its name or program, or back |
 | `cmd-shift-r` / `ctrl-alt-r` | `t3-tabs.cleanup` | Clean up: close idle terminals, stop programs left behind |
-| `cmd-]` / `cmd-[` | `t3-tabs.next` / `t3-tabs.prev` | The next or previous top-level agent, in the selected sidebar's order, stopping at either end, shown or hidden. Inbox walks the rows it draws (a folded shelf only its row in view); Lists walks folded groups too |
+| `cmd-]` / `cmd-[`, `ctrl-shift-]` / `ctrl-shift-[` | `t3-tabs.next` / `t3-tabs.prev` | The next or previous visible top-level agent in the selected sidebar's order, stopping at either end, shown or hidden. Both Inbox and Lists walk only the currently visible rows (respecting active filters and unfolded sections; a folded shelf or group only includes its row in view) |
 | `cmd-w`, `ctrl-alt-shift-x` | `t3-tabs.close-tab` | Closes the tab, asking first if a program is running in it |
 | `cmd-shift-w`, `ctrl-alt-x` | `t3-tabs.close-pane` | Closes the pane, asking first if a program is running in it |
 

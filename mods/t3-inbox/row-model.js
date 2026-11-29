@@ -1,4 +1,6 @@
 import { descendants, kidStatus, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { choiceLabel } from "./machine.js";
+import { UPDATED_BUCKETS, updatedBucket } from "./view-order.js";
 
 // The settled tail opens on this many, then grows by MORE.
 export const FIRST = 10, MORE = 25;
@@ -16,7 +18,7 @@ const GRACE = 2000;
 const BUSY = new Set(["working", "blocked"]);
 // The last word when times tie, so the order doesn't follow the order the data came in.
 const byAddress = (x, y) => x.address.localeCompare(y.address);
-const byRecent = (x, y) => y.since - x.since || byAddress(x, y);
+export const byRecent = (x, y) => (y.activityAt ?? y.since) - (x.activityAt ?? x.since) || byAddress(x, y);
 // The cards: one waiting on the person first, however long it has waited; the rest by when each came back.
 export const byCard = (x, y) => Number(y.blocked) - Number(x.blocked) || byRecent(x, y);
 
@@ -118,14 +120,67 @@ export function inboxFields({ every, all, term, pending, changed, now, inView })
   return { viewing, settledAt, kids, busy, state, running, napUntil, hidden, woke, since, working, begun, started };
 }
 
+function groupActive(out, { grouping = "none", now = 0, known = [""] }) {
+  if (!out.length || grouping === "none") return [{ id: "all", headless: true, members: out }];
+  if (grouping === "space") {
+    const byId = new Map();
+    for (const x of out) {
+      const id = x.a.space ?? "";
+      let g = byId.get(id);
+      if (!g) { g = { id: `sp-${id}`, kind: "space", space: id, label: x.a.space_name || id || "Space", members: [] }; byId.set(id, g); }
+      g.members.push(x);
+    }
+    return [...byId.values()];
+  }
+  if (grouping === "updated") {
+    const byId = new Map(UPDATED_BUCKETS.map((b) => [b.id, { id: `upd-${b.id}`, kind: "updated", label: b.label, members: [] }]));
+    for (const x of out) {
+      const b = updatedBucket(x.activityAt ?? x.since, now);
+      byId.get(b.id).members.push(x);
+    }
+    return [...byId.values()].filter((g) => g.members.length > 0);
+  }
+  if (grouping === "status") {
+    const order = [
+      { id: "blocked", label: "Needs you" },
+      { id: "done", label: "Done" },
+      { id: "idle", label: "Idle" },
+    ];
+    const byId = new Map(order.map((o) => [o.id, { id: `st-${o.id}`, kind: "status", label: o.label, members: [] }]));
+    for (const x of out) {
+      const key = x.blocked ? "blocked" : x.statusBucket === "done" ? "done" : "idle";
+      byId.get(key).members.push(x);
+    }
+    return [...byId.values()].filter((g) => g.members.length > 0);
+  }
+  if (grouping === "machine") {
+    const byId = new Map();
+    for (const m of known) byId.set(m, { id: `mach-${m}`, kind: "machine", machine: m, label: choiceLabel(m), members: [] });
+    for (const x of out) {
+      const m = x.machine ?? "";
+      if (!byId.has(m)) byId.set(m, { id: `mach-${m}`, kind: "machine", machine: m, label: choiceLabel(m), members: [] });
+      byId.get(m).members.push(x);
+    }
+    return [...byId.values()].filter((g) => g.members.length > 0);
+  }
+  return [{ id: "all", headless: true, members: out }];
+}
+
 // Plain row facts in; ordered sections, visible pages and the next wake out. No storage, commands or timers.
 /** @returns {any} */
-export function inboxSections(every, { scope, machine = null, pins, workOpen, napOpen, open, limit }) {
-  const list = every.filter((x) => (machine == null || x.machine === machine) && (!scope.length || scope.includes(x.a.space)));
+export function inboxSections(every, { scope, machine = [], pins, workOpen, napOpen, open, limit, filter = null, recentSort = false, ordering = null, grouping = "none", now = 0, known = [""] }) {
+  const machines = Array.isArray(machine) ? machine : (typeof machine === "string" ? [machine] : []);
+  const list = filter
+    ? every.filter(filter)
+    : every.filter((x) => (!machines.length || machines.includes(x.machine)) && (!scope.length || scope.includes(x.a.space)));
   const pinned = pins.map((p) => list.find((x) => x.address === p)).filter((x) => x && !x.hidden);
   const rest = list.filter((x) => !pins.includes(x.address));
-  // Active as byCard; Working by when its run started.
-  const out = rest.filter((x) => !x.settledAt && !x.hidden && !x.working).sort(byCard);
+  const order = ordering ?? (recentSort ? "updated" : "status");
+  // Active sorted by Status (blocked first) or Updated (recent activity first), then optionally grouped.
+  const sortedOut = rest.filter((x) => !x.settledAt && !x.hidden && !x.working).sort(order === "updated" ? byRecent : byCard);
+  const rawGroups = groupActive(sortedOut, { grouping, now, known });
+  const out = rawGroups.flatMap((g) => g.members);
+  const outGroups = rawGroups.map((g) => ({ ...g, members: g.members.map((x) => x.a) }));
   const work = rest.filter((x) => !x.settledAt && !x.hidden && x.working).sort((x, y) => y.begun - x.begun || byAddress(x, y));
   // Soonest back first; pinned ones too: they wake back to their pin.
   const nap = list.filter((x) => x.hidden).sort((x, y) => x.napUntil - y.napUntil || byAddress(x, y));
@@ -136,5 +191,5 @@ export function inboxSections(every, { scope, machine = null, pins, workOpen, na
   const page = open ? put.slice(0, limit) : [];
   const rows = [...page, ...put.filter((x) => x.viewing && !page.includes(x))];
   const next = Math.min(Infinity, ...every.filter((x) => x.hidden).map((x) => x.napUntil));
-  return { next, ...Object.fromEntries(Object.entries({ list, pinned, out, work, nap, put, busyRows, napRows, rows }).map(([key, xs]) => [key, xs.map((x) => x.a)])) };
+  return { next, outGroups, ...Object.fromEntries(Object.entries({ list, pinned, out, work, nap, put, busyRows, napRows, rows }).map(([key, xs]) => [key, xs.map((x) => x.a)])) };
 }

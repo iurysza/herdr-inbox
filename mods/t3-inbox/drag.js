@@ -84,12 +84,12 @@ export function inboxDrag(view, t, model, actions) {
     .when(dragging, (el) => el.transition("height", MOTION));
   // Each droppable row sits in a lane: the gap that opens above it, the row (folding away once the lifted one is
   // headed elsewhere, holding its place until then) with the list's spacing, and after the last, the end gap.
-  const lane = (section, xs, draw, spacing, fly) => xs.map((a, i) => v_flex().id(`lane-${a.address}`).flex_none()
+  const lane = (section, xs, draw, spacing, fly, endGap = true) => xs.map((a, i) => v_flex().id(`lane-${a.address}`).flex_none()
     .child(gap(a.address))
     .child(v_flex().id(`hold-${a.address}`).flex_none()
       .when(dragging && d.from === a.address, (el) => el.overflow_hidden().opacity(0).h(plan ? 0 : d.height + spacing).transition("height", MOTION))
       .child(fly(a.address, section === "settled" || section === "snoozed" ? "slim" : "card", draw(a))).when(spacing > 0, (el) => el.child(div().h(spacing).flex_none())))
-    .when(i === xs.length - 1, (el) => el.child(gap(`end-${section}`))));
+    .when(endGap && i === xs.length - 1, (el) => el.child(gap(`end-${section}`))));
   // T3's boundaries: Pinned and Active labels, shown only while dragging; the list opens room for them.
   const boundary = (id, text, section, to) => h_flex().id(id).flex_none().overflow_hidden().h(dragging ? 24 : 0)
     .transition("height", MOTION).px(8).gap(8).items_center().text_size(12).font_medium()

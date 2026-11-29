@@ -1,28 +1,23 @@
 // Agents in grouped or priority views; a parent reads with its sub-agents (tree.js).
 // A viewed done agent stays in Done until left.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, focused, theme, layout, shared, setShared, setAgentOrder, settings, openOverlay, closeOverlay, props, nextCommand, window, machines } from "herdr";
+import { agents, terminals, panes, spaces, focused, theme, layout, shared, setShared, setAgentOrder, settings, nextCommand, window, machines } from "herdr";
 import { descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
-import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
-import { trigger, hang } from "./trigger.js";
-import { menuKeys, litOnHover, litProp, propsLit } from "./list.js";
-import { MOTION, planMotion, flying, leavingRows } from "./motion.js";
+import { stopsInit, stopsEnd, stop, focusRoot, enter } from "./focus.js";
+import { planMotion, flying, leavingRows } from "./motion.js";
 import { agentEntries, agentStatus, STACK, RANK, SECTION } from "./rows.js";
 import { sidebarParts } from "./sidebar.js";
-import { KEY, closedKey, readLocal } from "./store.js";
+import { KEY, readLocal } from "./store.js";
 import { prunePins, setPinned } from "./pins.js";
-import { machineOf, machineChoices, activeChoice, scopeAgents, choiceLabel, pick, takePick } from "./machine.js";
-const SORTS = [
-  { id: "priority", label: "Priority", icon: "clock" },
-  { id: "grouped", label: "Grouped by space", icon: "layers" },
-];
-const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
-
-const SORT_WIDTH = 200;
-// Kept per computer in this mod's localStorage (machine.js): null all, "" this computer, else a machine's name.
-const machineChoice = () => readLocal("machine", null);
+import { machineOf, machineChoices, choiceLabel } from "./machine.js";
+import { namer } from "./name.js";
+import {
+  readListsFilter, clearListsFilter, effectiveListsFilter, entryProgram,
+  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount,
+} from "./lists-filter.js";
+import { UPDATED_BUCKETS, effectiveGrouping, updatedBucket } from "./view-order.js";
 // Past this many rows the list is windowed (render); before its first measure it draws this tall, and two rows past each end.
 const WINDOW_AT = 50, FIRST_H = 800, OVERDRAW = 74;
 
@@ -32,8 +27,6 @@ function revealVisible({ rail, stack } = sidebarParts(layout())) {
 
 export default class Agents extends View {
   async close() {
-    if (props()?.sortMenu) setShared(closedKey("t3-agents", "sort"), Date.now());
-    if (props()?.machineMenu) setShared(closedKey("t3-agents", "machine"), Date.now());
     this.cancelReveal();
     this.listScroll?.release();
     this.listScroll = null;
@@ -41,19 +34,11 @@ export default class Agents extends View {
   }
 
   init(_props, cx) {
-    if (props()?.sortMenu || props()?.machineMenu) {
-      // It takes the keyboard, as the shipped menu does. As T3's menus: nothing's lit until a key or the pointer arrives, and it fades in.
-      this.at = propsLit();
-      this.keys = cx.focus_handle();
-      this.keys.focus();
-      cx.timer.after(16, (cx) => { this.shown = true; cx.notify(); });
-      return;
-    }
     stopsInit(this, cx);
     this.listScroll = ScrollHandle.new();
-    // pane.go onto this list (mod.json's "focusable"): the keyboard starts at the heading's button.
+    // pane.go onto this list (mod.json's "focusable"): the keyboard starts at the first visible stop.
     cx.spawn(async (cx) => {
-      for (;;) if (await nextCommand() === "focus") enter(this, cx, "ag-sort");
+      for (;;) if (await nextCommand() === "focus" && this.firstStop) enter(this, cx, this.firstStop);
     });
     this.folded = readLocal("folded", {});
     // Each agent's last state and when it changed (ms), kept across restarts.
@@ -127,8 +112,8 @@ export default class Agents extends View {
     const kept = prunePins(all);
     const heard = new Set(all.map((k) => machineOf(k.address)));
     const live = new Set(all.filter((k) => k.state === "live").map((k) => k.address));
-    // Group headers (sp-…, sec-…, pinned) fold under the same store; only agents' entries end.
-    const ended = Object.keys(this.folded).filter((k) => !/^(sp-|sec-|pinned$)/.test(k) && heard.has(machineOf(k)) && !live.has(k));
+    // Group headers (sp-…, sec-…, upd-…, mach-…, pinned) fold under the same store; only agents' entries end.
+    const ended = Object.keys(this.folded).filter((k) => !/^(sp-|sec-|upd-|mach-|pinned$)/.test(k) && heard.has(machineOf(k)) && !live.has(k));
     for (const k of ended) delete this.folded[k];
     if (ended.length) localStorage.setItem("folded", JSON.stringify(this.folded));
     return kept;
@@ -148,69 +133,6 @@ export default class Agents extends View {
     return sawDone ? "done" : a.status;
   }
 
-  sortMenu(t) {
-    const on = sortOf().id;
-    const choose = (s) => {
-      setShared("agents.sort", s.id);
-      closeOverlay(props().overlay);
-    };
-    return v_flex()
-      .id("sort-menu")
-      .w_full()
-      .p(4)
-      .bg(t.popover)
-      .text_size(14)
-      .opacity(this.shown ? 1 : 0).transition("opacity", MOTION)
-      .track_focus(this.keys).on_key_down(menuKeys(this, SORTS.map((s) => s.label), (at) => choose(SORTS[at])))
-      .child(div().px(8).py(6).text_size(12).line_height("16px").font_medium().text_color(t.muted).child("Sort agents"))
-      .children(SORTS.map((s, i) => h_flex()
-        .id(`sort-${s.id}`)
-        .h(28)
-        .px(8)
-        .gap(8)
-        .rounded(4)
-        .items_center()
-        .text_color(t.foreground)
-        .role("button").accessibility_label(s.label)
-        .when(i === this.at, el => el.bg(t.selected))
-        .on_hover(litOnHover(this, "at", i))
-        .on_click(() => choose(s))
-        .child(svg(`mods/t3-agents/icons/${s.icon}.svg`).size(16).mx(-2).flex_none().text_color(t.muted))
-        .child(div().flex_1().child(s.label))
-        .when(s.id === on, (el) => el.child(svg("mods/t3-agents/icons/check.svg").size(14).flex_none().text_color(t.foreground)))));
-  }
-
-  machineMenu(t) {
-    const known = machineChoices(machines(), agents()), on = props().machine ?? null, rows = [null, ...known];
-    const choose = (c) => {
-      pick(c);
-      closeOverlay(props().overlay);
-    };
-    return v_flex()
-      .id("machine-menu")
-      .w_full()
-      .p(4)
-      .bg(t.popover)
-      .text_size(14)
-      .opacity(this.shown ? 1 : 0).transition("opacity", MOTION)
-      .track_focus(this.keys).on_key_down(menuKeys(this, rows.map(choiceLabel), (at) => choose(rows[at])))
-      .child(div().px(8).py(6).text_size(12).line_height("16px").font_medium().text_color(t.muted).child("Show agents on"))
-      .children(rows.map((c, i) => h_flex()
-        .id(`machine-${c ?? "all"}`)
-        .h(28)
-        .px(8)
-        .gap(8)
-        .rounded(4)
-        .items_center()
-        .text_color(t.foreground)
-        .role("button").accessibility_label(choiceLabel(c))
-        .when(i === this.at, el => el.bg(t.selected))
-        .on_hover(litOnHover(this, "at", i))
-        .on_click(() => choose(c))
-        .child(div().flex_1().min_w(0).truncate().child(choiceLabel(c)))
-        .when(c === on, (el) => el.child(svg("mods/t3-agents/icons/check.svg").size(14).flex_none().text_color(t.foreground)))));
-  }
-
   status(t, a, note = "", id) {
     return agentStatus(this, t, a, note, id);
   }
@@ -226,18 +148,46 @@ export default class Agents extends View {
 
   // `parts`: where the sidebar is, read once a look (layout() copies the whole tree).
   compute(parts = sidebarParts(layout())) {
-    const sort = sortOf(), { every, all, sp, now, pins } = this.observe(), f = focused(), ps = panes(), pinSet = new Set(pins);
+    const { every, all, sp, now, pins } = this.observe(), f = focused(), ps = panes(), pinSet = new Set(pins);
     const listed = new Map(every.map((a) => [a.address, a.status]));
     // A mod pane has no agent of its own, and Herdr's is then the chosen one, else the first of all: it counts only in that tab, as in the inbox.
     const shown = f?.pane && !f.terminal && !every.some((a) => a.tab === f.tab && a.address === f.agent) ? null : f?.agent ?? f?.terminal;
     // A kept sub-agent (one with a pane) is in agents() too: under its parent it gets no row of its own, unless pinned, as Herdr's list (#539).
     const nested = new Set(every.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
-    // Scoped to one machine after observe(), which must still see every agent's pins and folds.
-    const picked = takePick();
-    if (picked !== undefined) localStorage.setItem("machine", JSON.stringify(picked));
-    const known = machineChoices(machines(), every), machine = activeChoice(machineChoice(), known);
-    const list = scopeAgents(every.filter((a) => pinSet.has(a.address) || !nested.has(a.address)), machine, known);
-    const top = new Set(list.map((a) => a.address)), byAddress = new Map(all.map((k) => [k.address, k]));
+    // Filter using shared Lists filter (t3.listsFilter) after observe(), which must still see every agent's pins and folds.
+    const withSpaces = [...every, ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
+    const known = machineChoices(machines(), withSpaces);
+    const filters = effectiveListsFilter(readListsFilter(), known, sp);
+    const topAll = every.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
+    const byAddress = new Map(all.map((k) => [k.address, k]));
+    const paneById = new Map(ps.map((p) => [p.pane, p]));
+    const tabChanged = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, c.changed_at || 0])));
+    const under = subAgents(every, all);
+    const nameOf = namer({ terminals: all, spaces: sp });
+    const list = hasActiveListsFilters(filters) ? topAll.filter((a) => {
+      const kids = under(a.address), own = ownStatus(a.status, a.address, all);
+      const st = treeStatus(own, kids);
+      const term = byAddress.get(a.address);
+      const visibleSt = st === "done" && notNews(term, own, kids) ? "idle" : st;
+      const changed = tabChanged.get(a.tab) || 0;
+      const since = this.changed[a.address]?.at || 0;
+      const statusMs = term?.status_ms || 0;
+      const created = term?.created_ms || 0;
+      const activityAt = st === "working"
+        ? Math.max(since, statusMs, changed, created) || now
+        : (since || changed || statusMs || created || 0);
+      return matchesAgentFilters({
+        title: nameOf(a),
+        branch: paneById.get(a.pane)?.branch ?? "",
+        space: a.space,
+        spaceName: a.space_name ?? "",
+        machine: machineOf(a.address),
+        programKey: entryProgram(a).key,
+        notSeen: visibleSt === "blocked" || visibleSt === "done",
+        activityAt,
+      }, filters, now);
+    }) : topAll;
+    const top = new Set(list.map((a) => a.address));
     // A sub-agent folded away from view lights its nearest listed ancestor, as T3's resolveSidebarRowThreadId does.
     const ancestor = (() => {
       const seen = new Set();
@@ -245,34 +195,85 @@ export default class Agents extends View {
       while (address && !top.has(address) && !seen.has(address)) { seen.add(address); address = byAddress.get(address)?.parent; }
       return top.has(address) ? address : null;
     })();
-    const byPriority = sort.id === "priority";
+    const fallbackGrouping = shared("agents.sort") === "grouped" ? "space" : "status";
+    const grouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, known, fallbackGrouping);
+    const ordering = filters.ordering ?? "status";
+    const byPriority = grouping !== "space";
     // A kept sub-agent's word is still agents()' for its parent's tree.
-    const under = subAgents(every, all);
     const facts = new Map(list.map((a) => {
       const address = a.address, kids = under(address), own = ownStatus(a.status, address, all);
       const s = treeStatus(own, kids);
       // Quiet labels drop only the dot. Reading Done does not move this row until you leave it.
       const status = s === "done" && notNews(byAddress.get(address), own, kids) ? "idle" : s;
       const rank = RANK[treeStatus(ownStatus(this.word(a), address, all), kids)] ?? 0;
-      return [address, { own, status, rank, since: this.changed[address]?.at ?? 0,
+      const term = byAddress.get(address);
+      const since = this.changed[address]?.at ?? 0;
+      const changed = tabChanged.get(a.tab) || 0;
+      const statusMs = term?.status_ms || 0;
+      const created = term?.created_ms || 0;
+      const activityAt = s === "working"
+        ? Math.max(since, statusMs, changed, created) || now
+        : (since || changed || statusMs || created || 0);
+      return [address, { own, status, rank, since, activityAt,
         pinned: pinSet.has(address), viewed: a.focused || (address === ancestor && this.isFolded(address)) }];
     }));
     const pinned = pins.map((p) => list.find((a) => a.address === p)).filter(Boolean);
     const rest = list.filter((a) => !pinSet.has(a.address));
     const of = (a) => facts.get(a.address);
-    if (byPriority) rest.sort((x, y) => of(y).rank - of(x).rank || of(y).since - of(x).since || y.seq - x.seq);
+    const byUpdated = (x, y) => (of(y).activityAt - of(x).activityAt) || (of(y).since - of(x).since) || (y.seq - x.seq);
+    const byStatus = (x, y) => (of(y).rank - of(x).rank) || (of(y).since - of(x).since) || (y.seq - x.seq);
+    const sortRest = (arr) => {
+      if (grouping === "space" && filters.grouping == null && ordering === "status") return arr;
+      return [...arr].sort(ordering === "updated" ? byUpdated : byStatus);
+    };
+    const orderedRest = sortRest(rest);
     const groups = /** @type {any[]} */ (pinned.length ? [{ id: "pinned", label: "Pinned", members: pinned }] : []);
-    for (const a of rest) {
-      const r = of(a).rank || RANK.idle;
-      const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
-      if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
-      else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", space: byPriority ? null : a.space, members: [a] });
+    if (grouping === "none") {
+      if (orderedRest.length) groups.push({ id: "all", headless: true, label: "", members: orderedRest });
+    } else if (grouping === "status") {
+      const byRank = new Map([4, 3, 2, 1].map((r) => [r, { id: `sec-${r}`, label: SECTION[r], space: null, members: [] }]));
+      const statusSorted = [...rest].sort(ordering === "updated" ? byUpdated : byStatus);
+      for (const a of statusSorted) byRank.get(of(a).rank || RANK.idle).members.push(a);
+      for (const g of byRank.values()) if (g.members.length) groups.push(g);
+    } else if (grouping === "space") {
+      if (filters.grouping == null && ordering === "status") {
+        for (const a of orderedRest) {
+          const id = `sp-${a.space}`;
+          if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
+          else groups.push({ id, label: a.space_name || "", space: a.space, members: [a] });
+        }
+      } else {
+        const bySpace = new Map();
+        for (const a of orderedRest) {
+          const id = `sp-${a.space}`;
+          let g = bySpace.get(id);
+          if (!g) { g = { id, label: a.space_name || "", space: a.space, members: [] }; bySpace.set(id, g); }
+          g.members.push(a);
+        }
+        groups.push(...bySpace.values());
+      }
+    } else if (grouping === "updated") {
+      const byBucket = new Map(UPDATED_BUCKETS.map((b) => [b.id, { id: `upd-${b.id}`, label: b.label, space: null, members: [] }]));
+      for (const a of orderedRest) byBucket.get(updatedBucket(of(a).activityAt, now).id).members.push(a);
+      for (const g of byBucket.values()) if (g.members.length) groups.push(g);
+    } else if (grouping === "machine") {
+      const byMachine = new Map(known.map((m) => [m, { id: `mach-${m}`, machine: m, label: choiceLabel(m), space: null, members: [] }]));
+      for (const a of orderedRest) {
+        const m = machineOf(a.address);
+        if (!byMachine.has(m)) byMachine.set(m, { id: `mach-${m}`, machine: m, label: choiceLabel(m), space: null, members: [] });
+        byMachine.get(m).members.push(a);
+      }
+      for (const g of byMachine.values()) if (g.members.length) groups.push(g);
     }
-    // Every top-level agent, in its group or not. A sub-agent with no pane can only open as a peek, a popup over the work. A folded group
-    // counts: Idle folds by default, and leaving a row there would take it off the walk, with no key back.
-    const ordered = groups.flatMap(g => g.members), order = [...new Set(ordered.map(a => a.address))];
+    // Visible top-level agents only (matching rows.js): unfolded groups plus the currently viewed row in a folded group.
+    // A sub-agent with no pane can only open as a peek, a popup over the work.
+    const ordered = groups.flatMap((g) => g.members);
+    const visible = groups.flatMap((g) => (g.headless || !this.isFolded(g.id, g.id === "sec-1")
+      ? g.members
+      : g.members.filter((a) => facts.get(a.address).viewed)));
+    const order = [...new Set(visible.map((a) => a.address))];
     this.publishRows({ order, view: ancestor }, parts);
-    return { sort, list: ordered, all, shown, ancestor, ps, sp, now, byPriority, facts, listed, groups, parts, known, machine };
+    return { list: ordered, all, shown, ancestor, ps, sp, now, byPriority, grouping, ordering, facts, listed, groups, parts, known, filters };
   }
 
   publishRows(drawn, parts) {
@@ -289,12 +290,14 @@ export default class Agents extends View {
 
   render(cx) {
     const t = theme();
-    if (props()?.sortMenu) return this.sortMenu(t);
-    if (props()?.machineMenu) return this.machineMenu(t);
     const data = this.compute();
-    const { sort, list, known, machine } = data;
-    const machineW = 200, machineH = 8 + 28 + 28 * (known.length + 1), on = machine != null ? choiceLabel(machine) : null;
+    const { list, filters } = data;
+    const filtered = hasActiveListsFilters(filters);
+    const onlyMachine = filtered && filters.machine.length === 1 && activeListsFilterCount(filters) === 1 ? choiceLabel(filters.machine[0]) : null;
     const entries = agentEntries(this, t, data);
+    this.firstStop = entries.length
+      ? (entries[0].key.startsWith("m:") ? entries[0].key.slice(2) : `ag-${entries[0].key}`)
+      : (filtered ? "ag-clear-filters" : null);
 
     // The list's motion, as t3-inbox's and T3's (Sidebar.motion.ts). Folds and the sort play it too: T3 skips only a bottom shelf's
     // opening (Sidebar.tsx), and this list starts at the top.
@@ -355,23 +358,15 @@ export default class Agents extends View {
             .h(31)
             .flex_none()
             .items_center()
-            .justify_between()
-            .child(div().flex_1().text_size(12).font_medium().text_color(t.muted).child("Agents"))
-            // With one machine there's nothing to filter. Scoped, it names the machine.
-            .when(known.length > 1, (el) => el.child(
-              trigger(this, t, "ag-machine", { icon: "mods/t3-agents/icons/list-filter.svg", iconSize: 16, size: on ? "compact" : "sm", text: on ?? undefined,
-                color: on ? t.accent : undefined, label: on ? `Show agents on: ${on}` : "Show agents on", closed: closedKey("t3-agents", "machine"),
-                onOpen: (b) => { openOverlay({ mod: "t3-agents", kind: "popup", width: machineW, height: machineH, ...hang(b, machineW), props: { machineMenu: true, machine, ...litProp(!b) } }); } }),
-            ))
-            .child(
-              // Hung from the button, right edges together, as T3's menus. No press (the keyboard), the app's default.
-              trigger(this, t, "ag-sort", { icon: `mods/t3-agents/icons/${sort.icon}.svg`, label: `Sort agents: ${sort.label}`, closed: closedKey("t3-agents", "sort"),
-                onOpen: (b) => { openOverlay({ mod: "t3-agents", kind: "popup", width: SORT_WIDTH, height: 140, ...hang(b, SORT_WIDTH), props: { sortMenu: true, ...litProp(!b) } }); } }),
-            ),
+            .child(div().flex_1().text_size(12).font_medium().text_color(t.muted).child("Agents")),
       )
-      .when(list.length === 0 && on != null, (el) =>
-        el.child(div().px(16).py(24).text_center().text_size(12).line_height("16px").text_color(t.dim).child(`No agents on ${on}.`)))
-      .when(list.length === 0 && on == null, (el) =>
+      .when(list.length === 0 && filtered, (el) =>
+        el.child(v_flex().px(16).py(24).gap(4).items_center().text_center().text_size(12).line_height("16px").text_color(t.dim)
+          .child(div().child(onlyMachine ? `No agents on ${onlyMachine}.` : "No agents match the current filters."))
+          .child(stop(this, t, "ag-clear-filters", div().id("ag-clear-filters").px(4).rounded(4).font_medium().text_color(t.foreground)
+            .hover((s) => s.underline()).cursor_pointer().role("button").accessibility_label("Clear filters")
+            .on_click((_e, cx) => { clearListsFilter(); cx.notify(); }).child("Clear filters"), 4))))
+      .when(list.length === 0 && !filtered, (el) =>
         el.child(div().px(16).py(24).text_center().text_size(12).line_height("16px").text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
       .when(!windowed, (el) => el.child(v_flex().id("ag-list").flex_1().min_h(0).px(8).pb(8)

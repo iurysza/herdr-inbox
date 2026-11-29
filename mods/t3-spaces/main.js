@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { foldArrow, planMotion, flying, leavingRows } from "./motion.js";
 import { v_flex, h_flex } from "gpui-base";
-import { checking, spaces, machines, panes, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, props, layout, nextCommand } from "herdr";
+import { checking, spaces, agents, machines, panes, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, props, layout, nextCommand } from "herdr";
 import { projectMark, monogramColor } from "./project.js";
 import { newSpaceButton } from "./new-space.js";
 import { repoFacts } from "./repos.js";
@@ -18,6 +18,8 @@ import { KEY, closedKey, readLocal } from "./store.js";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { prepareSpace } from "./space-arrival.js";
+import { machineChoices } from "./machine.js";
+import { readListsFilter, clearListsFilter, effectiveListsFilter, matchesSpaceFilters } from "./lists-filter.js";
 
 // T3's project row, and its list's 1px between items (gap-px). A drag's math goes by the pitch.
 const ROW = 32, STACK = 1, PITCH = ROW + STACK;
@@ -28,7 +30,10 @@ const listInView = (root = layout()) => {
 };
 
 export default class Spaces extends View {
-  async close() { this.repos?.close(); stopsEnd(this); }
+  async close() {
+    this.repos?.close();
+    stopsEnd(this);
+  }
 
   init(_props, cx) {
     stopsInit(this, cx);
@@ -38,6 +43,7 @@ export default class Spaces extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "focus") enter(this, cx, "space-new");
+        else if (command === "filter") setShared("t3.filterToggle", Date.now());
         // A machine heading's menu (t3-menu): its Connect.
         else if (command.startsWith("reconnect:")) {
           const name = command.slice("reconnect:".length), machine = this.machines.find(k => k.name === name) ?? this.reconnecting[name]?.machine;
@@ -174,16 +180,26 @@ export default class Spaces extends View {
     cx.notify();
   }
 
-
   // The list's rows, each { key, h, el, ghost, m (its machine), r (a space's or repo's row) }; ghost() draws one
   // without the ids, handlers and labels the list uses.
   // `sp`, `ps`: the draw's one read of spaces() and panes().
-  grouped(t, sp, ps) {
-    const rows = this.order.rows(sp, ps), lifting = Boolean(this.drag?.moved), here = sp.find(s => s.active)?.machine ?? null;
+  grouped(t, sp, ps, filters = null) {
+    const rawRows = this.order.rows(sp, ps);
+    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery));
+    const filterRows = (list) => {
+      if (!hasSpaceNarrow) return list;
+      const kept = new Set();
+      for (const r of list) {
+        if (!r.head && matchesSpaceFilters(r.w, { branch: r.g?.branch ?? "", repoName: r.g?.name ?? "" }, filters)) kept.add(r);
+      }
+      const repos = new Set([...kept].map((r) => r.g?.repo).filter(Boolean));
+      return list.filter((r) => (r.head ? repos.has(r.g?.repo) : kept.has(r)));
+    };
+    const rows = filterRows(rawRows), lifting = Boolean(this.drag?.moved), here = sp.find(s => s.active)?.machine ?? null;
     const draw = (r, ghost) => r.head ? this.repoHead(r, t, ps, ghost) : this.row(r, t, ps, ghost);
     const entry = (r) => ({ key: r.head ? r.w.id : `space-${r.w.id}`, h: PITCH, m: r.w.machine ?? null, r, el: draw(r), ghost: () => draw(r, true) });
     const plain = (key, m, draw) => ({ key, h: PITCH, m, el: draw(false), ghost: () => draw(true) });
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.filter(m => !m.temporary).map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...rawRows.map(r => r.w.machine).filter(Boolean), ...this.machines.filter(m => !m.temporary).map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     let known;
     const loading = m => {
       const layout = (known ??= machines()).find(k => k.name === m)?.layout;
@@ -192,10 +208,12 @@ export default class Spaces extends View {
     };
     const loadingRow = m => plain(`machine-loading-${m ?? "local"}`, m, ghost => div().when(!ghost, el => el.id(`machine-loading-${m ?? "local"}`))
       .h(ROW).flex_none().px(8).flex().items_center().text_color(t.dim).child("Loading…"));
-    if (!remote.length) return loading(null) && !rows.length ? [loadingRow(null)] : rows.map(entry);
-    const machineNames = [null, ...remote];
+    if (!remote.length) return loading(null) && !rawRows.length ? [loadingRow(null)] : rows.map(entry);
+    const selectedMachines = filters?.machine?.length ? filters.machine : null;
+    const machineNames = [null, ...remote].filter((m) => !selectedMachines || selectedMachines.includes(m ?? ""));
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
+      if (hasSpaceNarrow && !mine.length) return [];
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
       const connected = !m || machine?.state === "connected";
@@ -421,7 +439,11 @@ export default class Spaces extends View {
     // The shipped mods (the Terminals picker) still color spaces from "space.colors": the same color, from the name.
     const colors = Object.fromEntries(sp.filter(p => p.name !== "~").map(p => [p.id, monogramColor(p.name, false)]));
     if (JSON.stringify(colors) !== JSON.stringify(shared("space.colors") ?? {})) setShared("space.colors", colors);
-    const rows = this.rows = this.grouped(t, sp, ps);
+    const withSpaces = [...agents(), ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
+    const known = machineChoices(machines(), withSpaces);
+    const filters = effectiveListsFilter(readListsFilter(), known, sp);
+    const rows = this.rows = this.grouped(t, sp, ps, filters);
+    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery);
     // New space here goes as the space it made arrives, with no leave to say so: it would come back lit.
     if (this.hot?.startsWith("machine-new-") && !rows.some((e) => e.key === this.hot)) this.hot = null;
     // A row that left the list (closed, folded away) can't be dropped.
@@ -449,7 +471,7 @@ export default class Spaces extends View {
       // As tall as Inbox's top row, T3's.
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(18).pr(8).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
         .child(div().text_color(t.muted).child("Spaces"))
-        // The same two as Inbox's top row, so switching modes moves nothing.
+        // The same two creation buttons as Inbox's top row, so switching modes moves nothing.
         .child(h_flex().flex_none().items_center()
           .child(tool("space-new", "New space", "folder-plus", newSpaceButton(props()?.newMenu, sp)))
           .child(tool("space-new-tab", "New tab in…", "square-pen", { closed: closedKey(props()?.newMenu ?? "new-menu"), onOpen: () => run("mod.open", { name: props()?.newMenu ?? "new-menu" }) }))))
@@ -459,11 +481,16 @@ export default class Spaces extends View {
         .on_mouse_up("left", (_e, cx) => this.letGo(cx))
         // Herdr reports no release outside the sidebar, so leaving ends a drag, as in the inbox: back where it was.
         .on_hover((on, cx) => { if (!on && (this.drag || this.dragFocus)) this.letGo(cx, true); })
-        .child(v_flex().id("space-content").w_full().flex_none().px(8).pt(4).pb(8)
+        .when(spaceFilteredEmpty, (el) => el.child(v_flex().id("spaces-empty").px(16).py(24).gap(4).items_center().text_center().text_size(12).line_height("16px").text_color(t.dim)
+          .child(div().child("No spaces match the current filters."))
+          .child(stop(this, t, "spaces-clear-filters", div().id("spaces-clear-filters").px(4).rounded(4).font_medium().text_color(t.foreground)
+            .hover((s) => s.underline()).cursor_pointer().role("button").accessibility_label("Clear filters")
+            .on_click((_e, cx) => { clearListsFilter(); cx.notify(); }).child("Clear filters"), 4))))
+        .when(!spaceFilteredEmpty, (el) => el.child(v_flex().id("space-content").w_full().flex_none().px(8).pt(4).pb(8)
           // Inside the padding, so the rows that left and the lifted one line up with the rows.
           .child(v_flex().id("space-rows").relative().gap(STACK)
             .children(leavingRows(this))
             .children(shown.map((e) => flying(this, e.key, e.el)))
-            .when(Boolean(lifted), (el) => el.child(lifted))))));
+            .when(Boolean(lifted), (el) => el.child(lifted)))))));
   }
 }

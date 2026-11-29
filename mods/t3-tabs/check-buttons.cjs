@@ -28,6 +28,8 @@ const env = {
   terminalByAddress: all => new Map(all.map(k => [k.address, k])),
   POINTER_WATCH: 100, pointerAt: () => null, pointerGone: () => false, pointerMoved() {}, pressed() {}, justClosed: () => false,
   openMenu: (_view, kind, target) => calls.push([kind, target]), openOverlay: value => calls.push(["overlay", value]),
+  initSidebarFilter() {}, closeSidebarFilter() {}, toggleSidebarFilter() {},
+  sidebarFilterTrigger: () => ({ trigger: element(), filterW: 28 }),
 };
 function load(dir) {
   const scope = vm.createContext({ ...env });

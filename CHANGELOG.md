@@ -2,6 +2,14 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-11-29
+
+- Restricted agent navigation (`cmd-]` / `cmd-[` and `ctrl-shift-]` / `ctrl-shift-[`, bound to `t3-tabs.next` / `t3-tabs.prev`) to the currently visible sidebar rows in both Inbox and Lists, respecting active filters, folded groups/shelves, and the Settled page. When the focused agent is outside the visible list, Next enters at the first visible row and Prev at the last.
+
+## 2026-11-28
+
+- Moved the sidebar **Filter** button into the top brand bar (left of the Inbox/Lists mode switch, shortcut `cmd-k`) so one shared filter, **Grouping** (`Space`, `Updated` day buckets `Today`/`Yesterday`/`Last 3 days`/`Last 7 days`/`Older`, `Status`, `Machine`; clicking the active option clears grouping back to `None`), and **Ordering** (`Updated`, `Status`) state drives Inbox, Spaces, and Agents together. The popover supports full arrow and Vim (`j`/`k`/`h`/`l`, `Enter`, `/`) keyboard navigation alongside safe-triangle submenus, **Filters** (**Title...**, **Not seen**, **Updated** presets and `Custom range...`, **Agent**, additive **Machine** toggles when multiple machines are connected, and searchable **Project** with the main list's project marks and typography), live counts, and a sticky **Clear filters** footer (preserving Grouping and Ordering). The top trigger stays compact with no words: plain icon when clear, space avatar(s) for space filters, accent machine icon for a single machine, or icon + numeric count badge otherwise. Removed the old **Show agents on** and **Sort agents** controls from the Agents heading.
+
 ## 2026-11-25
 
 - **Ctrl+Tab steps the space panel's tabs** while Files, Review or Mentions has the keyboard: the next tab, the first after the last, each taking the keyboard so the next press goes on from there (`ctrl-shift-tab` goes back). With one tab it does nothing; with the terminal focused it still steps terminal tabs. Bind it under the page's `mod:` section in `keys.json` (`t3-tabs.panel-next` / `t3-tabs.panel-prev`).

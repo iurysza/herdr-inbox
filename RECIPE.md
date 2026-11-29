@@ -193,7 +193,7 @@ Every control is a Tab stop clicked by Enter or Space, with a 2px inset `accent`
 | `cmd-shift-z` | `t3-tabs.undo`, while Undo is live |
 | `cmd-p` | `mod.open:t3-picker` |
 | `cmd-shift-r` / `ctrl-alt-r` | `t3-tabs.cleanup` |
-| `cmd-]` / `cmd-[` | `t3-tabs.next` / `prev`, agents, no wrap |
+| `cmd-]` / `cmd-[`, `ctrl-shift-]` / `ctrl-shift-[` | `t3-tabs.next` / `prev`, visible agents, no wrap |
 | `cmd-w`, `ctrl-alt-shift-x` | `t3-tabs.close-tab` |
 | `cmd-shift-w`, `ctrl-alt-x` | `t3-tabs.close-pane` |
 | `cmd-shift-h` | `t3-tabs.home` |

@@ -252,6 +252,9 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
   };
   // Drawn as Inbox's shelves, T3's: a dim label, then at the far edge the count and the chevron, an indicator that lights with its row.
   const shelf = (g, open, ghost) => {
+    const machineIcon = g.machine != null
+      ? svg(g.machine === "" ? "mods/t3-agents/icons/monitor.svg" : "mods/t3-agents/icons/server.svg").size(12).flex_none().text_color(t.dim)
+      : null;
     const base = h_flex()
       .mx(2).px(8)
       .h(HEAD)
@@ -261,6 +264,7 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
       .text_size(12)
       .font_medium()
       .text_color(t.dim)
+      .when(Boolean(machineIcon), (el) => el.child(machineIcon))
       .child(div().flex_1().min_w(0).truncate().child(g.label))
       .child(div().flex_none().font_normal().child(String(g.members.length)))
       .child(chevron(g, open, ghost));
@@ -300,6 +304,7 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
   };
   // A closed group still shows the row you're on, as T3's route row, and hints at the rest.
   const entries = groups.flatMap((g, i) => {
+    if (g.headless) return g.members.flatMap(withKids);
     const open = !view.isFolded(g.id, g.id === "sec-1");
     const head = (ghost) => g.space ? div().flex_none().when(i > 0, (el) => el.pt(HEAD_GAP)).child(folder(g, open, ghost)) : shelf(g, open, ghost);
     return [{ key: `m:${g.id}`, h: HEAD + STACK + (g.space && i ? HEAD_GAP : 0), el: () => head(false), ghost: () => head(true) },

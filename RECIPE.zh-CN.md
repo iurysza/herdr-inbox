@@ -193,7 +193,7 @@ Home 是按需创建、本机一个隐形 space，不属于任何 Project，各�
 | `cmd-shift-z` | `t3-tabs.undo`，Undo 有效时 |
 | `cmd-p` | `mod.open:t3-picker` |
 | `cmd-shift-r`／`ctrl-alt-r` | `t3-tabs.cleanup` |
-| `cmd-]`／`cmd-[` | `t3-tabs.next/prev`，agent，不循环 |
+| `cmd-]`／`cmd-[`、`ctrl-shift-]`／`ctrl-shift-[` | `t3-tabs.next/prev`，可见 agent，不循环 |
 | `cmd-w`、`ctrl-alt-shift-x` | `t3-tabs.close-tab` |
 | `cmd-shift-w`、`ctrl-alt-x` | `t3-tabs.close-pane` |
 | `cmd-shift-h` | `t3-tabs.home` |

@@ -118,6 +118,7 @@ export default class Tabs extends View {
         // One at a time: a second press finds the first's pane gone.
         if (command === "sidebar") this.switchSidebar();
         else if (command === "toggle-sidebar") this.toggleSidebar();
+        else if (command === "filter") this.toggleFilter();
         else if (command === "settle") await this.settle(cx);
         // The space panel (docs/adr/0017), keyed as VS Code's: a surface opens on it, or puts away the panel showing it; `panel` keeps it as it was.
         else if (command === "files") togglePanel("files");
@@ -334,6 +335,11 @@ export default class Tabs extends View {
   switchSidebar() {
     if (sidebarParts(layout()).rail?.hidden) return; // as T3's sidebar keys: nothing on screen to switch
     run("layout.select", { stack: "sidebar-lists", child: inboxShown() ? "lists" : "inbox" });
+  }
+
+  toggleFilter() {
+    if (sidebarParts(layout()).rail?.hidden) this.toggleSidebar();
+    setShared("t3.filterToggle", Date.now());
   }
 
   // One redraw at `at` (Infinity: none), when what's drawn changes with nothing else changing; a day at most, as the Inbox's

@@ -476,6 +476,7 @@ async function checkPanelKeys() {
     assert.deepEqual([keys[section]["ctrl-tab"], keys[section]["ctrl-shift-tab"]], ["t3-tabs.panel-next", "t3-tabs.panel-prev"], `${section}: Ctrl+Tab steps the panel's tabs while it has the keyboard`);
   }
   assert.equal(keys["layout:herdr-t3"]["ctrl-tab"], "t3-tabs.tab-next", "outside the panel Ctrl+Tab still steps the terminal tabs");
+  assert.deepEqual([keys["layout:herdr-t3"]["ctrl-shift-]"], keys["layout:herdr-t3"]["ctrl-shift-["]], ["t3-tabs.next", "t3-tabs.prev"], "Ctrl+Shift+]/[ step visible agents through t3-tabs instead of global agent.next/prev");
   assert.equal(keys["layout:herdr-t3"]["cmd-1"], "t3-tabs.tab:1");
 }
 

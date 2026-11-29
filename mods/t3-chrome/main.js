@@ -20,10 +20,11 @@ import { statusMark } from "./status-mark.js";
 import { tab as closableTab } from "./tab.js";
 import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
+import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger } from "./filter.js";
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
 // as the Review bar does: a review, not a git command. In its colors, so an image.
-const PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "layout-list"], review: ["Review", "pulls-review", true] };
+const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "layout-list"], review: ["Review", "pulls-review", true] };
 // The surface menus: as wide as t3-menu's, as tall as their rows and their 4 in (docs/internals/t3-tokens.md「菜单行」).
 const MENU_W = 220, menuHeight = (rows) => rows * MENU_ROW + 8;
 const zoomOf = () => Number(settings()?.zoom) || 1;
@@ -35,7 +36,11 @@ const headPad = (root) => side(layoutNode(root, "panel")) + side(layoutNode(root
 const SURFACE_CLOSED = closedKey("t3-chrome", "surface");
 
 export default class WorkspaceChrome extends View {
-  async close() { stopsEnd(this); if (props()?.part === "surface-menu") setShared(SURFACE_CLOSED, Date.now()); }
+  async close() {
+    closeSidebarFilter(this);
+    stopsEnd(this);
+    if (props()?.part === "surface-menu") setShared(SURFACE_CLOSED, Date.now());
+  }
 
   init(_props, cx) {
     // The panel head's tab widths, by id, and where its strip is scrolled (scroll-strip.js).
@@ -56,6 +61,7 @@ export default class WorkspaceChrome extends View {
     // The panel's cmd-t (keys.json mod:t3-files and mod:review): + 's menu, under +. Only the head's copy listens.
     if (props()?.part === "panel") cx.spawn(async () => { for (;;) if (await nextCommand() === "surface-menu") this.openSurfaceMenu(null); });
     if (!props()?.footer && !props()?.part) {
+      initSidebarFilter(this, cx);
       this.alignLayout(cx);
       // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom or the name's width changes the file.
       cx.timer.every(250, cx => this.alignLayout(cx));
@@ -183,9 +189,10 @@ export default class WorkspaceChrome extends View {
     // (t3-tabs draws it there then, sidebar.js toggleLeft), then BRAND_GAP on Herdr's tile and name, then a place to drag the window,
     // then the mode switch, 8 in from the edge.
     const w = window(), root = layout(), zoom = settings().zoom || 1, left = toggleLeft(w, root, zoom), inbox = sidebarParts(root).stack?.active === "inbox";
+    const { trigger: filterTrigger, filterW } = sidebarFilterTrigger(this, t, { inbox, cx });
     // One look always, as T3's (brand.js): a click goes Home. The name gets what's left past the inset, the right padding, the toggle,
-    // BRAND_GAP, the rest of the button and the mode switch; short of room it gives way whole, never the tile or the buttons.
-    const named = !this.brandW || this.brandW - left - 8 - 28 - BRAND_GAP - BRAND_FIXED - 28 >= (this.brandNameW || 0);
+    // BRAND_GAP, the rest of the button, the filter button and the mode switch; short of room it gives way whole, never the tile or the buttons.
+    const named = !this.brandW || this.brandW - left - 8 - 28 - BRAND_GAP - BRAND_FIXED - filterW - 28 >= (this.brandNameW || 0);
     return focusRoot(this, h_flex().id("brand").size_full().bg(t.chrome).pl(left).pr(8).items_center()
       .on_size_change((size, cx) => { this.brandW = size.width / zoom; cx.notify(); })
       // T3's 28px title bar button.
@@ -198,6 +205,7 @@ export default class WorkspaceChrome extends View {
       .child(div().w(BRAND_GAP).flex_none())
       .child(brand(this, t, { named, zoom }))
       .child(div().flex_1())
+      .child(filterTrigger)
       // The mode a click shows: a tray for the Inbox, rows with their marks for the lists.
       .child(tip(this, t, "sidebar-mode", inbox ? "Show lists" : "Show inbox", stop(this, t, "sidebar-mode", drawButton(t, "sidebar-mode", {
         size: "sm", icon: `mods/t3-chrome/icons/${inbox ? "layout-list" : "inbox"}.svg`, label: inbox ? "Show lists" : "Show inbox", hot: this.hot === "sidebar-mode" })
@@ -244,7 +252,7 @@ export default class WorkspaceChrome extends View {
     const widths = this.surfaceWidths;
     for (const id of Object.keys(widths)) if (!s.tabs.some(tab => tab.id === id)) delete widths[id];
     const page = (tab) => {
-      const id = tab.id, [label, art, colored] = PAGES[id] ?? [tab.path?.split("/").at(-1) ?? id, "folder-tree"], on = s.active === id, key = `surface-${id}`;
+      const id = tab.id, [label, art, colored] = SURFACE_PAGES[id] ?? [tab.path?.split("/").at(-1) ?? id, "folder-tree"], on = s.active === id, key = `surface-${id}`;
       const icon = tab.folder ? svg("mods/t3-chrome/icons/folder-tree.svg").size(12).text_color(t.dim)
         : tab.path ? pierreFileIcon(t, "mods/t3-chrome", tab.path, 12)
         : colored ? image(`mods/t3-chrome/icons/${art}.svg`).size(12).opacity(on ? 1 : 0.7)

@@ -38,7 +38,7 @@
 
 ## 日常用法
 
-在 Inbox 的 **Search** 中输入名字，侧栏会显示紧凑的结果列表。↑、↓ 选结果，Enter 打开，Esc 清空。`cmd-p` 仍可在整个窗口里跳转。**Filter by space** 列出有 Inbox 条目的 space，并保留已选中的 space。连接了其他机器时，同一菜单最上面列出机器：选一台只看它的卡片和 space。筛选后 Inbox 为空时，点 **Show all spaces** 恢复完整范围。
+在 Inbox 的 **Search** 中输入名字，侧栏会显示紧凑的结果列表。↑、↓ 选结果，Enter 打开，Esc 清空。`cmd-p` 仍可在整个窗口里跳转。顶部品牌栏（模式切换按钮左侧，快捷键 `cmd-k`）的 **Filter** 按钮在 Inbox 与 Lists 之间共享同一份筛选、分组与排序状态：顶部为 **Grouping**（`Space`、`Updated` 含 3 天档的按天分组、`Status`、`Machine`；再次选择当前项取消分组）和 **Ordering**（`Updated`、`Status`）子菜单，下方为 **Filters**（**Title...**、**Not seen**、**Updated** 预设与自定义日期、**Agent**、连接多台机器时的可叠加 **Machine**、可搜索的 **Project**）及底部固定的 **Clear filters**。可用方向键或 Vim 键（`j`/`k`/`h`/`l`）浏览、`Enter` 切换选中项、`/` 跳至标题筛选。点选条件可组合筛选而不关闭弹层；**Clear filters** 清空筛选但保留 Grouping 与 Ordering。
 
 点击卡片打开 agent。点卡片上的图钉可取消置顶，Undo 可恢复它的位置。鼠标移到未置顶的卡片上，点右上角最左边的图钉即可置顶，工作中的卡片也有。悬停分支旁的工作树图标可查看 checkout 目录名和分支名。
 
@@ -85,7 +85,7 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
 | `cmd-shift-]` / `cmd-shift-[`、`ctrl-tab` / `ctrl-shift-tab`、`ctrl-alt-]` / `ctrl-alt-[` | `t3-tabs.tab-next` / `t3-tabs.tab-prev` | 标签栏显示的下一个或上一个标签 |
 | `cmd-p` | `mod.open:t3-picker` | 按名字或程序跳到任一窗格，或回到上一处 |
 | `cmd-shift-r`／`ctrl-alt-r` | `t3-tabs.cleanup` | Clean up：关掉闲置终端，停掉被落下的程序 |
-| `cmd-]` / `cmd-[` | `t3-tabs.next` / `t3-tabs.prev` | 下一个或上一个顶层 agent，按选中侧栏的顺序走，到两端停住，显示或隐藏都一样。Inbox 走它画出来的行（折叠的 shelf 只算当前查看的那一行）；Lists 也走折叠的组 |
+| `cmd-]` / `cmd-[`、`ctrl-shift-]` / `ctrl-shift-[` | `t3-tabs.next` / `t3-tabs.prev` | 下一个或上一个可见的顶层 agent，按选中侧栏的顺序走，到两端停住，显示或隐藏都一样。Inbox 和 Lists 都只走当前可见的行（遵守筛选和展开的分组／收纳区，折叠项里只算当前查看的那一行） |
 | `cmd-w`、`ctrl-alt-shift-x` | `t3-tabs.close-tab` | 关闭标签，里面有程序在运行时先确认 |
 | `cmd-shift-w`、`ctrl-alt-x` | `t3-tabs.close-pane` | 关闭窗格，里面有程序在运行时先确认 |
 

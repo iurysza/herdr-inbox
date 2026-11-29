@@ -2,6 +2,7 @@
   "layout:herdr-t3": {
     "cmd-b": "t3-tabs.toggle-sidebar",
     "cmd-shift-l": "t3-tabs.sidebar",
+    "cmd-k": "t3-tabs.filter",
     "cmd-shift-b": "t3-tabs.details",
     "cmd-shift-e": "t3-tabs.files",
     "cmd-shift-g": "t3-tabs.review",
@@ -13,6 +14,8 @@
     "ctrl-alt-r": "t3-tabs.cleanup",
     "cmd-]": "t3-tabs.next",
     "cmd-[": "t3-tabs.prev",
+    "ctrl-shift-]": "t3-tabs.next",
+    "ctrl-shift-[": "t3-tabs.prev",
     "cmd-w": "t3-tabs.close-tab",
     "ctrl-alt-shift-x": "t3-tabs.close-tab",
     "cmd-shift-w": "t3-tabs.close-pane",

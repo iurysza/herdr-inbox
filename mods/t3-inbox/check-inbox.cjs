@@ -6,9 +6,9 @@ const { test } = require("node:test");
 
 const kit = require("./check-kit.js");
 const element = kit.elements({ args: "all" }), { find } = kit;
-// A mod as Herdr would load it (kit.bundle), button.js's helpers kept to the three the inbox imports.
+// A mod as Herdr would load it (kit.bundle), button.js's helpers kept to what the inbox imports.
 const bundle = (dir, file = "main.js", seen = new Set()) => kit.bundle((name) => fs.readFileSync(path.join(dir, name), "utf8"), file,
-  (name, src) => name === "button.js" ? "const { button, radiusOf, GROUP_GAP } = (() => {\n" + kit.strip(src) + "\nreturn { button, radiusOf, GROUP_GAP }; })();" : null, seen);
+  (name, src) => name === "button.js" ? "const { button, radiusOf, GROUP_GAP, DISABLED } = (() => {\n" + kit.strip(src) + "\nreturn { button, radiusOf, GROUP_GAP, DISABLED }; })();" : null, seen);
 
 function slims(node, out = []) {
   if (!node || typeof node !== "object") return out;
@@ -521,6 +521,7 @@ test("looking, seq and data order don't reshuffle; equal times go by address", (
   a.status = "idle"; a.focused = true; a.seq = 99; f.rows.reverse(); f.render(1500);
   assert.deepEqual(f.order, ["A", "B"]);
   for (const k of f.terms) k.labels.settled = "500:0";
+  f.mod.open = true;
   f.render(1600); f.rows.reverse(); f.render(1700); assert.deepEqual(f.order, ["A", "B"]);
 });
 
@@ -540,11 +541,12 @@ test("unpinning previews the same recent order the cards use, including equal ti
 
 test("a short absence and a restart keep each agent's place", () => {
   const f = fixture(), a = f.add("A", "working"), b = f.add("B"), c = f.add("C", "idle", 1500);
+  f.mod.workOpen = true;
   f.render(1600); a.status = "done"; f.render(2000); f.render(4100);
   assert.deepEqual(f.order, ["A", "C", "B"]);
   f.rows = [b, c]; b.status = "working"; f.render(4200);
   f.rows = [a, b, c]; f.render(4300); assert.deepEqual(f.order, ["A", "C", "B"]);
-  const g = fixture(); g.data = f.data; g.rows = f.rows; g.terms = f.terms; g.mod.init({}, g.cx);
+  const g = fixture(); g.data = f.data; g.rows = f.rows; g.terms = f.terms; g.mod.init({}, g.cx); g.mod.workOpen = true;
   g.render(4400); assert.deepEqual(g.order, f.order);
   f.terms[0].state = "exited"; f.rows = [b, c]; c.status = "working"; f.render(4500);
   assert.equal(f.mod.changed.A, undefined);
@@ -784,13 +786,17 @@ test("only a list with nothing in it says so, as T3's", () => {
   assert.deepEqual(said(f), ["Nothing in Two yet"]);
 });
 
-test("the space filter lists unscoped Inbox entries and keeps a selected shell-only space", () => {
+test("the filter popover omits 0-count projects unless selected", () => {
   const f = fixture();
   f.context.spaces = () => [
-    { id: "s1", name: "One", tabs: [{ id: "agent" }] },
-    { id: "s2", name: "Two", tabs: [{ id: "shell" }] },
-    { id: "s3", name: "Three", tabs: [] },
+    { id: "s1", name: "One", folder: "/proj/one", tabs: [{ id: "agent" }] },
+    { id: "s2", name: "Two", folder: "/proj/two", tabs: [{ id: "shell" }] },
+    { id: "s3", name: "Three", folder: "/proj/three", tabs: [] },
     { id: "home", name: "Home", tabs: [] },
+  ];
+  f.state["t3.projects"] = [
+    { machine: null, folder: "/proj/adj1", name: "adj1" },
+    { machine: null, folder: "/proj/one", name: "One" },
   ];
   f.context.panes = () => [{ pane: "sh", tab: "shell", terminal: "shell" }];
   f.terms.push({ address: "shell", status: "idle", state: "live", labels: {} });
@@ -798,18 +804,30 @@ test("the space filter lists unscoped Inbox entries and keeps a selected shell-o
   f.add("A").tab = "agent"; f.label("A", "settled", "500:0");
   f.review("pm", "review", "s3");
   f.mod.scopeOpen = true;
-  const choices = () => find(f.tree, "inbox-scope-list").items.filter(n => n.key?.startsWith("scope-")).map(n => n.key);
+  const projectRows = () => find(f.tree, "inbox-filter-scroll").items
+    .filter((n) => n.key && (n.key.startsWith("filter-s") || n.key.startsWith("filter-project:")))
+    .map((n) => [n.key, texts(n)]);
   f.render();
-  assert.deepEqual(choices(), ["scope-all", "scope-s1", "scope-s3"]);
+  assert.deepEqual(projectRows(), [
+    ["filter-s1", ["O", "One", "1"]],
+    ["filter-s3", ["T", "Three", "1"]],
+  ], "0-count spaces and dormant projects are omitted");
 
   f.mod.pick({ id: "s2" }, false, f.cx); f.render();
-  assert.deepEqual(choices(), ["scope-all", "scope-s1", "scope-s2", "scope-s3"]);
+  assert.deepEqual(projectRows(), [
+    ["filter-s1", ["O", "One", "1"]],
+    ["filter-s3", ["T", "Three", "1"]],
+    ["filter-s2", ["T", "Two", "0"]],
+  ], "a selected 0-count space stays visible so it can be unchecked");
   assert.ok(find(f.tree, "show-all-spaces"));
-  f.event("scope-s2", "on_click", { modifiers: { shift: true } }); f.render();
-  assert.deepEqual(choices(), ["scope-all", "scope-s1", "scope-s3"]);
+  f.event("filter-s2", "on_click"); f.render();
+  assert.deepEqual(projectRows(), [
+    ["filter-s1", ["O", "One", "1"]],
+    ["filter-s3", ["T", "Three", "1"]],
+  ]);
 });
 
-test("the machine filter shows one machine's cards, lists its spaces, and reads an unlisted machine as all", () => {
+test("the machine filter is additive, lists each machine without All machines, and reads an unlisted machine as all", () => {
   const f = fixture();
   f.context.spaces = () => [{ id: "s1", name: "One", machine: null, tabs: [] }, { id: "vps/s2", name: "Two", machine: "vps", tabs: [] }];
   f.context.machines = () => [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }];
@@ -817,46 +835,61 @@ test("the machine filter shows one machine's cards, lists its spaces, and reads 
   f.render();
   assert.deepEqual(f.active().sort(), ["A", "vps/B"]);
   f.mod.scopeOpen = true; f.render();
-  const choices = () => find(f.tree, "inbox-scope-list").items.filter(n => n.key?.startsWith("scope-")).map(n => n.key);
-  assert.deepEqual(choices(), ["scope-machine-all", "scope-machine-", "scope-machine-vps", "scope-all", "scope-s1", "scope-vps/s2"]);
-  f.event("scope-machine-vps", "on_click", { modifiers: { shift: false } }); f.render();
-  assert.equal(f.data.get("machine"), '"vps"');
-  assert.equal(f.mod.scopeOpen, true, "a machine pick keeps the menu open for a space");
+  const machineAndProjectIds = () => find(f.tree, "inbox-filter-scroll").items
+    .filter((n) => n.key?.startsWith("filter-machine-") || n.key === "filter-s1" || n.key === "filter-vps/s2")
+    .map((n) => n.key);
+  assert.deepEqual(machineAndProjectIds(), ["filter-machine-", "filter-machine-vps", "filter-s1", "filter-vps/s2"]);
+  assert.equal(find(f.tree, "filter-machine-all"), null, "no All machines row");
+  f.event("filter-machine-vps", "on_click"); f.render();
+  assert.equal(f.data.get("machine"), '["vps"]');
+  assert.equal(f.mod.scopeOpen, true, "a machine pick keeps the menu open");
   assert.deepEqual(f.active(), ["vps/B"]);
-  assert.deepEqual(choices(), ["scope-machine-all", "scope-machine-", "scope-machine-vps", "scope-all", "scope-vps/s2"]);
-  f.mod.pick({ id: "machine-", kind: "machine", machine: "" }, false, f.cx); f.render();
+  assert.deepEqual(machineAndProjectIds(), ["filter-machine-", "filter-machine-vps", "filter-vps/s2"]);
+  // Toggling This computer as well is additive: with all machines toggled on, all cards and projects show.
+  f.event("filter-machine-", "on_click"); f.render();
+  assert.equal(f.data.get("machine"), '["vps",""]');
+  assert.deepEqual(f.active().sort(), ["A", "vps/B"]);
+  assert.deepEqual(machineAndProjectIds(), ["filter-machine-", "filter-machine-vps", "filter-s1", "filter-vps/s2"]);
+  // Toggling vps off leaves only This computer.
+  f.event("filter-machine-vps", "on_click"); f.render();
+  assert.equal(f.data.get("machine"), '[""]');
   assert.deepEqual(f.active(), ["A"]);
   f.context.machines = () => [{ name: null, layout: "ready" }];
   f.rows.splice(f.rows.indexOf(b), 1); f.terms.splice(f.terms.findIndex((k) => k.address === "vps/B"), 1);
-  f.mod.machine = "vps"; f.render();
+  f.mod.machine = ["vps"]; f.render();
   assert.deepEqual(f.active(), ["A"], "an unlisted machine reads as all");
-  assert.equal(find(f.tree, "scope-machine-all"), null, "one machine: no machine rows");
+  assert.equal(find(f.tree, "filter-machine-"), null, "one machine: no machine rows");
 });
 
 test("a machine filter that leaves nothing names the machine and Show all spaces clears it", () => {
   const f = fixture();
   f.context.machines = () => [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }];
-  f.add("A"); f.mod.pick({ id: "machine-vps", kind: "machine", machine: "vps" }, false, f.cx); f.render();
+  f.add("A");
+  f.mod.scopeOpen = true; f.render();
+  assert.deepEqual(texts(find(f.tree, "filter-machine-vps")), ["vps", "0"], "connected 0-count machine stays visible when multiple machines exist");
+  f.event("filter-machine-vps", "on_click"); f.render();
   assert.ok(texts(f.tree).includes("Nothing on vps yet"));
   f.event("show-all-spaces", "on_click"); f.render();
-  assert.equal(f.data.get("machine"), "null");
+  assert.equal(f.data.get("machine"), "[]");
   assert.deepEqual(f.active(), ["A"]);
 });
 
-test("space filter keyboard navigation and submit use the same eligible spaces as the menu", () => {
+test("filter popover keyboard navigation, project search, and Enter toggle the highlighted row", () => {
   const f = fixture();
   f.add("A").space = "s2";
   f.mod.scopeOpen = true; f.render();
+  // Up from -1 wraps to the last row (project Two).
   f.event("inbox-scope-panel", "on_key_down", { key: "up" });
-  assert.equal(f.mod.scopeAt, 1, "Up wraps from All spaces to the sole eligible space");
-  f.mod.search.heard.submit({}, f.cx);
+  f.render();
+  assert.equal(f.mod.scopeKeys, true);
+  f.event("inbox-scope-panel", "on_key_down", { key: "enter" });
   assert.deepEqual(JSON.parse(f.data.get("scope")), ["s2"]);
 
   f.mod.search.set_value("tWo");
   f.mod.search.heard.change({}, f.cx);
   f.mod.scopeOpen = true; f.render();
-  assert.equal(find(f.tree, "scope-all"), null);
-  assert.ok(find(f.tree, "scope-s2"), "search is case-insensitive");
+  assert.equal(find(f.tree, "filter-s1"), null);
+  assert.ok(find(f.tree, "filter-s2"), "project search is case-insensitive");
 });
 
 test("Show all spaces is a keyboard stop only when scope left no cards", () => {
@@ -1004,22 +1037,22 @@ test("the top tools and scope trigger use shared chrome button sizes and on stat
   assert.equal(find(f.tree, "inbox-scope").style.bg[0], "#eeeeee12", "the open scope is pressed: the text color at 7%, not the theme's selected");
 });
 
-test("the space filter's menu measures as T3's, its search text inside the button's left edge", () => {
-  const f = fixture(); f.add("A", "idle", 100); f.mod.scopeOpen = true; f.render();
+test("the filter popover structure includes title search, non-zero facets, scroll body without pt/pb, and sticky clear footer", () => {
+  const f = fixture(); f.add("A", "done", 100); f.mod.scopeOpen = true; f.render();
   const num = (n, k) => n.style[k]?.[0];
-  const menu = find(f.tree, "inbox-scope-menu"), panel = find(f.tree, "inbox-scope-panel"), field = panel.items[0];
+  const menu = find(f.tree, "inbox-scope-menu"), panel = find(f.tree, "inbox-scope-panel");
+  const scroll = find(panel, "inbox-filter-scroll"), footer = find(panel, "inbox-filter-footer");
   assert.equal(num(menu, "anchor"), "top_left", "hangs from the button's left edge");
-  assert.deepEqual(["w", "mt", "p", "rounded"].map((k) => num(panel, k)), [288, 4, 4, 8]);
+  assert.deepEqual(["w", "mt", "rounded"].map((k) => num(panel, k)), [288, 4, 8]);
   assert.ok("shadow_lg" in panel.style, "as every other popup");
-  assert.equal("gap" in panel.style, false, "T3's rows and field are flush");
-  assert.deepEqual(["mx", "mt", "h", "pb", "gap"].map((k) => num(field, k)), [8, 5, 33, 6, 4]);
-  const icon = field.items[0], inset = num(panel, "p") + num(field, "mx");
-  assert.equal(num(icon, "size"), 16);
-  assert.equal(inset + num(icon, "size") + num(field, "gap"), 32, "T3's: 12 to the icon, 20 on to the text");
-  assert.equal(num(field, "h") - num(field, "pb") - 1, 26, "T3's h-6.5 field, above its 1px rule");
-  const row = find(panel, "scope-all"), rows = find(panel, "inbox-scope-list").items.filter((n) => n.key?.startsWith("scope-"));
-  assert.deepEqual(["h", "px", "gap", "rounded"].map((k) => num(row, k)), [32, 8, 8, 4]);
-  assert.deepEqual(rows.slice(0, 2).map((n) => num(n, "top")), [0, 32], "the rows are 32 apart");
+  assert.deepEqual([scroll.style.pt, scroll.style.pb], [undefined, undefined], "no pt/pb on overflow_y_scroll");
+  assert.ok(find(panel, "filter-grouping"), "Grouping submenu row at top");
+  assert.ok(find(panel, "filter-ordering"), "Ordering submenu row at top");
+  assert.ok(find(scroll, "filter-title-input"), "title search inside Filters");
+  assert.ok(find(scroll, "filter-not-seen"), "Not seen shown when count > 0");
+  for (const id of ["updated-today", "updated-3d", "updated-7d", "updated-30d", "updated-custom"]) assert.ok(find(scroll, `filter-${id}`), id);
+  assert.ok(find(scroll, "filter-project-input"), "project search input");
+  assert.ok(find(footer, "filter-clear"), "sticky Clear filters footer");
 });
 
 // shared/check-focus.cjs has focus.js's own rules; these are what the inbox wires to them.
@@ -1159,7 +1192,7 @@ test("Inbox does not publish a stale worktree result after cwd change or reconne
   let cwd = "/slow", ready = true;
   f.context.machines = () => [{ name: "kvm", layout: ready ? "ready" : "unavailable" }];
   f.context.panes = () => [{ pane: a.pane, cwd, branch: "topic" }];
-  f.context.exec = (cmd, args, options) => new Promise((answer) => { calls.push({ cmd, args, ...options, answer }); });
+  f.context.exec = (cmd, args, options) => cmd === "git" ? new Promise((answer) => { calls.push({ cmd, args, ...options, answer }); }) : Promise.resolve({ code: 1, stdout: "", stderr: "" });
   const probe = () => { f.render(); f.render(); f.flush(); };
   const reply = async (i, stdout) => { calls[i].answer({ code: 0, stdout, stderr: "" }); await new Promise(setImmediate); };
   const mark = () => find(f.tree, "worktree-kvm/A");
@@ -1183,7 +1216,7 @@ test("compact Search drops the Worktree queue and ignores late checkout results"
   const f = fixture(), calls = [];
   f.add("A"); f.add("B");
   f.context.panes = () => [{ pane: "A", cwd: "/linked", branch: "topic" }, { pane: "B", cwd: "/next", branch: "next" }];
-  f.context.exec = (_cmd, args, { cwd }) => new Promise((answer) => calls.push({ args, cwd, answer }));
+  f.context.exec = (cmd, args, { cwd }) => cmd === "git" ? new Promise((answer) => calls.push({ args, cwd, answer })) : Promise.resolve({ code: 1, stdout: "", stderr: "" });
   const reply = async (i, stdout) => { calls[i].answer({ code: 0, stdout, stderr: "" }); await new Promise(setImmediate); };
   const search = searchInbox(f);
   f.render(); f.flush();
@@ -1780,12 +1813,39 @@ test("the rows the next and previous keys walk are the ones drawn, in order, wit
   const f = fixture(), a = f.add("A", "idle", 300); f.add("B", "working", 200); f.add("C", "idle", 100); f.add("W", "working", 50);
   f.terms[2].labels.settled = "500:0"; a.focused = true; f.render();
   assert.deepEqual(JSON.parse(JSON.stringify(f.state["t3-inbox.rows"])), { order: ["A"], view: "A", cards: 1 }, "folded shelves keep their rows out of the walk");
+  assert.deepEqual(f.order, ["A"], "setAgentOrder also publishes only visible rows");
   f.mod.workOpen = true; f.mod.open = true; f.render();
   const rows = f.state["t3-inbox.rows"];
   assert.deepEqual([...rows.order].sort(), ["A", "B", "C", "W"]);
   assert.equal(rows.order[0], "A");
   assert.equal(rows.order.at(-1), "C", "Settled last, as drawn");
+  assert.deepEqual(f.order, [...rows.order], "opening shelves brings their rows into setAgentOrder too");
   f.render(); assert.equal(f.state["t3-inbox.rows"], rows, "unchanged, it isn't written again: every write redraws every mod");
+});
+
+test("folded Active groups and filters exclude hidden rows from inboxRows, setAgentOrder, and Settle moveOn", () => {
+  const f = fixture();
+  const a = f.add("A", "idle", 300); a.space = "s1"; a.space_name = "One";
+  const b = f.add("B", "idle", 250); b.space = "s1"; b.space_name = "One";
+  const c = f.add("C", "idle", 200); c.space = "s2"; c.space_name = "Two";
+  const d = f.add("D", "idle", 150); d.space = "s2"; d.space_name = "Two";
+  f.mod.grouping = "space";
+  f.mod.foldedGroups = { "sp-s1": true };
+  a.focused = true;
+  f.render();
+  assert.deepEqual([...f.state["t3-inbox.rows"].order], ["A", "C", "D"], "folded group keeps only the viewed card A and skips hidden B");
+  assert.deepEqual(f.order, ["A", "C", "D"], "setAgentOrder skips hidden B in folded Active group");
+  // Settling A in standalone Inbox moves to C (next visible card), skipping hidden B in the folded group.
+  f.settle();
+  assert.equal(f.calls.at(-1)[1].terminal, "C", "moveOn skips cards hidden inside folded Active groups");
+  // Once focus moves to C, A folds away too.
+  a.focused = false; c.focused = true; f.render();
+  assert.deepEqual([...f.state["t3-inbox.rows"].order], ["C", "D"]);
+  assert.deepEqual(f.order, ["C", "D"]);
+  // Active filter restricts both inboxRows and setAgentOrder.
+  f.mod.scope = ["s2"]; f.render();
+  assert.deepEqual([...f.state["t3-inbox.rows"].order], ["C", "D"]);
+  assert.deepEqual(f.order, ["C", "D"]);
 });
 
 test("a hovered row that leaves the list (to the folded Working shelf) and comes back brings no card or Settle with it", () => {
@@ -2562,20 +2622,163 @@ test("Inbox Search clicking a result jumps to that card even without moving the 
   assert.deepEqual(f.labelled, []);
 });
 
-test("Shift-click still adds and removes spaces without closing the space filter", () => {
+test("clicking projects in the filter popover toggles multi-select without closing", () => {
   const f = fixture(); f.add("A"); f.add("B").space = "s2";
   const openFilter = () => {
     find(f.tree, "inbox-scope-menu").handlers.on_open_change(true, f.cx); f.render();
   };
   f.render(); openFilter();
-  f.event("scope-s1", "on_click"); f.render();
-  assert.deepEqual(cards(f.tree), ["A"]);
-  openFilter();
-  f.event("scope-s2", "on_click", { modifiers: { shift: true } }); f.render();
+  f.event("filter-s1", "on_click"); f.render();
+  assert.deepEqual([cards(f.tree), f.data.get("scope"), find(f.tree, "inbox-scope-menu").style.open[0]], [["A"], '["s1"]', true]);
+  f.event("filter-s2", "on_click"); f.render();
   assert.deepEqual([cards(f.tree).sort(), f.data.get("scope"), find(f.tree, "inbox-scope-menu").style.open[0]], [["A", "B"], '["s1","s2"]', true]);
-  f.event("scope-s1", "on_click", { modifiers: { shift: true } }); f.render();
+  f.event("filter-s1", "on_click"); f.render();
   assert.deepEqual([cards(f.tree), f.data.get("scope"), find(f.tree, "inbox-scope-menu").style.open[0]], [["B"], '["s2"]', true]);
   assert.equal(find(f.tree, "inbox-batch"), null);
+});
+
+test("multi-facet filters, Grouping & Ordering submenus, and Clear filters", () => {
+  const f = fixture();
+  const DAY = 86400000;
+  const now = new Date(2026, 10, 28, 15, 0, 0).getTime();
+  f.now = now;
+  const pi = { key: "pi", name: "Pi", icon: "icons/pi.svg", tint: false };
+  const claude = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false };
+  const codex = { key: "codex", name: "Codex", icon: "icons/codex.svg", tint: false };
+  f.mod.knownAgents = [claude, codex, pi];
+  f.mod.knownAgentsAt = now;
+
+  const a = f.add("A", "done", now - 3600000); a.program = pi; a.title = "Fix sidebar";
+  const b = f.add("B", "blocked", now - 2 * DAY); b.program = claude; b.title = "Review PR";
+  const c = f.add("C", "idle", now - 10 * DAY); c.program = pi; c.title = "Old cleanup";
+
+  // Default: Updated is All (no date cutoff), Ordering is Status (blocked B leads over newer A), Grouping is None.
+  f.render(now);
+  assert.deepEqual(f.active(), ["B", "A", "C"]);
+
+  f.mod.scopeOpen = true;
+  f.render(now);
+
+  // Check faceted counts: Not seen = 2 (A done + B blocked), Today = 1, 3d = 2, 30d = 3, Pi = 2; 0-count Codex is hidden.
+  const rowText = (id) => texts(find(f.tree, `filter-${id}`));
+  assert.deepEqual(rowText("not-seen"), ["Not seen", "2"]);
+  assert.deepEqual(rowText("updated-today"), ["Today", "1"]);
+  assert.deepEqual(rowText("updated-3d"), ["Last 3 days", "2"]);
+  assert.deepEqual(rowText("updated-30d"), ["Last 30 days", "3"]);
+  assert.equal(find(f.tree, "filter-agent-codex"), null, "0-count agent hidden");
+  assert.deepEqual(rowText("agent-pi"), ["Pi", "2"]);
+
+  // Ordering submenu: Updated sorts by recency instead of blocked-first; Status restores blocked-first.
+  f.event("filter-ordering", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "filter-submenu-ordering"));
+  f.event("filter-ordering-updated", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["A", "B", "C"]);
+  f.event("filter-ordering", "on_click"); f.render(now);
+  f.event("filter-ordering-status", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["B", "A", "C"]);
+
+  // Grouping submenu: Updated uses day buckets (Today, Yesterday, Last 3 days, Last 7 days, Older); None returns flat.
+  // Moving diagonally from Grouping across Ordering toward the submenu must not hijack subMenu to ordering.
+  const grpBounds = { x: 100, y: 100, width: 280, height: 32 };
+  const ordBounds = { x: 100, y: 132, width: 280, height: 32 };
+  f.event("filter-grouping", "on_mouse_move", { position: { x: 200, y: 116 }, bounds: grpBounds });
+  f.event("filter-grouping", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "filter-submenu-grouping"));
+  assert.equal(find(f.tree, "filter-grouping-none"), null, "no None row; toggling the selected grouping clears it");
+  // Clicking Grouping again while open keeps it open instead of closing it.
+  f.event("filter-grouping", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "filter-submenu-grouping"), "clicking open Grouping trigger keeps submenu open");
+  f.event("filter-ordering", "on_mouse_move", { position: { x: 260, y: 144 }, bounds: ordBounds });
+  f.render(now);
+  assert.equal(f.mod.subMenu, "grouping", "grazing Ordering inside safe triangle keeps Grouping open");
+  f.event("filter-subwrap-grouping", "on_hover", true);
+  assert.equal(f.mod.subState.timer, null, "entering submenu cancels pending switch timer");
+  f.event("filter-grouping-updated", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "inbox-group-upd-today") && find(f.tree, "inbox-group-upd-3d") && find(f.tree, "inbox-group-upd-older"));
+  assert.equal(kit.walk(f.tree).filter((n) => n.key === "gap-end-active").length, 1, "one end-active gap across multiple groups");
+  assert.deepEqual(f.active(), ["A", "B", "C"]);
+  f.event("filter-grouping", "on_click"); f.render(now);
+  f.event("filter-grouping-status", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "inbox-group-st-blocked") && find(f.tree, "inbox-group-st-done") && find(f.tree, "inbox-group-st-idle"));
+  assert.deepEqual(f.active(), ["B", "A", "C"]);
+  // Clicking a group header collapses its cards (keeping any viewed card visible) and clicking again expands.
+  f.event("inbox-group-st-done", "on_click"); f.render(now);
+  assert.equal(find(f.tree, "card-A"), null, "folded group hides unviewed cards");
+  f.event("inbox-group-st-done", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "card-A"), "expanding group shows cards again");
+  // Clicking the active Grouping option again toggles it off to None.
+  f.event("filter-grouping", "on_click"); f.render(now);
+  f.event("filter-grouping-status", "on_click"); f.render(now);
+  assert.equal(find(f.tree, "inbox-group-st-blocked"), null);
+
+  // Not seen filters to A and B.
+  f.event("filter-not-seen", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["B", "A"]);
+
+  // Updated -> Today keeps only A, while Updated counts still compare siblings across Not seen (Today 1, Last 3 days 2).
+  f.event("filter-updated-today", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["A"]);
+  assert.deepEqual(rowText("updated-today"), ["Today", "1"]);
+  assert.deepEqual(rowText("updated-3d"), ["Last 3 days", "2"]);
+
+  // Custom range validation & apply.
+  f.event("filter-updated-custom", "on_click"); f.render(now);
+  assert.ok(find(f.tree, "filter-custom-range"));
+  f.mod.rangeFrom.set_value("2026-11-28"); f.mod.rangeTo.set_value("2026-11-25");
+  f.event("filter-range-apply", "on_click"); f.render(now);
+  assert.ok(f.mod.customError, "rejects reversed range");
+  f.mod.rangeFrom.set_value("2026-11-25"); f.mod.rangeTo.set_value("2026-11-27");
+  f.event("filter-range-apply", "on_click"); f.render(now);
+  assert.equal(f.mod.customError, null);
+  assert.deepEqual(f.active(), ["B"]);
+
+  // Agent filter.
+  f.event("filter-clear", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["B", "A", "C"]);
+  f.event("filter-agent-pi", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["A", "C"]);
+
+  // Title filter inside popover.
+  f.mod.titleInput.set_value("sidebar"); f.mod.titleInput.heard.change({}, f.cx); f.render(now);
+  assert.deepEqual(f.active(), ["A"]);
+  f.mod.titleInput.set_value("nomatch"); f.mod.titleInput.heard.change({}, f.cx); f.render(now);
+  assert.deepEqual(f.active(), []);
+  assert.ok(texts(f.tree).includes("Nothing matches the current filters."));
+  assert.ok(texts(f.tree).includes("Clear filters"));
+
+  // Empty-state Clear filters resets all facets.
+  f.event("show-all-spaces", "on_click"); f.render(now);
+  assert.deepEqual(f.active(), ["B", "A", "C"]);
+  assert.equal(f.data.get("filter.agents"), "[]");
+  assert.equal(f.data.get("filter.updated"), "");
+});
+
+test("Updated counts fall back to tab changed_at or terminal created_ms when first seen without status_ms", () => {
+  const f = fixture();
+  const now = new Date(2026, 10, 28, 15, 0, 0).getTime();
+  f.now = now;
+  const a = f.add("A", "done", 0);
+  f.terms.find((k) => k.address === "A").created_ms = now - 60000;
+  const b = f.add("B", "idle", 0); b.tab = "tb-b";
+  f.context.spaces = () => [{ id: "s1", name: "One", tabs: [{ id: "tb-b", changed_at: now - 120000 }] }];
+  f.mod.scopeOpen = true;
+  f.render(now);
+  assert.deepEqual(texts(find(f.tree, "filter-updated-today")), ["Today", "2"]);
+});
+
+test("route reveal widens non-space filters that hide the jumped-to agent", () => {
+  const f = fixture();
+  const a = f.add("A", "done", 900); a.program = { key: "pi", name: "Pi" };
+  const b = f.add("B", "idle", 800); b.program = { key: "claude", name: "Claude Code" };
+  a.focused = true;
+  f.mod.notSeen = true; f.mod.agentFilter = ["pi"];
+  f.render(1000);
+  assert.deepEqual(f.active(), ["A"]);
+  a.focused = false; b.focused = true;
+  f.render(1001);
+  assert.equal(f.mod.notSeen, false);
+  assert.deepEqual([...f.mod.agentFilter], []);
+  assert.deepEqual(f.active(), ["A", "B"]);
 });
 
 test("the pin button unpins without opening or dragging, and Undo puts the pin back", () => {
