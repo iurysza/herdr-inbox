@@ -1,10 +1,10 @@
-# Herdr T3
+# Herdr Inbox
 
-![Herdr T3](./assets/herdr-t3-wordmark.png)
+![Herdr Inbox](./assets/herdr-t3-wordmark.png)
 
 [English](README.md) · 中文
 
-面向 [Herdr App](https://herdr.dev) 的 T3 Code 风格布局：同时运行多个 agent，只把需要你注意的留在眼前。
+面向 [Herdr App](https://herdr.dev) 的收件箱优先布局，灵感来自 [T3 Code](https://github.com/pingdotgg/t3code) 与 [Plannotator Inbox](https://plannotator.ai)：同时运行多个 agent，只把需要你注意的留在眼前。
 
 正在工作的 agent 保持安静，直到完成、失败或需要输入。看完用 Settle 或 Snooze 收起，通过顶部统一的筛选与分组菜单控制两个侧栏，并在同一窗口内查看文件、Mentions 或 diff。
 

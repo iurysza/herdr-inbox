@@ -1,10 +1,10 @@
-# Herdr T3
+# Herdr Inbox
 
-![Herdr T3](./assets/herdr-t3-wordmark.png)
+![Herdr Inbox](./assets/herdr-t3-wordmark.png)
 
 English · [中文](README.zh-CN.md)
 
-A T3 Code-style layout for [Herdr App](https://herdr.dev) that lets you run many agents at once and keep only the ones that need you in view.
+An inbox-first layout for [Herdr App](https://herdr.dev) inspired by both [T3 Code](https://github.com/pingdotgg/t3code) and [Plannotator Inbox](https://plannotator.ai), letting you run many agents at once and keep only the ones that need you in view.
 
 Working agents stay quiet until they finish, fail, or ask for input. Put finished work away with Settle or Snooze, filter and group across both sidebars from one menu, and jump straight to files, mentions, or diffs without leaving your window.
 
