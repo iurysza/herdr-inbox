@@ -15,6 +15,9 @@ import { MOTION, foldArrow } from "./motion.js";
 import { pin } from "./pins.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
+import { plannotatorButton } from "./plannotator.js";
+import { t3Settings } from "./layout-settings.js";
+import { leaveSidebar } from "./sidebar-nav.js";
 import { alpha } from "./color.js";
 
 // T3's one-line row and shelf or folder header, and its list's 1px between items (gap-px).
@@ -36,13 +39,16 @@ function duration(ms) {
 const agentMenu = (view, address) => (_e, cx) => { detailsFor(view, null, cx); openMenu(view, "agent", { address }, cx); };
 
 // `ghost`: drawn for its leaving, without handlers or ids the list uses.
-function agentSubRow(view, t, s, st, shown, card, ghost) {
+function agentSubRow(view, t, s, st, shown, card, ghost, plannotator, now) {
   const k = s.k;
   const pic = programIcon(k.program, 14, t.foreground);
   const on = k.address === shown;
   const name = k.name || k.template || k.program?.name || k.address;
   const rowId = `sub-${k.address}`;
-  const over = !ghost && (view.hovered === rowId || within(view, [rowId]));
+  const inboxInfo = plannotator?.forAddress(k.address, !ghost);
+  const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-agents", address: k.address, info: inboxInfo, now, ghost, keyContext: "AgentsPlannotatorMenu", actionName: "t3_agents_plannotator_pick" });
+  const pMenu = !ghost && view.plannotatorMenu === k.address;
+  const over = !ghost && (pMenu || view.hovered === rowId || within(view, [rowId, `plannotator-${k.address}`]));
   const base = h_flex()
     .relative()
     .pl(28 + s.depth * 20)
@@ -54,6 +60,7 @@ function agentSubRow(view, t, s, st, shown, card, ghost) {
     .gap(10)
     .text_size(14)
     .when(on, (el) => el.bg(t.selected))
+    .when(!on && pMenu, (el) => el.bg(t.hover))
     // Upstream's 9px turn, hung from each ancestor's icon center (16px, then every 20px), ending 4px short of this icon.
     .children(s.lines.flatMap((l, j) => [
       l === "│" || l === "├" ? div().absolute().left(15.25 + 20 * j).top(0).bottom(-STACK).w(1.5).bg(t.input) : null,
@@ -63,6 +70,7 @@ function agentSubRow(view, t, s, st, shown, card, ghost) {
       .when(Boolean(pic), el => el.child(pic)))
     .child(h_flex().flex_1().min_w(0).overflow_hidden()
       .child(div().min_w(0).truncate().when(on, (el) => el.font_medium()).text_color(on || over ? t.foreground : t.muted).child(name)))
+    .when(Boolean(inboxMark), (el) => el.child(inboxMark))
     .child(agentStatus(view, t, { status: st }, "", ghost ? undefined : `sub-status-${k.address}`));
   if (ghost) return base;
   return stop(view, t, rowId, base
@@ -96,17 +104,35 @@ export function agentStatus(view, t, a, note = "", id) {
   return id ? tipMark(view, t, `${id}-mark`, label, el.id(id)) : el;
 }
 
-export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriority, facts, listed, groups }) {
+export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriority, facts, listed, groups, plannotator }) {
   const viewing = (a) => facts.get(a.address).viewed;
-  const withKids = (a) => {
+  const groupIndent = Math.max(0, Number(t3Settings().groupIndent) || 0);
+  const withKids = (a, indent = 0, parentGroupId = undefined) => {
     const subs = kidTree(all, a.address);
-    const r = { key: a.address, h: ROW + STACK, el: () => row(a, subs), ghost: () => row(a, subs, true) };
+    const r = {
+      key: a.address, h: ROW + STACK, indent,
+      el: () => row(a, subs), ghost: () => row(a, subs, true),
+      nav: {
+        id: `ag-${a.address}`,
+        parentId: parentGroupId,
+        expanded: subs.length ? !view.isFolded(a.address) : undefined,
+        toggle: subs.length ? (to, cx) => { if (to !== !view.isFolded(a.address)) view.toggleFold(a.address, cx); } : undefined,
+        activate: (cx) => { leaveSidebar(view, cx); focusAgent(a.address); },
+      },
+    };
     // A sub-agent with no pane of its own isn't in agents(): it's placed by the agent it hangs from, and has no branch to name, as its folder may be another worktree.
     const sub = (s) => {
       const st = kidStatus(s.k, listed);
-      return { key: `sub-${s.k.address}`, h: ROW + STACK,
-        el: () => agentSubRow(view, t, s, st, shown, (name, key) => details(list.find((x) => x.address === s.k.address) ?? { ...s.k, space: a.space, space_name: a.space_name }, name, key)),
-        ghost: () => agentSubRow(view, t, s, st, shown, null, true) };
+      return {
+        key: `sub-${s.k.address}`, h: ROW + STACK, indent,
+        el: () => agentSubRow(view, t, s, st, shown, (name, key) => details(list.find((x) => x.address === s.k.address) ?? { ...s.k, space: a.space, space_name: a.space_name }, name, key), false, plannotator, now),
+        ghost: () => agentSubRow(view, t, s, st, shown, null, true, plannotator, now),
+        nav: {
+          id: `sub-${s.k.address}`,
+          parentId: `ag-${a.address}`,
+          activate: (cx) => { leaveSidebar(view, cx); run("terminal.peek", { terminal: s.k.address }); },
+        },
+      };
     };
     if (!view.isFolded(a.address)) return [r, ...subs.map(sub)];
     // Folded, a sub-agent that needs the person still shows, hung straight from its parent.
@@ -149,7 +175,7 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
     const branch = ps.find((p) => p.pane === a.pane)?.branch, pic = programIcon(a.program, 12, t.muted);
     const up = view.details === key || view.detailsOut === key;
     return Popup.new(`details-${key}`, div()).absolute().top(-1).right(-1).size(1)
-      .when(up, (pop) => pop.content(detailsCard(view, t, key, name, [
+      .when(up && !view.plannotatorMenu, (pop) => pop.content(detailsCard(view, t, key, name, [
         a.space_name && detailsLine(t, projectMark("mods/t3-agents", sp.find((s) => s.id === a.space) ?? { name: a.space_name }, 12, t, ps, true), a.space_name),
         machine && detailsLine(t, svg("mods/t3-agents/icons/server.svg").size(12).flex_none().text_color(t.muted), machine),
         branch && detailsLine(t, svg("mods/t3-agents/icons/git-branch.svg").size(12).flex_none().text_color(t.muted), branch),
@@ -162,8 +188,11 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
     const more = detail.get(a.address);
     const { status: st, own, viewed: on, pinned: isPinned, since } = facts.get(a.address);
     const pinId = `pin-${a.address}`, rowId = `ag-${a.address}`, iconId = `agent-fold-${a.address}`;
+    const inboxInfo = plannotator?.forAddress(a.address, !ghost);
+    const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-agents", address: a.address, info: inboxInfo, now, ghost, keyContext: "AgentsPlannotatorMenu", actionName: "t3_agents_plannotator_pick" });
+    const pMenu = !ghost && view.plannotatorMenu === a.address;
     // Hovered, or with the keyboard on the row or inside it.
-    const offer = !ghost && (view.hovered === a.address || within(view, [rowId, pinId, `fold-${a.address}`]));
+    const offer = !ghost && (pMenu || view.hovered === a.address || within(view, [rowId, pinId, `fold-${a.address}`, `plannotator-${a.address}`]));
     // As T3's rows: what you're on or what wants you leads; the rest recede until hovered, a working one fainter still.
     const leads = on || offer || st === "blocked" || st === "done";
     // Over the time's slot on hover, as in the shipped list; the two cross-fade, as T3's corner. Faded out it's no button.
@@ -202,6 +231,7 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
       .gap(10)
       .opacity(st === "working" && !on && !offer ? 0.7 : 1)
       .when(on, (el) => el.bg(t.selected))
+      .when(!on && pMenu, (el) => el.bg(t.hover))
       .child(ghost ? lead : lead.id(iconId)
         .when(subs.length > 0, el => el.on_click((_e, cx) => {
           cx.stop_propagation();
@@ -214,6 +244,7 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
         .when(Boolean(where), el => el.child(div().flex_none().whitespace_nowrap().text_size(12).text_color(t.dim).child(where))))
       .child(h_flex().when(!ghost, el => el.id(`controls-${a.address}`)).flex_none().items_center().gap(4)
         .when(subs.length > 0, el => el.child(fold(a, subs, ghost)))
+        .when(Boolean(inboxMark), el => el.child(inboxMark))
         // The time and the pin share one slot, T3's corner, so hovering moves nothing else.
         .child(ghost ? h_flex().h(24).min_w(32).flex_none().items_center().justify_end().child(time)
           : h_flex().id(`when-${a.address}`).relative().h(24).min_w(32).flex_none().items_center().justify_end()
@@ -304,11 +335,20 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
   };
   // A closed group still shows the row you're on, as T3's route row, and hints at the rest.
   const entries = groups.flatMap((g, i) => {
-    if (g.headless) return g.members.flatMap(withKids);
-    const open = !view.isFolded(g.id, g.id === "sec-1");
+    if (g.headless) return g.members.flatMap((a) => withKids(a, 0));
+    const initial = g.id === "sec-1";
+    const open = !view.isFolded(g.id, initial);
     const head = (ghost) => g.space ? div().flex_none().when(i > 0, (el) => el.pt(HEAD_GAP)).child(folder(g, open, ghost)) : shelf(g, open, ghost);
-    return [{ key: `m:${g.id}`, h: HEAD + STACK + (g.space && i ? HEAD_GAP : 0), el: () => head(false), ghost: () => head(true) },
-      ...(open ? g.members : g.members.filter(viewing)).flatMap(withKids)];
+    return [{
+      key: `m:${g.id}`, h: HEAD + STACK + (g.space && i ? HEAD_GAP : 0), indent: 0,
+      el: () => head(false), ghost: () => head(true),
+      nav: {
+        id: g.id,
+        expanded: open,
+        toggle: (to, cx) => { if (to !== !view.isFolded(g.id, initial)) view.toggleFold(g.id, cx, initial); },
+      },
+    },
+    ...(open ? g.members : g.members.filter(viewing)).flatMap((a) => withKids(a, groupIndent, g.id))];
   });
 
   return entries;

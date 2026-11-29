@@ -13,6 +13,7 @@ import { stopsInit, stopsEnd, stop, focusRoot, within } from "./focus.js";
 import { opener, popupOpen, hang } from "./trigger.js";
 import { litProp } from "./list.js";
 import { sidebarParts, toggleLeft } from "./sidebar.js";
+import { requestSidebarFocus } from "./sidebar-nav.js";
 import { navigation } from "./navigation.js";
 import { projectMark } from "./project.js";
 import { KEY, closedKey } from "./store.js";
@@ -20,7 +21,7 @@ import { rememberNotice, undoNotice } from "./notice.js";
 import { pinList, pin, unpin, putBack } from "./pins.js";
 import { writeLabel } from "./labels.js";
 import { openMenu } from "./menu.js";
-import { panelState, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, toggleEnter, leavePanel, stepSurface } from "./panel.js";
+import { panelState, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface } from "./panel.js";
 import { rememberTerminal } from "./terminal-context.js";
 import { stripAt, stripWheel, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, tint as ghostTint, GROUP_GAP } from "./button.js";
@@ -135,7 +136,10 @@ export default class Tabs extends View {
         // Keys that take the keyboard in: Mentions' page toggled (opened and focused; showing already, put away, the keyboard back to the
         // terminal), `panel-close` that put-away alone, and ⌃Tab / ⌃⇧Tab, bound under each page's `mod:` section, step the panel's tabs.
         else if (command === "mentions") { if (!toggleEnter("mentions")) notify({ title: "Mentions unavailable", body: "This layout has no Mentions page.", level: "warning" }); }
+        else if (command === "chats") { if (!toggleEnter("chats")) notify({ title: "Chats unavailable", body: "This layout has no Chats page.", level: "warning" }); }
+        else if (command === "chats-open") { if (!enterPanel("chats")) notify({ title: "Chats unavailable", body: "This layout has no Chats page.", level: "warning" }); }
         else if (command === "panel-close") leavePanel();
+        else if (command === "panel-close-surface") closeActiveSurface();
         else if (command === "panel-next") stepSurface(1);
         else if (command === "panel-prev") stepSurface(-1);
         else if (command === "details") {
@@ -326,20 +330,23 @@ export default class Tabs extends View {
   }
 
   // ⌘B and both sidebar buttons: the row's height goes in the same layout change as the toggle, so the work area moves once.
-  toggleSidebar() {
+  toggleSidebar(focus = true) {
     const hidden = !sidebarParts(layout()).rail?.hidden, space = spaces().find(s => s.active)?.id;
     run("layout.toggle", { id: "sidebar" });
     this.fitRow(window(), Boolean(space) && space === shared(KEY.home), false, hidden);
+    if (!hidden && focus) requestSidebarFocus(inboxShown() ? "inbox" : "lists");
   }
 
   switchSidebar() {
     if (sidebarParts(layout()).rail?.hidden) return; // as T3's sidebar keys: nothing on screen to switch
-    run("layout.select", { stack: "sidebar-lists", child: inboxShown() ? "lists" : "inbox" });
+    const next = inboxShown() ? "lists" : "inbox";
+    run("layout.select", { stack: "sidebar-lists", child: next });
+    requestSidebarFocus(next);
   }
 
   toggleFilter() {
-    if (sidebarParts(layout()).rail?.hidden) this.toggleSidebar();
     setShared("t3.filterToggle", Date.now());
+    if (sidebarParts(layout()).rail?.hidden) this.toggleSidebar(false);
   }
 
   // One redraw at `at` (Infinity: none), when what's drawn changes with nothing else changing; a day at most, as the Inbox's

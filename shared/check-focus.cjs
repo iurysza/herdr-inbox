@@ -9,7 +9,7 @@ const element = require("./check-kit.js").elements({ args: "auto" });
 const state = {};
 let holding = null, now = 0;
 const FakeDate = { now: () => now };
-const src = ["store.js", "focus.js"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n")
+const src = ["store.js", "color.js", "focus.js"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n")
   .replace(/^import .*;\r?\n/gm, "").replace(/^export (function|const) /gm, "$1 ")
   + "\nglobalThis.focus = { stopsInit, stopsEnd, stop, focusRoot, onStop, within, enter };";
 const context = vm.createContext({ div: element, shared: (k) => state[k], setShared: (k, v) => { state[k] = v; }, Date: FakeDate });

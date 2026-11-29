@@ -3,6 +3,7 @@
 // only in keyboard mode: pane.go onto a sidebar mod starts it, the keyboard leaving every stop ends it.
 import { div } from "gpui-kit";
 import { shared, setShared } from "herdr";
+import { alpha } from "./color.js";
 import { KEY } from "./store.js";
 
 const MODE = KEY.focus;
@@ -47,7 +48,7 @@ export function focusStop(view, id) {
 }
 
 // T3's group-focus-within: what a row shows hovered it shows with the keyboard on it or inside it.
-export const within = (view, ids) => ids.includes(onStop(view));
+export const within = (view, ids) => ids.includes(onStop(view)) || Boolean(view.navKeyboard && view.navHandle?.is_focused() && ids.includes(view.navId));
 
 function watch(view, cx) {
   const s = view.fs;
@@ -110,11 +111,18 @@ export function focusRoot(view, el) {
     .on_mouse_down("left", (_e, cx) => { s.keyboard = false; cx.notify(); });
 }
 
+const navMark = (el, t, radius) => el.relative()
+  .child(div().absolute().inset_0().rounded(radius).bg(alpha(t.foreground, "0d")).border_1().border_color(alpha(t.foreground, "24")))
+  .child(div().absolute().left(0).top(6).bottom(6).w(2).rounded(2).bg(alpha(t.accent, "cc")));
+
 // Makes `el` a tab stop with T3's inset ring, drawn over it so nothing moves; call it last, so the ring covers the children.
 // As T3's rows, every stop is in the Tab order: no roving. `enter` is for a row that goes by its mouse-up; `handle` a stop's own.
 export function stop(view, t, id, el, radius = 6, { enter: act, handle } = /** @type {{ enter?: any, handle?: any }} */ ({})) {
   const s = view.fs;
-  if (!s.modal && !shared(MODE)) return el;
+  const navLit = Boolean(view.navKeyboard && view.navHandle?.is_focused() && view.navId === id);
+  if (!s.modal && !shared(MODE)) {
+    return navLit ? navMark(el, t, radius) : el;
+  }
   if (handle) {
     const prev = s.handles.get(id);
     if (prev && prev !== handle && s.own.has(prev)) s.free.push(prev);
@@ -122,7 +130,7 @@ export function stop(view, t, id, el, radius = 6, { enter: act, handle } = /** @
   }
   // shortcut: past the pool a new row isn't a stop until Tab lands in this mod and tops it up, enough for any list seen so far.
   const h = handleOf(s, id);
-  if (!h) return el;
+  if (!h) return navLit ? navMark(el, t, radius) : el;
   return el.track_focus(h).tab_index(0)
     // Runs before the press takes the keyboard. No walk in this copy: the mode's another's or left over, and a press ends it, as
     // focus-visible's does. Next frame this isn't a stop, and Herdr hands the keyboard back.
@@ -137,5 +145,6 @@ export function stop(view, t, id, el, radius = 6, { enter: act, handle } = /** @
       act();
       cx.notify();
     }))
-    .when(s.keyboard && h.is_focused(), (e) => e.relative().child(div().absolute().inset_0().rounded(radius).border(2).border_color(t.accent)));
+    .when(s.keyboard && h.is_focused(), (e) => e.relative().child(div().absolute().inset_0().rounded(radius).border(2).border_color(t.accent)))
+    .when(!(s.keyboard && h.is_focused()) && navLit, (e) => navMark(e, t, radius));
 }

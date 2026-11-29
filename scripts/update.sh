@@ -119,22 +119,26 @@ prepare_replacement() {
 review_extra=false
 theme_export=false
 mentions_extra=false
+chats_extra=false
 if [ -d "$app/mods/pulls-review" ]; then review_extra=true; fi
 if [ -d "$app/mods/t3-theme-export" ]; then theme_export=true; fi
 if [ -f "$app/mods/mentions/main.js" ]; then mentions_extra=true; fi
+if [ -f "$app/mods/chats/main.js" ]; then chats_extra=true; fi
 require_object "$src/layouts/herdr-t3.json" "$src/layouts/herdr-t3.json"
-jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --argjson theme_export "$theme_export" --argjson mentions_extra "$mentions_extra" '
+jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --argjson theme_export "$theme_export" --argjson mentions_extra "$mentions_extra" --argjson chats_extra "$chats_extra" '
     $old[0] as $old
   | [$old | .. | objects | .focus? | objects | .color][0] as $c
   | ([$old | .. | objects | select((.id | strings) and .active) | {(.id): .active}] | add // {}) as $active
   | ([$old | .. | objects | select(.content?.mod? == "pulls-review")][0]) as $review
   | ([$old | .. | objects | select(.content?.mod? == "t3-theme-export")][0]) as $export
   | ([$old | .. | objects | select(.content?.mod? == "mentions")][0]) as $mentions
+  | ([$old | .. | objects | select(.content?.mod? == "chats")][0]) as $chats
   | (if $old.theme then .theme = $old.theme else . end)
   | (.. | objects | .focus? | objects | .color) |= ($c // .)
   | (if $review_extra and $review then (.. | objects | select(.id? == "tabs-row") | .children) |= ((map(.id) | index("tabs-end")) as $i | .[0:$i] + [$review] + .[$i:]) else . end)
   | (if $theme_export and $export then (.. | objects | select(.id? == "work") | .children) |= (. + [$export]) else . end)
   | (if $mentions_extra then (.. | objects | select(.id? == "panel-body") | .children) |= (. + [$mentions // { id: "mentions", type: "block", content: { mod: "mentions" } }]) else . end)
+  | (if $chats_extra then .link_handlers = (((.link_handlers // []) + ["chats"]) | unique) | (.. | objects | select(.id? == "panel-body") | .children) |= (. + [$chats // { id: "chats", type: "block", content: { mod: "chats" } }]) else . end)
   | (if $review_extra then (.. | objects | select(.id? == "panel-body") | .children) |= (. + [{ id: "review", type: "block", content: { mod: "review" } }]) else . end)
   | (.. | objects | select((.id | strings) and .type == "stack")) |= (
       $active[.id] as $choice | if $choice and any(.children[]?; .id == $choice) then .active = $choice else . end

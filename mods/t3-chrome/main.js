@@ -24,7 +24,7 @@ import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger } from "./f
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
 // as the Review bar does: a review, not a git command. In its colors, so an image.
-const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "layout-list"], review: ["Review", "pulls-review", true] };
+const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "at-sign"], chats: ["Chats", "message-square"], review: ["Review", "pulls-review", true] };
 // The surface menus: as wide as t3-menu's, as tall as their rows and their 4 in (docs/internals/t3-tokens.md「菜单行」).
 const MENU_W = 220, menuHeight = (rows) => rows * MENU_ROW + 8;
 const zoomOf = () => Number(settings()?.zoom) || 1;
@@ -176,7 +176,7 @@ export default class WorkspaceChrome extends View {
       return focusRoot(this, div().size_full().bg(t.chrome).px(8).pt(4).child(h_flex().h(32).gap(8).items_center()
         .child(h_flex().id("footer-buttons").flex_none().gap(GROUP_GAP).items_center()
           .child(button("settings", "mods/t3-chrome/icons/settings.svg", "Settings", () => run("app.settings"), "app.settings"))
-          .child(button("t3-settings", "mods/t3-chrome/icons/sliders-horizontal.svg", "Herdr T3 settings", () => run("t3-tabs.settings"), "t3-tabs.settings"))
+          .child(button("t3-settings", "mods/t3-chrome/icons/sliders-horizontal.svg", "Herdr Inbox settings", () => run("t3-tabs.settings"), "t3-tabs.settings"))
           // Clean up: what closes and what still runs, in the dialog t3-tabs opens (ADR 0020).
           .child(button("clean-up", "mods/t3-chrome/icons/trash-2.svg", "Clean up", () => run("t3-tabs.cleanup"), "t3-tabs.cleanup")))
         .child(noticeSlot)
@@ -231,7 +231,7 @@ export default class WorkspaceChrome extends View {
   // + 's menu: under its press, else (the panel's cmd-t) under where + stands: the head's mod ends its padding in from the
   // window's right, + after the tabs as the strip has them scrolled. A popup's `at` is in zoomed px.
   openSurfaceMenu(press) {
-    const z = zoomOf(), pages = panelState().pages, rows = 1 + (pages.includes("mentions") ? 1 : 0) + (pages.includes("review") ? 1 : 0);
+    const z = zoomOf(), pages = panelState().pages, rows = 1 + (pages.includes("mentions") ? 1 : 0) + (pages.includes("chats") ? 1 : 0) + (pages.includes("review") ? 1 : 0);
     let at = hang(press, 0, { align: "start", gap: 6 }).at;
     if (!at && this.headW) {
       const root = layout(), high = layoutNode(root, "panel-head")?.size?.px ?? 40;
@@ -308,7 +308,8 @@ export default class WorkspaceChrome extends View {
       { label: "Close all", act: () => closeSurface(p.target, "all") },
     ] : [
       { label: "Files", key: "f", icon: "mods/t3-chrome/icons/folder-tree.svg", act: () => showPage("files") },
-      ...(s.pages.includes("mentions") ? [{ label: "Mentions", key: "m", icon: "mods/t3-chrome/icons/layout-list.svg", act: () => showPage("mentions") }] : []),
+      ...(s.pages.includes("mentions") ? [{ label: "Mentions", key: "m", icon: "mods/t3-chrome/icons/at-sign.svg", act: () => showPage("mentions") }] : []),
+      ...(s.pages.includes("chats") ? [{ label: "Chats", key: "c", icon: "mods/t3-chrome/icons/message-square.svg", act: () => showPage("chats") }] : []),
       ...(s.pages.includes("review") ? [{ label: "Review", key: "r", icon: image("mods/t3-chrome/icons/pulls-review.svg").size(16), disabled: Boolean(this.reviewReason), reason: this.reviewReason, act: () => showPage("review") }] : []),
     ];
     const choose = (i, cx) => {

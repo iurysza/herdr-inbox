@@ -15,6 +15,8 @@ import { ago } from "./row-model.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { worktreeLabel } from "./worktree.js";
+import { plannotatorButton } from "./plannotator.js";
+import { chatsButton } from "./chats.js";
 import { pin as pinAgent } from "./pins.js";
 
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
@@ -33,6 +35,8 @@ export function inboxRowView(view, t, model, actions, drag) {
   const zoom = Number(settings()?.zoom) || 1;
   const title = namer({ terminals: model.all, spaces: sp });
   const checkouts = view.worktrees.frame();
+  const plannotator = view.plannotator?.frame(model.all);
+  const chatsFrame = view.chats?.frame(model.all);
   const hover = (a) => (on, cx) => {
     if (on) { view.hovered = a.address; detailsFor(view, a.address, cx); }
     else if (view.hovered === a.address) { view.hovered = null; detailsFor(view, null, cx); }
@@ -77,7 +81,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const { machine, branch, hasError } = facts(a), pic = programIcon(a.program, 12, t.muted);
     const up = view.details === a.address || view.detailsOut === a.address;
     return Popup.new(`details-${a.address}`, div()).absolute().top(-1).right(-1).size(1)
-      .when(up && !view.napMenu && !view.scopeOpen && !dragging && !view.sweep?.moved, (pop) => pop.content(detailsCard(view, t, a.address, title(a), [
+      .when(up && !view.napMenu && !view.plannotatorMenu && !view.scopeOpen && !dragging && !view.sweep?.moved, (pop) => pop.content(detailsCard(view, t, a.address, title(a), [
         a.space_name && detailsLine(t, avatar(a.space, a.space_name, 12), a.space_name),
         machine && detailsLine(t, svg("mods/t3-inbox/icons/server.svg").size(12).flex_none().text_color(t.muted), machine),
         branch && detailsLine(t, gitMark(), branch),
@@ -93,21 +97,29 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
-  const card = (a, ghost) => {
+  const card = (a, ghost, { groupedSpace = false, groupedMachine = false } = {}) => {
     const st = state(a), on = viewing(a);
     const fact = facts(a), { machine, branch, attention, failed } = fact;
     const linked = checkouts.get(fact, !ghost);
+    const inboxInfo = plannotator?.forAddress(a.address, !ghost);
+    const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
+    const chatsInfo = chatsFrame?.forAddress(a);
+    const chatsMark = chatsButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: chatsInfo, font: chatsFrame?.font, delay, ghost, justDropped });
     const pic = programIcon(a.program, 14, t.muted);
     // Snooze is offered for anything not needing the person, working too, as T3's. A failed turn counts as needing them
     // here, and a mod pane has no terminal to hold the label.
     const canNap = !ghost && !a.mod && st !== "blocked", menu = canNap && view.napMenu === a.address;
+    const pMenu = !ghost && view.plannotatorMenu === a.address;
     // The pointer or keys going into its menu leave the card, but it stays as it was: the menu hangs from the clock, and
     // Settle going would pull the clock, and the menu with it, out from under the pointer.
-    const over = !dragging && !view.sweep?.moved && (menu || view.hovered === a.address || within(view, [`card-${a.address}`, `unpin-${a.address}`, `pin-${a.address}`, `settle-${a.address}`, `snooze-${a.address}`, `woke-${a.address}`]));
+    const over = !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address || within(view, [`card-${a.address}`, `unpin-${a.address}`, `pin-${a.address}`, `settle-${a.address}`, `snooze-${a.address}`, `woke-${a.address}`, `plannotator-${a.address}`, `chats-${a.address}`]));
     // As T3's rows: what you're on or what wants you leads; the rest recede until hovered, in color only so nothing reflows.
     const leads = on || ghost || st === "blocked" || st === "done" || woke(a);
-    const marks = machine || pic ? h_flex().gap(4).flex_none().items_center()
-      .when(Boolean(machine), (el) => el.child(div().when(!ghost, (m) => m.id(`machine-${a.address}`).accessibility_label(`On ${machine}`))
+    const showMachine = Boolean(machine) && !groupedMachine;
+    const marks = chatsMark || inboxMark || showMachine || pic ? h_flex().gap(4).flex_none().items_center()
+      .when(Boolean(chatsMark), (el) => el.child(chatsMark))
+      .when(Boolean(inboxMark), (el) => el.child(inboxMark))
+      .when(showMachine, (el) => el.child(div().when(!ghost, (m) => m.id(`machine-${a.address}`).accessibility_label(`On ${machine}`))
         .flex_none().child(svg("mods/t3-inbox/icons/server.svg").size(14).text_color(t.dim))))
       .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(0.6).child(pic))) : null;
     // Hovered, the corner offers Settle, but only for what's finished: a working or stuck tree stays in sight.
@@ -184,13 +196,26 @@ export function inboxRowView(view, t, model, actions, drag) {
         .child("Settle")
         .when(offer, (el) => stop(view, t, id, el, 6)), { action: on ? settleKey() : undefined, delay }))));
     // T3's card row, 8 in, not T3's 10, so its words and icons end where the buttons' icons above do (t3-tokens「规则」R3).
-    const base = v_flex().id(`${ghost ? "ghost-" : ""}card-${a.address}`).px(8).py(8).flex_none().rounded(6)
+    const base = v_flex().id(`${ghost ? "ghost-" : ""}card-${a.address}`).px(8).py(groupedSpace ? 6 : 8).flex_none().rounded(6)
       // A working row recedes until it's hovered or in view, as T3's.
       .when(!ghost, (el) => el.opacity(running(a) && !woke(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION));
-    return (ghost ? base : row(base, a, details).role("button").accessibility_label(title(a)).on_hover(hover(a)).when(Boolean(menuMod), context(a))
+    const shell = (ghost ? base : row(base, a, details).role("button").accessibility_label(title(a)).on_hover(hover(a)).when(Boolean(menuMod), context(a))
       .on_click(open(a)).on_size_change((size) => { view.cardH = size.height / zoom; }))
       .when(on, (el) => el.bg(t.selected))
-      .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
+      .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu || pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)));
+    if (groupedSpace) {
+      return shell
+        .child(h_flex().h(20).gap(6).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(14).when(leads, (el) => el.font_medium())
+            .text_color(leads || over || swept(a) ? t.foreground : t.muted).child(title(a)))
+          .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
+        .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
+          .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
+          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch ?? ""))
+          .when(Boolean(marks), (m) => m.child(marks))))
+        .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
+    }
+    return shell
       .child(h_flex().h(20).gap(6).items_center().text_size(12).text_color(t.dim)
         .child(avatar(a.space, a.space_name, 16))
         // Lifted, a pin keeps its glyph only while it stays among the pins.
@@ -213,7 +238,12 @@ export function inboxRowView(view, t, model, actions, drag) {
   // A settled or snoozed row: one dim line; viewing it leaves it so. Hovered it brightens and its time becomes a
   // bare undo arrow, or for a snoozed one, which shows when it comes back, Wake's crossed-out alarm clock, as in T3.
   const slim = (a, ghost) => {
-    const on = viewing(a), over = !dragging && !view.sweep?.moved && (view.hovered === a.address || within(view, [`slim-${a.address}`, `wake-${a.address}`, `unsettle-${a.address}`])), bright = on || over || ghost || swept(a);
+    const inboxInfo = plannotator?.forAddress(a.address, !ghost);
+    const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
+    const chatsInfo = chatsFrame?.forAddress(a);
+    const chatsMark = chatsButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: chatsInfo, font: chatsFrame?.font, delay, ghost, justDropped });
+    const pMenu = !ghost && view.plannotatorMenu === a.address;
+    const on = viewing(a), over = !dragging && !view.sweep?.moved && (pMenu || view.hovered === a.address || within(view, [`slim-${a.address}`, `wake-${a.address}`, `unsettle-${a.address}`, `plannotator-${a.address}`, `chats-${a.address}`])), bright = on || over || ghost || swept(a);
     const napping = hidden(a), undoId = `${napping ? "wake" : "unsettle"}-${a.address}`, undoLabel = napping ? "Wake agent" : "Un-settle";
     // As T3's settled rows: its project's mark, not its program's.
     const mark = avatar(a.space, a.space_name, 16);
@@ -237,9 +267,11 @@ export function inboxRowView(view, t, model, actions, drag) {
     const base = h_flex().id(`${ghost ? "ghost-" : ""}slim-${a.address}`).h(SLIM).px(8).gap(10).flex_none().items_center().rounded(6);
     return (ghost ? base : row(base, a, details).role("button").accessibility_label(title(a)).on_hover(hover(a)).when(Boolean(menuMod), context(a)).on_click(open(a)))
       .when(on, (el) => el.bg(t.selected))
-      .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
+      .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
       .child(h_flex().id(`slim-mark-${a.address}`).size(16).flex_none().items_center().justify_center().opacity(bright ? 1 : 0.4).transition("opacity", MOTION).child(ghost ? mark : tipMark(view, t, `slim-space-${a.address}`, a.space_name, mark, { delay })))
       .child(div().flex_1().min_w(0).truncate().when(on, (el) => el.font_medium()).text_color(bright ? t.foreground : t.muted).child(title(a)))
+      .when(Boolean(chatsMark), (el) => el.child(chatsMark))
+      .when(Boolean(inboxMark), (el) => el.child(inboxMark))
       .child(ghost ? (verb ? badge(verb) : div()) : swept(a) ? badge(view.sweep.action === "unsnooze" ? "wake" : "unsettle")
         // T3's corner: the time fades out on hover as the undo arrow fades in over it.
         : h_flex().id(`slim-corner-${a.address}`).relative().h(24).min_w(32).flex_none().items_center().justify_end()
@@ -249,5 +281,5 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
 
 
-  return { card, slim, flushCheckouts: checkouts.flush };
+  return { card, slim, go: actions.go, flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
 }

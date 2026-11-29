@@ -1,0 +1,338 @@
+// Plannotator Inbox session matching, URL routing (local vs Tailnet), tracker and button/picker behavior.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const kit = require("./check-kit.js");
+
+const element = kit.elements({ args: "auto", adds: ["child", "content", "trigger"] });
+const { find, walk, strings, fire, plain } = kit;
+
+function load() {
+  const execCalls = [], hcCalls = [], notices = [], boundKeys = [], jobs = [], timers = [];
+  let online = [{ name: null, layout: "ready" }, { name: "work-herdr", layout: "ready" }];
+  let platform = "macos";
+  let execAnswer = async () => ({ code: 1, stdout: "" });
+  let hcAnswer = async () => ({ code: 1, stdout: "" });
+  const theme = {
+    foreground: "#f4f4f6", muted: "#a9a9b4", dim: "#77777f", accent: "#6b93ff",
+    popover: "#1c1c1f", border: "#2c2c2f", selected: "#2c2c2f", hover: "#202024",
+    input: "#26262a", solid: "#ffffff", solid_foreground: "#000000", raised: "#252529",
+  };
+  const files = ["store.js", "color.js", "motion.js", "tip.js", "focus.js", "button.js", "list.js", "menu-row.js", "plannotator.js"];
+  const code = files.map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n")
+    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, openPlannotatorUrl, plannotatorTracker, plannotatorButton, stopsInit };";
+  const env = {
+    checking: () => false,
+    exec: async (cmd, args, opts) => { execCalls.push([cmd, args, opts]); return execAnswer(cmd, args, opts); },
+    hc: async (args) => { hcCalls.push(args); return hcAnswer(args); },
+    machines: () => online,
+    notify: (n) => notices.push(n),
+    settings: () => ({ zoom: 1 }),
+    window: Object.assign(() => ({ platform, visible: true, active: true }), { mouse_position: () => ({ x: 0, y: 0 }), viewport_size: () => ({ width: 1200, height: 800 }) }),
+    props: () => ({}),
+    shared: () => null,
+    setShared() {},
+    keys: () => [],
+    closeOverlay() {},
+    div: () => element("div"),
+    svg: (src) => element("svg", src),
+    h_flex: () => element("h"),
+    v_flex: () => element("v"),
+    Popover: { new: (id) => element("popover").id(id) },
+    Popup: { new: (id, trigger) => element("popup").id(id).child(trigger) },
+  };
+  const context = vm.createContext(env);
+  vm.runInContext(code, context, { filename: "shared/plannotator.js" });
+  const cx = {
+    notified: 0,
+    stopped: 0,
+    notify() { this.notified++; },
+    stop_propagation() { this.stopped++; },
+    bind_keys(b) { boundKeys.push(b); },
+    focus_handle: () => ({ focus() {}, is_focused: () => false }),
+    spawn: (fn) => { const p = fn(cx); jobs.push(p); return p; },
+    timer: {
+      every(_ms, fn) { return { fn, cancel() {} }; },
+      after(ms, fn) { const t = { ms, fn, cancelled: false, cancel() { this.cancelled = true; } }; timers.push(t); return t; },
+    },
+  };
+  return {
+    api: context.api,
+    context,
+    cx,
+    theme,
+    execCalls,
+    hcCalls,
+    notices,
+    boundKeys,
+    jobs,
+    timers,
+    setOnline(next) { online = next; },
+    setPlatform(next) { platform = next; },
+    setExec(fn) { execAnswer = fn; },
+    setHc(fn) { hcAnswer = fn; },
+    async drain() {
+      while (timers.some((t) => !t.cancelled)) {
+        const due = timers.filter((t) => !t.cancelled);
+        timers.length = 0;
+        for (const t of due) { t.cancelled = true; t.fn(cx); }
+      }
+      await Promise.all(jobs.splice(0));
+    },
+  };
+}
+
+(async () => {
+  // 1. sessionFromTerm: Pi session file + explicit labels
+  {
+    const { api } = load();
+    assert.equal(api.sessionFromTerm({
+      labels: { "pi.session.file": "/Users/me/.pi/agent/sessions/--proj--/2026-11-25T17-47-12-406Z_01a213d1-9696-7099-aaf9-a9be869b2de4.jsonl" },
+    }), "01a213d1-9696-7099-aaf9-a9be869b2de4");
+    assert.equal(api.sessionFromTerm({
+      labels: { "agy.session": "bb8d0a52-840d-4b57-9233-3b6a46b126f1", "pi.session.file": "/tmp/other_01a213d1-9696-7099-aaf9-a9be869b2de4.jsonl" },
+    }), "bb8d0a52-840d-4b57-9233-3b6a46b126f1", "explicit session label wins");
+    assert.equal(api.sessionFromTerm({ labels: { "pi.session.file": "/tmp/not-a-uuid.txt" } }), null);
+    assert.equal(api.sessionFromTerm(null), null);
+  }
+
+  // 2. parsePresenceLsof + propagatePidParents: maps shell PID, drops shared ancestor
+  {
+    const { api } = load();
+    const lsof = [
+      "p15986",
+      "f43",
+      "n/Users/me/.gemini/antigravity-cli/presence",
+      "f158",
+      "n/Users/me/.gemini/antigravity-cli/presence/af13130a-83c2-484c-bc47-9d5db9e98ee0.lock",
+      "p95324",
+      "f42",
+      "n/Users/me/.gemini/antigravity-cli/presence",
+      "f158",
+      "n/Users/me/.gemini/antigravity-cli/presence/bb8d0a52-840d-4b57-9233-3b6a46b126f1.lock",
+    ].join("\n");
+    const parsed = api.parsePresenceLsof(lsof);
+    assert.equal(parsed.get(15986), "af13130a-83c2-484c-bc47-9d5db9e98ee0");
+    assert.equal(parsed.get(95324), "bb8d0a52-840d-4b57-9233-3b6a46b126f1");
+
+    const ps = "15986 15855\n15855 500\n95324 95214\n95214 500\n500 1\n";
+    const map = plain(api.propagatePidParents(parsed, ps));
+    assert.equal(map["15986"], "af13130a-83c2-484c-bc47-9d5db9e98ee0");
+    assert.equal(map["15855"], "af13130a-83c2-484c-bc47-9d5db9e98ee0", "shell parent inherits unique agy session");
+    assert.equal(map["95214"], "bb8d0a52-840d-4b57-9233-3b6a46b126f1");
+    assert.equal(map["500"], undefined, "shared herdr-core ancestor with multiple sessions is dropped");
+  }
+
+  // 3. plannotatorBaseUrl: local vs remote (Tailnet)
+  {
+    const { api } = load();
+    const urls = { localUrl: "http://localhost:61726/", tailnetUrl: "https://home-mac.example.ts.net:61726/" };
+    assert.equal(api.plannotatorBaseUrl(urls, null), "http://localhost:61726");
+    assert.equal(api.plannotatorBaseUrl(urls, "work-herdr"), "https://home-mac.example.ts.net:61726");
+    assert.equal(api.plannotatorBaseUrl({ localUrl: "http://localhost:57348/" }, "work-herdr"), "http://localhost:57348");
+  }
+
+  // 4. normalizePlannotatorThreads: open questions, dedupe active vs archived, participants, sort order
+  {
+    const { api } = load();
+    const active = {
+      sections: [
+        {
+          id: "quiet",
+          threads: [{
+            thread_id: "msg_quiet",
+            subject: "Quiet note",
+            section: "quiet",
+            questions: { open: 0 },
+            unread: false,
+            last_at: "2026-11-29T12:00:00Z",
+            author: { session: "sess-1" },
+          }],
+        },
+        {
+          id: "waiting",
+          threads: [{
+            thread_id: "msg_open",
+            subject: "Needs decision",
+            section: "waiting",
+            questions: { open: 2 },
+            unread: false,
+            last_at: "2026-11-29T10:00:00Z",
+            author: { session: "other" },
+            participants: [{ session: "sess-1" }],
+          }],
+        },
+      ],
+    };
+    const archived = {
+      threads: [
+        {
+          thread_id: "msg_open",
+          subject: "Stale archived duplicate",
+          section: "archived",
+          questions: { open: 0 },
+          last_at: "2026-11-29T09:00:00Z",
+          author: { session: "sess-1" },
+        },
+        {
+          thread_id: "msg_old",
+          subject: "Archived thread",
+          section: "archived",
+          questions: { open: 0 },
+          last_at: "2026-11-28T09:00:00Z",
+          author: { session: "sess-2" },
+        },
+      ],
+    };
+    const { bySession } = plain(api.normalizePlannotatorThreads(active, archived, "https://work.ts.net:57348/"));
+    assert.equal(bySession["sess-1"].hasOpen, true);
+    assert.equal(bySession["sess-1"].openCount, 2);
+    assert.deepEqual(bySession["sess-1"].threads.map((t) => t.id), ["msg_open", "msg_quiet"], "open question thread sorts first and active beats archived duplicate");
+    assert.equal(bySession["sess-1"].threads[0].url, "https://work.ts.net:57348/#thread=msg_open");
+    assert.equal(bySession["sess-2"].hasOpen, false);
+    assert.equal(bySession["sess-2"].threads[0].archived, true);
+  }
+
+  // 5. plannotatorTracker: probes local Pi + local Agy (via hc get + lsof) + remote work-herdr Tailnet URL
+  {
+    const env = load();
+    env.setExec(async (_cmd, _args, opts) => {
+      if (opts?.on === "work-herdr") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            ok: true,
+            localUrl: "http://localhost:57348/",
+            tailnetUrl: "https://work-mac.example.ts.net:57348/",
+            active: {
+              sections: [{
+                id: "waiting",
+                threads: [{
+                  thread_id: "msg_work",
+                  subject: "Work PR review",
+                  section: "waiting",
+                  questions: { open: 1 },
+                  author: { session: "11111111-1111-1111-1111-111111111111" },
+                }],
+              }],
+            },
+            archived: { threads: [] },
+            lsof: "",
+            ps: "",
+            piPids: {},
+          }),
+        };
+      }
+      return {
+        code: 0,
+        stdout: JSON.stringify({
+          ok: true,
+          localUrl: "http://localhost:61726/",
+          tailnetUrl: "https://home-mac.example.ts.net:61726/",
+          active: {
+            sections: [{
+              id: "new",
+              threads: [
+                {
+                  thread_id: "msg_agy",
+                  subject: "Agy check",
+                  section: "new",
+                  questions: { open: 0 },
+                  unread: true,
+                  author: { session: "af13130a-83c2-484c-bc47-9d5db9e98ee0" },
+                },
+              ],
+            }],
+          },
+          archived: { threads: [] },
+          lsof: "p15986\nn/Users/me/.gemini/antigravity-cli/presence/af13130a-83c2-484c-bc47-9d5db9e98ee0.lock\n",
+          ps: "15986 15855\n15855 1\n",
+          piPids: {},
+        }),
+      };
+    });
+    env.setHc(async (args) => {
+      if (args[0] === "get" && args[1] === "t1fm") {
+        return { code: 0, stdout: JSON.stringify({ pid: 15855, foreground: { pid: 15986, name: "agy" } }) };
+      }
+      return { code: 1, stdout: "" };
+    });
+
+    const terms = [
+      { address: "t1fm", state: "live", program: { key: "antigravity", name: "Antigravity" }, labels: {} },
+      { address: "work-herdr/t101", state: "live", program: { key: "pi", name: "Pi" }, labels: { "pi.session.file": "/home/w/2026-11-29_11111111-1111-1111-1111-111111111111.jsonl" } },
+    ];
+    const tracker = env.api.plannotatorTracker();
+    const f1 = tracker.frame(terms);
+    assert.equal(f1.forAddress("t1fm"), null);
+    assert.equal(f1.forAddress("work-herdr/t101"), null);
+    f1.flush(env.cx);
+    await env.drain();
+
+    const f2 = tracker.frame(terms);
+    const agyInfo = plain(f2.forAddress("t1fm"));
+    const workInfo = plain(f2.forAddress("work-herdr/t101"));
+    assert.equal(agyInfo.hasOpen, false);
+    assert.equal(agyInfo.threads[0].url, "http://localhost:61726/#thread=msg_agy", "local agy resolves via lsof+ps+hc get to localhost URL");
+    assert.equal(workInfo.hasOpen, true);
+    assert.equal(workInfo.threads[0].url, "https://work-mac.example.ts.net:57348/#thread=msg_work", "remote Pi resolves to Tailnet URL");
+
+    // Disconnected remote machine clears its cached state.
+    env.setOnline([{ name: null, layout: "ready" }]);
+    const f3 = tracker.frame(terms);
+    assert.equal(f3.forAddress("work-herdr/t101"), null);
+    f3.flush(env.cx);
+    tracker.close();
+  }
+
+  // 6. plannotatorButton: hidden when none, direct open on 1 thread, accent dot + Popover picker on 2+ threads
+  {
+    const env = load();
+    env.setExec(async () => ({ code: 0, stdout: "" }));
+    const view = { hot: null, plannotatorMenu: null, plannotatorAt: -1, plannotatorKeys: env.cx.focus_handle() };
+    env.api.stopsInit(view, env.cx);
+
+    assert.equal(env.api.plannotatorButton(view, env.theme, { mod: "mods/t3-inbox", address: "t0", info: null, now: 10_000 }), null);
+
+    const quietSingle = {
+      hasOpen: false,
+      openCount: 0,
+      threads: [{ id: "msg_1", subject: "Single quiet", openCount: 0, needsAttention: false, unread: false, archived: false, lastAt: 5000, url: "http://localhost:61726/#thread=msg_1" }],
+    };
+    const singleEl = env.api.plannotatorButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", info: quietSingle, now: 10_000 });
+    assert.ok(find(singleEl, "plannotator-t1"), "renders icon button");
+    assert.equal(find(singleEl, "plannotator-t1-dot"), null, "no accent dot when no open question");
+    fire(find(singleEl, "plannotator-t1"), "on_click", {}, env.cx);
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["http://localhost:61726/#thread=msg_1"]], "1-thread click jumps straight to URL");
+
+    const multiOpen = {
+      hasOpen: true,
+      openCount: 2,
+      threads: [
+        { id: "msg_a", subject: "Open decision", openCount: 2, needsAttention: true, unread: true, archived: false, lastAt: 9000, url: "https://work.ts.net:57348/#thread=msg_a" },
+        { id: "msg_b", subject: "Older summary", openCount: 0, needsAttention: false, unread: false, archived: true, lastAt: 4000, url: "https://work.ts.net:57348/#thread=msg_b" },
+      ],
+    };
+    const drawMulti = () => env.api.plannotatorButton(view, env.theme, { mod: "mods/t3-agents", address: "work/t2", info: multiOpen, now: 10_000 });
+    const closedEl = drawMulti();
+    assert.ok(find(closedEl, "plannotator-work/t2-dot"), "accent dot shown when a thread has an open question");
+    assert.equal(find(closedEl, "plannotator-panel-work/t2"), null, "picker closed before click");
+
+    fire(find(closedEl, "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
+    assert.equal(view.plannotatorMenu, "work/t2");
+    const openEl = drawMulti();
+    const panel = find(openEl, "plannotator-panel-work/t2");
+    assert.ok(panel, "2+ threads opens Popover picker");
+    assert.ok(strings(panel).includes("Open decision"));
+    assert.ok(strings(panel).includes("2 open"));
+    assert.ok(strings(panel).includes("Older summary"));
+    assert.ok(strings(panel).includes("archived"));
+
+    fire(find(panel, "plannotator-pick-1-work/t2"), "on_click", {}, env.cx);
+    assert.equal(view.plannotatorMenu, null, "selecting a thread closes picker");
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["https://work.ts.net:57348/#thread=msg_b"]], "opens chosen thread URL");
+  }
+
+  console.log("ok: Plannotator Inbox session links, Tailnet routing and thread picker");
+})().catch((e) => { console.error(e); process.exitCode = 1; });

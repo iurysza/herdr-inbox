@@ -23,7 +23,7 @@ export const EMPTY_LISTS_FILTER = Object.freeze({
   machine: [],
   scope: [],
   grouping: null,
-  ordering: "status",
+  ordering: "priority",
 });
 
 export const fold = (text) => String(text ?? "").normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
@@ -111,7 +111,7 @@ export function normalizeListsFilter(raw) {
     machine: normalizeMachines(raw.machine),
     scope: Array.isArray(raw.scope) ? [...new Set(raw.scope.filter((id) => typeof id === "string"))] : [],
     grouping: raw.grouping == null ? null : normalizeGrouping(raw.grouping, null),
-    ordering: normalizeOrdering(raw.ordering, "status"),
+    ordering: normalizeOrdering(raw.ordering, "priority"),
   };
 }
 

@@ -3,12 +3,14 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, focused, theme, layout, shared, setShared, setAgentOrder, settings, nextCommand, window, machines } from "herdr";
+import { agents, terminals, panes, spaces, focused, theme, layout, shared, setShared, setAgentOrder, settings, nextCommand, window, machines, checking } from "herdr";
 import { descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { stopsInit, stopsEnd, stop, focusRoot, enter } from "./focus.js";
 import { planMotion, flying, leavingRows } from "./motion.js";
 import { agentEntries, agentStatus, STACK, RANK, SECTION } from "./rows.js";
+import { plannotatorTracker } from "./plannotator.js";
 import { sidebarParts } from "./sidebar.js";
+import { initSidebarNav, requestSidebarFocus, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus } from "./sidebar-nav.js";
 import { KEY, readLocal } from "./store.js";
 import { prunePins, setPinned } from "./pins.js";
 import { machineOf, machineChoices, choiceLabel } from "./machine.js";
@@ -27,6 +29,9 @@ function revealVisible({ rail, stack } = sidebarParts(layout())) {
 
 export default class Agents extends View {
   async close() {
+    this.plannotatorWatch?.cancel();
+    this.plannotator?.close();
+    stopSidebarFocus(this);
     this.cancelReveal();
     this.listScroll?.release();
     this.listScroll = null;
@@ -35,6 +40,23 @@ export default class Agents extends View {
 
   init(_props, cx) {
     stopsInit(this, cx);
+    this.plannotator = plannotatorTracker();
+    this.plannotatorMenu = null;
+    this.plannotatorAt = -1;
+    this.plannotatorKeys = cx.focus_handle();
+    /** @type {any} */ (this).fs.hold = () => Boolean(this.plannotatorMenu && this.plannotatorKeys?.is_focused());
+    this.navHandle = cx.focus_handle();
+    this.navItems = [];
+    this.navKeyboard = false;
+    this.navTarget = null;
+    initSidebarNav(this, cx, {
+      visible: () => revealVisible(),
+      mode: "lists",
+      targetId: () => {
+        const hit = this.navTarget && this.navItems?.find((x) => x.key === this.navTarget);
+        return hit?.id ?? this.navItems?.[0]?.id ?? null;
+      },
+    });
     this.listScroll = ScrollHandle.new();
     // pane.go onto this list (mod.json's "focusable"): the keyboard starts at the first visible stop.
     cx.spawn(async (cx) => {
@@ -51,6 +73,7 @@ export default class Agents extends View {
       this.agentOrder = null;
     });
     cx.timer.every(30000, (cx) => { if (revealVisible()) cx.notify(); }); // The rows' times move with nothing else changing.
+    this.plannotatorWatch = cx.timer.every(15000, (cx) => { if (revealVisible()) this.plannotator?.tick(cx); });
     // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
     if (shared(KEY.pins) == null && localStorage.getItem("pins")) {
       const legacy = readLocal("pins", null);
@@ -198,7 +221,7 @@ export default class Agents extends View {
     })();
     const fallbackGrouping = shared("agents.sort") === "grouped" ? "space" : "status";
     const grouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, known, fallbackGrouping);
-    const ordering = filters.ordering ?? "status";
+    const ordering = filters.ordering ?? "priority";
     const byPriority = grouping !== "space";
     // A kept sub-agent's word is still agents()' for its parent's tree.
     const facts = new Map(list.map((a) => {
@@ -222,10 +245,11 @@ export default class Agents extends View {
     const rest = list.filter((a) => !pinSet.has(a.address));
     const of = (a) => facts.get(a.address);
     const byUpdated = (x, y) => (of(y).activityAt - of(x).activityAt) || (of(y).since - of(x).since) || (y.seq - x.seq);
-    const byStatus = (x, y) => (of(y).rank - of(x).rank) || (of(y).since - of(x).since) || (y.seq - x.seq);
+    const byPriorityOrder = (x, y) => (of(y).rank - of(x).rank) || (of(y).since - of(x).since) || (y.seq - x.seq);
+    const sorter = ordering === "updated" ? byUpdated : byPriorityOrder;
     const sortRest = (arr) => {
-      if (grouping === "space" && filters.grouping == null && ordering === "status") return arr;
-      return [...arr].sort(ordering === "updated" ? byUpdated : byStatus);
+      if (grouping === "space" && filters.grouping == null && ordering === "priority") return arr;
+      return [...arr].sort(sorter);
     };
     const orderedRest = sortRest(rest);
     const groups = /** @type {any[]} */ (pinned.length ? [{ id: "pinned", label: "Pinned", members: pinned }] : []);
@@ -233,11 +257,11 @@ export default class Agents extends View {
       if (orderedRest.length) groups.push({ id: "all", headless: true, label: "", members: orderedRest });
     } else if (grouping === "status") {
       const byRank = new Map([4, 3, 2, 1].map((r) => [r, { id: `sec-${r}`, label: SECTION[r], space: null, members: [] }]));
-      const statusSorted = [...rest].sort(ordering === "updated" ? byUpdated : byStatus);
+      const statusSorted = [...rest].sort(sorter);
       for (const a of statusSorted) byRank.get(of(a).rank || RANK.idle).members.push(a);
       for (const g of byRank.values()) if (g.members.length) groups.push(g);
     } else if (grouping === "space") {
-      if (filters.grouping == null && ordering === "status") {
+      if (filters.grouping == null && ordering === "priority") {
         for (const a of orderedRest) {
           const id = `sp-${a.space}`;
           if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
@@ -295,7 +319,9 @@ export default class Agents extends View {
     const { list, filters } = data;
     const filtered = hasActiveListsFilters(filters);
     const onlyMachine = filtered && filters.machine.length === 1 && activeListsFilterCount(filters) === 1 ? choiceLabel(filters.machine[0]) : null;
-    const entries = agentEntries(this, t, data);
+    const plannotator = this.plannotator?.frame(data.all);
+    const entries = agentEntries(this, t, { ...data, plannotator });
+    if (this.plannotatorMenu && !entries.some((e) => e.key === this.plannotatorMenu || e.key === `sub-${this.plannotatorMenu}`)) this.plannotatorMenu = null;
     this.firstStop = entries.length
       ? (entries[0].key.startsWith("m:") ? entries[0].key.slice(2) : `ag-${entries[0].key}`)
       : (filtered ? "ag-clear-filters" : null);
@@ -341,11 +367,44 @@ export default class Agents extends View {
     }
     const rows = windowed
       ? entries.filter((e) => at.get(e.key).y + e.h > top - OVERDRAW && at.get(e.key).y < top + seen + OVERDRAW)
-        .map((e) => div().absolute().left(0).right(0).top(at.get(e.key).y - top).child(flying(this, e.key, e.el())))
-      : entries.map((e) => flying(this, e.key, e.el()));
+        .map((e) => div().absolute().left(e.indent || 0).right(0).top(at.get(e.key).y - top).child(flying(this, e.key, e.el())))
+      : entries.map((e) => flying(this, e.key, e.el()).when(Boolean(e.indent), (el) => el.pl(e.indent)));
+    plannotator?.flush(cx);
+    this.navTarget = target;
+    this.navItems = entries.map((e, i) => ({ ...e.nav, key: e.key, scrollIndex: exits.length + i })).filter((x) => x.id);
+    if (!checking()) {
+      syncSidebarFocus(this, cx, {
+        visible: revealVisible(data.parts),
+        mode: "lists",
+        targetId: () => {
+          const hit = target && this.navItems.find((x) => x.key === target);
+          return hit?.id ?? this.navItems[0]?.id ?? null;
+        },
+      });
+    }
 
     return focusRoot(this, v_flex()
       .id("t3-agents-root")
+      .track_focus(this.navHandle).tab_index(0)
+      .on_mouse_down("left", () => { this.navKeyboard = false; })
+      .on_key_down((e, cx) => {
+        sidebarKeyDown(this, e, cx, {
+          items: this.navItems,
+          onEdgeUp: () => requestSidebarFocus("spaces", "last"),
+          reveal: (it) => {
+            if (windowed) {
+              const box = /** @type {any} */ (this).motion?.at?.get(it.key);
+              if (box) {
+                const cur = this.listTop ?? 0;
+                if (box.y < cur) this.listTop = box.y;
+                else if (box.y + box.h > cur + seen) this.listTop = Math.max(0, box.y + box.h - seen);
+              }
+            } else if (it.scrollIndex != null) {
+              this.listScroll?.scroll_to_item(it.scrollIndex);
+            }
+          },
+        });
+      })
       .size_full()
       .min_h(0)
       .bg(t.chrome)

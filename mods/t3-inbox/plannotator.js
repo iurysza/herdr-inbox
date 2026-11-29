@@ -1,0 +1,547 @@
+// Plannotator Inbox thread links per agent session (local and remote machines, memory only).
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, Popover } from "gpui-base";
+import { checking, exec, hc, machines, notify, settings, window } from "herdr";
+import { button, radiusOf } from "./button.js";
+import { stop, within } from "./focus.js";
+import { menuJump, openLit } from "./list.js";
+import { menuRow, menuHint } from "./menu-row.js";
+import { MOTION } from "./motion.js";
+import { glow, tip } from "./tip.js";
+
+const PLANNOTATOR_FRESH = 15_000, PLANNOTATOR_TIMEOUT = 6_000, PLANNOTATOR_PID_RETRY = 60_000;
+const PLANNOTATOR_MENU_W = 240, PLANNOTATOR_MENU_MARGIN = 5;
+const PLANNOTATOR_ATTENTION = new Set(["stopped", "holding", "waiting"]);
+const PLANNOTATOR_SESSION_LABELS = ["agy.session", "antigravity.session", "plannotator.session", "claude.session", "codex.session", "pi.session"];
+
+// Runs on local or remote machine through sh; never prints the inbox Bearer token.
+const PLANNOTATOR_PROBE = `
+const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), cp = require("node:child_process");
+const dataDir = process.env.PLANNOTATOR_DATA_DIR || path.join(os.homedir(), ".plannotator");
+const inboxFile = path.join(dataDir, "inbox", "inbox.json");
+let cfg = null;
+try { cfg = JSON.parse(fs.readFileSync(inboxFile, "utf8")); } catch {}
+const base = cfg && typeof cfg.url === "string" ? cfg.url.replace(/\\/+$/, "") : "";
+if (!base) { console.log(JSON.stringify({ ok: false })); process.exit(0); }
+const headers = cfg.token ? { Authorization: "Bearer " + cfg.token } : {};
+const slim = (t) => ({
+  thread_id: t.thread_id,
+  thread_name: t.thread_name,
+  subject: t.subject,
+  section: t.section,
+  questions: t.questions ? { open: Number(t.questions.open) || 0 } : null,
+  unread: Boolean(t.unread),
+  last_at: t.last_at || null,
+  created_at: t.created_at || null,
+  author: t.author && t.author.session ? { session: t.author.session } : null,
+  participants: Array.isArray(t.participants) ? t.participants.filter((p) => p && p.session).map((p) => ({ session: p.session })) : [],
+});
+const getJson = async (url) => {
+  try {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(3500) });
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+};
+(async () => {
+  const [act, arc] = await Promise.all([
+    getJson(base + "/api/inbox/threads"),
+    getJson(base + "/api/inbox/threads/archived?limit=100"),
+  ]);
+  if (!act && !arc) { console.log(JSON.stringify({ ok: false })); return; }
+  const active = act && Array.isArray(act.sections)
+    ? { sections: act.sections.map((s) => ({ id: s.id, threads: Array.isArray(s.threads) ? s.threads.map(slim) : [] })) }
+    : (act && Array.isArray(act.threads) ? { threads: act.threads.map(slim) } : null);
+  const archived = arc && Array.isArray(arc.threads) ? { threads: arc.threads.map(slim) } : null;
+  const psRes = cp.spawnSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 1500 });
+  const ps = psRes.status === 0 ? (psRes.stdout || "") : "";
+  const live = new Set();
+  for (const line of ps.split(/\\r?\\n/)) {
+    const m = /^\\s*(\\d+)\\s+\\d+\\s*$/.exec(line);
+    if (m) live.add(Number(m[1]));
+  }
+  const presenceDir = path.join(process.env.GEMINI_HOME || path.join(os.homedir(), ".gemini"), "antigravity-cli", "presence");
+  let lsof = "";
+  if (fs.existsSync(presenceDir)) {
+    const r = cp.spawnSync("lsof", ["-Fpn", "+d", presenceDir], { encoding: "utf8", timeout: 1500 });
+    if (r.stdout) lsof = r.stdout;
+  }
+  const piDir = path.join(dataDir, "inbox", "pi-sessions");
+  const piPids = {};
+  if (fs.existsSync(piDir)) {
+    try {
+      for (const name of fs.readdirSync(piDir)) {
+        const m = /^([0-9a-f-]{16,})\\.(\\d+)\\.json$/i.exec(name);
+        if (m && live.has(Number(m[2]))) piPids[m[2]] = m[1];
+      }
+    } catch {}
+  }
+  console.log(JSON.stringify({
+    ok: true,
+    localUrl: cfg.url || null,
+    tailnetUrl: cfg.tailscale && cfg.tailscale.url ? cfg.tailscale.url : null,
+    active,
+    archived,
+    lsof,
+    ps,
+    piPids,
+  }));
+})();
+`;
+
+export function sessionFromTerm(term) {
+  const labels = term?.labels;
+  if (!labels || typeof labels !== "object") return null;
+  for (const key of PLANNOTATOR_SESSION_LABELS) {
+    const value = labels[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  const file = labels["pi.session.file"];
+  if (typeof file === "string" && file.trim()) {
+    const base = file.trim().replace(/\\/g, "/").split("/").pop() ?? "";
+    const uuid = /(?:_|^)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(base)
+      ?? /(?:_|^)([0-9a-f-]{16,})\.jsonl$/i.exec(base);
+    if (uuid) return uuid[1];
+  }
+  return null;
+}
+
+export function parsePresenceLsof(stdout) {
+  const out = new Map();
+  if (typeof stdout !== "string" || !stdout) return out;
+  let pid = 0;
+  for (const line of stdout.split(/\r?\n/)) {
+    if (line.startsWith("p")) {
+      const n = Number(line.slice(1));
+      pid = Number.isFinite(n) && n > 0 ? n : 0;
+    } else if (pid > 0 && line.startsWith("n")) {
+      const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lock$/i.exec(line.slice(1).trim());
+      if (m) out.set(pid, m[1]);
+    }
+  }
+  return out;
+}
+
+// Propagates each agent PID's session up to its enclosing shell PID; ambiguous shared ancestors (e.g. herdr-core) are dropped.
+export function propagatePidParents(pidMap, psStdout, maxDepth = 3) {
+  const parentOf = new Map();
+  if (typeof psStdout === "string") {
+    for (const line of psStdout.split(/\r?\n/)) {
+      const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+      if (m) parentOf.set(Number(m[1]), Number(m[2]));
+    }
+  }
+  const direct = new Map();
+  const candidates = new Map();
+  const add = (pid, session) => {
+    let set = candidates.get(pid);
+    if (!set) { set = new Set(); candidates.set(pid, set); }
+    set.add(session);
+  };
+  const entries = pidMap instanceof Map ? [...pidMap.entries()] : Object.entries(pidMap ?? {}).map(([k, v]) => [Number(k), v]);
+  for (const [rawPid, session] of entries) {
+    const pid = Number(rawPid);
+    if (!(pid > 0) || typeof session !== "string" || !session) continue;
+    direct.set(pid, session);
+    add(pid, session);
+    let cur = parentOf.get(pid);
+    for (let depth = 0; depth < maxDepth && cur && cur > 1; depth++) {
+      add(cur, session);
+      cur = parentOf.get(cur);
+    }
+  }
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [pid, set] of candidates) if (set.size === 1) out[String(pid)] = [...set][0];
+  for (const [pid, session] of direct) out[String(pid)] = session;
+  return out;
+}
+
+export function plannotatorBaseUrl(info, on = null) {
+  const clean = (u) => (typeof u === "string" ? u.trim().replace(/\/+$/, "") : "") || null;
+  const local = clean(info?.localUrl), tailnet = clean(info?.tailnetUrl);
+  return on ? (tailnet ?? local) : (local ?? tailnet);
+}
+
+export function normalizePlannotatorThreads(activePayload, archivedPayload, baseUrl) {
+  const base = typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : "";
+  /** @type {Record<string, { threads: any[], hasOpen: boolean, openCount: number }>} */
+  const bySession = {};
+  if (!base) return { bySession };
+
+  const perSession = new Map();
+  const ingest = (raw, sectionFallback, archived) => {
+    const id = typeof raw?.thread_id === "string" ? raw.thread_id.trim() : "";
+    if (!id) return;
+    const sessions = new Set();
+    if (typeof raw.author?.session === "string" && raw.author.session.trim()) sessions.add(raw.author.session.trim());
+    if (Array.isArray(raw.participants)) {
+      for (const p of raw.participants) if (typeof p?.session === "string" && p.session.trim()) sessions.add(p.session.trim());
+    }
+    if (!sessions.size) return;
+    const section = String(raw.section || sectionFallback || (archived ? "archived" : ""));
+    const openCount = Number(raw.questions?.open) || 0;
+    const needsAttention = !archived && (openCount > 0 || PLANNOTATOR_ATTENTION.has(section));
+    const item = {
+      id,
+      subject: String(raw.subject || raw.thread_name || "Untitled thread").trim() || "Untitled thread",
+      section,
+      openCount,
+      needsAttention,
+      unread: !archived && Boolean(raw.unread),
+      archived,
+      lastAt: Date.parse(raw.last_at || raw.created_at || "") || 0,
+      url: `${base}/#thread=${encodeURIComponent(id)}`,
+    };
+    for (const session of sessions) {
+      let map = perSession.get(session);
+      if (!map) { map = new Map(); perSession.set(session, map); }
+      // Active threads take precedence over archived copies with the same id.
+      if (!map.has(id) || (map.get(id).archived && !archived)) map.set(id, item);
+    }
+  };
+
+  if (Array.isArray(activePayload?.sections)) {
+    for (const sec of activePayload.sections) {
+      for (const raw of sec?.threads ?? []) ingest(raw, sec?.id ?? "", false);
+    }
+  } else if (Array.isArray(activePayload?.threads)) {
+    for (const raw of activePayload.threads) ingest(raw, "", false);
+  }
+  if (Array.isArray(archivedPayload?.threads)) {
+    for (const raw of archivedPayload.threads) ingest(raw, "archived", true);
+  }
+
+  for (const [session, map] of perSession) {
+    const threads = [...map.values()].sort((a, b) =>
+      (Number(b.needsAttention) - Number(a.needsAttention))
+      || (b.openCount - a.openCount)
+      || (Number(!b.archived) - Number(!a.archived))
+      || (Number(b.unread) - Number(a.unread))
+      || (b.lastAt - a.lastAt)
+      || a.id.localeCompare(b.id));
+    const hasOpen = threads.some((x) => x.needsAttention);
+    const openCount = threads.reduce((n, x) => n + (x.needsAttention ? Math.max(1, x.openCount) : 0), 0);
+    bySession[session] = { threads, hasOpen, openCount };
+  }
+  return { bySession };
+}
+
+export async function openPlannotatorUrl(url) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return false;
+  if (typeof exec !== "function") return false;
+  const plat = window?.()?.platform ?? "macos";
+  const [cmd, args] = plat === "windows"
+    ? ["cmd", ["/c", "start", "", url]]
+    : plat === "linux"
+      ? ["xdg-open", [url]]
+      : ["open", [url]];
+  const res = await exec(cmd, args).catch(() => null);
+  if (res?.code === 0) return true;
+  if (typeof notify === "function") notify({ title: "Couldn't open Plannotator Inbox", body: url, level: "warning" });
+  return false;
+}
+
+function plannotatorAge(ms, now) {
+  if (!ms) return "";
+  const m = Math.max(0, Math.floor((now - ms) / 60_000));
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+function plannotatorNeedsPid(term) {
+  if (!term || term.state !== "live" || term.pid != null) return false;
+  const key = String(term.program?.key ?? "").toLowerCase();
+  const app = String(term.report?.app ?? "").toLowerCase();
+  const name = String(term.program?.name ?? "").toLowerCase();
+  return key === "antigravity" || app === "antigravity" || name.includes("antigravity") || /\bagy\b/.test(name)
+    || key === "pi" || app === "pi";
+}
+
+function plannotatorStore() {
+  if (globalThis.t3Plannotator?.version === 1) return globalThis.t3Plannotator;
+  const store = { version: 1, machines: new Map(), pids: new Map(), lanes: new Set(), pidLanes: new Set() };
+  globalThis.t3Plannotator = store;
+  return store;
+}
+
+// Memory-only per-machine Plannotator cache shared within this mod runtime.
+export function plannotatorTracker() {
+  const store = plannotatorStore();
+  let wanted = new Set(), wantedPids = new Set(), timer = null, closed = false;
+
+  const machineKey = (on) => on ?? "";
+  const dueMachine = (on) => {
+    const key = machineKey(on);
+    if (!wanted.has(key) || store.lanes.has(key)) return false;
+    const entry = store.machines.get(key);
+    return !entry || entry.until <= Date.now();
+  };
+  const duePid = (address) => {
+    if (!wantedPids.has(address) || store.pidLanes.has(address)) return false;
+    const entry = store.pids.get(address);
+    return !entry || (entry.retryAt != null && entry.retryAt <= Date.now());
+  };
+
+  async function probeMachine(on) {
+    const res = await exec("sh", [
+      "-c",
+      'PATH="$HOME/.volta/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec node -e "$1"',
+      "sh",
+      PLANNOTATOR_PROBE,
+    ], { on: on || null, timeout: PLANNOTATOR_TIMEOUT }).catch(() => null);
+    if (!res || res.code !== 0 || !res.stdout) return null;
+    let payload;
+    try { payload = JSON.parse(res.stdout); } catch { return null; }
+    if (!payload?.ok) return null;
+    const baseUrl = plannotatorBaseUrl(payload, on || null);
+    const { bySession } = normalizePlannotatorThreads(payload.active, payload.archived, baseUrl);
+    const directPids = parsePresenceLsof(payload.lsof);
+    if (payload.piPids && typeof payload.piPids === "object") {
+      for (const [pid, session] of Object.entries(payload.piPids)) {
+        const n = Number(pid);
+        if (n > 0 && typeof session === "string" && session && !directPids.has(n)) directPids.set(n, session);
+      }
+    }
+    const pidSessions = propagatePidParents(directPids, payload.ps);
+    const sig = JSON.stringify({ bySession, pidSessions });
+    return { bySession, pidSessions, sig };
+  }
+
+  async function probePid(address) {
+    if (typeof hc !== "function") return null;
+    const res = await hc(["get", address, "--json"]).catch(() => null);
+    if (!res || res.code !== 0 || !res.stdout) return null;
+    let data;
+    try { data = JSON.parse(res.stdout); } catch { return null; }
+    const pid = Number(data?.pid) || null;
+    const fgPid = Number(data?.foreground?.pid) || null;
+    return pid || fgPid ? { pid, fgPid } : null;
+  }
+
+  function drain(cx) {
+    timer = null;
+    if (closed || checking() || typeof exec !== "function") return;
+    for (const key of [...wanted]) {
+      if (!dueMachine(key)) continue;
+      store.lanes.add(key);
+      cx.spawn(async (cx) => {
+        try {
+          const prev = store.machines.get(key);
+          const data = await probeMachine(key || null);
+          if (closed) return;
+          const next = {
+            until: Date.now() + PLANNOTATOR_FRESH,
+            bySession: data?.bySession ?? {},
+            pidSessions: data?.pidSessions ?? {},
+            sig: data?.sig ?? "",
+          };
+          store.machines.set(key, next);
+          if ((prev?.sig ?? "") !== next.sig) cx.notify();
+        } finally {
+          store.lanes.delete(key);
+        }
+      });
+    }
+    for (const address of [...wantedPids]) {
+      if (!duePid(address)) continue;
+      store.pidLanes.add(address);
+      cx.spawn(async (cx) => {
+        try {
+          const found = await probePid(address);
+          if (closed) return;
+          if (found) {
+            const prev = store.pids.get(address);
+            store.pids.set(address, { ...found, retryAt: null });
+            if (prev?.pid !== found.pid || prev?.fgPid !== found.fgPid) cx.notify();
+          } else {
+            store.pids.set(address, { pid: null, fgPid: null, retryAt: Date.now() + PLANNOTATOR_PID_RETRY });
+          }
+        } finally {
+          store.pidLanes.delete(address);
+        }
+      });
+    }
+  }
+
+  return {
+    frame(terms = []) {
+      const requests = new Set(), pidRequests = new Set();
+      const termByAddress = new Map();
+      const liveAddresses = new Set();
+      for (const k of terms) {
+        termByAddress.set(k.address, k);
+        if (k.state === "live") liveAddresses.add(k.address);
+      }
+      let online;
+      const ready = (on) => !on || (online ??= new Set(machines().filter((m) => m.layout === "ready").map((m) => m.name))).has(on);
+
+      return {
+        forAddress(address, need = true) {
+          if (closed || checking() || !address || address.startsWith("pane:")) return null;
+          const on = address.includes("/") ? address.slice(0, address.indexOf("/")) : null;
+          if (!ready(on)) return null;
+          const key = machineKey(on);
+          if (need) requests.add(key);
+          const k = termByAddress.get(address);
+          let session = sessionFromTerm(k);
+          const m = store.machines.get(key);
+          if (!session) {
+            const cached = store.pids.get(address);
+            const pids = [k?.foreground?.pid, k?.pid, cached?.fgPid, cached?.pid].filter((n) => Number(n) > 0);
+            if (!pids.length && need && plannotatorNeedsPid(k)) pidRequests.add(address);
+            if (m?.pidSessions) {
+              for (const pid of pids) {
+                if (m.pidSessions[String(pid)]) { session = m.pidSessions[String(pid)]; break; }
+              }
+            }
+          }
+          if (!session || !m?.bySession?.[session]) return null;
+          return { session, ...m.bySession[session] };
+        },
+        flush(cx) {
+          if (closed || checking() || typeof exec !== "function") return;
+          wanted = requests;
+          wantedPids = pidRequests;
+          for (const key of [...store.machines.keys()]) if (key && !ready(key)) store.machines.delete(key);
+          for (const address of [...store.pids.keys()]) if (!liveAddresses.has(address)) store.pids.delete(address);
+          const needRun = [...wanted].some(dueMachine) || [...wantedPids].some(duePid);
+          if (!timer && needRun) timer = cx.timer.after(0, drain);
+        },
+      };
+    },
+    tick(cx) {
+      if (closed || checking() || typeof exec !== "function" || window?.()?.visible === false) return;
+      if ([...wanted].some(dueMachine) || [...wantedPids].some(duePid)) drain(cx);
+    },
+    close() {
+      closed = true;
+      timer?.cancel();
+      timer = null;
+      wanted.clear();
+      wantedPids.clear();
+    },
+  };
+}
+
+function plannotatorTooltip(info) {
+  const { threads, hasOpen, openCount } = info;
+  if (threads.length === 1) {
+    const first = threads[0];
+    if (first.openCount > 0) return `Plannotator: ${first.subject} (${first.openCount} open)`;
+    if (first.needsAttention) return `Plannotator: ${first.subject} (needs attention)`;
+    return `Plannotator: ${first.subject}`;
+  }
+  return hasOpen
+    ? `Plannotator: ${threads.length} threads (${openCount} open)`
+    : `Plannotator: ${threads.length} threads`;
+}
+
+export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
+  if (!info?.threads?.length) return null;
+  const { threads, hasOpen } = info;
+  const id = `plannotator-${address}`;
+  const dot = () => div().when(!ghost, (d) => d.id(`${id}-dot`)).absolute().top(0).right(0).size(5).flex_none().rounded_full().bg(t.accent);
+
+  if (ghost) {
+    return h_flex().relative().size(16).flex_none().items_center().justify_center()
+      .child(svg(`${mod}/icons/mail.svg`).size(iconSize).flex_none().text_color(t.dim))
+      .when(hasOpen, (el) => el.child(dot()));
+  }
+
+  const label = plannotatorTooltip(info);
+  const openUrl = (url, cx) => {
+    if (justDropped?.()) return;
+    view.hot = null;
+    view.plannotatorMenu = null;
+    openPlannotatorUrl(url);
+    cx.notify();
+  };
+
+  if (threads.length === 1) {
+    const hot = view.hot === id || within(view, [id]);
+    const el = button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot })
+      .relative()
+      .when(hasOpen, (b) => b.child(dot()))
+      .on_hover(glow(view, id))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        openUrl(threads[0].url, cx);
+      });
+    return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
+  }
+
+  const menu = view.plannotatorMenu === address;
+  const zoom = Number(settings()?.zoom) || 1;
+  const hot = menu || view.hot === id || within(view, [id]);
+  const trigger = button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot, on: menu })
+    .relative()
+    .when(hasOpen, (b) => b.child(dot()))
+    .on_hover(glow(view, id))
+    .on_mouse_down("left", (e) => {
+      view.plannotatorPress = address;
+      view.plannotatorRight = e.bounds ? (e.bounds.x + e.bounds.width) / zoom : null;
+    });
+
+  return tip(view, t, id, label, Popover.new(`plannotator-menu-${address}`)
+    .anchor(view.plannotatorRight != null && view.plannotatorRight - PLANNOTATOR_MENU_W >= PLANNOTATOR_MENU_MARGIN ? "top_right" : "top_left")
+    .open(menu)
+    .track_focus(view.plannotatorKeys)
+    .on_open_change((open, cx) => {
+      if (!open && view.plannotatorMenu !== address) {
+        if (view.plannotatorPress === address) { view.plannotatorPress = null; view.plannotatorRight = null; cx.notify(); }
+        return;
+      }
+      view.plannotatorMenu = open ? address : null;
+      if (!open) view.plannotatorRight = null;
+      view.plannotatorAt = openLit(open && view.plannotatorPress !== address);
+      view.plannotatorPress = null;
+      if (open) {
+        view.plannotatorShown = false;
+        cx.timer.after(16, (cx) => { view.plannotatorShown = true; cx.notify(); });
+        cx.bind_keys(["enter", "space"].map((keystroke) => ({ keystroke, action: actionName, context: keyContext })));
+      }
+      cx.notify();
+    })
+    .trigger(stop(view, t, id, trigger, radiusOf("tiny")))
+    .when(menu, (el) => el.content(
+      v_flex().id(`plannotator-panel-${address}`).min_w(220).max_w(280).mt(4).p(4).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
+        .opacity(view.plannotatorShown === false ? 0 : 1).transition("opacity", MOTION)
+        .track_focus(view.plannotatorKeys).key_context(keyContext)
+        .on_action(actionName, (_e, cx) => {
+          const picked = threads[view.plannotatorAt];
+          if (picked) openUrl(picked.url, cx);
+        })
+        .on_key_down((e, cx) => {
+          const to = menuJump(view, e, threads.map((x) => x.subject), view.plannotatorAt);
+          if (to < 0) return;
+          view.plannotatorAt = to;
+          cx.stop_propagation();
+          cx.notify();
+        })
+        .children(threads.map((thread, i) => {
+          const lead = thread.needsAttention
+            ? div().size(6).flex_none().rounded_full().bg(t.accent)
+            : thread.unread
+              ? div().size(6).flex_none().rounded_full().bg(t.muted)
+              : div().size(6).flex_none().rounded_full().border(1.5).border_color(t.dim);
+          const trail = thread.openCount > 0
+            ? div().flex_none().text_size(12).font_medium().text_color(t.accent).child(`${thread.openCount} open`)
+            : thread.needsAttention
+              ? div().flex_none().text_size(12).font_medium().text_color(t.accent).child("open")
+              : thread.archived
+                ? menuHint(t, "archived")
+                : thread.lastAt ? menuHint(t, plannotatorAge(thread.lastAt, now)) : null;
+          return menuRow(view, t, `plannotator-pick-${i}-${address}`, {
+            at: [view, "plannotatorAt", i],
+            label: thread.subject,
+            lead,
+            trail,
+            pick: (cx) => openUrl(thread.url, cx),
+          });
+        })),
+    )), { delay, off: menu });
+}

@@ -8,6 +8,8 @@ import { inboxTop, hasActiveFilters, activeFilterCount } from "./filter.js";
 import { FIRST, MORE, ago } from "./row-model.js";
 import { projectMark } from "./project.js";
 import { choiceLabel } from "./machine.js";
+import { t3Settings } from "./layout-settings.js";
+import { leaveSidebar } from "./sidebar-nav.js";
 import { alpha } from "./color.js";
 
 // T3's slim rows and Show more (h-9) and its shelves' headers (h-8), logical px.
@@ -45,11 +47,11 @@ export function searchList(view, t, model, results) {
 }
 
 export function inboxList(view, t, model, drag, draw, cx) {
-  const { now, list, every, sp, ps, scope, machine = [], kids, running, started, pinned, out, outGroups = [{ id: "all", headless: true, members: out }], work, nap, put, busyRows, napRows, busy, viewing } = model;
+  const { now, list, every, sp, ps, scope, machine = [], kids, running, started, pinned, out, outGroups = [{ id: "all", headless: true, members: out }], work, nap, put, busyRows, napRows, busy, viewing, workingTop = false, workExpanded = view.workOpen } = model;
   const groupOpen = (g) => g.headless || !view.foldedGroups?.[g.id];
   const groupRows = (g) => groupOpen(g) ? g.members : g.members.filter(viewing);
   const { d, dragging, lifted, plan, cardH, rows, hot, aim, gap, others, placeholder, boundary, pinTo } = drag;
-  const { card, slim } = draw;
+  const { card, slim, go } = draw;
   const showMore = view.open && put.length > view.limit;
   const zoom = Number(settings()?.zoom) || 1;
   const lit = (id, color) => view.hot === id ? t.foreground : color;
@@ -89,6 +91,10 @@ export function inboxList(view, t, model, drag, draw, cx) {
     let y = LIST_TOP + (dragging ? 24 : 0);
     for (const a of pinned) { if (dragging && plan?.gap === a.address) y += gapH; y += put1(a, "card", y); }
     if (dragging) y += (plan?.gap === "end-pinned" || plan?.gap === "head-pinned" ? gapH : 0) + 24;
+    if (workingTop && work.length) {
+      y += mark("m:working", y, SHELF + STACK);
+      for (const a of busyRows) y += put1(a, "work", y);
+    }
     for (const [gi, g] of outGroups.entries()) {
       if (!g.headless) y += mark(`m:grp:${g.id}`, y, SHELF + STACK + (gi > 0 ? 8 : 0));
       for (const a of groupRows(g)) { if (dragging && plan?.gap === a.address) y += gapH; y += put1(a, "card", y); }
@@ -97,7 +103,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
     if (!list.length) y += mark("m:empty", y);
     const shelf = [];
     let b = 0;
-    if (work.length) { shelf.push(["m:working", "marker", b]); b += SHELF + STACK; for (const a of busyRows) { shelf.push([a, "work", b]); b += heightOf("work", a.address); } }
+    if (!workingTop && work.length) { shelf.push(["m:working", "marker", b]); b += SHELF + STACK; for (const a of busyRows) { shelf.push([a, "work", b]); b += heightOf("work", a.address); } }
     if (nap.length) { shelf.push(["m:snoozed", "marker", b]); b += SHELF + STACK; for (const a of napRows) { shelf.push([a, "slim", b]); b += a.address === d?.from && dragging && plan ? 0 : SLIM + STACK; } }
     if (put.length || dragging) {
       shelf.push(["m:settled", "marker", b]); b += SHELF + STACK;
@@ -175,19 +181,41 @@ export function inboxList(view, t, model, drag, draw, cx) {
     .on_size_change((size) => { view.listH = size.height / zoom; });
   // Count actual direct layout children, not just agent rows. Keep the exit layer one child even as ghosts change.
   const indices = new Map();
+  /** @type {any[]} */
+  const navItems = [];
   let index = 0;
   const add = (el, address = null) => {
-    if (address !== null) indices.set(address, index);
+    const at = index;
+    if (address !== null) indices.set(address, at);
     body.child(el);
     index++;
+    return at;
   };
-  const addLane = (section, agents, drawRow, gap, append, endGap = true) =>
-    lane(section, agents, drawRow, gap, endGap).forEach((el, i) => append(el, agents[i].address));
+  const activateAgent = (a) => (cx) => { leaveSidebar(view, cx); go?.(a); };
+  const addLane = (section, agents, drawRow, gap, append, endGap = true, navMeta = null) =>
+    lane(section, agents, drawRow, gap, endGap).forEach((el, i) => {
+      const at = append(el, agents[i].address);
+      if (navMeta) navItems.push({ ...navMeta(agents[i]), scrollIndex: at });
+    });
   add(div().absolute().left(0).right(0).top(0).children(view.motion.exits.map(leaving).filter(Boolean)));
   add(div().id("inbox-top-pad").flex_none().h(LIST_TOP));
   add(boundary("pinned", "Pinned", "pinned", pinTo(others(pinned)[0]?.address)));
   add(gap("head-pinned"));
-  addLane("pinned", pinned, card, CARD_GAP, add);
+  addLane("pinned", pinned, card, CARD_GAP, add, true, (a) => ({ id: `card-${a.address}`, activate: activateAgent(a) }));
+  const { groupIndent, compactGroups } = t3Settings();
+  const indent = Math.max(0, Number(groupIndent) || 0);
+  if (workingTop && work.length) {
+    const toggleTopWork = (open) => { view.workTopOpen = open; localStorage.setItem("working.topOpen", String(view.workTopOpen)); };
+    const headAt = add(fly("m:working", "marker", shelf("working-header", "Working", work.length, workExpanded, () => toggleTopWork(!view.workTopOpen))
+      .on_mouse_move((_e, cx) => aim(null, cx))));
+    navItems.push({ id: "working-header", expanded: workExpanded, toggle: toggleTopWork, scrollIndex: headAt });
+    busyRows.forEach((a, i) => {
+      const el = fly(a.address, "work", card(a));
+      const rowAt = add(v_flex().flex_none().when(i === 0, (r) => r.mt(STACK + 2)).when(i > 0, (r) => r.mt(CARD_GAP)).when(i === busyRows.length - 1, (r) => r.mb(CARD_GAP))
+        .when(indent > 0, (r) => r.pl(indent)).child(el), a.address);
+      navItems.push({ id: `card-${a.address}`, parentId: "working-header", activate: activateAgent(a), scrollIndex: rowAt });
+    });
+  }
   add(boundary("active", "Active", "active", { section: "active" }));
   if (dragging && others(out).length === 0 && !(out.length > 0 && !plan)) {
     add(plan?.gap === "head-active" ? gap("head-active") : placeholder("active", "Active"));
@@ -220,8 +248,29 @@ export function inboxList(view, t, model, drag, draw, cx) {
       }));
   };
   for (const [gi, g] of outGroups.entries()) {
-    if (!g.headless) add(fly(`m:grp:${g.id}`, "marker", groupHeader(g, gi)));
-    addLane("active", groupRows(g), card, CARD_GAP, add, gi === outGroups.length - 1);
+    const grpId = `inbox-group-${g.id}`;
+    if (!g.headless) {
+      const grpAt = add(fly(`m:grp:${g.id}`, "marker", groupHeader(g, gi)));
+      navItems.push({
+        id: grpId,
+        expanded: groupOpen(g),
+        toggle: (open) => {
+          view.foldedGroups = { ...(view.foldedGroups ?? {}), [g.id]: !open };
+          localStorage.setItem("groups.folded", JSON.stringify(view.foldedGroups));
+        },
+        scrollIndex: grpAt,
+      });
+    }
+    const groupedSpace = Boolean(compactGroups) && g.kind === "space";
+    const groupedMachine = Boolean(compactGroups) && g.kind === "machine";
+    const drawCard = groupedSpace || groupedMachine ? (a, ghost) => card(a, ghost, { groupedSpace, groupedMachine }) : card;
+    const members = groupRows(g);
+    const nest = !g.headless && indent > 0;
+    lane("active", members, drawCard, CARD_GAP, gi === outGroups.length - 1).forEach((el, i) => {
+      const wrapped = nest ? div().id(`inbox-nest-${members[i].address}`).pl(indent).child(el) : el;
+      const rowAt = add(wrapped, members[i].address);
+      navItems.push({ id: `card-${members[i].address}`, parentId: g.headless ? undefined : grpId, activate: activateAgent(members[i]), scrollIndex: rowAt });
+    });
   }
   // Only a list with nothing in it says so; Active alone being empty stays blank.
   if (list.length === 0) {
@@ -251,49 +300,55 @@ export function inboxList(view, t, model, drag, draw, cx) {
     .when(Boolean(notice), (el) => el.child(notice).child(measureSummary)));
   let firstShelf = true;
   const addShelf = (el, address = null, before = STACK, after = 0) => {
-    add(v_flex().flex_none().mt(firstShelf ? 0 : before).mb(after).child(el), address);
+    const at = add(v_flex().flex_none().mt(firstShelf ? 0 : before).mb(after).child(el), address);
     firstShelf = false;
+    return at;
   };
-  if (work.length) {
-    addShelf(fly("m:working", "marker", shelf("working-header", "Working", work.length, view.workOpen, () => {
-      view.workOpen = !view.workOpen;
-      localStorage.setItem("working.open", String(view.workOpen));
-    }).on_mouse_move((_e, cx) => aim(null, cx))));
-    busyRows.forEach((a, i) => addShelf(fly(a.address, "work", card(a)), a.address,
-      i === 0 ? STACK + 2 : CARD_GAP, i === busyRows.length - 1 ? 2 : 0));
+  if (!workingTop && work.length) {
+    const toggleWork = (open) => { view.workOpen = open; localStorage.setItem("working.open", String(view.workOpen)); };
+    const headAt = addShelf(fly("m:working", "marker", shelf("working-header", "Working", work.length, view.workOpen, () => toggleWork(!view.workOpen))
+      .on_mouse_move((_e, cx) => aim(null, cx))));
+    navItems.push({ id: "working-header", expanded: view.workOpen, toggle: toggleWork, scrollIndex: headAt });
+    busyRows.forEach((a, i) => {
+      const rowAt = addShelf(fly(a.address, "work", card(a)), a.address, i === 0 ? STACK + 2 : CARD_GAP, i === busyRows.length - 1 ? 2 : 0);
+      navItems.push({ id: `card-${a.address}`, parentId: "working-header", activate: activateAgent(a), scrollIndex: rowAt });
+    });
   }
   if (nap.length) {
-    addShelf(fly("m:snoozed", "marker", shelf("snoozed-header", "Snoozed", nap.length, view.napOpen, () => {
-      view.napOpen = !view.napOpen;
-      localStorage.setItem("snoozed.open", String(view.napOpen));
-    }).on_mouse_move((_e, cx) => aim(null, cx))));
-    addLane("snoozed", napRows, slim, 0, addShelf);
+    const toggleNap = (open) => { view.napOpen = open; localStorage.setItem("snoozed.open", String(view.napOpen)); };
+    const headAt = addShelf(fly("m:snoozed", "marker", shelf("snoozed-header", "Snoozed", nap.length, view.napOpen, () => toggleNap(!view.napOpen))
+      .on_mouse_move((_e, cx) => aim(null, cx))));
+    navItems.push({ id: "snoozed-header", expanded: view.napOpen, toggle: toggleNap, scrollIndex: headAt });
+    addLane("snoozed", napRows, slim, 0, addShelf, true, (a) => ({ id: `slim-${a.address}`, parentId: "snoozed-header", activate: activateAgent(a) }));
   }
   // While dragging, Settled shows even empty: it's where a drop settles.
   if (put.length > 0 || (dragging && !busy(lifted))) {
-    addShelf(fly("m:settled", "marker", shelf("settled-header", "Settled", put.length, view.open, () => {
-      view.open = !view.open;
-      view.limit = FIRST;
-      localStorage.setItem("settled.open", String(view.open));
-    }).on_mouse_move((_e, cx) => aim({ section: "settled" }, cx))
+    const toggleSettled = (open) => { view.open = open; view.limit = FIRST; localStorage.setItem("settled.open", String(view.open)); };
+    const headAt = addShelf(fly("m:settled", "marker", shelf("settled-header", "Settled", put.length, view.open, () => toggleSettled(!view.open))
+      .on_mouse_move((_e, cx) => aim({ section: "settled" }, cx))
       // As T3's shelf header: brighter while anything is lifted, accent as the target.
       .when(dragging, (el) => el.text_color(hot("settled") ? t.accent : t.foreground))));
+    navItems.push({ id: "settled-header", expanded: view.open, toggle: toggleSettled, scrollIndex: headAt });
     if (dragging && others(rows).length === 0 && !(rows.length > 0 && !plan)) {
       addShelf(plan?.gap === "head-settled" ? gap("head-settled") : placeholder("settled", "Settled"));
     }
-    addLane("settled", rows, slim, 0, addShelf);
-    if (showMore) addShelf(fly("m:more", "marker", stop(view, t, "settled-more", h_flex().id("settled-more").h(SLIM).px(8).gap(10).flex_none().items_center().rounded(6)
-      .text_color(lit("settled-more", t.dim)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_hover(glow(view, "settled-more"))
-      .role("button").accessibility_label("Show more settled agents")
-      .on_click((_e, cx) => {
-        view.hot = null; // It may go, before the pointer can report leaving it.
-        view.limit += MORE;
-        cx.notify();
-      })
-      .child(svg("mods/t3-inbox/icons/chevron-down.svg").size(16).flex_none())
-      .child(`Show ${Math.min(MORE, put.length - view.limit)} more`))));
+    addLane("settled", rows, slim, 0, addShelf, true, (a) => ({ id: `slim-${a.address}`, parentId: "settled-header", activate: activateAgent(a) }));
+    if (showMore) {
+      const moreAt = addShelf(fly("m:more", "marker", stop(view, t, "settled-more", h_flex().id("settled-more").h(SLIM).px(8).gap(10).flex_none().items_center().rounded(6)
+        .text_color(lit("settled-more", t.dim)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_hover(glow(view, "settled-more"))
+        .role("button").accessibility_label("Show more settled agents")
+        .on_click((_e, cx) => {
+          view.hot = null; // It may go, before the pointer can report leaving it.
+          view.limit += MORE;
+          cx.notify();
+        })
+        .child(svg("mods/t3-inbox/icons/chevron-down.svg").size(16).flex_none())
+        .child(`Show ${Math.min(MORE, put.length - view.limit)} more`))));
+      navItems.push({ id: "settled-more", parentId: "settled-header", scrollIndex: moreAt, activate: (cx) => { view.limit += MORE; cx.notify(); } });
+    }
   }
   add(div().id("inbox-bottom-pad").flex_none().h(8));
+  view.navItems = navItems;
   view.revealDrawn(model.inView, indices);
   return { top, list: body };
 }

@@ -10,8 +10,8 @@ export const GROUPING_OPTIONS = [
 ];
 
 export const ORDERING_OPTIONS = [
+  { id: "priority", label: "Priority", icon: "arrow-up-wide-narrow" },
   { id: "updated", label: "Updated", icon: "clock" },
-  { id: "status", label: "Status", icon: "circle-dashed" },
 ];
 
 export const UPDATED_BUCKETS = [
@@ -29,7 +29,8 @@ export function normalizeGrouping(value, fallback = "none") {
   return typeof value === "string" && VALID_GROUPING.has(value) ? value : fallback;
 }
 
-export function normalizeOrdering(value, fallback = "status") {
+export function normalizeOrdering(value, fallback = "priority") {
+  if (value === "status") return "priority";
   return typeof value === "string" && VALID_ORDERING.has(value) ? value : fallback;
 }
 
@@ -43,7 +44,8 @@ export function groupingLabel(id) {
 }
 
 export function orderingLabel(id) {
-  return ORDERING_OPTIONS.find((o) => o.id === id)?.label ?? "Status";
+  const norm = normalizeOrdering(id, "priority");
+  return ORDERING_OPTIONS.find((o) => o.id === norm)?.label ?? "Priority";
 }
 
 function localDayStart(ms) {

@@ -1,117 +1,106 @@
-# Herdr Inbox
+<p align="center">
+  <img src="./assets/banner.png" alt="Herdr Inbox dark header banner with inbox tray icon" width="100%">
+</p>
 
-![Herdr Inbox](./assets/herdr-t3-wordmark.png)
+<h1 align="center">Herdr Inbox</h1>
 
-English · [中文](README.zh-CN.md)
+<p align="center">Inbox-first workspace layout for coding agents in Herdr App. Running agents stay quiet until they finish, fail or ask for input.</p>
 
-An inbox-first layout for [Herdr App](https://herdr.dev) inspired by both [T3 Code](https://github.com/pingdotgg/t3code) and [Plannotator Inbox](https://plannotator.ai), letting you run many agents at once and keep only the ones that need you in view.
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3b82f6" alt="Apache 2.0 licence"></a>
+  <a href="https://herdr.dev"><img src="https://img.shields.io/badge/Herdr%20App-0.1.16%2B-60a5fa" alt="Herdr App 0.1.16 or newer"></a>
+  <img src="https://img.shields.io/badge/platform-macOS-2563eb" alt="macOS">
+</p>
 
-Working agents stay quiet until they finish, fail, or ask for input. Put finished work away with Settle or Snooze, filter and group across both sidebars from one menu, and jump straight to files, mentions, or diffs without leaving your window.
+Herdr Inbox is a layout and mod suite for [Herdr App](https://herdr.dev). It turns a window full of coding agent tabs into a calm inbox where you triage finished work with Settle or Snooze, filter both sidebars from one menu and open files, diffs or companion panels beside the active terminal.
 
-- **Inbox and Lists sidebars**: switch with the brand bar button or `cmd-shift-l`. Inbox prioritizes agents that need attention with Settle, Snooze, Pin, and Mark unread; Lists shows spaces, worktrees, and agents across local and remote machines.
-- **Unified brand-bar Filter (`cmd-k`)**: one shared popover controls **Grouping** (`Space`, `Updated`, `Status`, `Machine`), **Ordering** (`Updated`, `Status`), and faceted **Filters** (**Title...**, **Not seen**, **Updated** ranges, **Agent**, **Machine**, **Project**) across Inbox, Spaces, and Agents, with arrow and Vim (`j`/`k`/`h`/`l`, `Enter`, `/`) keyboard navigation.
-- **Quiet Home and Clean up**: settling the viewed agent lands on Home instead of hijacking focus. Reclaim settled agents, idle shells, and leftover programs in one dialog (`cmd-shift-r`).
-- **Right-panel surfaces**: browse read-only **Files** (including absolute paths outside the space), **Mentions** (`cmd-2`), and optional **Review** diffs (`cmd-shift-g`) in one collapsible tab strip.
+<p align="center">
+  <img src="./preview.png" alt="Herdr Inbox workspace showing the Inbox sidebar, active agent terminal and collapsible right panel" width="100%">
+</p>
 
-![Herdr T3 workspace](./preview.png)
+## Why this exists
 
-> It's so nice to have 14 threads running and zero visible. Why let working threads get in the way of things that need your attention?
->
-> — [Theo](https://x.com/theo/status/2114131018575962496)
+Running five coding agents in parallel creates noise when every terminal competes for attention. Herdr Inbox hides running work on a quiet Working shelf and surfaces an agent only when it finishes, blocks or asks a question. Settling a thread returns you to a calm Home screen instead of pulling focus into another terminal.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Agents["Running agents"] -->|"finish, fail or ask"| Inbox["Inbox sidebar<br/>Needs you, Done, Working"]
+  Inbox -->|"Settle or Snooze"| Home["Quiet Home"]
+  Inbox -->|"Enter or click"| Terminal["Active terminal pane"]
+  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Files, Mentions, Chats, Review"]
+```
+
+Switch between **Inbox** and **Lists** from the brand bar or with `cmd-shift-l`. **Inbox** orders agents by attention and supports **Settle** (`cmd-shift-s`), **Snooze**, **Pin** and **Mark unread** with 5-second **Undo** (`cmd-shift-z`). **Lists** shows spaces, linked worktrees and agents across local and remote machines.
+
+Press `cmd-k` to open the unified **Filter** popover. A pinned search input focuses on open so typing filters Inbox, Spaces and Agents immediately. Pick **Grouping** (`Space`, `Updated`, `Status` or `Machine`), **Sorting** (`Priority` or `Updated`) and facets (`Not seen`, `Updated`, `Agent`, `Machine` and `Project`) without closing the popover on each toggle.
+
+Open **Settings** (`cmd-shift-,`) to place the **Working** shelf at the top or bottom of Inbox, set group nesting indentation (`Off` to `28px`), toggle compact grouped cards and pick what **Home** displays.
+
+## Companion plugins
+
+Herdr Inbox ships hooks for four optional companions. Install only the ones you use:
+
+- [Herdr Mentions](https://github.com/iurysza/herdr-mentions) docks a live file, image and URL rail in the right panel (`cmd-2`).
+- [Herdr Chats](https://github.com/iurysza/herdr-chats) docks 1:1 agent-to-agent message threads in the right panel and adds peer-chat badges to Inbox cards.
+- [Herdr Pilot](https://github.com/iurysza/herdr-pilot) runs alongside Herdr Inbox as a global chord palette (`cmd-shift-k`) for skills, cross-harness session search and Plannotator.
+- [Plannotator Inbox](https://plannotator.ai) links appear directly on Inbox cards and Lists agent rows for Pi and Antigravity sessions, routing remote agents to their Tailnet URL when available.
 
 ## Install
 
-Requires Herdr App 0.1.16 or newer.
+Requires Herdr App 0.1.16 or newer, `jq` and `rsync`.
 
-Ask your Herdr agent to install `https://github.com/iurysza/herdr-inbox`, or clone and run the updater:
+Clone this repository and run the updater:
 
 ```sh
 git clone --depth 1 https://github.com/iurysza/herdr-inbox
 herdr-inbox/scripts/update.sh
 ```
 
-The updater validates your config and mod entrypoints before copying `layouts/herdr-t3.json`, `layouts/herdr-t3.svg`, and `mods/t3-*` into `~/.config/herdr-app/`, merging `keys.json` while keeping your theme, pins, settled agents, and installed extras (`mentions`, `pulls-review`, `t3-theme-export`).
-
-This repository is a personal fork of [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3). Only want the standalone Inbox sidebar? See [herdr-t3-inbox](https://github.com/JinJieBeWater/herdr-t3-inbox).
-
-## Quick start
-
-1. Press `cmd-shift-l` to switch between **Inbox** and **Lists**; press `cmd-k` to open the shared **Filter**, **Grouping**, and **Ordering** menu.
-2. In **Inbox**, hover a finished card and click **Settle** (or press `cmd-shift-s`) to put it away and land on **Home**. New work brings it back automatically.
-3. From **Home**, press `cmd-]` to open the top card and work through agents one by one.
-4. Hover any card to **Pin** or **Snooze** it until a chosen time, or press `cmd-shift-b` for **Details** (editor launch, folder, actions, and Review).
-
-## How it works
-
-```mermaid
-flowchart LR
-    Working["Working agents<br/>Quiet in Working shelf"] -->|"Done / Blocked / Error"| Active["Active inbox<br/>Needs attention"]
-    Active -->|"Settle (cmd-shift-s)"| Home["Home<br/>Quiet landing"]
-    Active -->|"Snooze"| Snoozed["Snoozed<br/>Wakes on schedule"]
-    Snoozed -->|"Wake or new work"| Active
-    Filter["Brand-bar Filter (cmd-k)<br/>Grouping, Ordering, Facets"] -.->|"Shared state"| Active
-```
-
-Both sidebars read the same live Herdr spaces, tabs, and agents. `t3-tabs`, `t3-pane`, `t3-inbox`, and `t3-agents` share one naming and status-mark system, and every action that can be reversed (**Settle**, **Snooze**, **Unpin**) happens immediately with `cmd-shift-z` Undo.
+`scripts/update.sh` validates your JSON configs and required mod files before copying `layouts/herdr-t3.json`, `layouts/herdr-t3.svg` and `mods/t3-*` into `~/.config/herdr-app/`. It merges `keys.json` while keeping your theme, focus ring color, pins, settled agents, layout settings and installed extras (`mentions`, `chats`, `pulls-review`, `t3-theme-export` and `asciicn-wallpaper`). Re-run `scripts/update.sh` after pulling updates. Herdr reloads mods automatically.
 
 ## Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
-| `cmd-k` | Open shared Filter, Grouping, and Ordering menu |
+| `cmd-k` | Open unified Filter, Grouping and Sorting popover |
+| `cmd-b` | Show or hide the sidebar |
 | `cmd-shift-l` | Switch between Inbox and Lists |
-| `cmd-shift-s` | Settle the viewed agent and go Home, or un-settle it |
-| `cmd-]` / `cmd-[` or `ctrl-shift-]` / `ctrl-shift-[` | Next or previous visible agent in sidebar order |
-| `cmd-p` | Go to any pane, agent, or program |
-| `cmd-shift-b` | Toggle Details (folder, Open in, Actions, Review) |
-| `cmd-shift-r` / `ctrl-alt-r` | Open Clean up (settled agents, idle shells, leftover programs) |
-| `cmd-shift-h` | Go Home |
+| `cmd-shift-s` | Settle or un-settle the viewed agent |
+| `cmd-shift-z` | Undo the last Settle, Snooze or Unpin |
+| `cmd-]` / `cmd-[` | Step to next or previous visible agent in sidebar order |
+| `cmd-p` | Open Go to switcher across panes, agents and programs |
+| `cmd-shift-b` | Toggle Details popover (folder, Open in, Actions, Review) |
+| `cmd-shift-r` | Open Clean up for settled agents and idle shells |
+| `cmd-shift-h` | Go to Home |
 | `cmd-alt-b` | Show or hide the right panel |
-| `cmd-shift-e` | Open Files in the right panel |
-| `cmd-shift-g` | Open Review in the right panel (Review extra) |
-| `cmd-shift-z` | Undo last Settle, Snooze, or Unpin |
-| `cmd-shift-,` | Open layout settings |
-| `cmd-t` | New tab here (at Home, pick a space first) |
+| `cmd-shift-e` | Toggle Files in the right panel |
+| `cmd-shift-g` | Toggle Review in the right panel (Review extra) |
+| `cmd-shift-,` | Open Herdr Inbox settings |
+| `cmd-t` (in panel) | Open right-panel surface menu (`F`, `M`, `C`, `R`) |
+| `ctrl-tab` / `ctrl-shift-tab` (in panel) | Step between open right-panel tabs |
+| `cmd-w` (in panel) | Close the active right-panel surface tab |
 
-Full reference: [Keys](docs/user/guide.md#keys).
+Full shortcut reference: [docs/user/guide.md#keys](./docs/user/guide.md#keys).
 
-## Update
+## Architecture
 
-```sh
-git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/scripts/update.sh
-```
-
-`scripts/update.sh` validates JSON and required mod entry files before modifying anything, preserves your pins, settled agents, theme, focus ring, and installed extras (`mentions`, `pulls-review`, `t3-theme-export`), and removes blocks for uninstalled extras. See [Update](docs/user/guide.md#update).
-
-## Documentation
-
-- [User guide](./docs/user/guide.md) ([中文](./docs/user/guide.zh-CN.md)): everyday use, Inbox, Lists, filters, Clean up, Files, and keys.
-- [Optional extras](./docs/user/extras.md) ([中文](./docs/user/extras.zh-CN.md)): `pulls.review`, Pi theme export, `asciicn` wallpaper, and themes.
-- [Architecture and specs](./ai-artifacts/_index.md): system map, mod boundaries, and feature specs.
-- [Architecture decision records](./docs/adr/) and [glossary](./GLOSSARY.md): durable design trade-offs and domain terms.
-- [Internal specs](./docs/internals/): per-surface geometry, tokens, storage keys, and layout implementation notes.
-- [Changelog](./CHANGELOG.md) ([中文](./CHANGELOG.zh-CN.md)): release history and recent changes.
-
-## What it runs
-
-The layout sends no telemetry (the optional Review extra uses its configured analysis service). Local and remote commands used by mods:
-
-- **Herdr Core (`hc`)**: `hc label` for `settled`, `snoozed`, and `herdr.seen` (`t3-inbox`, `t3-tabs`, `t3-agents`); `hc get` to check running processes and idle shells before closing or cleaning up (`t3-tabs`); `hc machine ls --json` and user-confirmed reconnect commands (`t3-spaces`).
-- **Read-only Git**: `git status`, `git rev-parse`, `git worktree list`, `git check-ignore`, and `git ls-files --no-optional-locks` to show branch/worktree context, repository icons, Files tree, and Review availability (`t3-spaces`, `t3-inbox`, `t3-files`, `t3-menu`, `t3-chrome`, `t3-tabs`, `t3-actions`).
-- **System and editors**: `open -Ra` / `open` for editor detection and launching (`t3-actions`, `t3-files`), `sh`/`find`/`base64` for directory listing and remote icon/image previews cached under `cache/`, and layout updates to macOS `traffic_lights` and `sidebar.min` on zoom changes (`t3-chrome`).
+Start with the [Herdr Inbox knowledge base](./ai-artifacts/_index.md). It routes you from the [domain language](./ai-artifacts/CONTEXT.md) to the [layout and mod architecture](./ai-artifacts/architecture.md), [user guide](./docs/user/guide.md), [optional extras](./docs/user/extras.md) and [changelog](./CHANGELOG.md).
 
 ## Development
 
-Run the full check suite (shared-module parity, `herdr-app check`, `tsc --noUnusedLocals`, SVG rules, unit suites, updater checks, and demo checks):
+Run the full check suite before committing changes:
 
 ```sh
+scripts/sync.sh
 scripts/check.sh
 ```
 
-Shared modules live in `shared/` and are copied into mods by `scripts/sync.sh`. Mods live under `mods/t3-*`, optional extras under `extras/mods/`, and layout definitions under `layouts/`. See [AGENTS.md](./AGENTS.md) and [ai-artifacts/architecture.md](./ai-artifacts/architecture.md) for contributor rules and isolated demo-window instructions.
+`scripts/check.sh` verifies `RECIPE*.md` byte limits, `shared/` copy parity, `herdr-app check`, `tsc --noUnusedLocals`, SVG stroke rules, `keys.json` overlay bindings, all `check-*.cjs` suites, `scripts/check-update.sh` and `scripts/check-demo.sh`.
 
-## Credits and license
+## Credits and licence
 
-Built on [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) and [Herdr App](https://herdr.dev)'s shipped mods. Settle and UI styling draw from [T3 Code](https://github.com/pingdotgg/t3code) (MIT). Themes use [Catppuccin](https://github.com/catppuccin/catppuccin) (MIT) and T3 Code palettes. Icons use [Lucide](https://lucide.dev) (ISC) and [Pierre](https://github.com/pierrecomputer/trees) (Apache-2.0); character width uses [get-east-asian-width](https://github.com/sindresorhus/get-east-asian-width) (MIT).
+Herdr Inbox builds on [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) and [Herdr App](https://herdr.dev). Its Settle workflow and proportions take inspiration from [T3 Code](https://github.com/pingdotgg/t3code) (MIT) and [Plannotator Inbox](https://plannotator.ai). Themes use [Catppuccin](https://github.com/catppuccin/catppuccin) (MIT) and T3 Code palettes. Icons come from [Lucide](https://lucide.dev) (ISC) and [Pierre](https://github.com/pierrecomputer/trees) (Apache-2.0).
 
 Licensed under [Apache-2.0](./LICENSE).

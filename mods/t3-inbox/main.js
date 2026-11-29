@@ -8,6 +8,8 @@ import { modStatus, programOf, namer } from "./name.js";
 import { descendants, ownStatus, stillSettled, terminalByAddress } from "./tree.js";
 import { inboxFacts } from "./facts.js";
 import { inboxWorktrees } from "./worktree.js";
+import { plannotatorTracker } from "./plannotator.js";
+import { chatsTracker } from "./chats.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
 import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
@@ -21,6 +23,8 @@ import { inboxDrag } from "./drag.js";
 import { inboxRowView } from "./row-view.js";
 import { inboxList, searchList } from "./list-view.js";
 import { sidebarParts } from "./sidebar.js";
+import { initSidebarNav, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus } from "./sidebar-nav.js";
+import { t3Settings } from "./layout-settings.js";
 import { KEY, readLocal } from "./store.js";
 import { machineOf, machineChoices } from "./machine.js";
 import { rememberNotice, forgetNotice, undoNotice } from "./notice.js";
@@ -47,6 +51,10 @@ export default class Inbox extends View {
   async close() {
     if (this.subState) subLeft(this.subState);
     this.worktrees?.close();
+    this.plannotatorWatch?.cancel();
+    this.plannotator?.close();
+    this.chats?.close();
+    stopSidebarFocus(this);
     this.cancelReveal();
     this.listScroll?.release();
     this.searchScroll?.release();
@@ -61,6 +69,9 @@ export default class Inbox extends View {
     if (props()?.customSnooze) return initCustom(this, cx);
     stopsInit(this, cx);
     this.worktrees = inboxWorktrees();
+    this.plannotator = plannotatorTracker();
+    this.chats = chatsTracker();
+    this.chats.start(cx);
     this.listScroll = ScrollHandle.new();
     this.searchScroll = ScrollHandle.new();
     this.filterScroll = ScrollHandle.new();
@@ -71,6 +82,7 @@ export default class Inbox extends View {
     // A menu of its own holds the keyboard off every stop for as long as it's open, and gives it back to the one it opened from.
     // Only while the keyboard's really in it: one left open as the Inbox hid would hold the mode with the keyboard back in the terminal.
     /** @type {any} */ (this).fs.hold = () => (this.napMenu && this.napKeys.is_focused())
+      || (this.plannotatorMenu && this.plannotatorKeys?.is_focused())
       || (this.scopeOpen && (this.filterFocus?.is_focused() || this.searching || this.titleFocused || this.rangeFocused))
       || this.inlineFocused;
     // Each agent's last state, when we saw it set going or come back (ms; 0: before we were watching), the turns
@@ -78,12 +90,28 @@ export default class Inbox extends View {
     this.changed = readLocal("changes", {});
     this.open = localStorage.getItem("settled.open") === "true";
     this.workOpen = localStorage.getItem("working.open") === "true";
+    this.workTopOpen = localStorage.getItem("working.topOpen") !== "false";
     this.napOpen = localStorage.getItem("snoozed.open") === "true";
     this.foldedGroups = readLocal("groups.folded", {});
     // The card whose snooze menu is open, and the row its keys are on.
     this.napMenu = null;
     this.napAt = -1;
     this.napKeys = cx.focus_handle();
+    this.plannotatorMenu = null;
+    this.plannotatorAt = -1;
+    this.plannotatorKeys = cx.focus_handle();
+    this.navHandle = cx.focus_handle();
+    this.navItems = [];
+    this.navKeyboard = false;
+    this.navInView = null;
+    initSidebarNav(this, cx, {
+      visible: () => inboxVisible(),
+      mode: "inbox",
+      targetId: () => {
+        const hit = this.navInView && this.navItems?.find((x) => x.id === `card-${this.navInView}` || x.id === `slim-${this.navInView}`);
+        return hit?.id ?? this.navItems?.[0]?.id ?? null;
+      },
+    });
     this.limit = FIRST;
     // Labels written but not back from the core yet: label → address → value ("" = removed).
     this.pending = { settled: {}, snoozed: {} };
@@ -100,7 +128,7 @@ export default class Inbox extends View {
     this.machine = normalizeMachines(readLocal("machine", []));
     this.notSeen = localStorage.getItem("filter.notSeen") === "true";
     this.grouping = normalizeGrouping(localStorage.getItem("filter.grouping"), "none");
-    this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "status");
+    this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "priority");
     this.updated = localStorage.getItem("filter.updated") || null;
     this.customRange = readLocal("filter.range", null);
     if (this.updated === "custom" && !this.customRange) this.updated = null;
@@ -118,7 +146,7 @@ export default class Inbox extends View {
     this.titleFocused = false;
     this.searching = false;
     this.rangeFocused = false;
-    this.titleInput = InputState.new({ placeholder: "Title..." });
+    this.titleInput = InputState.new({ placeholder: "Search title, branch, space..." });
     this.titleInput.on("focus", (_e, cx) => { this.titleFocused = true; cx.notify(); });
     this.titleInput.on("blur", (_e, cx) => { this.titleFocused = false; cx.notify(); });
     this.titleInput.on("change", (_e, cx) => {
@@ -127,8 +155,17 @@ export default class Inbox extends View {
       cx.notify();
     });
     this.titleInput.on("submit", (_e, cx) => {
-      if (this.scopeAt >= 0) activateFilterItem(this, this.matches(cx)[this.scopeAt], cx);
-      else { this.scopeOpen = false; cx.notify(); }
+      this.filterHandledSubmitAt = Date.now();
+      const item = this.scopeAt >= 0 ? this.matches(cx)[this.scopeAt] : null;
+      if (item?.kind === "submenu") {
+        this.subMenu = item.value;
+        this.subAt = 0;
+        this.subKeys = true;
+        this.filterFocus?.focus();
+        cx.notify();
+      } else if (item) {
+        activateFilterItem(this, item, cx);
+      }
     });
     this.search = InputState.new({ placeholder: "Find a project" });
     this.search.on("change", (_e, cx) => { this.scopeAt = -1; cx.notify(); });
@@ -175,6 +212,9 @@ export default class Inbox extends View {
     cx.timer.every(60000, (cx) => {
       if (inboxVisible()) cx.notify();
     });
+    this.plannotatorWatch = cx.timer.every(15000, (cx) => {
+      if (inboxVisible()) this.plannotator?.tick(cx);
+    });
     // `t3-inbox.settle`: the settle key standalone (keys.json); the layout binds `t3-tabs.settle`, which the tab bar handles even when hidden.
     // `t3-inbox.custom-snooze:<address>:<wake ms>`: the Custom dialog, a copy of this mod with no loop of its own.
     // `t3-inbox.undo`: the undo notice's Undo, when the sidebar footer (t3-chrome) shows it.
@@ -190,15 +230,17 @@ export default class Inbox extends View {
           if (this.subState) subLeft(this.subState);
           this.subState = {};
           if (this.scopeOpen) {
-            this.scopeAt = 0;
-            this.scopeKeys = true;
+            this.scopeAt = -1;
+            this.scopeKeys = false;
             this.subMenu = null;
             this.subAt = -1;
             this.subKeys = false;
             this.titleInput.set_value(this.titleFilter ?? "");
             this.search.set_value("");
             this.refreshKnownAgents(cx);
-            this.filterFocus?.focus();
+            const focusSearch = () => { if (this.scopeOpen && !this.titleFocused) (this.titleInput ?? this.filterFocus)?.focus(); };
+            focusSearch();
+            cx.timer.after(50, focusSearch);
           } else {
             this.subMenu = null;
             this.subAt = -1;
@@ -292,6 +334,7 @@ export default class Inbox extends View {
     if (query === this.inline.query) return;
     this.inline = { query, at: null };
     this.napMenu = null;
+    this.plannotatorMenu = null;
     if (query && this.reveal && !this.reveal.query) this.searchRoute = this.reveal.address;
     this.cancelReveal();
     cx.notify();
@@ -524,7 +567,7 @@ export default class Inbox extends View {
         }
         if (cur.titleQuery) {
           const q = cur.titleQuery.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ");
-          if (matchQuality(target.title, q, true) === 0 && matchQuality(target.branch, q, false) === 0) {
+          if (matchQuality(target.title, q, true) === 0 && matchQuality(target.branch, q, false) === 0 && matchQuality(target.a?.space_name ?? "", q, false) === 0) {
             if (sharedFilter) patch.titleQuery = "";
             else { this.titleFilter = ""; this.titleInput?.set_value(""); }
             this.limit = FIRST;
@@ -550,8 +593,10 @@ export default class Inbox extends View {
     }
     const filters = currentFilters();
     const { scope, machine } = filters;
+    const workingTop = t3Settings().workingPosition === "top";
+    const workExpanded = workingTop ? this.workTopOpen : this.workOpen;
     const sections = inboxSections(entries, {
-      scope, machine, pins, workOpen: this.workOpen, napOpen: this.napOpen, open: this.open, limit: this.limit,
+      scope, machine, pins, workOpen: workExpanded, napOpen: this.napOpen, open: this.open, limit: this.limit,
       filter: (x) => matchesFilters(x, filters, now),
       ordering: filters.ordering,
       grouping: filters.grouping,
@@ -561,6 +606,7 @@ export default class Inbox extends View {
     const { pinned, out, busyRows, napRows, rows, next } = sections;
     // A menu whose card went (snoozed, gone) or now needs the person closes, as T3's.
     if (this.napMenu && ![...pinned, ...out, ...busyRows].some((a) => a.address === this.napMenu && state(a) !== "blocked")) this.napMenu = null;
+    if (this.plannotatorMenu && ![...pinned, ...out, ...busyRows, ...napRows, ...rows].some((a) => a.address === this.plannotatorMenu)) this.plannotatorMenu = null;
     // Back on time: the next wake redraws (the minute tick would be up to a minute late).
     if (next !== this.nextWake) {
       this.wakeTimer?.cancel();
@@ -569,8 +615,9 @@ export default class Inbox extends View {
     }
     const visibleOut = (sections.outGroups ?? [{ headless: true, members: out }])
       .flatMap((g) => (g.headless || !this.foldedGroups?.[g.id] ? g.members : g.members.filter(viewing)));
-    if (publish) this.publishRows(inboxMode, [...pinned, ...visibleOut, ...busyRows], [...napRows, ...rows], inView);
-    return { now, all, ps, sp, f, every, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut };
+    const orderedCards = workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
+    if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView);
+    return { now, all, ps, sp, f, every, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -593,12 +640,13 @@ export default class Inbox extends View {
     const model = this.compute(cx, false), { pinned, out, visibleOut = out, busyRows, napRows, inView, inboxMode } = model;
     const tree = v_flex().id("t3-inbox-root").relative().size_full().min_h(0).bg(t.chrome).text_size(14)
       .on_size_change((size) => { this.height = size.height / zoom; this.width = size.width / zoom; });
-    const cards = [...pinned, ...visibleOut, ...busyRows];
+    const cards = model.workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
     let drawn = new Set();
     const { query } = this.inline;
     if (query) {
       // No cards request checkout data while the compact results are drawn.
       this.worktrees.frame().flush(cx);
+      this.plannotator?.frame().flush(cx);
       this.publishRows(inboxMode, cards, [...napRows, ...model.rows], inView);
       const results = inboxSearchResults(model, query);
       const at = results[this.inlineIndex(results)]?.a.address ?? null;
@@ -614,10 +662,33 @@ export default class Inbox extends View {
       drawn = new Set([...cards, ...napRows, ...drag.rows].map((a) => a.address));
       const rows = inboxRowView(this, t, model, actions, drag);
       const { top, list } = inboxList(this, t, model, drag, rows, cx);
-      drag.root(tree).child(top).child(list);
+      this.navInView = inView;
+      const navWrap = v_flex().id("inbox-nav-wrap").flex_1().min_h(0)
+        .track_focus(this.navHandle).tab_index(0)
+        .on_mouse_down("left", () => { this.navKeyboard = false; })
+        .on_key_down((e, cx) => {
+          sidebarKeyDown(this, e, cx, {
+            items: this.navItems,
+            reveal: (it) => { if (it.scrollIndex != null) this.listScroll?.scroll_to_item(it.scrollIndex); },
+            onSearch: () => { this.inlineInput?.focus(); },
+          });
+        })
+        .child(list);
+      drag.root(tree).child(top).child(navWrap);
       const ghost = drag.ghost(rows);
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);
+      rows.flushPlannotator(cx);
+    }
+    if (!checking()) {
+      syncSidebarFocus(this, cx, {
+        visible: inboxVisible(),
+        mode: "inbox",
+        targetId: () => {
+          const hit = this.navItems?.find((x) => x.id === `card-${inView}` || x.id === `slim-${inView}`);
+          return hit?.id ?? this.navItems?.[0]?.id ?? null;
+        },
+      });
     }
     // A row that left the list under the pointer (to the folded Working shelf, or filtered out) never reports the pointer
     // leaving it: forget it, or its card and Settle come back with it.

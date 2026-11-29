@@ -21,6 +21,12 @@ const ROWS = [
   { section: "home", key: "homeMod", title: "Home shows", about: "A terminal, or a mod that offers itself with \"home\": true in its mod.json.", options: (view) => view.homeMods },
   { section: "sidebar", key: "sidebarShows", title: "Sidebar shows", about: "The Inbox, or the Spaces and Agents lists.", also: "t3-tabs.sidebar", options: () => [["inbox", "Inbox"], ["lists", "Lists"]],
     get: () => sidebarParts(layout()).stack?.active ?? "lists", set: (child) => run("layout.select", { stack: "sidebar-lists", child }) },
+  { section: "sidebar", key: "groupIndent", title: "Group nesting", about: "Indent rows under group headers in Inbox and Agents.",
+    options: () => [[0, "Off"], [8, "Compact (8px)"], [14, "Default (14px)"], [22, "Wide (22px)"], [28, "Deep (28px)"]] },
+  { section: "sidebar", key: "compactGroups", title: "Compact grouped cards", about: "Hide repeated space or machine labels on Inbox cards inside matching groups.",
+    options: () => [[true, "On"], [false, "Off"]] },
+  { section: "sidebar", key: "workingPosition", title: "Working agents", about: "Show the Inbox Working section right below Pinned or at the bottom.",
+    options: () => [["top", "Top (below Pinned)"], ["bottom", "Bottom"]] },
 ];
 // Home as a shell, not a mod (homeMod null): an agent started there turns that space into an ordinary one (t3-tabs/navigation.js).
 const TERMINAL = [null, "Terminal"];
@@ -70,7 +76,7 @@ export function settingsView(view) {
   // wide; nothing lit until a key or the pointer gets there; ↑/↓, Home, End, typeahead, Enter or Space, Esc; the one in use ticked.
   const menu = (r) => {
     const value = r.get ? r.get() : now[r.key];
-    const options = r.options(view), id = `st-${r.key}`, label = options.find(([v]) => v === value)?.[1] ?? value;
+    const options = r.options(view), id = `st-${r.key}`, label = options.find(([v]) => v === value)?.[1] ?? String(value);
     const { focus, keys } = view.pick[r.key], open = view.picking === r.key;
     // Opened by keys (Enter or Space on the button: no press), its first row lit; by the pointer, none (list.js openLit).
     const show = (on, keys = false) => { view.picking = on ? r.key : null; view.pickAt = openLit(on && keys); };
@@ -107,7 +113,7 @@ export function settingsView(view) {
       .child(Popup.new(`${id}-popup`, trigger).w_full().when(open, (el) => el.content(list)));
   };
   const nav = v_flex().flex_none().w(190).h_full().p(10).gap(2).border_r(1).border_color(t.border)
-    .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Herdr T3"))
+    .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Herdr Inbox"))
     // Herdr's nav: the section shown on the raised fill, its icon in the accent; another muted, lit hovered. A click shows it.
     .children(SECTIONS.map((s) => {
       const on = view.section === s.id, id = `st-s-${s.id}`;

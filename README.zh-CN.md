@@ -1,6 +1,6 @@
 # Herdr Inbox
 
-![Herdr Inbox](./assets/herdr-t3-wordmark.png)
+![Herdr Inbox](./assets/banner.png)
 
 [English](README.md) · 中文
 

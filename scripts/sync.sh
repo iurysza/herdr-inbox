@@ -24,11 +24,12 @@ share tab mods/t3-tabs mods/t3-chrome
 share agent-step mods/t3-home mods/t3-tabs
 share motion mods/t3-inbox mods/t3-agents mods/t3-spaces
 share focus extras/mods/review mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-picker mods/t3-files extras/mods/pulls-review extras/mods/asciicn-wallpaper
-share list mods/t3-chrome mods/t3-tabs mods/t3-inbox mods/t3-pane mods/t3-actions mods/t3-menu mods/t3-new-menu mods/t3-picker mods/t3-files mods/t3-spaces extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
+share list mods/t3-chrome mods/t3-tabs mods/t3-inbox mods/t3-agents mods/t3-pane mods/t3-actions mods/t3-menu mods/t3-new-menu mods/t3-picker mods/t3-files mods/t3-spaces extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
 share zoom mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-picker mods/t3-menu
 share space-arrival mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-picker mods/t3-menu mods/t3-spaces mods/t3-new-menu mods/t3-actions mods/t3-chrome
 share sidebar mods/t3-chrome mods/t3-home mods/t3-tabs mods/t3-spaces mods/t3-agents mods/t3-inbox mods/t3-pane mods/t3-menu
-share layout-settings mods/t3-chrome mods/t3-tabs mods/t3-inbox
+share sidebar-nav mods/t3-tabs mods/t3-inbox mods/t3-agents mods/t3-spaces
+share layout-settings mods/t3-chrome mods/t3-tabs mods/t3-inbox mods/t3-agents
 share snooze-presets mods/t3-inbox mods/t3-menu
 share store mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-picker mods/t3-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
 share labels mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-menu
@@ -50,7 +51,7 @@ share file-tree mods/t3-files extras/mods/review
 share file-listing mods/t3-files extras/mods/review
 share menus mods/t3-files extras/mods/review
 share nav-column mods/t3-files extras/mods/review
-share menu-row mods/t3-pane mods/t3-files mods/t3-actions mods/t3-chrome mods/t3-menu mods/t3-inbox extras/mods/review extras/mods/asciicn-wallpaper extras/mods/pulls-review
+share menu-row mods/t3-pane mods/t3-files mods/t3-actions mods/t3-chrome mods/t3-menu mods/t3-inbox mods/t3-agents extras/mods/review extras/mods/asciicn-wallpaper extras/mods/pulls-review
 share open-in mods/t3-files mods/t3-actions extras/mods/review
 share panel-states mods/t3-files extras/mods/review
 share color mods/t3-menu mods/t3-actions mods/t3-agents mods/t3-spaces mods/t3-inbox mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-files mods/t3-home mods/t3-new-menu mods/t3-picker extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
@@ -62,6 +63,7 @@ share machine mods/t3-agents mods/t3-inbox mods/t3-spaces mods/t3-chrome
 share view-order mods/t3-inbox mods/t3-spaces mods/t3-agents mods/t3-chrome
 share lists-filter mods/t3-inbox mods/t3-spaces mods/t3-agents mods/t3-chrome
 share palette mods/t3-home mods/t3-chrome mods/t3-new-menu mods/t3-picker
+share plannotator mods/t3-inbox mods/t3-agents
 # The checks' fake elements and loader, beside each mod's checks: a standalone repo has no shared/.
 share check-kit mods/t3-actions mods/t3-chrome mods/t3-files mods/t3-inbox mods/t3-new-menu mods/t3-pane mods/t3-picker mods/t3-spaces mods/t3-tabs extras/mods/pulls-review extras/mods/review
 # The file tree's icons (pierre-icons.js's, scripts/vendor-files-icons.ts makes them; a folder's two): each mod draws only its own.
@@ -74,6 +76,7 @@ for d in mods/t3-menu mods/t3-files mods/t3-actions extras/mods/review; do mkdir
 for d in mods/t3-inbox mods/t3-agents mods/t3-picker mods/t3-spaces mods/t3-new-menu mods/t3-tabs mods/t3-menu mods/t3-chrome; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/folder.svg" "$src/$d/icons/"; done
 for d in mods/t3-pane mods/t3-agents mods/t3-tabs mods/t3-picker mods/t3-chrome mods/t3-inbox mods/t3-menu mods/t3-spaces extras/mods/pulls-review extras/mods/review; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/circle-dashed.svg" "$src/$d/icons/"; done
 for d in mods/t3-files extras/mods/review extras/mods/asciicn-wallpaper; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/loader-circle.svg" "$src/$d/icons/"; done
+for d in mods/t3-inbox mods/t3-agents; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/mail.svg" "$src/$d/icons/"; done
 # Open in's app artwork, the ones Details uses, copied into Files' own folder.
 for icon in finder vscode vscodium cursor zed app-window; do cp "$src/mods/t3-actions/icons/$icon.svg" "$src/mods/t3-files/icons/$icon.svg"; done
 # Review's shared path menu draws the same artwork from its own folder, including the standalone extra.

@@ -14,6 +14,7 @@ import { openMenu } from "./menu.js";
 import { stopsInit, stopsEnd, stop, focusRoot, enter } from "./focus.js";
 import { trigger } from "./trigger.js";
 import { sidebarParts } from "./sidebar.js";
+import { initSidebarNav, leaveSidebar, requestSidebarFocus, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus } from "./sidebar-nav.js";
 import { KEY, closedKey, readLocal } from "./store.js";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
@@ -32,12 +33,26 @@ const listInView = (root = layout()) => {
 export default class Spaces extends View {
   async close() {
     this.repos?.close();
+    stopSidebarFocus(this);
     stopsEnd(this);
   }
 
   init(_props, cx) {
     stopsInit(this, cx);
     this.dragKeys = cx.focus_handle();
+    this.navHandle = cx.focus_handle();
+    this.navItems = [];
+    this.navKeyboard = false;
+    initSidebarNav(this, cx, {
+      visible: () => listInView(),
+      mode: "spaces",
+      autoOpen: false,
+      targetId: () => {
+        const active = spaces().find((s) => s.active)?.id;
+        const hit = active && this.navItems?.find((x) => x.id === `space-${active}`);
+        return hit?.id ?? this.navItems?.[0]?.id ?? null;
+      },
+    });
     // pane.go onto this list (mod.json's "focusable"): the keyboard starts at the heading's button.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -443,6 +458,58 @@ export default class Spaces extends View {
     const known = machineChoices(machines(), withSpaces);
     const filters = effectiveListsFilter(readListsFilter(), known, sp);
     const rows = this.rows = this.grouped(t, sp, ps, filters);
+    const hasMachines = rows.some((e) => e.key.startsWith("machine-"));
+    const navItems = [];
+    for (const e of rows) {
+      if (e.key.startsWith("machine-loading-")) continue;
+      if (e.key.startsWith("machine-new-")) {
+        navItems.push({ id: e.key, parentId: `machine-${e.m ?? "local"}`, activate: (cx) => { leaveSidebar(this, cx); run("space.new", { machine: e.m ?? "" }); } });
+      } else if (e.key.startsWith("machine-")) {
+        const m = e.m ?? null, expanded = !this.folded.has(m);
+        navItems.push({
+          id: e.key,
+          expanded,
+          toggle: (open) => {
+            open ? this.folded.delete(m) : this.folded.add(m);
+            localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+          },
+        });
+      } else if (e.r?.head) {
+        const repo = e.r.g.repo, expanded = !this.foldedRepos.has(repo);
+        navItems.push({
+          id: e.key,
+          parentId: hasMachines ? `machine-${e.m ?? "local"}` : undefined,
+          expanded,
+          toggle: (open, cx) => { if (open !== !this.foldedRepos.has(repo)) this.toggleRepo(repo, cx); },
+          activate: e.r.w.folder ? (cx) => { leaveSidebar(this, cx); this.order.openCheckout(e.r); } : undefined,
+        });
+      } else if (e.r) {
+        const repo = e.r.g?.repo, hasKids = Boolean(e.r.kids > 0 && repo);
+        const parentId = e.r.tree && repo
+          ? (rows.find((x) => x.r && x.r.g?.repo === repo && !x.r.tree)?.key ?? (hasMachines ? `machine-${e.m ?? "local"}` : undefined))
+          : (hasMachines ? `machine-${e.m ?? "local"}` : undefined);
+        navItems.push({
+          id: e.key,
+          parentId,
+          expanded: hasKids ? !this.foldedRepos.has(repo) : undefined,
+          toggle: hasKids ? (open, cx) => { if (open !== !this.foldedRepos.has(repo)) this.toggleRepo(repo, cx); } : undefined,
+          activate: (cx) => { leaveSidebar(this, cx); prepareSpace(e.r.w.id); run("space.select", { id: e.r.w.id }); },
+        });
+      }
+    }
+    this.navItems = navItems;
+    if (!checking()) {
+      syncSidebarFocus(this, cx, {
+        visible: listInView(),
+        mode: "spaces",
+        autoOpen: false,
+        targetId: () => {
+          const active = sp.find((s) => s.active)?.id;
+          const hit = active && this.navItems.find((x) => x.id === `space-${active}`);
+          return hit?.id ?? this.navItems[0]?.id ?? null;
+        },
+      });
+    }
     const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery);
     // New space here goes as the space it made arrives, with no leave to say so: it would come back lit.
     if (this.hot?.startsWith("machine-new-") && !rows.some((e) => e.key === this.hot)) this.hot = null;
@@ -476,6 +543,9 @@ export default class Spaces extends View {
           .child(tool("space-new", "New space", "folder-plus", newSpaceButton(props()?.newMenu, sp)))
           .child(tool("space-new-tab", "New tab in…", "square-pen", { closed: closedKey(props()?.newMenu ?? "new-menu"), onOpen: () => run("mod.open", { name: props()?.newMenu ?? "new-menu" }) }))))
       .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()
+        .track_focus(this.navHandle).tab_index(0)
+        .on_mouse_down("left", () => { this.navKeyboard = false; })
+        .on_key_down((e, cx) => { sidebarKeyDown(this, e, cx, { items: this.navItems, onEdgeDown: () => requestSidebarFocus("lists", "first") }); })
         .on_mouse_move((e, cx) => this.dragTo(e, cx))
         // Released anywhere in the list, it lands where the gap is.
         .on_mouse_up("left", (_e, cx) => this.letGo(cx))

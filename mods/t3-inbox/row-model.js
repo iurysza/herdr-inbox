@@ -18,9 +18,11 @@ const GRACE = 2000;
 const BUSY = new Set(["working", "blocked"]);
 // The last word when times tie, so the order doesn't follow the order the data came in.
 const byAddress = (x, y) => x.address.localeCompare(y.address);
+const PRIORITY_RANK = { blocked: 2, done: 1, idle: 0 };
+const priorityOf = (x) => PRIORITY_RANK[x.statusBucket] ?? (x.blocked ? 2 : 0);
 export const byRecent = (x, y) => (y.activityAt ?? y.since) - (x.activityAt ?? x.since) || byAddress(x, y);
-// The cards: one waiting on the person first, however long it has waited; the rest by when each came back.
-export const byCard = (x, y) => Number(y.blocked) - Number(x.blocked) || byRecent(x, y);
+// Priority: Needs you / Failed first, then unread Done, then Idle; newest activity breaks ties.
+export const byCard = (x, y) => priorityOf(y) - priorityOf(x) || byRecent(x, y);
 
 // Takes each agent's state as working, blocked or idle (done counts as idle: looking at it isn't news).
 // A run's place in Working is when it started, as T3's: a pause for the person, or a stop that goes on within the grace, is the
@@ -175,8 +177,8 @@ export function inboxSections(every, { scope, machine = [], pins, workOpen, napO
     : every.filter((x) => (!machines.length || machines.includes(x.machine)) && (!scope.length || scope.includes(x.a.space)));
   const pinned = pins.map((p) => every.find((x) => x.address === p)).filter((x) => x && !x.hidden);
   const rest = list.filter((x) => !pins.includes(x.address));
-  const order = ordering ?? (recentSort ? "updated" : "status");
-  // Active sorted by Status (blocked first) or Updated (recent activity first), then optionally grouped.
+  const order = ordering ?? (recentSort ? "updated" : "priority");
+  // Active sorted by Priority (Needs you > Done > Idle) or Updated (recent activity first), then optionally grouped.
   const sortedOut = rest.filter((x) => !x.settledAt && !x.hidden && !x.working).sort(order === "updated" ? byRecent : byCard);
   const rawGroups = groupActive(sortedOut, { grouping, now, known });
   const out = rawGroups.flatMap((g) => g.members);

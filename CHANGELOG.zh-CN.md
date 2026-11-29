@@ -4,6 +4,12 @@
 
 ## 2026-11-29
 
+- 在 **Herdr Inbox 设置 → Sidebar** 中新增 **Working agents** 位置选项（`Top (below Pinned)` 或 `Bottom`）；置顶时 Working 默认展开显示在 Pinned 正下方，且 `cmd-]`／`cmd-[` 按 Pinned → Working → Active 顺序切换。
+- 按 `cmd-k` 打开筛选弹层现在将搜索框置顶并立即聚焦，输入即实时筛选（同时匹配标题、分支与 space 名），输入期间可用 `↑`/`↓` 与 `Ctrl+J`/`Ctrl+K` 浏览选项，按 `Enter` 切换筛选但不关闭弹层，按 `Esc` 退回 `j`/`k`/`h`/`l` 导航后再关闭。将 **Ordering** 更名为 **Sorting**，提供 **Priority**（Needs you > Done > Idle）与 **Updated** 两种排序。
+- 打开或切换侧栏现在自动将键盘焦点交给当前列表（Inbox 或 Agents），并在 Inbox、Agents 与 Spaces 中提供完整键盘导航：`j`/`k` 与 `↑`/`↓` 移动，`h`/`←` 折叠分组或跳回父级标题，`l`/`→` 展开分组或进入首项，`Enter` 打开/切换，`Esc` 返回终端，`/` 进入 Inbox 搜索。
+- 修复品牌栏与独立 Inbox 的多 space 筛选按钮（`t3-chrome`、`t3-inbox`）：选中多个 space 时按钮自适应加宽且不再与模式切换图标重叠，并排清晰显示最多 4 个已选 space 图标（5 个及以上显示前 3 个加 `+N`），同时涵盖休眠项目。
+- Inbox 与 Lists → Agents 的所有分组（**Space**、**Updated**、**Status**、**Machine**）现均在分组标题下干净缩进（无竖线），Inbox 按 **Space**／**Machine** 分组时省略卡片内重复的 space 标题行与服务器图标。**Group nesting** 缩进深度（`Off`、`8px`、`14px`、`22px`、`28px`）与 **Compact grouped cards**（`On`／`Off`）均可在已更名为 **Herdr Inbox** 的设置页中调整。
+- 在 Inbox 与 Lists（`t3-inbox`、`t3-agents`）的侧栏 agent 卡片与行上新增 Plannotator Inbox 关联指示（支持 Pi 与 Antigravity 会话）：有关联线程时显示低对比信封图标，存在未回答问题或等待决策时加显示强调色圆点；单条线程点击直接打开对应链接，多条线程点击弹出选择器。支持本机与远程机器，远程 agent 自动打开对应机器的 Tailnet Inbox 链接。
 - 置顶（Pinned）的 agent 在 Inbox 与 Lists 中现在忽略所有筛选条件并始终置顶显示，聚焦可见的置顶 agent 也不会清除当前筛选。
 - 将 agent 切换导航（`cmd-]`／`cmd-[` 与 `ctrl-shift-]`／`ctrl-shift-[`，绑定至 `t3-tabs.next`／`t3-tabs.prev`）限制在 Inbox 与 Lists 当前侧栏可见的行内，遵循当前筛选条件、折叠分组／折栏与 Settled 分页；当前聚焦的 agent 不在可见列表中时，Next 进入第一条可见行，Prev 进入最后一条可见行。
 

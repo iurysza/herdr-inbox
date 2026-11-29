@@ -180,6 +180,20 @@
     "ctrl-alt-x": "overlay.close"
   },
   "mod:mentions": {
+    "cmd-t": "t3-chrome.surface-menu",
+    "cmd-w": "t3-tabs.panel-close-surface",
+    "ctrl-alt-shift-x": "t3-tabs.panel-close-surface",
+    "cmd-shift-w": "t3-tabs.panel-close-surface",
+    "ctrl-alt-x": "t3-tabs.panel-close-surface",
+    "ctrl-tab": "t3-tabs.panel-next",
+    "ctrl-shift-tab": "t3-tabs.panel-prev"
+  },
+  "mod:chats": {
+    "cmd-t": "t3-chrome.surface-menu",
+    "cmd-w": "t3-tabs.panel-close-surface",
+    "ctrl-alt-shift-x": "t3-tabs.panel-close-surface",
+    "cmd-shift-w": "t3-tabs.panel-close-surface",
+    "ctrl-alt-x": "t3-tabs.panel-close-surface",
     "ctrl-tab": "t3-tabs.panel-next",
     "ctrl-shift-tab": "t3-tabs.panel-prev"
   }

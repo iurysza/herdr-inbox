@@ -18,9 +18,9 @@ function newBorn(space = activeSpaceId()) {
   return (globalThis.t3LastBorn = Math.max(Date.now(), globalThis.t3LastBorn, maxTab) + 1);
 }
 
-/** `space`'s tabs and the active one; Review's and Mentions' only where their slot is in the stack. */
+/** `space`'s tabs and the active one; Review's, Mentions' and Chats' only where their slot is in the stack. */
 export function surfacesFor(space = activeSpaceId(), slots = panelSlots()) {
-  const kept = shared(KEY.panels)?.[space], tabs = (kept?.tabs ?? []).filter(t => (t.id !== "review" && t.id !== "mentions") || slots.includes(t.id));
+  const kept = shared(KEY.panels)?.[space], tabs = (kept?.tabs ?? []).filter(t => (t.id !== "review" && t.id !== "mentions" && t.id !== "chats") || slots.includes(t.id));
   return { tabs, active: tabs.some(t => t.id === kept?.active) ? kept.active : tabs[0]?.id ?? null };
 }
 
@@ -61,7 +61,7 @@ function sizeWindowEnd(open, space, force = false) {
   if (force || end.size?.px !== px) run("layout.resize", { id: "window-end", px });
 }
 
-const slot = (active) => active === "review" || active === "mentions" ? active : active ? "files" : "panel-empty";
+const slot = (active) => active === "review" || active === "mentions" || active === "chats" ? active : active ? "files" : "panel-empty";
 
 // The active space's record, only its fields: what an older build kept beside them goes at the first write.
 function save(want) {
@@ -195,6 +195,19 @@ export function toggleEnter(page, keepDetails = false) {
 export function leavePanel() {
   hidePanel();
   focusTerminal();
+}
+
+/** Closes the active panel surface tab (cmd-w in Mentions, Chats, ...), moving focus to the next tab or back to the terminal. */
+export function closeActiveSurface() {
+  const s = panelState();
+  if (!s.open) { run("overlay.close"); return; }
+  if (!s.owns) { leavePanel(); return; }
+  const next = surfaceClose(s, s.active, "one");
+  if (next === s) { leavePanel(); return; }
+  if (next.active) { showSurfaces(next); askPanelFocus(slot(next.active)); return; }
+  save({ tabs: next.tabs, active: null });
+  run("layout.select", { stack: "panel-body", child: "panel-empty" });
+  leavePanel();
 }
 
 /** The next (`step` 1) or previous (-1) tab of the open panel, the first after the last, shown and holding the keyboard. */
