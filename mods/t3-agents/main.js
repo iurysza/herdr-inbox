@@ -165,6 +165,7 @@ export default class Agents extends View {
     const under = subAgents(every, all);
     const nameOf = namer({ terminals: all, spaces: sp });
     const list = hasActiveListsFilters(filters) ? topAll.filter((a) => {
+      if (pinSet.has(a.address)) return true;
       const kids = under(a.address), own = ownStatus(a.status, a.address, all);
       const st = treeStatus(own, kids);
       const term = byAddress.get(a.address);

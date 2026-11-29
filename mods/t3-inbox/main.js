@@ -506,10 +506,11 @@ export default class Inbox extends View {
       };
     };
     // Route reveal: an external jump to a filtered-out agent widens whichever filter(s) hid it.
+    // Pinned non-snoozed agents ignore filters and stay visible on top, so focusing one leaves active filters intact.
     if (inboxMode && normalRoute && inView && hasActiveFilters(currentFilters())) {
       const target = entries.find((x) => x.address === inView);
       const cur = currentFilters();
-      if (target && !matchesFilters(target, cur, now)) {
+      if (target && !(pins.includes(target.address) && !target.hidden) && !matchesFilters(target, cur, now)) {
         /** @type {any} */ const patch = {};
         if (cur.scope.length && !cur.scope.includes(target.a.space)) {
           if (sharedFilter) patch.scope = [];

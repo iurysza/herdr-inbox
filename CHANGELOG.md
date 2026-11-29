@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-11-29
 
+- Pinned agents now ignore active filters in both Inbox and Lists and always stay visible at the top of the list (and focusing a visible pinned agent leaves active filters intact).
 - Restricted agent navigation (`cmd-]` / `cmd-[` and `ctrl-shift-]` / `ctrl-shift-[`, bound to `t3-tabs.next` / `t3-tabs.prev`) to the currently visible sidebar rows in both Inbox and Lists, respecting active filters, folded groups/shelves, and the Settled page. When the focused agent is outside the visible list, Next enters at the first visible row and Prev at the last.
 
 ## 2026-11-28

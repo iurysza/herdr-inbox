@@ -588,10 +588,17 @@ for (const width of [208, 256]) {
   assert.deepEqual(plain(f.state["t3.listsFilter"].machine), ["vps"], "writes shared t3.listsFilter");
   const st = sp.render(cx), at = ag.render(cx), it = ib.render(cx);
   assert.deepEqual([Boolean(find(st, "space-s2")), Boolean(find(st, "space-s1"))], [true, false], "Spaces filters to vps");
-  assert.deepEqual([Boolean(find(at, "ag-vps/t2")), find(at, "ag-t0"), find(at, "pinned")], [true, null, null], "Agents filters to vps, and t0's pin is out of view");
-  assert.deepEqual([Boolean(find(it, "card-vps/t2")), find(it, "card-t0")], [true, null], "Inbox shares the same filter state");
+  assert.deepEqual([Boolean(find(at, "ag-vps/t2")), Boolean(find(at, "ag-t0")), Boolean(find(at, "pinned"))], [true, true, true], "pinned t0 ignores the vps filter and stays on top of Agents");
+  assert.deepEqual([Boolean(find(it, "card-vps/t2")), Boolean(find(it, "card-t0"))], [true, true], "pinned t0 ignores the vps filter and stays on top of Inbox");
+  assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["t0", "vps/t2"], "the keyboard walks pinned first, then filtered rows");
+  assert.deepEqual(plain(f.state["t3.pins"]), ["t0"], "the pinned agent keeps its pin");
+  // Unpinned t0 is hidden by the vps filter in both Agents and Inbox.
+  f.state["t3.pins"] = [];
+  const atUnpinned = ag.render(cx), itUnpinned = ib.render(cx);
+  assert.deepEqual([Boolean(find(atUnpinned, "ag-vps/t2")), find(atUnpinned, "ag-t0"), find(atUnpinned, "pinned")], [true, null, null], "unpinned t0 is filtered out of Agents");
+  assert.deepEqual([Boolean(find(itUnpinned, "card-vps/t2")), find(itUnpinned, "card-t0")], [true, null], "unpinned t0 is filtered out of Inbox");
   assert.deepEqual(plain(f.state["t3-agents.rows"].order), ["vps/t2"], "the keyboard walks what's shown");
-  assert.deepEqual(plain(f.state["t3.pins"]), ["t0"], "the hidden agent keeps its pin");
+  f.state["t3.pins"] = ["t0"];
   assert.equal(triggerBtn().style.accessibility_label, "Filter: on vps");
   assert.deepEqual(strings(triggerBtn()), [], "single machine trigger is icon-only (no text)");
   // Toggling This computer as well is additive: all machines show again, trigger shows numeric count badge "2".

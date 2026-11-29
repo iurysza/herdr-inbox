@@ -1848,6 +1848,31 @@ test("folded Active groups and filters exclude hidden rows from inboxRows, setAg
   assert.deepEqual(f.order, ["C", "D"]);
 });
 
+test("pinned cards ignore all filters, stay on top, and focusing one keeps active filters intact", () => {
+  const f = fixture();
+  const p = f.add("P", "idle", 100); p.space = "s1"; p.space_name = "One"; p.title = "Pinned local";
+  const v = f.add("vps/V", "blocked", 200); v.space = "s2"; v.space_name = "Two"; v.title = "Remote blocked";
+  const o = f.add("O", "idle", 300); o.space = "s1"; o.space_name = "One"; o.title = "Other local";
+  f.pins = ["P"];
+  f.mod.scope = ["s2"];
+  f.mod.machine = ["vps"];
+  f.mod.notSeen = true;
+  f.mod.titleFilter = "Remote";
+  f.render();
+  assert.ok(find(f.tree, "card-P"), "pinned card stays visible despite space/machine/notSeen/title filters");
+  assert.ok(find(f.tree, "card-vps/V"), "matching card shows below pinned");
+  assert.equal(find(f.tree, "card-O"), null, "unpinned non-matching card is filtered out");
+  assert.deepEqual([...f.state["t3-inbox.rows"].order], ["P", "vps/V"], "pinned leads the visible walk");
+  assert.deepEqual(f.order, ["P", "vps/V"], "pinned leads setAgentOrder");
+  // Focusing the visible pinned card must not widen/clear active filters.
+  v.focused = true; f.render();
+  v.focused = false; p.focused = true; f.render();
+  assert.deepEqual([...f.mod.scope], ["s2"]);
+  assert.deepEqual([...f.mod.machine], ["vps"]);
+  assert.equal(f.mod.notSeen, true);
+  assert.equal(f.mod.titleFilter, "Remote");
+});
+
 test("a hovered row that leaves the list (to the folded Working shelf) and comes back brings no card or Settle with it", () => {
   const f = fixture(), a = f.add("A", "idle", 300); f.add("B", "idle", 200);
   f.render();

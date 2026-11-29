@@ -4,6 +4,7 @@
 
 ## 2026-11-29
 
+- 置顶（Pinned）的 agent 在 Inbox 与 Lists 中现在忽略所有筛选条件并始终置顶显示，聚焦可见的置顶 agent 也不会清除当前筛选。
 - 将 agent 切换导航（`cmd-]`／`cmd-[` 与 `ctrl-shift-]`／`ctrl-shift-[`，绑定至 `t3-tabs.next`／`t3-tabs.prev`）限制在 Inbox 与 Lists 当前侧栏可见的行内，遵循当前筛选条件、折叠分组／折栏与 Settled 分页；当前聚焦的 agent 不在可见列表中时，Next 进入第一条可见行，Prev 进入最后一条可见行。
 
 ## 2026-11-28

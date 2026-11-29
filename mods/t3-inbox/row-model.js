@@ -173,7 +173,7 @@ export function inboxSections(every, { scope, machine = [], pins, workOpen, napO
   const list = filter
     ? every.filter(filter)
     : every.filter((x) => (!machines.length || machines.includes(x.machine)) && (!scope.length || scope.includes(x.a.space)));
-  const pinned = pins.map((p) => list.find((x) => x.address === p)).filter((x) => x && !x.hidden);
+  const pinned = pins.map((p) => every.find((x) => x.address === p)).filter((x) => x && !x.hidden);
   const rest = list.filter((x) => !pins.includes(x.address));
   const order = ordering ?? (recentSort ? "updated" : "status");
   // Active sorted by Status (blocked first) or Updated (recent activity first), then optionally grouped.
