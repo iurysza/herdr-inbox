@@ -13,7 +13,7 @@ const JUMP_KEY = "chats.jump";
 const SEEN_KEY = "chats.seen";
 const SHELL_NAMES = new Set(["zsh", "bash", "sh", "fish", "nu", "pwsh", "dash", "ksh", "shell"]);
 const SESSION_LABELS = ["pi.session.file", "pi.session", "agy.session", "antigravity.session", "claude.session", "codex.session"];
-const PID_TTL_MS = 10_000;
+const PID_TTL_MS = 60_000;
 
 export function addressOfParticipant(id) {
   const s = String(id || "");
@@ -152,7 +152,7 @@ export function chatsTracker() {
   const dir = `${home()}/${STORE_REL}`;
 
   const probeFgPid = (address) => {
-    if (!address || closed || checking() || typeof hc !== "function" || !hostCx) return;
+    if (!address || closed || checking() || typeof hc !== "function" || !hostCx || window?.()?.visible === false) return;
     const lastAt = fgPidCheckedAt.get(address) || 0;
     if (Date.now() - lastAt < PID_TTL_MS) return;
     if (probingPids.has(address)) return;

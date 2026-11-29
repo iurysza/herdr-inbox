@@ -201,18 +201,24 @@ export default class Inbox extends View {
     // A Working time is drawn again once it reads differently (`clockAt`, list-view.js).
     // Render says when again each time, so a list hidden meanwhile draws nothing.
     cx.timer.every(1000, (cx) => {
+      if (window()?.visible === false) return;
       const parts = sidebarParts(layout()), inboxMode = parts.stack?.active !== "lists";
+      if (this.clockAt <= Date.now() && inboxVisible(parts)) {
+        // render() runs compute() + publishRows() once; avoid computing twice on every working tick.
+        this.clockAt = Infinity;
+        cx.notify();
+        return;
+      }
       if (props()?.home) {
         if (inboxMode) this.compute(cx, true, parts);
         else this.agentOrder = null;
       }
-      if (this.clockAt <= Date.now() && inboxVisible(parts)) { this.clockAt = Infinity; cx.notify(); }
     });
     // The cards' times (5m, 2h) move on by the minute, as T3's do.
     cx.timer.every(60000, (cx) => {
-      if (inboxVisible()) cx.notify();
+      if (window()?.visible !== false && inboxVisible()) cx.notify();
     });
-    this.plannotatorWatch = cx.timer.every(15000, (cx) => {
+    this.plannotatorWatch = cx.timer.every(30000, (cx) => {
       if (inboxVisible()) this.plannotator?.tick(cx);
     });
     // `t3-inbox.settle`: the settle key standalone (keys.json); the layout binds `t3-tabs.settle`, which the tab bar handles even when hidden.

@@ -73,7 +73,7 @@ export default class Agents extends View {
       this.agentOrder = null;
     });
     cx.timer.every(30000, (cx) => { if (revealVisible()) cx.notify(); }); // The rows' times move with nothing else changing.
-    this.plannotatorWatch = cx.timer.every(15000, (cx) => { if (revealVisible()) this.plannotator?.tick(cx); });
+    this.plannotatorWatch = cx.timer.every(30000, (cx) => { if (revealVisible()) this.plannotator?.tick(cx); });
     // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
     if (shared(KEY.pins) == null && localStorage.getItem("pins")) {
       const legacy = readLocal("pins", null);

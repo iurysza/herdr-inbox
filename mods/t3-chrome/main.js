@@ -64,7 +64,7 @@ export default class WorkspaceChrome extends View {
       initSidebarFilter(this, cx);
       this.alignLayout(cx);
       // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom or the name's width changes the file.
-      cx.timer.every(250, cx => this.alignLayout(cx));
+      cx.timer.every(1000, cx => this.alignLayout(cx));
     }
   }
 
@@ -74,7 +74,7 @@ export default class WorkspaceChrome extends View {
     if (checking()) return;
     if (shared("layout") !== "herdr-t3") return;
     const root = /** @type {any} */ (layout()), w = window(), zoom = Number(settings().zoom) || 1;
-    if (w?.platform !== "macos" || w.fullscreen || root?.titlebar !== "none" || !root.traffic_lights || this.layoutWriting) return;
+    if (w?.visible === false || w?.platform !== "macos" || w.fullscreen || root?.titlebar !== "none" || !root.traffic_lights || this.layoutWriting) return;
     // Native buttons are unzoomed, centered 8px below y; the brand row's center is 20 logical px.
     const y = Math.round((12 + 20 * (zoom - 1)) * 1000) / 1000;
     // After the name, T3's 4 + 2 × 28 + 12; never under T3's 208. Only once the name is measured: before that there is no row to fit.
@@ -194,7 +194,7 @@ export default class WorkspaceChrome extends View {
     // BRAND_GAP, the rest of the button, the filter button and the mode switch; short of room it gives way whole, never the tile or the buttons.
     const named = !this.brandW || this.brandW - left - 8 - 28 - BRAND_GAP - BRAND_FIXED - filterW - 28 >= (this.brandNameW || 0);
     return focusRoot(this, h_flex().id("brand").size_full().bg(t.chrome).pl(left).pr(8).items_center()
-      .on_size_change((size, cx) => { this.brandW = size.width / zoom; cx.notify(); })
+      .on_size_change((size, cx) => { const bw = size.width / zoom; if (this.brandW !== bw) { this.brandW = bw; cx.notify(); } })
       // T3's 28px title bar button.
       .child(tip(this, t, "sidebar-toggle", "Hide sidebar", stop(this, t, "sidebar-toggle", drawButton(t, "sidebar-toggle", {
         size: "sm", icon: "mods/t3-chrome/icons/panel-left.svg", label: "Hide sidebar", hot: this.hot === "sidebar-toggle" })

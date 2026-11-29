@@ -9,7 +9,7 @@ import { menuRow, menuHint } from "./menu-row.js";
 import { MOTION } from "./motion.js";
 import { glow, tip } from "./tip.js";
 
-const PLANNOTATOR_FRESH = 15_000, PLANNOTATOR_TIMEOUT = 6_000, PLANNOTATOR_PID_RETRY = 60_000;
+const PLANNOTATOR_FRESH = 30_000, PLANNOTATOR_TIMEOUT = 6_000, PLANNOTATOR_PID_RETRY = 60_000;
 const PLANNOTATOR_MENU_W = 240, PLANNOTATOR_MENU_MARGIN = 5;
 const PLANNOTATOR_ATTENTION = new Set(["stopped", "holding", "waiting"]);
 const PLANNOTATOR_SESSION_LABELS = ["agy.session", "antigravity.session", "plannotator.session", "claude.session", "codex.session", "pi.session"];
@@ -52,28 +52,37 @@ const getJson = async (url) => {
     ? { sections: act.sections.map((s) => ({ id: s.id, threads: Array.isArray(s.threads) ? s.threads.map(slim) : [] })) }
     : (act && Array.isArray(act.threads) ? { threads: act.threads.map(slim) } : null);
   const archived = arc && Array.isArray(arc.threads) ? { threads: arc.threads.map(slim) } : null;
-  const psRes = cp.spawnSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 1500 });
-  const ps = psRes.status === 0 ? (psRes.stdout || "") : "";
-  const live = new Set();
-  for (const line of ps.split(/\\r?\\n/)) {
-    const m = /^\\s*(\\d+)\\s+\\d+\\s*$/.exec(line);
-    if (m) live.add(Number(m[1]));
-  }
   const presenceDir = path.join(process.env.GEMINI_HOME || path.join(os.homedir(), ".gemini"), "antigravity-cli", "presence");
   let lsof = "";
+  let hasLocks = false;
   if (fs.existsSync(presenceDir)) {
-    const r = cp.spawnSync("lsof", ["-Fpn", "+d", presenceDir], { encoding: "utf8", timeout: 1500 });
-    if (r.stdout) lsof = r.stdout;
+    try { hasLocks = fs.readdirSync(presenceDir).some((n) => n.endsWith(".lock")); } catch {}
+    if (hasLocks) {
+      const r = cp.spawnSync("lsof", ["-Fpn", "+d", presenceDir], { encoding: "utf8", timeout: 1500 });
+      if (r.stdout) lsof = r.stdout;
+    }
   }
   const piDir = path.join(dataDir, "inbox", "pi-sessions");
-  const piPids = {};
+  let piNames = [];
   if (fs.existsSync(piDir)) {
-    try {
-      for (const name of fs.readdirSync(piDir)) {
+    try { piNames = fs.readdirSync(piDir); } catch {}
+  }
+  let ps = "";
+  const piPids = {};
+  if (lsof || piNames.length) {
+    const psRes = cp.spawnSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 1500 });
+    ps = psRes.status === 0 ? (psRes.stdout || "") : "";
+    if (piNames.length && ps) {
+      const live = new Set();
+      for (const line of ps.split(/\\r?\\n/)) {
+        const m = /^\\s*(\\d+)\\s+\\d+\\s*$/.exec(line);
+        if (m) live.add(Number(m[1]));
+      }
+      for (const name of piNames) {
         const m = /^([0-9a-f-]{16,})\\.(\\d+)\\.json$/i.exec(name);
         if (m && live.has(Number(m[2]))) piPids[m[2]] = m[1];
       }
-    } catch {}
+    }
   }
   console.log(JSON.stringify({
     ok: true,
