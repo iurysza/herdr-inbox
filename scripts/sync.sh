@@ -82,11 +82,22 @@ for icon in finder vscode vscodium cursor zed app-window; do cp "$src/mods/t3-ac
 # Review's shared path menu draws the same artwork from its own folder, including the standalone extra.
 for icon in finder vscode vscodium cursor zed app-window external-link folder-open copy at-sign check arrow-left refresh-cw; do cp "$src/mods/t3-files/icons/$icon.svg" "$src/extras/mods/review/icons/$icon.svg"; done
 
-# mod.json stays per repo: here the layout places it ("none"), alone it docks left.
-rsync -a --delete $gen --exclude mod.json "$src/mods/t3-inbox/" "$inbox/mods/t3-inbox/"
-rsync -a --delete $gen "$src/mods/t3-actions/" "$actions/mods/t3-actions/"
-# Their jsconfig.json (each person's own, never copied) includes these, and no mod folder ships them.
-for r in "$inbox" "$actions" "$review"; do mkdir -p "$r/types"; cp "$src"/types/*.d.ts "$r/types/"; done
-# The Review extra (pulls-review and review): config.json is the person's own, so it is never shipped or deleted.
-for m in pulls-review review; do rsync -a --delete $gen --exclude config.json "$src/extras/mods/$m/" "$review/mods/$m/"; done
+# Only sync into optional standalone sibling repos when those checkouts exist locally.
+if [ -d "$inbox/.git" ]; then
+  # mod.json stays per repo: here the layout places it ("none"), alone it docks left.
+  rsync -a --delete $gen --exclude mod.json "$src/mods/t3-inbox/" "$inbox/mods/t3-inbox/"
+  mkdir -p "$inbox/types"
+  cp "$src"/types/*.d.ts "$inbox/types/"
+fi
+if [ -d "$actions/.git" ]; then
+  rsync -a --delete $gen "$src/mods/t3-actions/" "$actions/mods/t3-actions/"
+  mkdir -p "$actions/types"
+  cp "$src"/types/*.d.ts "$actions/types/"
+fi
+if [ -d "$review/.git" ]; then
+  mkdir -p "$review/types"
+  cp "$src"/types/*.d.ts "$review/types/"
+  # The Review extra (pulls-review and review): config.json is the person's own, so it is never shipped or deleted.
+  for m in pulls-review review; do rsync -a --delete $gen --exclude config.json "$src/extras/mods/$m/" "$review/mods/$m/"; done
+fi
 "$src/scripts/update.sh"
