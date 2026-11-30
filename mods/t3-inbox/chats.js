@@ -118,6 +118,7 @@ export function chatsSummaryFor(index, address, seenMap = {}, live = null) {
   for (const thread of list) {
     const aAddr = thread.aAddress || addressOfParticipant(thread.a);
     const bAddr = thread.bAddress || addressOfParticipant(thread.b);
+    if (!aAddr || !bAddr || aAddr.toLowerCase() === "human" || bAddr.toLowerCase() === "human") continue;
     const isA = aAddr === address;
     const myId = isA ? thread.a : thread.b;
     const peerId = isA ? thread.b : thread.a;

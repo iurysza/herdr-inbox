@@ -24,7 +24,7 @@ import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger } from "./f
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
 // as the Review bar does: a review, not a git command. In its colors, so an image.
-const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "at-sign"], chats: ["Chats", "message-square"], review: ["Review", "pulls-review", true] };
+const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "at-sign"], chats: ["Agent Chat", "message-square"], review: ["Review", "pulls-review", true] };
 // The surface menus: as wide as t3-menu's, as tall as their rows and their 4 in (docs/internals/t3-tokens.md「菜单行」).
 const MENU_W = 220, menuHeight = (rows) => rows * MENU_ROW + 8;
 const zoomOf = () => Number(settings()?.zoom) || 1;
@@ -309,7 +309,7 @@ export default class WorkspaceChrome extends View {
     ] : [
       { label: "Files", key: "f", icon: "mods/t3-chrome/icons/folder-tree.svg", act: () => showPage("files") },
       ...(s.pages.includes("mentions") ? [{ label: "Mentions", key: "m", icon: "mods/t3-chrome/icons/at-sign.svg", act: () => showPage("mentions") }] : []),
-      ...(s.pages.includes("chats") ? [{ label: "Chats", key: "c", icon: "mods/t3-chrome/icons/message-square.svg", act: () => showPage("chats") }] : []),
+      ...(s.pages.includes("chats") ? [{ label: "Agent Chat", key: "c", icon: "mods/t3-chrome/icons/message-square.svg", act: () => showPage("chats") }] : []),
       ...(s.pages.includes("review") ? [{ label: "Review", key: "r", icon: image("mods/t3-chrome/icons/pulls-review.svg").size(16), disabled: Boolean(this.reviewReason), reason: this.reviewReason, act: () => showPage("review") }] : []),
     ];
     const choose = (i, cx) => {
