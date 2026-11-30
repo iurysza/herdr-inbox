@@ -226,7 +226,7 @@ function spaceSwitchEntries(spaceId, now) {
   const space = spaces().find((s) => s.id === spaceId);
   if (!space) return [];
   const tabs = space.tabs ?? [];
-  const all = terminals(), every = agents(), ps = panes(), f = focused(), name = namer({ terminals: all, agents: every });
+  const all = terminals(), every = agents(), ps = panes(), f = focused(), name = namer({ terminals: all, agents: every, panes: ps });
   const byAddress = new Map(all.map((k) => [k.address, k]));
   /** @type {Map<string, Pick<import("herdr").AgentInfo, "address" | "pane" | "tab" | "title" | "program" | "status" | "focused">>} */
   const byAgent = new Map(every.map((a) => [a.address, a]));

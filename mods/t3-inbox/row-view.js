@@ -33,7 +33,14 @@ export function inboxRowView(view, t, model, actions, drag) {
   const { settle, unsettle, away, pick, unpinRow } = actions;
   const { dragging, plan, verb, badge, swept, row, open, sweepFrom, justDropped } = drag;
   const zoom = Number(settings()?.zoom) || 1;
-  const title = namer({ terminals: model.all, spaces: sp });
+  const title = namer({ terminals: model.all, spaces: sp, panes: ps });
+  const titleEl = (a, color, medium) => {
+    const p = title.parts(a);
+    if (!p.tag) return div().flex_1().min_w(0).truncate().text_size(14).when(medium, (el) => el.font_medium()).text_color(color).child(p.title);
+    return h_flex().flex_1().min_w(0).gap(6).items_center()
+      .child(div().min_w(0).truncate().text_size(14).when(medium, (el) => el.font_medium()).text_color(color).child(p.title))
+      .child(div().flex_none().whitespace_nowrap().text_size(12).text_color(t.dim).child(p.tag));
+  };
   const checkouts = view.worktrees.frame();
   const plannotator = view.plannotator?.frame(model.all);
   const chatsFrame = view.chats?.frame(model.all);
@@ -206,8 +213,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     if (groupedSpace) {
       return shell
         .child(h_flex().h(20).gap(6).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(14).when(leads, (el) => el.font_medium())
-            .text_color(leads || over || swept(a) ? t.foreground : t.muted).child(title(a)))
+          .child(titleEl(a, leads || over || swept(a) ? t.foreground : t.muted, leads))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
@@ -223,8 +229,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         .child(div().flex_1().min_w(0).truncate().child(a.space_name ?? ""))
         .child(corner))
       .child(h_flex().h(20).mt(4).gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(14).when(leads, (el) => el.font_medium())
-          .text_color(leads || over || swept(a) ? t.foreground : t.muted).child(title(a)))
+        .child(titleEl(a, leads || over || swept(a) ? t.foreground : t.muted, leads))
         // Marks go on the third line when there is one, as in T3, so the title keeps its whole line.
         .when(Boolean(marks) && !branch, (el) => el.child(marks)))
       .when(Boolean(branch), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
@@ -269,7 +274,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(on, (el) => el.bg(t.selected))
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
       .child(h_flex().id(`slim-mark-${a.address}`).size(16).flex_none().items_center().justify_center().opacity(bright ? 1 : 0.4).transition("opacity", MOTION).child(ghost ? mark : tipMark(view, t, `slim-space-${a.address}`, a.space_name, mark, { delay })))
-      .child(div().flex_1().min_w(0).truncate().when(on, (el) => el.font_medium()).text_color(bright ? t.foreground : t.muted).child(title(a)))
+      .child(titleEl(a, bright ? t.foreground : t.muted, on))
       .when(Boolean(chatsMark), (el) => el.child(chatsMark))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
       .child(ghost ? (verb ? badge(verb) : div()) : swept(a) ? badge(view.sweep.action === "unsnooze" ? "wake" : "unsettle")

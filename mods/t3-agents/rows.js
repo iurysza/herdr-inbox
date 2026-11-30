@@ -104,7 +104,7 @@ export function agentStatus(view, t, a, note = "", id) {
   return id ? tipMark(view, t, `${id}-mark`, label, el.id(id)) : el;
 }
 
-export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriority, facts, listed, groups, plannotator }) {
+export function agentEntries(view, t, { list, every, all, shown, ps, sp, now, byPriority, facts, listed, groups, plannotator }) {
   const viewing = (a) => facts.get(a.address).viewed;
   const groupIndent = Math.max(0, Number(t3Settings().groupIndent) || 0);
   const withKids = (a, indent = 0, parentGroupId = undefined) => {
@@ -160,12 +160,16 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
   };
 
   // A row's detail is what the agent is on, as the inbox, tabs and pane headers name it.
-  const label = namer({ terminals: all, spaces: sp });
-  const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
+  const label = namer({ terminals: all, spaces: sp, agents: every, panes: ps });
+  const partsOf = new Map(list.map((a) => [a.address, label.parts(a)]));
+  const detail = new Map(list.map((a) => {
+    const p = partsOf.get(a.address);
+    return [a.address, /^\d+$/.test(p.full) ? null : p.title];
+  }));
   const seen = {};
   for (const a of list) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
   for (const a of list) {
-    if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
+    if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, partsOf.get(a.address).title);
   }
 
   // A row's details, as t3-inbox's and T3's thread card: on the row's right from its top. A control lit in the row speaks for itself instead.
@@ -213,8 +217,10 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
     // A row leads with what the agent is on; an automatic tab number says nothing.
     // Without a space header above (priority, pinned) the space follows, dim: whole, or not at all.
     const full = byPriority || isPinned;
-    const name = full ? more ?? (a.space_name || label(a)) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
-    const where = full && more && a.space_name && a.space_name !== more ? a.space_name : null;
+    const part = partsOf.get(a.address) ?? label.parts(a);
+    const name = full ? more ?? (a.space_name || part.title) : more ?? (/^\d+$/.test(part.full) ? a.program?.name || part.title : part.title);
+    const tag = more != null ? part.tag : null;
+    const where = full && more && a.space_name && a.space_name !== part.full ? a.space_name : null;
     // Its sub-agents' word, when it isn't its own, is marked as theirs.
     const fromKid = st !== "idle" && st !== own;
     const lead = (subs.length ? button(t, ghost ? undefined : iconId, { size: "tiny", surface: "row", label: view.isFolded(a.address) ? "Expand sub-agents" : "Collapse sub-agents", hot: !ghost && view.hot === iconId })
@@ -240,7 +246,9 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
       // Short of room the space wraps under the name, where the row's one line clips it, and the name has the width: never a stub.
       // The name's line is as tall as the row, so a wrapped line starts outside it.
       .child(h_flex().flex_1().min_w(0).h(ROW).flex_wrap().overflow_hidden().gap(10).items_center()
-        .child(div().min_w(0).truncate().line_height(`${ROW}px`).when(on || st === "blocked" || st === "done", (el) => el.font_medium()).text_color(leads ? t.foreground : t.muted).child(name))
+        .child(h_flex().min_w(0).h(ROW).gap(6).items_center()
+          .child(div().min_w(0).truncate().line_height(`${ROW}px`).when(on || st === "blocked" || st === "done", (el) => el.font_medium()).text_color(leads ? t.foreground : t.muted).child(name))
+          .when(Boolean(tag), el => el.child(div().flex_none().whitespace_nowrap().text_size(12).text_color(t.dim).child(tag))))
         .when(Boolean(where), el => el.child(div().flex_none().whitespace_nowrap().text_size(12).text_color(t.dim).child(where))))
       .child(h_flex().when(!ghost, el => el.id(`controls-${a.address}`)).flex_none().items_center().gap(4)
         .when(subs.length > 0, el => el.child(fold(a, subs, ghost)))
@@ -255,9 +263,9 @@ export function agentEntries(view, t, { list, all, shown, ps, sp, now, byPriorit
     return stop(view, t, rowId, base
       .id(rowId)
       .transition("opacity", MOTION)
-      .role("button").accessibility_label(label(a) || a.program?.name || a.address)
+      .role("button").accessibility_label(part.full || a.program?.name || a.address)
       .when(!on, el => el.hover(s => s.bg(t.hover)).active(s => s.bg(t.selected)))
-      .when([view.hovered, view.details, view.detailsOut].includes(a.address), (el) => el.child(details(a, name)))
+      .when([view.hovered, view.details, view.detailsOut].includes(a.address), (el) => el.child(details(a, part.full)))
       .on_hover((over, cx) => {
         if (over) { view.hovered = a.address; detailsFor(view, a.address, cx); }
         else if (view.hovered === a.address) { view.hovered = null; detailsFor(view, null, cx); }

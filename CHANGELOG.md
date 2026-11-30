@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-11-30
+
+- Improved agent card naming across Inbox, Agents, tabs, pane headers, Go to and menus (`shared/name.js`, `shared/session-titles.js`): command lines, paths, URLs, UUIDs and opaque IDs are now rejected as terminal titles for all harnesses; untitled agents sharing a tab (or in an unnamed tab) automatically resolve their real session title or prompt across Antigravity, Pi, Claude Code and Codex (plus Plannotator thread fallback); and any remaining colliding agents in one tab are stably disambiguated by branch, folder, harness, model or pinned ordinal (`#1`, `#2`) without truncating the tag away.
+
 ## 2026-11-29
 
 - Added a **Working agents** position setting under **Herdr Inbox Settings → Sidebar** (`Top (below Pinned)` or `Bottom`); when on top, Working defaults expanded right below Pinned and `cmd-]` / `cmd-[` follows Pinned → Working → Active.

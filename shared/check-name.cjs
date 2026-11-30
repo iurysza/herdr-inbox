@@ -19,8 +19,8 @@ const lists = {
   agents: () => { reads.agents++; return agentList; },
 };
 const context = vm.createContext({ ...lists, shared: (k) => sharedValues[k] ?? null });
-vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "name.js"), "utf8")) + "\nglobalThis.name = { namer, programOf, modStatus };", context);
-const { namer, programOf, modStatus } = context.name;
+vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "name.js"), "utf8")) + "\nglobalThis.name = { namer, programOf, modStatus, isTellingTitle, cleanPromptTitle, extractPromptFromArgv, extractModelFromArgv, needsSessionTitle };", context);
+const { namer, programOf, modStatus, isTellingTitle, cleanPromptTitle, extractPromptFromArgv, extractModelFromArgv, needsSessionTitle } = context.name;
 const named = (x = pane) => namer()(x);
 
 // A caller that has read the lists for its own draw hands them in: each read copies every terminal, space or agent, and a
@@ -47,7 +47,7 @@ assert.equal(named(), "Fix login");
 delete terms[0].labels["pi.session"];
 
 // Split tab with two top-level agents: telling titles beat the tab name so each shows its own,
-// while unnamed agents (such as Pi without a session) fall back to the named tab.
+// while colliding unnamed agents are disambiguated so two cards never read identically.
 {
   const claude = { name: "Claude Code", key: "claude", agent: true };
   const opencode = { name: "OpenCode", key: "opencode", agent: true };
@@ -55,23 +55,33 @@ delete terms[0].labels["pi.session"];
   const piB = { pane: "p5", terminal: "t5", tab: "b", title: "pi", cwd: "/home/me/project", program, status: "idle" };
   terms.push({ address: "t5", state: "live", status: "idle", program, labels: {} });
   agentList = [{ address: "t2", tab: "b" }, { address: "t5", tab: "b" }];
-  assert.equal(named(piA), "Release", "first unnamed Pi in a split named tab keeps the tab name");
-  assert.equal(named(piB), "Release", "second unnamed Pi in a split named tab keeps the tab name");
+  assert.equal(named(piA), "Release #1", "first colliding unnamed Pi in a split named tab gets ordinal #1");
+  assert.equal(named(piB), "Release #2", "second colliding unnamed Pi in a split named tab gets ordinal #2");
+  assert.deepEqual({ ...namer().parts(piA) }, { title: "Release", tag: "#1", full: "Release #1" });
 
   // Two agents with telling titles each keep their own title instead of sharing the tab name.
   const tellingA = { ...piA, program: claude, title: "✳ Fix auth" };
   const tellingB = { ...piB, program: opencode, title: "OC | Review PR" };
+  agentList = [
+    { address: "t2", tab: "b", program: claude, title: "✳ Fix auth", status: "working" },
+    { address: "t5", tab: "b", program: opencode, title: "OC | Review PR", status: "idle" },
+  ];
   assert.equal(named(tellingA), "Fix auth", "telling title beats tab name in a shared tab");
   assert.equal(named(tellingB), "Review PR", "second telling title keeps its own name in a shared tab");
 
-  // One telling title and one untitled: the telling one uses its title, the untitled falls back to the tab name.
+  // One telling title and one untitled: the telling one uses its title, the untitled keeps the plain tab name.
+  agentList = [
+    { address: "t2", tab: "b", program: claude, title: "✳ Fix auth", status: "working" },
+    { address: "t5", tab: "b", program, title: "pi", status: "idle" },
+  ];
   assert.equal(named(tellingA), "Fix auth");
-  assert.equal(named(piB), "Release", "untitled peer still falls back to the named tab");
+  assert.equal(named(piB), "Release", "sole untitled peer in a split tab keeps the plain tab name");
 
   // A Pi with pi.session in a split tab still prioritizes its session name.
   terms[0].labels["pi.session"] = "Fix login";
+  agentList = [{ address: "t2", tab: "b", program, title: "pi", status: "working" }, { address: "t5", tab: "b", program, title: "pi", status: "idle" }];
   assert.equal(named(piA), "Fix login", "pi.session still wins in a split tab");
-  assert.equal(named(piB), "Release", "peer without session still falls back to the named tab");
+  assert.equal(named(piB), "Release", "peer without session keeps plain tab name when pi.session avoids collision");
   delete terms[0].labels["pi.session"];
 
   // A sub-agent beside its parent leaves the tab name to the parent and never inherits it.
@@ -172,5 +182,127 @@ sharedValues["review-pane.status"] = { a: "working" };
 assert.equal(modStatus(review), null);
 sharedValues["review-pane.status"] = { b: "blocked" };
 assert.equal(modStatus(review), "blocked");
+
+// Title hygiene: reject command lines, paths, URLs, UUIDs and opaque IDs across all harnesses.
+{
+  const agy = { name: "Antigravity", key: "antigravity", agent: true };
+  const codex = { name: "Codex", key: "codex", agent: true };
+  for (const bad of [
+    "agy",
+    "agy --conversation=cc8c662c-e5f5-4ed6-a568-8229189a1a0a",
+    "claude --resume 106be91e-e965-4700-8ee2-4490d04838e0",
+    "codex --model o3",
+    "pi -c",
+    "FOO=1 node index.js",
+    "./scripts/sync.sh",
+    "../herdr/inbox",
+    "mods/t3-agents/name.js",
+    "https://example.com/thread/123",
+    "cc8c662c-e5f5-4ed6-a568-8229189a1a0a",
+    "01a21d39dde0707f",
+    "msg_01M8PKKD46FHQB6ZA9MYEGCT1S",
+  ]) {
+    assert.equal(isTellingTitle(bad, { x: { program: agy }, folder: "new", spaceName: "new", address: "t1jd" }), false, `rejects untelling title: ${bad}`);
+  }
+  assert.equal(isTellingTitle("mytool --flag", { term: { foreground: { name: "mytool", argv: ["mytool", "--flag"] } }, x: { program: codex } }), false, "rejects foreground command match");
+  assert.equal(isTellingTitle("Fix auth", { x: { program: agy }, folder: "new", spaceName: "new", address: "t1jd" }), true, "keeps real titles");
+  assert.equal(isTellingTitle("Update --strict flag", { x: { program: agy } }), true, "keeps English titles mentioning a flag");
+}
+
+// Prompt and model extraction helpers.
+{
+  assert.equal(cleanPromptTitle("<USER_REQUEST>\n/implicit-state-machines\n</USER_REQUEST>"), "Implicit state machines");
+  assert.equal(cleanPromptTitle("/plan Fix sidebar card titles"), "Fix sidebar card titles");
+  assert.equal(cleanPromptTitle("read this inbox and its artifacts: https://host.ts.net:57348/#thread=msg_123"), "Read this inbox and its artifacts");
+  assert.equal(extractPromptFromArgv(["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "agy", "--model", "gemini-4-neon-high", "-i", "Audit memory leaks"]), "Audit memory leaks");
+  assert.equal(extractPromptFromArgv(["/bin/zsh", "-l"]), null);
+  assert.equal(extractModelFromArgv(["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "pi", "--model", "claude-code/claude-opus-5-5:medium", "Fix tests"]), "claude-opus-5-5:medium");
+}
+
+// Real Heavy Runners Research scenario: two agy agents in one named tab, plus lone agy control tab.
+{
+  const agy = { name: "Antigravity", key: "antigravity", agent: true };
+  const claude = { name: "Claude Code", key: "claude", agent: true };
+  const sp = [
+    { id: "sp-new", name: "new", tabs: [{ id: "tb-heavy", name: "Heavy Runners Research", named: true }] },
+    { id: "sp-sync", name: "agents2", tabs: [{ id: "tb-sync", name: "Sync Agents2 Macs", named: true }] },
+  ];
+  const t1jd = { address: "t1jd", state: "live", status: "done", created_ms: 1000, cwd: "/Users/me/new", program: agy, title: "agy", argv: ["/bin/zsh", "-l"], foreground: { name: "agy", argv: ["agy"] }, labels: {} };
+  const t1jk = { address: "t1jk", state: "live", status: "idle", created_ms: 2000, cwd: "/Users/me/new", program: agy, title: "agy --conversation=cc8c662c-e5f5-4ed6-a568-8229189a1a0a", argv: ["/bin/zsh", "-l"], foreground: { name: "agy", argv: ["agy", "--conversation=cc8c662c-e5f5-4ed6-a568-8229189a1a0a"] }, labels: {} };
+  const t1j7 = { address: "t1j7", state: "live", status: "idle", created_ms: 3000, cwd: "/Users/me/agents2", program: agy, title: "agy", argv: ["/bin/zsh", "-l"], labels: {} };
+  const ags = [
+    { address: "t1jd", tab: "tb-heavy", space_name: "new", status: "done", program: agy, title: t1jd.title },
+    { address: "t1jk", tab: "tb-heavy", space_name: "new", status: "idle", program: agy, title: t1jk.title },
+    { address: "t1j7", tab: "tb-sync", space_name: "agents2", status: "idle", program: agy, title: t1j7.title },
+  ];
+
+  // Control: lone agy agent keeps tab name and needs no session probe.
+  const withoutSessions = namer({ terminals: [t1jd, t1jk, t1j7], spaces: sp, agents: ags });
+  assert.equal(withoutSessions(ags[2]), "Sync Agents2 Macs", "control single-agent agy tab keeps its tab name");
+  assert.equal(needsSessionTitle(ags[2], { term: t1j7, tab: sp[1].tabs[0], leads: 1 }), false, "lone named tab needs no session probe");
+  assert.equal(needsSessionTitle(ags[0], { term: t1jd, tab: sp[0].tabs[0], leads: 2 }), true, "shared untitled agy agent requests session title");
+
+  // Fallback before session titles resolve: never shows "agy" or UUIDs, and always distinguishes cards stably.
+  assert.equal(withoutSessions(ags[0]), "Heavy Runners Research #1");
+  assert.equal(withoutSessions(ags[1]), "Heavy Runners Research #2");
+  assert.deepEqual({ ...withoutSessions.parts(ags[0]) }, { title: "Heavy Runners Research", tag: "#1", full: "Heavy Runners Research #1" });
+
+  // With resolved session titles: each card gets its real task title with no redundant suffix.
+  const withSessions = namer({
+    terminals: [t1jd, t1jk, t1j7], spaces: sp, agents: ags,
+    sessionTitles: { t1jd: "Inbox And Artifacts Analysis", t1jk: "Implicit state machines" },
+  });
+  assert.equal(withSessions(ags[0]), "Inbox And Artifacts Analysis");
+  assert.equal(withSessions(ags[1]), "Implicit state machines");
+  assert.equal(withSessions.parts(ags[0]).tag, null);
+  assert.equal(withSessions(ags[2]), "Sync Agents2 Macs", "lone control agent still keeps its named tab");
+
+  // Identical session titles (e.g. unrenamed fork) still get disambiguated.
+  const sameSessions = namer({
+    terminals: [t1jd, t1jk], spaces: sp, agents: ags.slice(0, 2),
+    sessionTitles: { t1jd: "Inbox And Artifacts Analysis", t1jk: "Inbox And Artifacts Analysis" },
+  });
+  assert.equal(sameSessions(ags[0]), "Inbox And Artifacts Analysis #1");
+  assert.equal(sameSessions(ags[1]), "Inbox And Artifacts Analysis #2");
+
+  // Disambiguation ladder: branch > folder > harness > model > ordinal.
+  const byBranch = namer({
+    terminals: [t1jd, t1jk], spaces: sp, agents: ags.slice(0, 2),
+    panes: [{ pane: "p1", terminal: "t1jd", tab: "tb-heavy", branch: "fix/auth" }, { pane: "p2", terminal: "t1jk", tab: "tb-heavy", branch: "main" }],
+  });
+  assert.equal(byBranch(ags[0]), "Heavy Runners Research · fix/auth");
+  assert.equal(byBranch(ags[1]), "Heavy Runners Research · main");
+
+  const byFolder = namer({
+    terminals: [{ ...t1jd, cwd: "/repo/web" }, { ...t1jk, cwd: "/repo/api" }], spaces: sp, agents: ags.slice(0, 2),
+  });
+  assert.equal(byFolder(ags[0]), "Heavy Runners Research · web");
+  assert.equal(byFolder(ags[1]), "Heavy Runners Research · api");
+
+  const mixedHarness = namer({
+    terminals: [t1jd, { ...t1jk, program: claude }], spaces: sp,
+    agents: [ags[0], { ...ags[1], program: claude, title: "claude" }],
+  });
+  assert.equal(mixedHarness(ags[0]), "Heavy Runners Research · Antigravity");
+  assert.equal(mixedHarness({ ...ags[1], program: claude, title: "claude" }), "Heavy Runners Research · Claude Code");
+
+  const byModel = namer({
+    terminals: [
+      { ...t1jd, argv: ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "agy", "--model", "gemini-4-neon-high"] },
+      { ...t1jk, argv: ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", "agy", "--model", "gemini-4-neon-low"] },
+    ],
+    spaces: sp, agents: ags.slice(0, 2),
+  });
+  assert.equal(byModel(ags[0]), "Heavy Runners Research · gemini-4-neon-high");
+  assert.equal(byModel(ags[1]), "Heavy Runners Research · gemini-4-neon-low");
+
+  // Explicit pane_name and initial argv prompt beat fallback too.
+  const withPaneName = namer({
+    terminals: [t1jd, t1jk], spaces: sp,
+    agents: [{ ...ags[0], pane_name: "Scale sets" }, ags[1]],
+  });
+  assert.equal(withPaneName({ ...ags[0], pane_name: "Scale sets" }), "Scale sets");
+  assert.equal(withPaneName(ags[1]), "Heavy Runners Research");
+}
 
 console.log("ok: one name for a terminal everywhere, from the lists its caller already read.");

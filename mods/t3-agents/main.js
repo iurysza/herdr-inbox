@@ -9,6 +9,7 @@ import { stopsInit, stopsEnd, stop, focusRoot, enter } from "./focus.js";
 import { planMotion, flying, leavingRows } from "./motion.js";
 import { agentEntries, agentStatus, STACK, RANK, SECTION } from "./rows.js";
 import { plannotatorTracker } from "./plannotator.js";
+import { sessionTitlesTracker } from "./session-titles.js";
 import { sidebarParts } from "./sidebar.js";
 import { initSidebarNav, requestSidebarFocus, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus } from "./sidebar-nav.js";
 import { KEY, readLocal } from "./store.js";
@@ -31,6 +32,7 @@ export default class Agents extends View {
   async close() {
     this.plannotatorWatch?.cancel();
     this.plannotator?.close();
+    this.sessionTitles?.close();
     stopSidebarFocus(this);
     this.cancelReveal();
     this.listScroll?.release();
@@ -41,6 +43,7 @@ export default class Agents extends View {
   init(_props, cx) {
     stopsInit(this, cx);
     this.plannotator = plannotatorTracker();
+    this.sessionTitles = sessionTitlesTracker();
     this.plannotatorMenu = null;
     this.plannotatorAt = -1;
     this.plannotatorKeys = cx.focus_handle();
@@ -73,7 +76,11 @@ export default class Agents extends View {
       this.agentOrder = null;
     });
     cx.timer.every(30000, (cx) => { if (revealVisible()) cx.notify(); }); // The rows' times move with nothing else changing.
-    this.plannotatorWatch = cx.timer.every(30000, (cx) => { if (revealVisible()) this.plannotator?.tick(cx); });
+    this.plannotatorWatch = cx.timer.every(30000, (cx) => {
+      if (!revealVisible()) return;
+      this.plannotator?.tick(cx);
+      this.sessionTitles?.tick(cx);
+    });
     // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
     if (shared(KEY.pins) == null && localStorage.getItem("pins")) {
       const legacy = readLocal("pins", null);
@@ -186,7 +193,7 @@ export default class Agents extends View {
     const paneById = new Map(ps.map((p) => [p.pane, p]));
     const tabChanged = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, c.changed_at || 0])));
     const under = subAgents(every, all);
-    const nameOf = namer({ terminals: all, spaces: sp });
+    const nameOf = namer({ terminals: all, spaces: sp, agents: every, panes: ps });
     const list = hasActiveListsFilters(filters) ? topAll.filter((a) => {
       if (pinSet.has(a.address)) return true;
       const kids = under(a.address), own = ownStatus(a.status, a.address, all);
@@ -298,7 +305,7 @@ export default class Agents extends View {
       : g.members.filter((a) => facts.get(a.address).viewed)));
     const order = [...new Set(visible.map((a) => a.address))];
     this.publishRows({ order, view: ancestor }, parts);
-    return { list: ordered, all, shown, ancestor, ps, sp, now, byPriority, grouping, ordering, facts, listed, groups, parts, known, filters };
+    return { list: ordered, every, all, shown, ancestor, ps, sp, now, byPriority, grouping, ordering, facts, listed, groups, parts, known, filters };
   }
 
   publishRows(drawn, parts) {
@@ -320,6 +327,7 @@ export default class Agents extends View {
     const filtered = hasActiveListsFilters(filters);
     const onlyMachine = filtered && filters.machine.length === 1 && activeListsFilterCount(filters) === 1 ? choiceLabel(filters.machine[0]) : null;
     const plannotator = this.plannotator?.frame(data.all);
+    const sessionTitles = this.sessionTitles?.frame(data.all, data.sp, data.every);
     const entries = agentEntries(this, t, { ...data, plannotator });
     if (this.plannotatorMenu && !entries.some((e) => e.key === this.plannotatorMenu || e.key === `sub-${this.plannotatorMenu}`)) this.plannotatorMenu = null;
     this.firstStop = entries.length
@@ -370,6 +378,7 @@ export default class Agents extends View {
         .map((e) => div().absolute().left(e.indent || 0).right(0).top(at.get(e.key).y - top).child(flying(this, e.key, e.el())))
       : entries.map((e) => flying(this, e.key, e.el()).when(Boolean(e.indent), (el) => el.pl(e.indent)));
     plannotator?.flush(cx);
+    sessionTitles?.flush(cx);
     this.navTarget = target;
     this.navItems = entries.map((e, i) => ({ ...e.nav, key: e.key, scrollIndex: exits.length + i })).filter((x) => x.id);
     if (!checking()) {

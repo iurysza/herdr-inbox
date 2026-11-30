@@ -434,7 +434,7 @@ export default class Tabs extends View {
     const every = agents(), all = terminals(), under = subAgents(every, all);
     const byAddress = terminalByAddress(all);
     const st = (a) => treeStatus(ownStatus(a.status, a.address, all), under(a.address));
-    const ps = panes(), tabName = namer({ terminals: all, agents: every }), now = Date.now();
+    const ps = panes(), tabName = namer({ terminals: all, agents: every, panes: ps }), now = Date.now();
     // In Lists a snooze's end brings a done mark back (statusOf) with nothing else changing: the earliest one redraws the strip.
     this.redrawAt(inbox ? Infinity : all.reduce((at, k) => { const wake = Number(k.labels?.snoozed); return wake > now && wake < at ? wake : at; }, Infinity), cx);
     // The tab's most urgent agent, ranked as the app ranks tabs; a done one only while it's still news.

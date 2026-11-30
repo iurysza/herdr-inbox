@@ -75,7 +75,7 @@ export function activeFilterCount(filters) {
 export function inboxSearchResults(model, query) {
   query = fold(query);
   if (!query) return [];
-  const name = namer({ terminals: model.all, spaces: model.sp });
+  const name = namer({ terminals: model.all, spaces: model.sp, panes: model.ps });
   const branches = new Map(model.ps.map((p) => [p.pane, p.branch]));
   return [...model.pinned, ...model.out, ...model.work, ...model.nap, ...model.put].flatMap((a) => {
     const title = name(a);

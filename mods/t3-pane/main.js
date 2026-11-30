@@ -162,7 +162,7 @@ export default class Pane extends View {
     const ps = panes(), p = ps.find((q) => q.pane === props()?.pane), sp = p && spaces();
     // Home has no header, mod or shell (docs/adr/0005): nothing to split, zoom or close, and Home itself tells where this is.
     if (!p || sp.find((s) => s.id === shared(KEY.home))?.tabs.some((c) => c.id === p.tab)) return div();
-    const every = agents(), all = terminals(), named = namer({ terminals: all, spaces: sp, agents: every })(p);
+    const every = agents(), all = terminals(), named = namer({ terminals: all, spaces: sp, agents: every, panes: ps })(p);
     const pic = programIcon(programOf(p), 14, t.muted);
     // A name that is only the program's says what its icon already does.
     // With the Inbox the bar's breadcrumb names the agent in view: an agent's pane shown alone (its tab's only one, or zoomed)

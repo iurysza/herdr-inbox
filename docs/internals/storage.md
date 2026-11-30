@@ -18,7 +18,7 @@
 - **终端标签**只经 `shared/labels.js` 的 `writeLabel` 写：它统一报错（`Couldn't update the agent`），返回是否写成；`quiet` 用于会重试的写入，只在第一次失败时提示。
 - **内存**里的记忆在代码注释里写明「只记本次运行」，必要时附 `shortcut:` 说明何时改为持久。
 - `t3-tabs` 的 Clean up 确认范围（序号、待关窗格与终端地址、预计连带关闭的 space）只留在本次运行的内存中，下一次询问会使旧序号失效；确认时重核什么见 [dialogs](specs/dialogs.md#clean-up)。
-- Inbox 的搜索词（行内搜索与筛选弹层的 `Title...`）和键盘高亮只在当前视图内存中使用。卡片的错误信息取当前终端自己的报告；Git 探测结果按机器和路径留在内存，切换工作目录后重新核对。Plannotator Inbox 线程索引与终端 PID 映射只留本次运行的 `globalThis.t3Plannotator` 内存缓存（按机器 15 秒刷新，不落盘且不输出令牌）。
+- Inbox 的搜索词（行内搜索与筛选弹层的 `Title...`）和键盘高亮只在当前视图内存中使用。卡片的错误信息取当前终端自己的报告；Git 探测结果按机器和路径留在内存，切换工作目录后重新核对。Plannotator Inbox 线程索引与终端 PID 映射只留本次运行的 `globalThis.t3Plannotator` 内存缓存（按机器 15 秒刷新，不落盘且不输出令牌）。多 agent 共享标签或未命名标签的会话标题解析缓存只留本次运行的 `globalThis.t3SessionTitles` 内存缓存（按需探测，终端退出即清理，不落盘）。
 - 标签关闭确认的范围只保存在打开它的 `t3-tabs` 副本内存中，包括标签、space、终端地址集合，以及是否会连带关闭 space。确认命令携带本次序号，匹配才消费这份记录。下一次关闭询问会使旧序号失效。
 - Spaces 和独立 Review 栏的目录监听 token、未决 `FolderWatch`、关闭标记只留本次运行的内存；取消后先移走 token，迟到结果只认仍属自己的 token，不重建已释放的监听。
 - **用户文件夹**放在 `<appHome>/<用途>/`，不放进 mod 文件夹：`scripts/update.sh` 用 `rsync --delete` 更新 mod，会把它冲掉。生成的缓存放在其中的隐藏子目录（`asciicn-wallpaper/.tiles/`、`.builtin/`），以源文件的 `cksum` 加生成代码的版本号为键，最后写完成标记，所以源文件改了、生成中断、或生成代码换了，都会重新生成；源文件没了，缓存一起删。

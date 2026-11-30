@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-11-30
+
+- 改进 Inbox、Agents、标签栏、窗格头、Go to 与菜单中的 agent 命名规则（`shared/name.js`、`shared/session-titles.js`）：对所有 harness 统一过滤命令行、路径、URL、UUID 与无意义 ID 作为标题；同标签内多个未命名 agent（或未命名标签内的 agent）按需解析 Antigravity、Pi、Claude Code 与 Codex 的真实会话标题或首条提示（并可回退到 Plannotator 线程标题）；仍重名的同标签 agent 按分支、目录、harness、模型或固定序号（`#1`、`#2`）稳定区分，且窄侧栏截断标题时始终保留区分标记。
+
 ## 2026-11-29
 
 - 在 **Herdr Inbox 设置 → Sidebar** 中新增 **Working agents** 位置选项（`Top (below Pinned)` 或 `Bottom`）；置顶时 Working 默认展开显示在 Pinned 正下方，且 `cmd-]`／`cmd-[` 按 Pinned → Working → Active 顺序切换。

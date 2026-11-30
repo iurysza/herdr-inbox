@@ -9,6 +9,7 @@ import { descendants, ownStatus, stillSettled, terminalByAddress } from "./tree.
 import { inboxFacts } from "./facts.js";
 import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
+import { sessionTitlesTracker } from "./session-titles.js";
 import { chatsTracker } from "./chats.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
 import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections } from "./row-model.js";
@@ -53,6 +54,7 @@ export default class Inbox extends View {
     this.worktrees?.close();
     this.plannotatorWatch?.cancel();
     this.plannotator?.close();
+    this.sessionTitles?.close();
     this.chats?.close();
     stopSidebarFocus(this);
     this.cancelReveal();
@@ -70,6 +72,7 @@ export default class Inbox extends View {
     stopsInit(this, cx);
     this.worktrees = inboxWorktrees();
     this.plannotator = plannotatorTracker();
+    this.sessionTitles = sessionTitlesTracker();
     this.chats = chatsTracker();
     this.chats.start(cx);
     this.listScroll = ScrollHandle.new();
@@ -219,7 +222,9 @@ export default class Inbox extends View {
       if (window()?.visible !== false && inboxVisible()) cx.notify();
     });
     this.plannotatorWatch = cx.timer.every(30000, (cx) => {
-      if (inboxVisible()) this.plannotator?.tick(cx);
+      if (!inboxVisible()) return;
+      this.plannotator?.tick(cx);
+      this.sessionTitles?.tick(cx);
     });
     // `t3-inbox.settle`: the settle key standalone (keys.json); the layout binds `t3-tabs.settle`, which the tab bar handles even when hidden.
     // `t3-inbox.custom-snooze:<address>:<wake ms>`: the Custom dialog, a copy of this mod with no loop of its own.
@@ -501,7 +506,7 @@ export default class Inbox extends View {
       // shortcut: a tab's time is its latest agent's, so two agents changing in one hidden tab both read the later; fine until agents() gives each its own.
       changed: state(a) === ownStatus(a.status, a.address, all) ? tabs.get(a.tab)?.changed_at : null,
     })), all, now, cx);
-    const nameOf = namer({ terminals: all, spaces: sp });
+    const nameOf = namer({ terminals: all, spaces: sp, panes: ps });
     const entries = every.map((a) => {
       const fact = facts(a);
       const program = entryProgram(a);
@@ -649,10 +654,12 @@ export default class Inbox extends View {
     const cards = model.workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
     let drawn = new Set();
     const { query } = this.inline;
+    const sessionTitles = this.sessionTitles?.frame(model.all, model.sp, model.every);
     if (query) {
       // No cards request checkout data while the compact results are drawn.
       this.worktrees.frame().flush(cx);
       this.plannotator?.frame().flush(cx);
+      sessionTitles?.flush(cx);
       this.publishRows(inboxMode, cards, [...napRows, ...model.rows], inView);
       const results = inboxSearchResults(model, query);
       const at = results[this.inlineIndex(results)]?.a.address ?? null;
@@ -685,6 +692,7 @@ export default class Inbox extends View {
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);
       rows.flushPlannotator(cx);
+      sessionTitles?.flush(cx);
     }
     if (!checking()) {
       syncSidebarFocus(this, cx, {

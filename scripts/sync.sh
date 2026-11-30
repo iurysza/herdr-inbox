@@ -64,6 +64,7 @@ share view-order mods/t3-inbox mods/t3-spaces mods/t3-agents mods/t3-chrome
 share lists-filter mods/t3-inbox mods/t3-spaces mods/t3-agents mods/t3-chrome
 share palette mods/t3-home mods/t3-chrome mods/t3-new-menu mods/t3-picker
 share plannotator mods/t3-inbox mods/t3-agents
+share session-titles mods/t3-inbox mods/t3-agents
 # The checks' fake elements and loader, beside each mod's checks: a standalone repo has no shared/.
 share check-kit mods/t3-actions mods/t3-chrome mods/t3-files mods/t3-inbox mods/t3-new-menu mods/t3-pane mods/t3-picker mods/t3-spaces mods/t3-tabs extras/mods/pulls-review extras/mods/review
 # The file tree's icons (pierre-icons.js's, scripts/vendor-files-icons.ts makes them; a folder's two): each mod draws only its own.
