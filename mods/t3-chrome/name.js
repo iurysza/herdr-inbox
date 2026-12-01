@@ -92,9 +92,22 @@ export function isTellingTitle(raw, { term, x, folder, spaceName, address } = /*
 }
 
 // Turns a raw user prompt or slash command into a short readable card title (or null if nothing meaningful remains).
+// Handoff prompts can be 90 KB of argv; the mod sandbox interrupts a render that runs regexes over all of it
+// for every card. Only the head matters, so cap the input and memoize per (raw, maxLen).
+const PROMPT_HEAD = 4000;
+const promptTitles = new Map();
 export function cleanPromptTitle(raw, maxLen = 44) {
   if (typeof raw !== "string") return null;
-  let s = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, " ");
+  const key = raw.length > PROMPT_HEAD ? `${maxLen}:${raw.length}:${raw.slice(0, PROMPT_HEAD)}` : `${maxLen}:${raw}`;
+  if (promptTitles.has(key)) return promptTitles.get(key);
+  const title = cleanPromptTitleUncached(raw.length > PROMPT_HEAD ? raw.slice(0, PROMPT_HEAD) : raw, maxLen);
+  if (promptTitles.size >= 256) promptTitles.delete(promptTitles.keys().next().value);
+  promptTitles.set(key, title);
+  return title;
+}
+
+function cleanPromptTitleUncached(raw, maxLen) {
+  let s = raw.replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, " ");
   const req = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i.exec(s);
   if (req) s = req[1];
   s = s.replace(/<\/?[A-Z_]+>/g, " ").replace(/\r?\n+/g, " ").trim();
