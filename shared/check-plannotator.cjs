@@ -194,6 +194,89 @@ function load() {
     assert.equal(bySession["sess-2"].threads[0].archived, true);
   }
 
+  // 4b. normalizePlannotatorThreads: mirrors Plannotator attached-agent state (live agents, session_ended, continues, launch)
+  {
+    const { api } = load();
+    const active = {
+      agents: [
+        {
+          agents: [
+            { session: "live-attached", live: true, state: "waiting" },
+            { session: "stale-not-live", live: false, state: "waiting" },
+            { session: "ended-agent", live: true, state: "ended" },
+            { session: "live-continuing", live: true, state: "idle", continues: ["ended-prev", "live-attached"] },
+            { session: "live-launched", live: true, state: "idle", launch_thread: "msg_launched" },
+          ],
+        },
+      ],
+      sections: [
+        {
+          id: "waiting",
+          threads: [
+            {
+              thread_id: "msg_live",
+              subject: "Attached chat",
+              section: "waiting",
+              questions: { open: 1 },
+              author: { session: "live-attached" },
+            },
+            {
+              thread_id: "msg_unattached",
+              subject: "No agent attached",
+              section: "waiting",
+              questions: { open: 2 },
+              author: { session: "absent-session" },
+              participants: [{ session: "stale-not-live" }, { session: "ended-agent" }],
+            },
+            {
+              thread_id: "msg_ended",
+              subject: "Session ended thread",
+              section: "waiting",
+              questions: { open: 1 },
+              session_ended: true,
+              author: { session: "live-attached" },
+            },
+            {
+              thread_id: "msg_continued",
+              subject: "Continued thread",
+              section: "holding",
+              questions: { open: 1 },
+              author: { session: "ended-prev" },
+            },
+            {
+              thread_id: "msg_launched",
+              subject: "Launched thread",
+              section: "quiet",
+              questions: { open: 0 },
+              author: { session: null },
+            },
+          ],
+        },
+      ],
+    };
+    const archived = {
+      threads: [
+        {
+          thread_id: "msg_unattached_arch",
+          subject: "Old unattached",
+          section: "archived",
+          author: { session: "absent-session" },
+        },
+      ],
+    };
+    const { bySession } = plain(api.normalizePlannotatorThreads(active, archived, "http://localhost:61726"));
+    assert.deepEqual(bySession["live-attached"].threads.map((t) => t.id), ["msg_live"], "live attached agent keeps active thread and drops session_ended thread");
+    assert.equal(bySession["absent-session"], undefined, "session with no attached agent on Plannotator gets no icon");
+    assert.equal(bySession["stale-not-live"], undefined, "agent with live=false gets no icon even when state=waiting");
+    assert.equal(bySession["ended-agent"], undefined, "agent with state=ended gets no icon");
+    assert.deepEqual(bySession["live-continuing"].threads.map((t) => t.id), ["msg_continued"], "continuing live agent inherits ended predecessor thread without stealing another live agent's thread");
+    assert.deepEqual(bySession["live-launched"].threads.map((t) => t.id), ["msg_launched"], "launched live agent links to its launch thread");
+
+    // Empty agents list means no live agents are attached anywhere on Plannotator.
+    const none = plain(api.normalizePlannotatorThreads({ agents: [], sections: active.sections }, archived, "http://localhost:61726"));
+    assert.deepEqual(none.bySession, {}, "empty Plannotator agents list hides all icons");
+  }
+
   // 5. plannotatorTracker: probes local Pi + local Agy (via hc get + lsof) + remote work-herdr Tailnet URL
   {
     const env = load();

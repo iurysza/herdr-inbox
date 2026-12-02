@@ -31,10 +31,19 @@ const slim = (t) => ({
   section: t.section,
   questions: t.questions ? { open: Number(t.questions.open) || 0 } : null,
   unread: Boolean(t.unread),
+  session_ended: Boolean(t.session_ended),
   last_at: t.last_at || null,
   created_at: t.created_at || null,
   author: t.author && t.author.session ? { session: t.author.session } : null,
+  addressee: t.addressee && t.addressee.session ? { session: t.addressee.session } : null,
   participants: Array.isArray(t.participants) ? t.participants.filter((p) => p && p.session).map((p) => ({ session: p.session })) : [],
+});
+const slimAgent = (a) => ({
+  session: typeof a.session === "string" ? a.session.trim() : null,
+  live: Boolean(a.live),
+  state: typeof a.state === "string" ? a.state : null,
+  continues: Array.isArray(a.continues) ? a.continues.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()) : [],
+  launch_thread: a.launch && typeof a.launch.thread_id === "string" && a.launch.thread_id.trim() ? a.launch.thread_id.trim() : null,
 });
 const getJson = async (url) => {
   try {
@@ -48,9 +57,14 @@ const getJson = async (url) => {
     getJson(base + "/api/inbox/threads/archived?limit=100"),
   ]);
   if (!act && !arc) { console.log(JSON.stringify({ ok: false })); return; }
+  const agents = act && Array.isArray(act.agents)
+    ? act.agents.flatMap((g) => (Array.isArray(g && g.agents) ? g.agents : (g && typeof g.session === "string" ? [g] : [])))
+        .filter((a) => a && typeof a.session === "string" && a.session.trim())
+        .map(slimAgent)
+    : null;
   const active = act && Array.isArray(act.sections)
-    ? { sections: act.sections.map((s) => ({ id: s.id, threads: Array.isArray(s.threads) ? s.threads.map(slim) : [] })) }
-    : (act && Array.isArray(act.threads) ? { threads: act.threads.map(slim) } : null);
+    ? { sections: act.sections.map((s) => ({ id: s.id, threads: Array.isArray(s.threads) ? s.threads.map(slim) : [] })), ...(agents ? { agents } : {}) }
+    : (act && Array.isArray(act.threads) ? { threads: act.threads.map(slim), ...(agents ? { agents } : {}) } : null);
   const archived = arc && Array.isArray(arc.threads) ? { threads: arc.threads.map(slim) } : null;
   const presenceDir = path.join(process.env.GEMINI_HOME || path.join(os.homedir(), ".gemini"), "antigravity-cli", "presence");
   let lsof = "";
@@ -171,20 +185,69 @@ export function plannotatorBaseUrl(info, on = null) {
   return on ? (tailnet ?? local) : (local ?? tailnet);
 }
 
+function liveAgentsIndex(rawAgents) {
+  if (!Array.isArray(rawAgents)) return null;
+  const flat = rawAgents.flatMap((g) => (Array.isArray(g?.agents) ? g.agents : (g && typeof g.session === "string" ? [g] : [])));
+  const live = [];
+  const liveSessions = new Set();
+  for (const a of flat) {
+    const session = typeof a?.session === "string" ? a.session.trim() : "";
+    if (!session || !a.live || a.state === "ended") continue;
+    liveSessions.add(session);
+    live.push({
+      session,
+      continues: Array.isArray(a.continues) ? a.continues.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()) : [],
+      launchThread: typeof a.launch_thread === "string" && a.launch_thread.trim()
+        ? a.launch_thread.trim()
+        : (typeof a.launch?.thread_id === "string" && a.launch.thread_id.trim() ? a.launch.thread_id.trim() : null),
+    });
+  }
+  const aliasToLive = new Map();
+  const launchByThread = new Map();
+  for (const a of live) {
+    for (const prev of a.continues) {
+      if (liveSessions.has(prev)) continue;
+      let set = aliasToLive.get(prev);
+      if (!set) { set = new Set(); aliasToLive.set(prev, set); }
+      set.add(a.session);
+    }
+    if (a.launchThread) {
+      let set = launchByThread.get(a.launchThread);
+      if (!set) { set = new Set(); launchByThread.set(a.launchThread, set); }
+      set.add(a.session);
+    }
+  }
+  return { liveSessions, aliasToLive, launchByThread };
+}
+
 export function normalizePlannotatorThreads(activePayload, archivedPayload, baseUrl) {
   const base = typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : "";
   /** @type {Record<string, { threads: any[], hasOpen: boolean, openCount: number }>} */
   const bySession = {};
   if (!base) return { bySession };
 
+  const liveInfo = liveAgentsIndex(activePayload?.agents);
   const perSession = new Map();
   const ingest = (raw, sectionFallback, archived) => {
     const id = typeof raw?.thread_id === "string" ? raw.thread_id.trim() : "";
-    if (!id) return;
-    const sessions = new Set();
-    if (typeof raw.author?.session === "string" && raw.author.session.trim()) sessions.add(raw.author.session.trim());
+    if (!id || raw.session_ended === true) return;
+    const rawSessions = new Set();
+    if (typeof raw.author?.session === "string" && raw.author.session.trim()) rawSessions.add(raw.author.session.trim());
+    if (typeof raw.addressee?.session === "string" && raw.addressee.session.trim()) rawSessions.add(raw.addressee.session.trim());
     if (Array.isArray(raw.participants)) {
-      for (const p of raw.participants) if (typeof p?.session === "string" && p.session.trim()) sessions.add(p.session.trim());
+      for (const p of raw.participants) if (typeof p?.session === "string" && p.session.trim()) rawSessions.add(p.session.trim());
+    }
+    const sessions = new Set();
+    if (liveInfo) {
+      for (const s of rawSessions) {
+        if (liveInfo.liveSessions.has(s)) sessions.add(s);
+        else if (liveInfo.aliasToLive.has(s)) for (const owner of liveInfo.aliasToLive.get(s)) sessions.add(owner);
+      }
+      if (liveInfo.launchByThread.has(id)) {
+        for (const owner of liveInfo.launchByThread.get(id)) sessions.add(owner);
+      }
+    } else {
+      for (const s of rawSessions) sessions.add(s);
     }
     if (!sessions.size) return;
     const section = String(raw.section || sectionFallback || (archived ? "archived" : ""));
@@ -270,8 +333,8 @@ function plannotatorNeedsPid(term) {
 }
 
 function plannotatorStore() {
-  if (globalThis.t3Plannotator?.version === 1) return globalThis.t3Plannotator;
-  const store = { version: 1, machines: new Map(), pids: new Map(), lanes: new Set(), pidLanes: new Set() };
+  if (globalThis.t3Plannotator?.version === 2) return globalThis.t3Plannotator;
+  const store = { version: 2, machines: new Map(), pids: new Map(), lanes: new Set(), pidLanes: new Set() };
   globalThis.t3Plannotator = store;
   return store;
 }
