@@ -571,7 +571,7 @@ export default class Tabs extends View {
     // it. The space crumb's menu has its own close stamp, so the two never block each other.
     const titled = ctx.sub ?? ctx.head, spaceClosed = closedKey("t3-menu", "space");
     const menu = (b) => {
-      openOverlay({ mod: "t3-menu", kind: "popup", width: 220, height: 260, ...hang(b, 220, { align: "start" }), props: { tab: "agent", target: { address: titled }, ...litProp(!b) } });
+      openOverlay({ mod: "t3-menu", kind: "popup", width: 220, height: 300, ...hang(b, 220, { align: "start" }), props: { tab: "agent", target: { address: titled }, ...litProp(!b) } });
     };
     const spaceMenu = (b) => {
       openOverlay({ mod: "t3-menu", kind: "popup", width: 280, ...hang(b, 280, { align: "start" }), props: { tab: "space-switch", target: { id: space.id }, ...litProp(!b) } });

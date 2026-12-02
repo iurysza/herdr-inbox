@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-02
+
+- Added **Move to new tab** on split terminal panes (pane header hover button and right-click menu, terminal right-click menu, zoomed pane segments, and agent menus in the breadcrumb and sidebar) and **Split into tabs** on split tab right-click menus (`t3-menu`, `t3-pane`, `t3-tabs`). Moving a pane keeps the live `hc` terminal, scrollback, `keep` state and `where=`/`herdr.tab` labels intact in the same space without restarting, places the new tab right after the source tab, and hides the actions when a tab has only one pane.
+
 ## 2026-11-30
 
 - Improved agent card naming across Inbox, Agents, tabs, pane headers, Go to and menus (`shared/name.js`, `shared/session-titles.js`): command lines, paths, URLs, UUIDs and opaque IDs are now rejected as terminal titles for all harnesses; untitled agents sharing a tab (or in an unnamed tab) automatically resolve their real session title or prompt across Antigravity, Pi, Claude Code and Codex (plus Plannotator thread fallback); and any remaining colliding agents in one tab are stably disambiguated by branch, folder, harness, model or pinned ordinal (`#1`, `#2`) without truncating the tag away.

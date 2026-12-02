@@ -167,7 +167,9 @@ export default class Pane extends View {
     // A name that is only the program's says what its icon already does.
     // With the Inbox the bar's breadcrumb names the agent in view: an agent's pane shown alone (its tab's only one, or zoomed)
     // doesn't say it again. Split, the names tell the panes apart.
-    const alone = p.zoomed || ps.filter((q) => q.tab === p.tab).length === 1;
+    const split = ps.filter((q) => q.tab === p.tab).length > 1;
+    const canMove = split && Boolean(p.terminal);
+    const alone = p.zoomed || !split;
     const inbox = sidebarParts(layout()).stack?.active === "inbox";
     const crumbed = alone && inbox && every.some((a) => a.address === p.terminal);
     const name = crumbed || (!p.mod && pic && named === p.program?.name) ? "" : named;
@@ -178,7 +180,7 @@ export default class Pane extends View {
     const kids = subAgents(every, all)(p.terminal);
     const pane = p.pane;
     // The buttons show with the keyboard on the header or one of them, as they do hovered: the header's the stop that gets there.
-    const head = `pane-head-${pane}`, tools = ["r", "d", "z", "x"].map((k) => `ph-${k}-${pane}`);
+    const head = `pane-head-${pane}`, tools = ["r", "d", ...(canMove ? ["t"] : []), "z", "x"].map((k) => `ph-${k}-${pane}`);
     // The rounded frame paints the background; rectangular child fills would cover its corners.
     return focusRoot(this, stop(this, t, head, h_flex()
       .id(head)
@@ -202,6 +204,7 @@ export default class Pane extends View {
         .when(this.hovered || within(this, [head, ...tools]), el => el.child(h_flex().absolute().top(0).bottom(0).right(0).pl(12).flex_none().gap(GROUP_GAP).items_center().bg(t.background)
           .child(this.button(t, `ph-r-${pane}`, "mods/t3-pane/icons/square-split-horizontal.svg", "Split right", () => run("pane.split", { direction: "right", pane }), "pane.split:right"))
           .child(this.button(t, `ph-d-${pane}`, "mods/t3-pane/icons/square-split-vertical.svg", "Split down", () => run("pane.split", { direction: "down", pane }), "pane.split:down"))
+          .when(canMove, (el) => el.child(this.button(t, `ph-t-${pane}`, "mods/t3-pane/icons/external-link.svg", "Move to new tab", () => { this.hot = null; run(`t3-tabs.move-to-tab:${pane}`); }, "t3-tabs.move-to-tab")))
           .child(this.button(t, `ph-z-${pane}`, `mods/t3-pane/icons/${p.zoomed ? "minimize-2" : "maximize-2"}.svg`, p.zoomed ? "Unzoom pane" : "Zoom pane", () => run("pane.zoom", { pane }), "pane.zoom"))
           .child(this.button(t, `ph-x-${pane}`, "mods/t3-pane/icons/x.svg", "Close pane", () => { this.hot = null; run(`t3-tabs.close-pane:${pane}`); }, "t3-tabs.close-pane")))))
       .when(Boolean(p.terminal && kids.length), (el) => el.child(this.kidsButton(t, pane, p.terminal, kids))), 8));

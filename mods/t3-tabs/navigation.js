@@ -28,7 +28,7 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
   const trail = {}, lastIn = {}, fresh = new Set(), owed = new Map(), waking = new Map();
   let states = new Map();
   // Spaces that were Home until an agent started there: their rename may not have shown yet.
-  const released = new Set();
+  const released = new Set(), moving = new Set();
   let renaming = false, going, inView, wasHome, unread, focusWas, zoomOff, asking, settingsOpen;
   let tabAnswer, tabAskSerial = 0, cleanupAnswer, cleanupSerial = 0, cleanupScanSerial = 0;
   const inboxShown = () => sidebarParts(layout()).stack?.active === "inbox";
@@ -60,9 +60,9 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
   const homeMod = () => t3Settings().homeMod;
   const fill = () => homeMod() ? { mod: homeMod() } : {};
   // spaces() catches up a frame or so after a command, so each step waits to see the one before.
-  async function seen(cx, look) {
-    // 10s: past this a slow core's Home would be there with nothing knowing it's Home, an orphan in the lists.
-    for (let i = 0; i < 400; i++) {
+  async function seen(cx, look, limit = 400) {
+    // 10s default: past this a slow core's Home would be there with nothing knowing it's Home, an orphan in the lists.
+    for (let i = 0; i < limit; i++) {
       const found = look();
       if (found) return found;
       await new Promise(resolve => cx.timer.after(25, () => resolve(undefined)));
@@ -410,6 +410,93 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
     run("tab.select", { id: back });
   }
 
+  function freshTabId(space) {
+    const existing = new Set((space.tabs ?? []).map(c => localId(c.id, space.machine)));
+    for (;;) {
+      let hex = "";
+      for (let i = 0; i < 32; i++) hex += Math.floor(Math.random() * 16).toString(16);
+      const id = `tb${hex}`;
+      if (!existing.has(id)) return id;
+    }
+  }
+  const localId = (id, machine) => machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
+  const appTabId = (id, machine) => machine ? `${machine}/${id}` : id;
+
+  // Move a split terminal pane into its own tab in the same space without restarting its hc terminal:
+  // park removes the split pane while keeping the process alive, then fresh herdr.space/herdr.tab labels re-adopt it (with keep).
+  async function movePaneToTab(paneId, cx, { focus = undefined, afterTab = null } = {}) {
+    if (!paneId) return null;
+    const ps = panes(), p = ps.find(q => q.pane === paneId);
+    if (!p || !p.terminal || ps.filter(q => q.tab === p.tab).length <= 1) return null;
+    const space = spaces().find(s => s.tabs.some(c => c.id === p.tab));
+    if (!space) return null;
+    const m = machines().find(x => x.name === (space.machine ?? null));
+    if (m && m.layout !== "ready") return null;
+    const address = p.terminal;
+    if (moving.has(address)) return null;
+    const sourceTabId = p.tab, sourceTab = space.tabs.find(c => c.id === sourceTabId);
+    const paneName = p.name, wasActiveTab = Boolean(space.active && sourceTab?.active);
+    const localSpace = localId(space.id, space.machine), newLocalTab = freshTabId(space);
+    const expectedTab = appTabId(newLocalTab, space.machine);
+    moving.add(address);
+    try {
+      run("terminal.park", { terminal: address });
+      const parked = await seen(cx, () => !panes().some(q => q.terminal === address), 200);
+      if (!parked) return null;
+      const liveTerm = terminals().find(k => k.address === address);
+      if (liveTerm && liveTerm.state !== "live") return null;
+      if (checking()) return null;
+      const r = await hc(["label", address, `herdr.space=${localSpace}`, `herdr.tab=${newLocalTab}`])
+        .catch(e => ({ code: 1, stderr: String(e) }));
+      if (r.code !== 0) {
+        notify({ title: "Couldn't move pane to new tab", body: r.stderr?.trim() || `${address} is still running.`, level: "error" });
+        return null;
+      }
+      const landed = await seen(cx, () => {
+        const sp = spaces().find(s => s.id === space.id);
+        if (!sp) return null;
+        const pane = panes().find(q => q.terminal === address && q.tab === expectedTab)
+          ?? panes().find(q => q.terminal === address && q.tab !== sourceTabId && sp.tabs.some(c => c.id === q.tab));
+        const tab = pane && sp.tabs.find(c => c.id === pane.tab);
+        return tab && pane ? { sp, tab, pane } : null;
+      }, 200);
+      if (!landed) return null;
+      if (paneName) run("tab.rename", { id: landed.tab.id, name: paneName });
+      const anchorId = afterTab ?? sourceTabId;
+      const srcIdx = landed.sp.tabs.findIndex(c => c.id === anchorId);
+      const curIdx = landed.sp.tabs.findIndex(c => c.id === landed.tab.id);
+      if (srcIdx >= 0 && curIdx >= 0 && curIdx !== srcIdx + 1) {
+        run("tab.move", { id: landed.tab.id, index: curIdx < srcIdx ? srcIdx + 1 : srcIdx + 2 });
+      }
+      if (focus === true || (focus === undefined && wasActiveTab)) focusPane(landed.pane.pane);
+      return landed;
+    } finally {
+      moving.delete(address);
+    }
+  }
+
+  // Separate a split tab into individual tabs: keep the first pane (or any non-terminal mod panes) in place, move the rest after it.
+  async function splitTabToTabs(tabId, cx) {
+    if (!tabId) return;
+    const space = spaces().find(s => s.tabs.some(c => c.id === tabId));
+    const mine = space ? panes().filter(q => q.tab === tabId) : [];
+    if (!space || mine.length <= 1) return;
+    const toMove = mine.some(q => !q.terminal) ? mine.filter(q => q.terminal) : mine.slice(1);
+    if (!toMove.length) return;
+    const sourceTab = space.tabs.find(c => c.id === tabId);
+    const wasActiveTab = Boolean(space.active && sourceTab?.active);
+    const wasFocusedPane = focused()?.pane ?? mine.find(q => q.focused)?.pane ?? null;
+    let anchor = tabId, focusedNewPane = null;
+    for (const p of toMove) {
+      const landed = await movePaneToTab(p.pane, cx, { focus: false, afterTab: anchor });
+      if (landed) {
+        anchor = landed.tab.id;
+        if (p.pane === wasFocusedPane) focusedNewPane = landed.pane.pane;
+      }
+    }
+    if (wasActiveTab && focusedNewPane) focusPane(focusedNewPane);
+  }
+
   async function closePane(pane, cx) {
     const ps = panes(), p = ps.find(p => p.pane === pane);
     if (!p) return;
@@ -657,8 +744,11 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
     async handle(command, cx) {
       if (command === "close-tab") await closeTab(focused()?.tab, cx);
       else if (command === "close-pane") await closePane(focused()?.pane, cx);
+      else if (command === "move-to-tab") await movePaneToTab(focused()?.pane, cx);
       else if (command.startsWith("close-tab:")) await closeTab(command.slice("close-tab:".length), cx);
       else if (command.startsWith("close-pane:")) await closePane(command.slice("close-pane:".length), cx);
+      else if (command.startsWith("move-to-tab:")) await movePaneToTab(command.slice("move-to-tab:".length), cx);
+      else if (command.startsWith("split-tab:")) await splitTabToTabs(command.slice("split-tab:".length), cx);
       else if (command.startsWith("close-tab-now:")) {
         const answer = tabAnswer;
         if (answer?.command === command) {

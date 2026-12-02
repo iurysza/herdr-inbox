@@ -5,7 +5,7 @@ Geometry and edge rules of the pane header (`t3-pane`) and its sub-agent list. T
 ## Header
 
 - 28px, inside the pane, on every pane outside Home.
-- Order: program icon, name (14px medium), folder 12 after, sub-agent button, then split right, split down, zoom/unzoom and close on hover or keyboard focus (over the folder's end). Pane headers show no right-end status mark of their own; agent status lives in the sidebar and tabs.
+- Order: program icon, name (14px medium), folder 12 after, sub-agent button, then split right, split down, move to new tab (only on split terminal panes), zoom/unzoom and close on hover or keyboard focus (over the folder's end). Pane headers show no right-end status mark of their own; agent status lives in the sidebar and tabs.
 - Header controls are 24px with 14px icons, shown on hover or keyboard focus.
 - The first icon and word line up under the first tab; the last control sits 12 from the window edge (t3-tokens R1).
 - A name equal to its program's name is left out. In Inbox, a lone or zoomed agent's name is already in the breadcrumb and is left out; split panes keep their names.

@@ -77,6 +77,7 @@ function agentItems(address) {
   const k = byAddress.get(address), a = byAgent.get(address), above = paneAncestors(byAddress, byAgent);
   if (!k) return [];
   const pane = terminalPane(address);
+  const split = Boolean(pane && panes().filter((p) => p.tab === pane.tab).length > 1);
   const inbox = sidebarParts(layout()).stack?.active !== "lists";
   const kids = subAgents(every, all)(address), own = ownStatus(a?.status, address, all);
   const busy = [own, ...kids].some((s) => s === "working" || s === "blocked");
@@ -89,6 +90,7 @@ function agentItems(address) {
   // The settle key acts on the agent in view, so its key shows only there.
   const inView = every.find((x) => x.focused)?.address === address;
   return grouped(
+    split ? [["Move to new tab", `t3-tabs.move-to-tab:${pane.pane}`, {}, inView ? shortcut("t3-tabs.move-to-tab") : ""]] : [],
     [
       ...(a && !head ? [[pinned ? "Unpin" : "Pin", `t3-tabs.${pinned ? "unpin" : "pin"}:${address}`, {}]] : []),
       ...(inbox && a && !busy ? [[stillSettled(k, own, kids) ? "Un-settle" : "Settle", `t3-tabs.settle:${address}`, {}, inView ? shortcut("t3-tabs.settle") : ""]] : []),
@@ -124,13 +126,16 @@ function items(p, git) {
       const toProgram = term?.labels?.["herdr.right-click"] === "program";
       // A terminal shown outside a tab (a layout terminal block, a window) has
       // no pane to split, zoom or close: its pane is the block's id.
-      const tabbed = panes().find((pane) => pane.pane === tg.pane && (!tg.terminal || pane.terminal === tg.terminal));
+      const allPanes = panes();
+      const tabbed = allPanes.find((pane) => pane.pane === tg.pane && (!tg.terminal || pane.terminal === tg.terminal));
+      const split = Boolean(tabbed?.terminal && allPanes.filter((pane) => pane.tab === tabbed.tab).length > 1);
       return grouped(
         tabbed
           ? [
               ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
               ["Split down", "pane.split", { direction: "down", pane: tg.pane }],
               [tabbed.zoomed ? "Unzoom pane" : "Zoom pane", "pane.zoom", { pane: tg.pane }],
+              ...(split ? [["Move to new tab", `t3-tabs.move-to-tab:${tabbed.pane}`, {}, tabbed.focused ? shortcut("t3-tabs.move-to-tab") : ""]] : []),
             ]
           : [],
         [
@@ -152,8 +157,13 @@ function items(p, git) {
       const all = spaces();
       if (!all.some((s) => (!tg.space || s.id === tg.space) && s.tabs?.some((tab) => tab.id === tg.id))) return [];
       const sp = all.find((s) => (tg.space ? s.id === tg.space : s.active));
+      const mine = panes().filter((pane) => pane.tab === tg.id);
+      const split = mine.length > 1 && mine.some((pane) => pane.terminal);
       return grouped(
-        [["New tab", "tab.new", { space: tg.space }, newTabKey(sp)]],
+        [
+          ["New tab", "tab.new", { space: tg.space }, newTabKey(sp)],
+          ...(split ? [["Split into tabs", `t3-tabs.split-tab:${tg.id}`, {}]] : []),
+        ],
         [["Rename", "tab.rename", { id: tg.id }]],
         [["Close", "tab.close", { id: tg.id }]],
       );
@@ -196,6 +206,7 @@ function menuIcon(command, label, args) {
   const name = command === "copy" ? "copy" : command.startsWith("t3-tabs.settle") ? (label === "Settle" ? "check" : "undo") : command.startsWith("t3-tabs.pin:") ? "pin"
     : command.startsWith("t3-tabs.unpin:") ? "pin-off" : command === "snooze" ? "alarm-clock" : command.startsWith("t3-tabs.wake:") ? "alarm-clock-off"
     : command.startsWith("t3-tabs.unread:") ? "circle-dot"
+    : command.startsWith("t3-tabs.move-to-tab:") || command.startsWith("t3-tabs.split-tab:") ? "external-link"
     : command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command === "space.new" && args?.folder ? "folder"
     : command.endsWith(".new") ? "plus" : command === "worktree" ? (args?.action === "remove" ? "x" : "git-branch") : command.startsWith("t3-spaces.reconnect:") ? "server"
     : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
@@ -424,7 +435,7 @@ export default class Menu extends View {
       const spec = entry.kind === "agent"
         ? { tab: "agent", target: { address: entry.address } }
         : { tab: "pane", target: { pane: entry.pane, terminal: entry.address } };
-      openOverlay({ mod: "t3-menu", kind: "popup", width: WIDTH, height: 260, props: spec });
+      openOverlay({ mod: "t3-menu", kind: "popup", width: WIDTH, height: 300, props: spec });
     };
     const trailOf = (entry) => {
       let mark = null;

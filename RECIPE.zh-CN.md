@@ -140,12 +140,12 @@ pane mod 只有通过 `shared("<mod>.program") = { icon, tint, name, inbox: true
 
 | 对象 | 可用动作 |
 | --- | --- |
-| Agent，含面包屑父级／子 agent 行 | 顶层 Pin/Unpin；Inbox 下子树不忙时 Settle/Un-settle、符合条件 Snooze/Wake、子树空闲且 `turn > 0` 时 Mark unread；未由 `pi.session` 命名的顶层 agent 显示 Rename（与另一顶层 agent 共用标签时显示 Rename tab）；Copy address；Send back 父级；Close pane |
+| Agent，含面包屑父级／子 agent 行 | 分屏时 Move to new tab；顶层 Pin/Unpin；Inbox 下子树不忙时 Settle/Un-settle、符合条件 Snooze/Wake、子树空闲且 `turn > 0` 时 Mark unread；未由 `pi.session` 命名的顶层 agent 显示 Rename（与另一顶层 agent 共用标签时显示 Rename tab）；Copy address；Send back 父级；Close pane |
 | Space，含分组／面包屑／筛选行 | New tab；Rename；Copy 当前 path；仓库 New/Open worktree；linked worktree 的 Remove worktree（`ansi1`）；Close |
 | 未开 checkout 虚行 | Open、Copy path |
 | 已连接／重建机器 | New space here、Connect |
-| Tab | New tab、Rename、Close |
-| 终端／pane 头／zoom 段／mod 卡 | Split right/down、Zoom pane/Unzoom pane；终端 Copy address；把右键交程序或取回；Send back；Close pane |
+| Tab | New tab、分屏时 Split into tabs、Rename、Close |
+| 终端／pane 头／zoom 段／mod 卡 | Split right/down、Zoom pane/Unzoom pane、分屏终端 Move to new tab；终端 Copy address；把右键交程序或取回；Send back；Close pane |
 
 菜单规则：[menus](docs/internals/specs/menus.md)。
 

@@ -140,12 +140,12 @@ Context menus don't select or switch what was right-clicked; impossible items ar
 
 | Target | Available actions |
 | --- | --- |
-| Agent, including breadcrumb parent/sub-agent row | Pin/Unpin for top-level; in Inbox Settle/Un-settle when tree not busy, Snooze/Wake when eligible, Mark unread when tree is idle with `turn > 0`; Rename (or Rename tab when sharing a tab with another top-level agent) for top-level agents not named by `pi.session`; Copy address; Send back to parent; Close pane |
+| Agent, including breadcrumb parent/sub-agent row | Move to new tab when in a split; Pin/Unpin for top-level; in Inbox Settle/Un-settle when tree not busy, Snooze/Wake when eligible, Mark unread when tree is idle with `turn > 0`; Rename (or Rename tab when sharing a tab with another top-level agent) for top-level agents not named by `pi.session`; Copy address; Send back to parent; Close pane |
 | Space, including group/breadcrumb/filter row | New tab; Rename; Copy current path; New/Open worktree in repository; Remove worktree in linked worktree (`ansi1`); Close |
 | Synthetic unopened checkout | Open, Copy path |
 | Connected/rebuilt machine | New space here, Connect |
-| Tab | New tab, Rename, Close |
-| Terminal/pane header/zoom segment/mod card | Split right/down, Zoom pane/Unzoom pane; Copy address for terminal; right-click to program or back; Send back; Close pane |
+| Tab | New tab, Split into tabs when split, Rename, Close |
+| Terminal/pane header/zoom segment/mod card | Split right/down, Zoom pane/Unzoom pane, Move to new tab for split terminals; Copy address for terminal; right-click to program or back; Send back; Close pane |
 
 Menu rules: [menus spec](docs/internals/specs/menus.md).
 
