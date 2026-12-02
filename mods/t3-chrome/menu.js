@@ -8,5 +8,5 @@ import { openOverlay } from "herdr";
 export function openMenu(view, kind, target, cx, mod = "t3-menu") {
   cx.stop_propagation();
   if (view) view.hot = null;
-  openOverlay({ mod, kind: "popup", width: 220, height: 260, props: { tab: kind, target } });
+  openOverlay({ mod, kind: "popup", width: 220, height: 300, props: { tab: kind, target } });
 }

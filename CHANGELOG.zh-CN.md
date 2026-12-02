@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-02
+
+- 为分屏终端窗格新增 **Move to new tab**（支持窗格标题栏悬停按钮与右键菜单、终端右键菜单、缩放分段以及面包屑和侧栏的 agent 菜单），并为分屏标签右键菜单新增 **Split into tabs**（`t3-menu`、`t3-pane`、`t3-tabs`）。移出分屏时保持原有 `hc` 终端、滚动历史、`keep` 与 `where=`／`herdr.tab` 标签不重启并在同一 space 中紧邻原标签打开；单窗格标签自动隐藏该项。
+
 ## 2026-11-30
 
 - 改进 Inbox、Agents、标签栏、窗格头、Go to 与菜单中的 agent 命名规则（`shared/name.js`、`shared/session-titles.js`）：对所有 harness 统一过滤命令行、路径、URL、UUID 与无意义 ID 作为标题；同标签内多个未命名 agent（或未命名标签内的 agent）按需解析 Antigravity、Pi、Claude Code 与 Codex 的真实会话标题或首条提示（并可回退到 Plannotator 线程标题）；仍重名的同标签 agent 按分支、目录、harness、模型或固定序号（`#1`、`#2`）稳定区分，且窄侧栏截断标题时始终保留区分标记。
