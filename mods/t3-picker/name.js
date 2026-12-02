@@ -305,7 +305,11 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     const ownTitle = title || termName || resolved || argvPrompt;
     const tabName = status != null && tab?.named && !sub(address) && tab.name;
     const leadCount = leadsByTab.get(x.tab)?.length ?? 0;
-    return (prog?.key === "pi" && k?.labels?.["pi.session"])
+    // Smart Rename marks the pane name it wrote (smart-rename.pane = that name); only that one beats Pi's session.
+    // A name typed later no longer matches the mark and ranks as an ordinary pane name again.
+    const smartName = paneName && clean(k?.labels?.["smart-rename.pane"]) === paneNameRaw ? paneName : "";
+    return smartName
+      || (prog?.key === "pi" && k?.labels?.["pi.session"])
       || paneName
       || (tabName && leadCount < 2 ? tabName : (ownTitle || tabName))
       || prog?.name || address || "shell";
