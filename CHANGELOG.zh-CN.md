@@ -5,6 +5,7 @@
 ## 2026-12-02
 
 - 为分屏终端窗格新增 **Move to new tab**（支持窗格标题栏悬停按钮与右键菜单、终端右键菜单、缩放分段以及面包屑和侧栏的 agent 菜单），并为分屏标签右键菜单新增 **Split into tabs**（`t3-menu`、`t3-pane`、`t3-tabs`）。移出分屏时保持原有 `hc` 终端、滚动历史、`keep` 与 `where=`／`herdr.tab` 标签不重启并在同一 space 中紧邻原标签打开；单窗格标签自动隐藏该项。
+- Smart Rename 写入的 pane 名现在在所有地方命名它的 agent，且优先于 Pi 会话标题：Inbox 卡片、Agents 行、标签栏和窗格头（`shared/name.js`）。Smart Rename 用终端标签 `smart-rename.pane` 标记它。两个 agent 共用一个标签时，在其中一个上按 `ctrl-shift-r`，该 agent 的卡片和窗格头会变，旁边的 agent 和标签保持不变。手动输入的 pane 名仍排在 Pi 会话标题之后，`#1` / `#2` 仍是最后手段。
 
 ## 2026-11-30
 

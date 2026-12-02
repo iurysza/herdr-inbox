@@ -8,7 +8,7 @@
 
 | 存在哪里 | 放什么 | 谁看得到 | 留多久 | 例子 |
 |---|---|---|---|---|
-| 终端标签 | 某个终端（agent）自己的事实 | 每个窗口、每台机器 | 和终端一样长 | `settled`、`snoozed`（不带前缀，是取名规则的例外，不像 `herdr.seen`、`pi.session`） |
+| 终端标签 | 某个终端（agent）自己的事实 | 每个窗口、每台机器 | 和终端一样长 | `settled`、`snoozed`（不带前缀，是取名规则的例外，不像 `herdr.seen`、`pi.session`、Smart Rename 写的 `smart-rename.pane`） |
 | 共享状态 `shared()` | 本机几个 mod 共用的数据 | 本机所有 mod、所有窗口 | 重启后保留 | `t3.pins`、`t3.settings` |
 | `localStorage` | 一个 mod 自己的界面状态（折叠、筛选、收纳区开合） | 只有这个 mod 副本 | 重启后保留 | Inbox 的 `scope`、`machine`、`settled.open` |
 | 内存 | 本次运行的记忆 | 只有这个 mod 副本 | 重启就没了 | `navigation.js` 的 `trail`、`lastIn`、`fresh` |

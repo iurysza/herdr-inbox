@@ -84,7 +84,7 @@ Home 的默认页面：正中 Next agent、Go to、New tab 三个带键帽的按
 
 ### 名字与状态标记
 
-卡片、Agents 行、标签、标题统一命名：Pi 在跑先用 `pi.session`；顶层 agent（存活父链上没有 agent 祖先）独占标签时，人为命名的标签优先于有意义的终端标题；多个顶层 agent 共用标签时，有意义的终端标题优先于人为命名的标签，让自带标题的 agent 各自显示、没有会话名或标题的同伴仍保留标签名；最后程序名。终端标题只去掉该程序自己的装饰（Pi `π - … - <目录>`，OpenCode `OC | `），拒绝纯路径／`user@host`／程序／目录标题，以及不再跑 agent 时残留的 agent 装饰标题。子 agent 不继承标签名。未命名标签按里面的 agent，否则按聚焦 pane 命名。
+卡片、Agents 行、标签、标题统一命名：先用 Smart Rename 写入的 pane 名（终端标签 `smart-rename.pane` 与 pane 名相同）；其次 Pi 在跑时用 `pi.session`；再次有意义的 pane 名（`pane.rename`）；顶层 agent（存活父链上没有 agent 祖先）独占标签时，人为命名的标签优先于有意义的终端标题；多个顶层 agent 共用标签时，有意义的终端标题优先于人为命名的标签，让自带标题的 agent 各自显示、没有会话名或标题的同伴仍保留标签名；最后程序名。终端标题只去掉该程序自己的装饰（Pi `π - … - <目录>`，OpenCode `OC | `），拒绝纯路径／`user@host`／程序／目录标题，以及不再跑 agent 时残留的 agent 装饰标题。子 agent 不继承标签名。未命名标签按里面的 agent，否则按聚焦 pane 命名。
 
 父级汇总活着的后代：任一 blocked/error 优先；然后自己的未读 done；再是自己或后代 working；否则自己的状态。子 agent 自身行把 error 写成 Failed（同一个 `!`、`ansi1` 色）。会报告状态或程序标成 agent 的活终端才算 agent；命令 shell 不算，但经过 shell 启动的 agent 算。Working 是静止的虚线圆（Lucide `circle-dashed`）、`working` 色；blocked 是 15% `blocked` 底的圆角 `!`；done 是 6px `done` 点（Inbox 写绿色 `Done`）；idle 在 Agents 里是环，其他地方不画。
 

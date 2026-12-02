@@ -5,6 +5,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 ## 2026-12-02
 
 - Added **Move to new tab** on split terminal panes (pane header hover button and right-click menu, terminal right-click menu, zoomed pane segments, and agent menus in the breadcrumb and sidebar) and **Split into tabs** on split tab right-click menus (`t3-menu`, `t3-pane`, `t3-tabs`). Moving a pane keeps the live `hc` terminal, scrollback, `keep` state and `where=`/`herdr.tab` labels intact in the same space without restarting, places the new tab right after the source tab, and hides the actions when a tab has only one pane.
+- A pane name that Smart Rename wrote now names its agent everywhere, above Pi's session title: Inbox cards, Agents rows, the tab strip and the pane header (`shared/name.js`). Smart Rename marks it with the terminal label `smart-rename.pane`. When two agents share a tab and you press `ctrl-shift-r` on one, that agent's card and header change, and its neighbour and the tab keep theirs. A pane name typed by hand still ranks below Pi's session title, as before, and `#1` / `#2` stay the last resort.
 
 ## 2026-11-30
 

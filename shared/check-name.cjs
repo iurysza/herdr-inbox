@@ -305,4 +305,37 @@ assert.equal(modStatus(review), "blocked");
   assert.equal(withPaneName(ags[1]), "Heavy Runners Research");
 }
 
+// Two Pi workers in one named tab started from the same prompt. An ordinary pane name still yields to Pi's session; the
+// name Smart Rename wrote and marked (smart-rename.pane) names worker A on its card (AgentInfo pane_name) and its header
+// (PaneInfo name), above Pi's session. B and the tab keep theirs.
+{
+  const sp = [{ id: "s9", name: "Heavy Runners Stage2", tabs: [{ id: "tw", name: "Prepare Fleet PRs", named: true }] }];
+  const argv = ["pi", "--model", "m", "Prepare the fleet PRs for the scale set rollout"];
+  const wA = { address: "t9a", state: "live", status: "working", program, labels: {}, argv, created_ms: 1, cwd: "/w" };
+  const wB = { address: "t9b", state: "live", status: "working", program, labels: {}, argv, created_ms: 2, cwd: "/w" };
+  const agA = { address: "t9a", pane: "p9a", tab: "tw", status: "working", program, title: "pi", pane_name: null };
+  const agB = { address: "t9b", pane: "p9b", tab: "tw", status: "working", program, title: "pi", pane_name: null };
+  const paneA = { pane: "p9a", terminal: "t9a", tab: "tw", title: "pi", name: null, cwd: "/w", program, status: "working" };
+  const paneB = { pane: "p9b", terminal: "t9b", tab: "tw", title: "pi", name: null, cwd: "/w", program, status: "working" };
+  const view = () => namer({ terminals: [wA, wB], spaces: sp, agents: [agA, agB], panes: [paneA, paneB] });
+  assert.match(view()(agA), /#1$/, "same prompt title, told apart only by #1/#2");
+
+  wA.labels["pi.session"] = wB.labels["pi.session"] = "prepare-fleet-prs";
+  agA.pane_name = paneA.name = "Fleet Rollout";
+  assert.equal(view()(agA), "prepare-fleet-prs #1", "an ordinary pane name yields to Pi's session; #1/#2 tell them apart");
+  assert.equal(view()(agB), "prepare-fleet-prs #2");
+
+  wA.labels["smart-rename.pane"] = "Fleet Rollout";
+  assert.equal(view()(agA), "Fleet Rollout", "A's card shows the name Smart Rename wrote, over Pi's session");
+  assert.equal(view()(paneA), "Fleet Rollout", "A's pane header shows it too");
+  assert.equal(view()(agB), "prepare-fleet-prs", "B keeps Pi's session, with no tag once A no longer collides");
+  assert.equal(view()(paneB), "prepare-fleet-prs");
+  assert.equal(sp[0].tabs[0].name, "Prepare Fleet PRs");
+
+  agA.pane_name = paneA.name = "Typed By Hand";
+  assert.equal(view()(agA), "prepare-fleet-prs #1", "a name typed over Smart Rename's no longer carries its mark");
+  delete wA.labels["pi.session"];
+  assert.equal(view()(agA), "Typed By Hand", "without Pi's session an ordinary pane name still names the agent");
+}
+
 console.log("ok: one name for a terminal everywhere, from the lists its caller already read.");
