@@ -678,7 +678,7 @@ export default class Inbox extends View {
       this.navInView = inView;
       const navWrap = v_flex().id("inbox-nav-wrap").flex_1().min_h(0)
         .track_focus(this.navHandle).tab_index(0)
-        .on_mouse_down("left", () => { this.navKeyboard = false; })
+        .on_mouse_down("left", () => { this.navKeyboard = false; this.navHandle.focus(); })
         .on_key_down((e, cx) => {
           sidebarKeyDown(this, e, cx, {
             items: this.navItems,

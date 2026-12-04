@@ -220,11 +220,19 @@ export function stepSurface(step) {
   return true;
 }
 
-/** A page's own entry: opens the panel on it, or puts away the panel already showing it. Without one: the panel as it was. */
+/** A panel tab clicked: shown, and its page takes the keyboard so ⌃Tab steps from it. */
+export function pickSurface(id) {
+  noteReturn();
+  if (!activateSurface(id)) return false;
+  askPanelFocus(slot(id));
+  return true;
+}
+
+/** A page's own entry: opens the panel on it, holding the keyboard, or puts away the panel already showing it. Without one: the panel as it was. */
 export function togglePanel(page) {
   const s = panelState();
   if (s.open && (!page || (s.owns ? s.active : s.page) === page)) hidePanel();
-  else if (page) showPage(page);
+  else if (page) enterPanel(page);
   else if (!s.owns) { if (s.page) showPage(s.page); }
   else if (s.active) activateSurface(s.active);
   else {
@@ -233,6 +241,25 @@ export function togglePanel(page) {
     run("t3-actions.dismiss-details", {});
     save({ open: true, wide: false });
   }
+}
+
+// ⌃⌥H / ⌃⌥L on a focused sidebar or panel (keys.json mod: sections), as pane.resize on a terminal: `delta` px wider, inside the
+// node's min and max (the sidebar at most 480). Null when hidden, widened (weight) or already at the bound. Mods can't read the
+// window's width, so the panel's room for `work` is Herdr's to keep.
+export function edgeResizePx(root, id, delta) {
+  const node = layoutNode(root, id), px = node?.size?.px;
+  if (!node || node.hidden || !Number.isFinite(px)) return null;
+  const max = Math.min(node.max ?? Infinity, id === "sidebar" ? 480 : Infinity), min = node.min ?? (id === "panel" ? 360 : 0);
+  const next = Math.min(max, Math.max(min, px + delta));
+  return next === px ? null : next;
+}
+
+export function resizeEdge(id, delta) {
+  const px = edgeResizePx(layout(), id, delta);
+  if (px === null) return false;
+  run("layout.resize", { id, px });
+  if (id === "panel") globalThis.t3PanelPx = px;
+  return true;
 }
 
 // The panel over the whole work area, the tab bar included, and back: for a split diff or a long file.

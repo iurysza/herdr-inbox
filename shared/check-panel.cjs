@@ -18,7 +18,7 @@ const context = vm.createContext({ KEY: { panels: 't3.panels' }, GROUP_GAP: 4, l
 // shows the change has Details and the toggle where they end up. Checked at every step below.
 const endFits = () => assert.equal(ui.end, ui.open ? 0 : 4 + 28 + (ui.buttons ? 8 + 3 * 28 : 0), `window-end for a panel ${ui.open ? 'open' : 'closed'}`);
 for (const f of ['terminal-context.js', 'surfaces.js', 'panel.js']) vm.runInContext(fs.readFileSync(`${__dirname}/${f}`, 'utf8').replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, ''), context);
-const p = vm.runInContext('({ toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
+const p = vm.runInContext('({ pickSurface, edgeResizePx, resizeEdge, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
 for (const k of ['showPage', 'openFile', 'closeSurface', 'togglePanel', 'toggleWide', 'restorePanel', 'syncPanel', 'activateSurface']) { const f = p[k]; p[k] = (...a) => { const r = f(...a); endFits(); return r; }; }
 const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active ? '*' : '') + t.id).join(' ');
 
@@ -197,6 +197,34 @@ const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active 
     sharedSaved['t3.panels'].b = { open: true, wide: false, active: 'file:y.js', tabs: [{ id: 'file:y.js', path: 'y.js', born: 60000 }] };
     assert.equal(sharedCtx.c1.resetFilesTabs('b'), true);
     assert.equal(sharedSaved['t3.panels'].b.tabs.find(t => t.id === 'files').born, 60001);
+  }
+  {
+    // A page opened from its entry or a tab clicked takes the keyboard, so ⌃Tab steps from it.
+    const asked = () => saved['t3.panelFocus']?.slot;
+    p.closeSurface(p.panelState().active, 'all'); delete saved['t3.panelFocus'];
+    p.togglePanel('files'); assert.equal(asked(), 'files', 'opening a page asks for the keyboard');
+    p.showPage('review'); delete saved['t3.panelFocus'];
+    assert.equal(p.pickSurface('files'), true); assert.equal(asked(), 'files', 'a clicked tab asks for the keyboard');
+    assert.equal(p.pickSurface('nope'), false);
+    p.closeSurface(p.panelState().active, 'all');
+  }
+  {
+    // ⌃⌥H / ⌃⌥L: the sidebar and the panel step by the key's px, inside min and max; hidden or widened, nothing.
+    const tree = (rail, panel) => ({ children: [{ id: 'sidebar', min: 208, max: 600, ...rail }, { id: 'work' }, { id: 'panel', min: 360, ...panel }] });
+    const root = tree({ size: { px: 256 } }, { size: { px: 540 } });
+    assert.equal(p.edgeResizePx(root, 'sidebar', 40), 296);
+    assert.equal(p.edgeResizePx(root, 'sidebar', -40), 216);
+    assert.equal(p.edgeResizePx(root, 'panel', 40), 580);
+    assert.equal(p.edgeResizePx(tree({ size: { px: 230 } }), 'sidebar', -40), 208, 'the sidebar stops at its min');
+    assert.equal(p.edgeResizePx(tree({ size: { px: 470 } }), 'sidebar', 40), 480, 'the sidebar stops at 480 under a wider max');
+    assert.equal(p.edgeResizePx(tree({ size: { px: 480 } }), 'sidebar', 40), null, 'at the bound: nothing to do');
+    assert.equal(p.edgeResizePx(tree({}, { size: { px: 380 } }), 'panel', -40), 360, 'the panel stops at its min');
+    assert.equal(p.edgeResizePx(tree({ size: { px: 256 }, hidden: true }), 'sidebar', 40), null, 'hidden');
+    assert.equal(p.edgeResizePx(tree({}, { size: { weight: 1 } }), 'panel', 40), null, 'widened');
+    ui.open = true; ui.wide = false; ui.panelSize = { px: 540 };
+    assert.equal(p.resizeEdge('panel', 40), true);
+    assert.deepEqual([ui.panelSize, context.globalThis?.t3PanelPx ?? vm.runInContext('globalThis.t3PanelPx', context)], [{ px: 580 }, 580], 'the restored width follows the key');
+    ui.open = false;
   }
   console.log('ok: each space keeps its panel and tabs, hides, widens and restores; Review reads the tab\'s repository; Herdr\'s own stack');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -25,6 +25,8 @@ const ROWS = [
     options: () => [[0, "Off"], [8, "Compact (8px)"], [14, "Default (14px)"], [22, "Wide (22px)"], [28, "Deep (28px)"]] },
   { section: "sidebar", key: "compactGroups", title: "Compact grouped cards", about: "Hide repeated space or machine labels on Inbox cards inside matching groups.",
     options: () => [[true, "On"], [false, "Off"]] },
+  { section: "sidebar", key: "filterPlacement", title: "Filter opens in", about: "A popup over the work area, or under the brand bar's filter button.",
+    options: () => [["center", "Center"], ["sidebar", "Sidebar"]] },
   { section: "sidebar", key: "workingPosition", title: "Working agents", about: "Show the Inbox Working section right below Pinned or at the bottom.",
     options: () => [["top", "Top (below Pinned)"], ["bottom", "Bottom"]] },
 ];

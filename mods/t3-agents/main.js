@@ -395,7 +395,7 @@ export default class Agents extends View {
     return focusRoot(this, v_flex()
       .id("t3-agents-root")
       .track_focus(this.navHandle).tab_index(0)
-      .on_mouse_down("left", () => { this.navKeyboard = false; })
+      .on_mouse_down("left", () => { this.navKeyboard = false; this.navHandle.focus(); })
       .on_key_down((e, cx) => {
         sidebarKeyDown(this, e, cx, {
           items: this.navItems,

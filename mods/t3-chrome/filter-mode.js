@@ -1,0 +1,30 @@
+// The filter's two modes (filter.js): All filters the sidebar's rows by title and facets; Projects gives the list to projects,
+// searched by name, to pick which show. Tab switches them with the keyboard kept in the search box.
+export const otherMode = (mode) => mode === "projects" ? "all" : "projects";
+
+export function matchProjects(projects, query) {
+  const q = (query ?? "").trim().toLowerCase();
+  return q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : projects;
+}
+
+// The rows ↑/↓ walk, in the order drawn: in the center form All's two columns read left then right, so the order is one.
+export function filterNavOrder(mode, { quick, updated, agentRows, machineRows, projects }) {
+  if (mode === "projects") return [...projects];
+  return [
+    { id: "grouping", kind: "submenu", value: "grouping", label: "Grouping" },
+    { id: "ordering", kind: "submenu", value: "ordering", label: "Sorting" },
+    ...quick, ...updated, ...agentRows, ...machineRows, ...projects,
+  ];
+}
+
+// Which copy of t3-chrome answers Tab (keys.json binds it in mod:t3-chrome, so Herdr's own Tab walk stops there): an open
+// filter switches its mode; else the brand bar's copy, the one always there, walks the focus as Tab would, unless the center
+// filter holds the keyboard. A hidden sidebar's brand copy hears no command, so Settings' own copy walks then. "none": another
+// copy answers.
+export function tabAction({ view, part, footer, filterOpen, centerOpen, sidebarHidden }) {
+  if (view === "settings") return sidebarHidden ? "walk" : "none";
+  if (part === "filter") return "mode";
+  if (part || footer) return "none";
+  if (filterOpen) return "mode";
+  return centerOpen || sidebarHidden ? "none" : "walk";
+}

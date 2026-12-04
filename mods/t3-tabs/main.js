@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, terminals, run, openOverlay, focused, notify, theme, window, layout, settings, props, shared, setShared, nextCommand } from "herdr";
+import { spaces, panes, agents, terminals, run, openOverlay, closeOverlay, focused, notify, theme, window, layout, settings, props, shared, setShared, nextCommand } from "herdr";
 import { modStatus, namer, programOf } from "./name.js";
 import { notNews, ownStatus, stillSettled, subAgents, terminalByAddress, treeStatus } from "./tree.js";
 import { statusMark } from "./status-mark.js";
@@ -13,6 +13,7 @@ import { stopsInit, stopsEnd, stop, focusRoot, within } from "./focus.js";
 import { opener, popupOpen, hang } from "./trigger.js";
 import { litProp } from "./list.js";
 import { sidebarParts, toggleLeft } from "./sidebar.js";
+import { t3Settings, FILTER_CENTER } from "./layout-settings.js";
 import { requestSidebarFocus } from "./sidebar-nav.js";
 import { navigation } from "./navigation.js";
 import { projectMark } from "./project.js";
@@ -21,7 +22,7 @@ import { rememberNotice, undoNotice } from "./notice.js";
 import { pinList, pin, unpin, putBack } from "./pins.js";
 import { writeLabel } from "./labels.js";
 import { openMenu } from "./menu.js";
-import { panelState, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface } from "./panel.js";
+import { panelState, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge } from "./panel.js";
 import { rememberTerminal } from "./terminal-context.js";
 import { stripAt, stripWheel, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, tint as ghostTint, GROUP_GAP } from "./button.js";
@@ -142,6 +143,9 @@ export default class Tabs extends View {
         else if (command === "panel-close-surface") closeActiveSurface();
         else if (command === "panel-next") stepSurface(1);
         else if (command === "panel-prev") stepSurface(-1);
+        // ⌃⌥H / ⌃⌥L where a sidebar or the panel has the keyboard (keys.json mod: sections).
+        else if (command.startsWith("sidebar-resize:")) resizeEdge("sidebar", Number(command.slice("sidebar-resize:".length)) || 0);
+        else if (command.startsWith("panel-resize:")) resizeEdge("panel", Number(command.slice("panel-resize:".length)) || 0);
         else if (command === "details") {
           if (this.navigation.atHome) continue;
           if (!panelState().wide) { run("t3-actions.details"); continue; }
@@ -344,7 +348,14 @@ export default class Tabs extends View {
     requestSidebarFocus(next);
   }
 
+  // ⌘K and the brand bar's filter button: where filterPlacement says. The center popup doesn't need the sidebar shown.
   toggleFilter() {
+    const open = shared(FILTER_CENTER);
+    if (open) { closeOverlay(open); setShared(FILTER_CENTER, null); return; }
+    if (t3Settings().filterPlacement === "center") {
+      setShared(FILTER_CENTER, openOverlay({ mod: "t3-chrome", kind: "dialog", frame: "none", width: 720, height: 560, props: { part: "filter" } }));
+      return;
+    }
     setShared("t3.filterToggle", Date.now());
     if (sidebarParts(layout()).rail?.hidden) this.toggleSidebar(false);
   }

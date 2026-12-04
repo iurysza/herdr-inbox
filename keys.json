@@ -99,13 +99,19 @@
     "cmd-w": "overlay.close",
     "ctrl-alt-shift-x": "overlay.close",
     "cmd-shift-w": "overlay.close",
-    "ctrl-alt-x": "overlay.close"
+    "ctrl-alt-x": "overlay.close",
+    "ctrl-alt-h": "t3-tabs.sidebar-resize:-40",
+    "ctrl-alt-l": "t3-tabs.sidebar-resize:40",
+    "ctrl-tab": "t3-tabs.next",
+    "ctrl-shift-tab": "t3-tabs.prev"
   },
   "mod:t3-agents": {
     "cmd-w": "overlay.close",
     "ctrl-alt-shift-x": "overlay.close",
     "cmd-shift-w": "overlay.close",
-    "ctrl-alt-x": "overlay.close"
+    "ctrl-alt-x": "overlay.close",
+    "ctrl-alt-h": "t3-tabs.sidebar-resize:-40",
+    "ctrl-alt-l": "t3-tabs.sidebar-resize:40"
   },
   "mod:t3-pane": {
     "cmd-w": "overlay.close",
@@ -153,7 +159,9 @@
     "cmd-w": "overlay.close",
     "ctrl-alt-shift-x": "overlay.close",
     "cmd-shift-w": "overlay.close",
-    "ctrl-alt-x": "overlay.close"
+    "ctrl-alt-x": "overlay.close",
+    "tab": "t3-chrome.filter-mode",
+    "shift-tab": "t3-chrome.filter-mode:back"
   },
   "mod:t3-files": {
     "cmd-t": "t3-chrome.surface-menu",
@@ -162,7 +170,9 @@
     "cmd-shift-w": "t3-files.close:menu",
     "ctrl-alt-x": "t3-files.close:menu",
     "ctrl-tab": "t3-tabs.panel-next",
-    "ctrl-shift-tab": "t3-tabs.panel-prev"
+    "ctrl-shift-tab": "t3-tabs.panel-prev",
+    "ctrl-alt-h": "t3-tabs.panel-resize:40",
+    "ctrl-alt-l": "t3-tabs.panel-resize:-40"
   },
   "mod:review": {
     "cmd-t": "t3-chrome.surface-menu",
@@ -171,7 +181,9 @@
     "cmd-shift-w": "review.close:menu",
     "ctrl-alt-x": "review.close:menu",
     "ctrl-tab": "t3-tabs.panel-next",
-    "ctrl-shift-tab": "t3-tabs.panel-prev"
+    "ctrl-shift-tab": "t3-tabs.panel-prev",
+    "ctrl-alt-h": "t3-tabs.panel-resize:40",
+    "ctrl-alt-l": "t3-tabs.panel-resize:-40"
   },
   "mod:asciicn-wallpaper": {
     "cmd-w": "overlay.close",
@@ -186,7 +198,9 @@
     "cmd-shift-w": "t3-tabs.panel-close-surface",
     "ctrl-alt-x": "t3-tabs.panel-close-surface",
     "ctrl-tab": "t3-tabs.panel-next",
-    "ctrl-shift-tab": "t3-tabs.panel-prev"
+    "ctrl-shift-tab": "t3-tabs.panel-prev",
+    "ctrl-alt-h": "t3-tabs.panel-resize:40",
+    "ctrl-alt-l": "t3-tabs.panel-resize:-40"
   },
   "mod:chats": {
     "cmd-t": "t3-chrome.surface-menu",
@@ -195,6 +209,12 @@
     "cmd-shift-w": "t3-tabs.panel-close-surface",
     "ctrl-alt-x": "t3-tabs.panel-close-surface",
     "ctrl-tab": "t3-tabs.panel-next",
-    "ctrl-shift-tab": "t3-tabs.panel-prev"
+    "ctrl-shift-tab": "t3-tabs.panel-prev",
+    "ctrl-alt-h": "t3-tabs.panel-resize:40",
+    "ctrl-alt-l": "t3-tabs.panel-resize:-40"
+  },
+  "mod:t3-spaces": {
+    "ctrl-alt-h": "t3-tabs.sidebar-resize:-40",
+    "ctrl-alt-l": "t3-tabs.sidebar-resize:40"
   }
 }

@@ -4,8 +4,11 @@ import { shared } from "herdr";
 import { KEY } from "./store.js";
 
 export const SETTINGS = KEY.settings;
+// The open center filter's overlay id (t3-tabs opens it, t3-chrome clears it on close): ⌘K closes it, Tab knows it holds the keyboard.
+export const FILTER_CENTER = "t3.filterCenter";
 // afterAway: where putting away the agent in view lands, "home" or "next" (card). homeMod: the mod Home is, by its folder's name; null, a terminal.
 // groupIndent: logical px to indent rows under group headers in Inbox and Agents (0 = off). compactGroups: hide repeated space/machine labels on grouped cards.
 // workingPosition: where Inbox shows the Working section, "top" (below Pinned) or "bottom".
-const DEFAULTS = { afterAway: "home", homeMod: "t3-home", groupIndent: 14, compactGroups: true, workingPosition: "bottom" };
+// filterPlacement: where ⌘K and the brand bar's filter open it, "center" (a popup over the work area) or "sidebar" (under the button).
+const DEFAULTS = { afterAway: "home", homeMod: "t3-home", groupIndent: 14, compactGroups: true, workingPosition: "bottom", filterPlacement: "center" };
 export const t3Settings = () => ({ ...DEFAULTS, ...shared(SETTINGS) });

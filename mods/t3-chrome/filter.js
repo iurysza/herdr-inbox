@@ -1,7 +1,9 @@
 // Unified sidebar Filter, Grouping and Ordering popover in the brand bar, shared across Inbox, Spaces and Agents via t3.listsFilter.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings } from "herdr";
+import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
+import { SETTINGS, t3Settings } from "./layout-settings.js";
+import { otherMode, matchProjects, filterNavOrder } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
@@ -24,6 +26,24 @@ import {
 
 const FILTER_ROW = 32;
 const FILTER_MAX_H = 480;
+// The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
+const CENTER_FACETS_W = 300;
+
+// All or Projects, kept across both forms and every copy (mods share one JS context), so flipping placement keeps it.
+export const filterMode = () => globalThis.t3FilterMode === "projects" ? "projects" : "all";
+export function setFilterMode(view, mode, cx) {
+  globalThis.t3FilterMode = mode;
+  view.filterAt = -1;
+  view.filterKeys = false;
+  view.subMenu = null;
+  view.subAt = -1;
+  view.subKeys = false;
+  if (view.subState) subOpened(view.subState, null);
+  view.customOpen = false;
+  (mode === "projects" ? view.projectSearch : view.titleInput)?.focus();
+  cx.notify();
+}
+export const switchFilterMode = (view, cx) => setFilterMode(view, otherMode(filterMode()), cx);
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
@@ -39,6 +59,7 @@ const navLeft = (e, allowVim = true) => (allowVim && (e.key === "left" || (noMod
 
 export function initSidebarFilter(view, cx) {
   view.filterScroll = ScrollHandle.new();
+  view.projectScroll = ScrollHandle.new();
   view.filterFocus = cx.focus_handle();
   view.filterOpen = false;
   view.filterToggleSeen = shared("t3.filterToggle") ?? 0;
@@ -62,6 +83,7 @@ export function initSidebarFilter(view, cx) {
   view.titleInput.on("focus", (_e, cx) => { view.titleFocused = true; cx.notify(); });
   view.titleInput.on("blur", (_e, cx) => { view.titleFocused = false; cx.notify(); });
   view.titleInput.on("change", (_e, cx) => { writeListsFilter({ titleQuery: view.titleInput.value().trim() }); cx.notify(); });
+  view.titleInput.set_value(readListsFilter().titleQuery ?? "");
   view.titleInput.on("submit", (_e, cx) => {
     view.filterHandledSubmitAt = Date.now();
     const model = sidebarFilterModel();
@@ -88,10 +110,11 @@ export function initSidebarFilter(view, cx) {
     }
   });
   view.projectSearch = InputState.new({ placeholder: "Find a project" });
-  view.projectSearch.on("focus", () => { view.projectSearching = true; });
-  view.projectSearch.on("blur", () => { view.projectSearching = false; });
+  view.projectSearch.on("focus", (_e, cx) => { view.projectSearching = true; cx.notify(); });
+  view.projectSearch.on("blur", (_e, cx) => { view.projectSearching = false; cx.notify(); });
   view.projectSearch.on("change", (_e, cx) => { view.filterAt = -1; cx.notify(); });
   view.projectSearch.on("submit", (_e, cx) => {
+    view.filterHandledSubmitAt = Date.now();
     const items = sidebarFilterItems(view, sidebarFilterModel());
     const item = view.filterAt >= 0 ? items[view.filterAt] : items.find((x) => x.kind === "project");
     if (item) activateSidebarFilterItem(view, item, cx);
@@ -113,6 +136,8 @@ export function closeSidebarFilter(view) {
   if (view.subState) subLeft(view.subState);
   view.filterScroll?.release();
   view.filterScroll = null;
+  view.projectScroll?.release();
+  view.projectScroll = null;
 }
 
 export function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
@@ -128,7 +153,7 @@ export function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
     view.titleInput?.set_value(readListsFilter().titleQuery ?? "");
     view.projectSearch?.set_value("");
     if (cx) refreshSidebarKnownAgents(view, cx);
-    const focusSearch = () => { if (view.filterOpen && !view.titleFocused) (view.titleInput ?? view.filterFocus)?.focus(); };
+    const focusSearch = () => { if (view.filterOpen && !view.titleFocused && !view.projectSearching) ((filterMode() === "projects" ? view.projectSearch : view.titleInput) ?? view.filterFocus)?.focus(); };
     if (deferFocus) cx?.timer?.after(0, focusSearch);
     else focusSearch();
     cx?.timer?.after(50, focusSearch);
@@ -293,20 +318,14 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
     const n = p.spaceId ? count("scope", (e) => e.space === p.spaceId) : 0;
     return !p.dormant || n > 0 || checked ? [{ ...p, label: p.name, rowCount: n > 0 ? n : null, checked }] : [];
   });
-  const q = (view.projectSearch?.value?.() ?? "").trim().toLowerCase();
-  const projects = q ? allProjects.filter((p) => p.name.toLowerCase().includes(q)) : allProjects;
-  const showProjects = allProjects.length > 0 || Boolean(q);
+  const projects = filterMode() === "projects" ? matchProjects(allProjects, view.projectSearch?.value?.()) : allProjects;
+  const showProjects = allProjects.length > 0;
 
   return { quick, updated, agentRows, machineRows, projects, showProjects };
 }
 
 export function sidebarFilterItems(view, model) {
-  const { quick, updated, agentRows, machineRows, projects } = sidebarFilterSections(view, model);
-  return [
-    { id: "grouping", kind: "submenu", value: "grouping", label: "Grouping" },
-    { id: "ordering", kind: "submenu", value: "ordering", label: "Sorting" },
-    ...quick, ...updated, ...agentRows, ...machineRows, ...projects,
-  ];
+  return filterNavOrder(filterMode(), sidebarFilterSections(view, model));
 }
 
 export function pickSidebarGrouping(view, value, cx, current = null) {
@@ -464,390 +483,6 @@ export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {})
     : multiSpaces ? 10 + shownSpaces.length * 14 + Math.max(0, shownSpaces.length - 1) * 2 + (extraSpaces > 0 ? 20 : 0)
       : 28;
 
-  const panel = () => {
-    const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
-    const knownMachines = model.known ?? [""];
-    const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
-    const fallbackGrouping = inbox ? "none" : (shared("agents.sort") === "grouped" ? "space" : "status");
-    const activeGrouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, knownMachines, fallbackGrouping);
-    const activeOrdering = filters.ordering ?? "priority";
-    const subOptions = view.subMenu === "grouping" ? groupingOptions : view.subMenu === "ordering" ? ORDERING_OPTIONS : [];
-    const subIconPath = (icon) => icon === "folder" ? "mods/t3-chrome/icons/folder.svg"
-      : icon === "clock" ? "mods/t3-chrome/icons/clock.svg"
-      : icon === "server" ? "mods/t3-chrome/icons/server.svg"
-      : icon === "arrow-up-wide-narrow" ? "mods/t3-chrome/icons/arrow-up-wide-narrow.svg"
-      : "mods/t3-chrome/icons/circle-dashed.svg";
-
-    const navItems = [];
-    const scrollIndices = new Map();
-    let childIndex = 0;
-
-    const subState = (view.subState ??= {});
-    const openSub = (kind, rowBounds, cx) => {
-      if (!kind) {
-        if (view.subMenu != null || subState.open != null) {
-          view.subMenu = null;
-          view.subAt = -1;
-          view.subKeys = false;
-          subOpened(subState, null);
-          cx.notify();
-        }
-        return;
-      }
-      const z = Number(settings()?.zoom) || 1;
-      const count = kind === "grouping" ? groupingOptions.length : ORDERING_OPTIONS.length;
-      const sub = rowBounds ? { x: rowBounds.x + rowBounds.width + 4 * z, y: rowBounds.y - 4 * z, width: 200 * z, height: (count * FILTER_ROW + 8) * z } : null;
-      subOpened(subState, kind, sub, "right");
-      if (view.subMenu !== kind || view.subKeys) {
-        view.subMenu = kind;
-        view.subAt = -1;
-        view.subKeys = false;
-        cx.notify();
-      }
-    };
-
-    const sectionHeader = (text) => div().px(10).pt(6).pb(4).flex_none().text_size(12).font_medium().text_color(t.dim)
-      .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
-      .child(text);
-    const divider = () => div().h(1).my(4).flex_none().bg(t.border);
-
-    const displayRow = (kind, label, valueLabel) => {
-      const idx = navItems.length;
-      const item = { id: kind, kind: "submenu", value: kind, label };
-      navItems.push(item);
-      const open = view.subMenu === kind;
-      const lit = view.filterAt === idx || open;
-      const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys;
-      return h_flex().id(`sidebar-filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
-        .when(lit && !keyRing, (r) => r.bg(t.selected))
-        .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
-        .on_hover((over, cx) => {
-          if (over) {
-            if (view.filterAt !== idx || view.filterKeys) {
-              view.filterAt = idx;
-              view.filterKeys = false;
-              cx.notify();
-            }
-          } else if (view.filterAt === idx && !view.filterKeys) {
-            view.filterAt = -1;
-            cx.notify();
-          }
-        })
-        .on_mouse_move((e, cx) => {
-          (view.subRows ??= {})[kind] = e.bounds;
-          hoverRow(subState, kind, e, cx, openSub);
-        })
-        .role("button").accessibility_label(`${label}: ${valueLabel}`)
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          openSub(kind, view.subRows?.[kind], cx);
-        })
-        .child(div().flex_1().min_w(0).truncate().text_color(lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
-        .child(div().flex_none().text_size(13).text_color(t.dim).child(valueLabel))
-        .child(svg("mods/t3-chrome/icons/chevron-right.svg").size(14).flex_none().text_color(t.dim));
-    };
-
-    const displayHeader = v_flex().id("sidebar-filter-display").flex_none()
-      .child(displayRow("grouping", "Grouping", groupingLabel(activeGrouping)))
-      .child(displayRow("ordering", "Sorting", orderingLabel(activeOrdering)))
-      .child(divider());
-
-    const filterRow = (item, { iconEl, label, rowCount = null, checked = false, medium = false, also = null }) => {
-      const idx = navItems.length;
-      navItems.push(item);
-      scrollIndices.set(idx, childIndex);
-      const lit = view.filterAt === idx;
-      const keyRing = lit && view.filterKeys;
-      const el = h_flex().id(`sidebar-filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
-        .when(lit && !keyRing, (r) => r.bg(t.selected))
-        .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
-        .on_hover((over, cx) => {
-          if (over) {
-            if (view.filterAt !== idx || view.filterKeys) {
-              view.filterAt = idx;
-              view.filterKeys = false;
-              cx.notify();
-            }
-          } else if (view.filterAt === idx && !view.filterKeys) {
-            view.filterAt = -1;
-            cx.notify();
-          }
-        })
-        .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
-        .role("button").accessibility_label(label)
-        .on_click((_e, cx) => { cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; activateSidebarFilterItem(view, item, cx); })
-        .child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl))
-        .child(div().flex_1().min_w(0).truncate().when(medium || checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
-        .when(rowCount !== null, (r) => r.child(div().flex_none().text_size(12).text_color(t.dim).child(String(rowCount))))
-        .child(h_flex().w(14).flex_none().items_center().justify_end()
-          .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
-      return also ? also(el) : el;
-    };
-
-    const titleBox = v_flex().id("sidebar-filter-title-header").flex_none().pt(6).pb(2)
-      .child(h_flex().id("sidebar-filter-title-box").mx(4).h(34).px(10).gap(8).flex_none().items_center().rounded(8)
-        .border_1().border_color(view.titleFocused ? alpha(t.accent, "99") : t.border).bg(view.titleFocused ? alpha(t.foreground, "08") : t.popover)
-        .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
-        .on_mouse_down("left", (_e, cx) => { subOpened(subState, null); view.subMenu = null; view.titleInput?.focus(); cx.stop_propagation(); })
-        .child(svg("mods/t3-chrome/icons/search.svg").size(16).flex_none().text_color(t.dim))
-        .child(Input.new(view.titleInput).id("sidebar-filter-title-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label("Filter by title"))
-        .when(Boolean(filters.titleQuery), (el) => el.child(button(t, "sidebar-filter-title-clear", { size: "micro", icon: "mods/t3-chrome/icons/x.svg", label: "Clear title filter", surface: "card", hot: view.hot === "sidebar-filter-title-clear" })
-          .mr(-4).on_hover(glow(view, "sidebar-filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { view.titleInput?.set_value(""); writeListsFilter({ titleQuery: "" }); cx.notify(); }))));
-
-    const scrollBody = v_flex().id("sidebar-filter-scroll").max_h(FILTER_MAX_H - 124).overflow_y_scroll()
-      .when(Boolean(view.filterScroll), (el) => el.track_scroll(view.filterScroll));
-    const addChild = (el) => { scrollBody.child(el); childIndex++; };
-
-    addChild(sectionHeader("Filters"));
-    let firstSection = true;
-    const addSection = (draw) => { if (!firstSection) addChild(divider()); firstSection = false; draw(); };
-
-    if (quick.length > 0) {
-      addSection(() => {
-        for (const item of quick) {
-          addChild(filterRow(item, {
-            iconEl: svg("mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
-            label: item.label,
-            rowCount: item.rowCount,
-            checked: item.checked,
-          }));
-        }
-      });
-    }
-
-    if (updated.length > 0) {
-      addSection(() => {
-        addChild(sectionHeader("Updated"));
-        for (const item of updated) {
-          addChild(filterRow(item, {
-            iconEl: svg("mods/t3-chrome/icons/clock.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
-            label: item.label,
-            rowCount: item.rowCount,
-            checked: item.checked,
-          }));
-        }
-        if (view.customOpen) {
-          const dateField = (id, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.input).items_center()
-            .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
-            .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
-          addChild(v_flex().id("sidebar-filter-custom-range").mx(8).my(4).p(8).gap(6).flex_none().rounded(6).border_1().border_color(t.border).bg(t.chrome)
-            .child(h_flex().gap(6).items_center()
-              .child(dateField("sidebar-filter-range-from", view.rangeFrom, "From date"))
-              .child(div().text_size(12).text_color(t.dim).child("to"))
-              .child(dateField("sidebar-filter-range-to", view.rangeTo, "To date")))
-            .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
-            .child(h_flex().gap(6).justify_end()
-              .child(button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
-                .on_click((_e, cx) => { cx.stop_propagation(); view.customOpen = false; view.customError = null; cx.notify(); }))
-              .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
-                .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
-        }
-      });
-    }
-
-    if (agentRows.length > 0) {
-      addSection(() => {
-        addChild(sectionHeader("Agent"));
-        for (const item of agentRows) {
-          const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-chrome/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
-          addChild(filterRow(item, {
-            iconEl: pic,
-            label: item.label,
-            rowCount: item.rowCount,
-            checked: item.checked,
-          }));
-        }
-      });
-    }
-
-    if (machineRows.length > 0) {
-      addSection(() => {
-        addChild(sectionHeader("Machine"));
-        for (const item of machineRows) {
-          const iconPath = item.machine === "" ? "mods/t3-chrome/icons/monitor.svg" : "mods/t3-chrome/icons/server.svg";
-          addChild(filterRow(item, {
-            iconEl: svg(iconPath).size(16).text_color(item.checked ? t.foreground : t.muted),
-            label: item.label,
-            rowCount: item.rowCount,
-            checked: item.checked,
-          }));
-        }
-      });
-    }
-
-    if (showProjects) {
-      addSection(() => {
-        addChild(sectionHeader("Project"));
-        addChild(h_flex().id("sidebar-filter-project-search").mx(10).mb(4).h(30).pb(4).gap(8).flex_none().items_center().border_b_1().border_color(t.border)
-          .on_mouse_down("left", (_e, cx) => { view.projectSearch?.focus(); cx.stop_propagation(); })
-          .child(svg("mods/t3-chrome/icons/search.svg").size(16).flex_none().text_color(t.dim))
-          .child(Input.new(view.projectSearch).id("sidebar-filter-project-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label("Find a project")));
-        if (projects.length > 0) {
-          for (const item of projects) {
-            addChild(filterRow(item, {
-              iconEl: avatar(item.spaceId, item.label, 16),
-              label: item.label,
-              rowCount: item.rowCount,
-              checked: item.checked,
-              medium: true,
-              also: (el) => el.when(Boolean(item.spaceId), (r) => r.on_mouse_down("right", (_e, cx) => {
-                view.filterOpen = false;
-                openMenu(view, "space", { id: item.spaceId }, cx);
-                cx.notify();
-              })),
-            }));
-          }
-        } else {
-          addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child("No matching projects."));
-        }
-      });
-    }
-    addChild(div().id("sidebar-filter-bottom-pad").flex_none().h(4));
-
-    const clearIdx = active ? navItems.length : -1;
-    if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
-    const clearLit = active && view.filterAt === clearIdx;
-    const clearKeyRing = clearLit && view.filterKeys && !view.subKeys;
-    const clearRow = h_flex().id("sidebar-filter-clear").h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6)
-      .role("button").accessibility_label("Clear filters")
-      .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))
-      .when(active && clearLit && !clearKeyRing, (el) => el.bg(t.selected).text_color(t.foreground))
-      .when(clearKeyRing, (el) => el.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7).text_color(t.foreground))
-      .when(active, (el) => el.cursor_pointer().text_color(clearLit ? t.foreground : alpha(t.foreground, "e6"))
-        .on_hover((over, cx) => {
-          if (over) { if (view.filterAt !== clearIdx || view.filterKeys) { view.filterAt = clearIdx; view.filterKeys = false; cx.notify(); } }
-          else if (view.filterAt === clearIdx && !view.filterKeys) { view.filterAt = -1; cx.notify(); }
-        })
-        .on_click((_e, cx) => { cx.stop_propagation(); clearAllSidebarFilters(view, cx); }))
-      .child(h_flex().size(16).flex_none().items_center().justify_center()
-        .child(svg("mods/t3-chrome/icons/x.svg").size(14).text_color(active ? t.muted ?? t.foreground : t.dim)))
-      .child(div().flex_1().min_w(0).truncate().child("Clear filters"));
-
-    const menuKind = view.subMenu;
-    const subPanel = menuKind && subOptions.length > 0 ? div().id(`sidebar-filter-subwrap-${menuKind}`)
-      .flex_none().mt(51 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4)
-      .on_hover((over) => { if (over) subLeft(subState); })
-      .on_mouse_move((e) => { subLeft(subState); if (e?.bounds) subState.sub = e.bounds; })
-      .child(v_flex().id(`sidebar-filter-submenu-${menuKind}`).w(196).p(4).rounded(8)
-        .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
-        .children(subOptions.map((opt, si) => {
-          const checked = menuKind === "grouping" ? activeGrouping === opt.id : activeOrdering === opt.id;
-          const lit = view.subAt === si;
-          const keyRing = lit && view.subKeys;
-          return h_flex().id(`sidebar-filter-${menuKind}-${opt.id}`).h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
-            .when(lit && !keyRing, (r) => r.bg(t.selected))
-            .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
-            .on_hover((over, cx) => {
-              if (over) { subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
-              else if (view.subAt === si && !view.subKeys) { view.subAt = -1; cx.notify(); }
-            })
-            .role("button").accessibility_label(opt.label)
-            .on_click((_e, cx) => {
-              cx.stop_propagation();
-              subLeft(subState);
-              if (menuKind === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
-              else if (menuKind === "ordering") pickSidebarOrdering(view, opt.id, cx);
-            })
-            .child(h_flex().size(16).flex_none().items_center().justify_center()
-              .child(svg(subIconPath(opt.icon)).size(16).text_color(checked ? t.foreground : t.muted)))
-            .child(div().flex_1().min_w(0).truncate().when(checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(opt.label))
-            .child(h_flex().w(14).flex_none().items_center().justify_end()
-              .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
-        }))) : null;
-
-    const enterSubmenu = (kind, cx) => {
-      const opts = kind === "grouping" ? groupingOptions : ORDERING_OPTIONS;
-      const curId = kind === "grouping" ? activeGrouping : activeOrdering;
-      const hit = opts.findIndex((o) => o.id === curId);
-      view.subMenu = kind;
-      view.subAt = hit >= 0 ? hit : 0;
-      view.subKeys = true;
-      subOpened(subState, kind, null, "right");
-      view.filterFocus?.focus();
-      cx.stop_propagation();
-      cx.notify();
-    };
-
-    const mainPanel = v_flex().id("sidebar-filter-panel").w(288).mt(4).rounded(8)
-      .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
-      .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
-      .on_key_down((e, cx) => {
-        const inInput = Boolean(view.titleFocused || view.projectSearching || view.rangeFocused);
-        if (e.key === "escape") {
-          if (view.subMenu) { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); cx.stop_propagation(); cx.notify(); return; }
-          if (view.customOpen) { view.customOpen = false; view.customError = null; view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
-          if (inInput) {
-            if (view.filterAt < 0) view.filterAt = 0;
-            view.filterKeys = true;
-            view.filterFocus?.focus();
-            cx.stop_propagation();
-            cx.notify();
-            return;
-          }
-          view.filterOpen = false;
-          cx.stop_propagation();
-          cx.notify();
-          return;
-        }
-        if (view.rangeFocused) return;
-        const allowVim = !inInput;
-        const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
-        if (allowVim && noMod(e) && e.key === "/") {
-          view.titleInput?.focus();
-          cx.stop_propagation();
-          cx.notify();
-          return;
-        }
-        if (view.subMenu && view.subKeys && subOptions.length > 0) {
-          if (navLeft(e, allowVim)) {
-            view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null);
-            cx.stop_propagation(); cx.notify(); return;
-          }
-          const subTo = navStep(e, view.subAt, subOptions.length, allowVim);
-          if (subTo >= 0) {
-            view.subAt = subTo;
-            cx.stop_propagation(); cx.notify(); return;
-          }
-          if (!inInput && !justSubmitted && (e.key === "enter" || (allowVim && e.key === "space")) && view.subAt >= 0 && view.subAt < subOptions.length) {
-            const opt = subOptions[view.subAt];
-            if (view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
-            else pickSidebarOrdering(view, opt.id, cx);
-            cx.stop_propagation(); return;
-          }
-        }
-        if ((navRight(e, allowVim) || (inInput && e.key === "right")) && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
-          enterSubmenu(navItems[view.filterAt].value, cx);
-          return;
-        }
-        const to = navStep(e, view.filterAt, navItems.length, allowVim);
-        if (to >= 0) {
-          view.filterAt = to;
-          view.filterKeys = true;
-          if (navItems[to]?.kind !== "submenu") { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); }
-          const scrollAt = scrollIndices.get(to);
-          if (scrollAt !== undefined) view.filterScroll?.scroll_to_item(scrollAt);
-          cx.stop_propagation();
-          cx.notify();
-          return;
-        }
-        if (!inInput && !justSubmitted && (e.key === "enter" || (allowVim && e.key === "space")) && view.filterAt >= 0 && view.filterAt < navItems.length) {
-          const item = navItems[view.filterAt];
-          if (item.kind === "submenu") { enterSubmenu(item.value, cx); return; }
-          activateSidebarFilterItem(view, item, cx);
-          cx.stop_propagation();
-        }
-      })
-      .child(titleBox)
-      .child(divider())
-      .child(displayHeader)
-      .child(scrollBody)
-      .child(v_flex().id("sidebar-filter-footer").flex_none().border_t_1().border_color(t.border).p(4).child(clearRow));
-
-    // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
-    return h_flex().id("sidebar-filter-wrap").items_start().child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
-  };
-
   const triggerBtn = stop(view, t, "sidebar-filter", button(t, "sidebar-filter", {
     size: triggerSize,
     wide: multiSpaces,
@@ -867,6 +502,8 @@ export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {})
   const popover = Popover.new("sidebar-filter-menu").anchor("top_left").open(Boolean(view.filterOpen))
     .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
     .on_open_change((open, cx) => {
+      // Placed in the center, the button opens that instead (t3-tabs.filter); the popover stays shut.
+      if (open && t3Settings().filterPlacement === "center") { view.filterOpen = false; run("t3-tabs.filter"); cx.notify(); return; }
       view.filterOpen = open;
       if (view.subState) subLeft(view.subState);
       view.subState = {};
@@ -879,7 +516,7 @@ export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {})
         view.titleInput?.set_value(readListsFilter().titleQuery ?? "");
         view.projectSearch?.set_value("");
         refreshSidebarKnownAgents(view, cx);
-        (view.titleInput ?? view.filterFocus)?.focus();
+        ((filterMode() === "projects" ? view.projectSearch : view.titleInput) ?? view.filterFocus)?.focus();
       } else {
         view.subMenu = null;
         view.subAt = -1;
@@ -890,7 +527,425 @@ export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {})
       cx.notify();
     })
     .trigger(triggerBtn)
-    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(panel()));
+    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover", inbox })));
 
   return { filters, filterW, trigger: tip(view, t, "sidebar-filter", summary, popover, { action: "t3-tabs.filter", off: Boolean(view.filterOpen), below: true }) };
+}
+
+// The filter's body, one for both forms: "popover" hangs under the brand bar's button, "center" is the popup t3-tabs opens
+// (filterPlacement). Same rows, keys and modes; the center form lays All out in two columns and gives Projects the whole list.
+export function filterBody(view, t, model, { form = "popover", inbox = false } = {}) {
+  const { sp, ps, filters } = model, center = form === "center", mode = filterMode(), projectsMode = mode === "projects";
+  const active = hasActiveListsFilters(filters);
+  const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
+  const close = () => { if (center) closeOverlay(props().overlay); else view.filterOpen = false; };
+  const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
+  const knownMachines = model.known ?? [""];
+  const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
+  const fallbackGrouping = inbox ? "none" : (shared("agents.sort") === "grouped" ? "space" : "status");
+  const activeGrouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, knownMachines, fallbackGrouping);
+  const activeOrdering = filters.ordering ?? "priority";
+  const subOptions = view.subMenu === "grouping" ? groupingOptions : view.subMenu === "ordering" ? ORDERING_OPTIONS : [];
+  const subIconPath = (icon) => icon === "folder" ? "mods/t3-chrome/icons/folder.svg"
+    : icon === "clock" ? "mods/t3-chrome/icons/clock.svg"
+    : icon === "server" ? "mods/t3-chrome/icons/server.svg"
+    : icon === "arrow-up-wide-narrow" ? "mods/t3-chrome/icons/arrow-up-wide-narrow.svg"
+    : "mods/t3-chrome/icons/circle-dashed.svg";
+
+  const navItems = [];
+  // Each walked row's scroller and its place in it, so ↑/↓ keep it in view; center All has two.
+  const scrollIndices = new Map();
+
+  const subState = (view.subState ??= {});
+  const openSub = (kind, rowBounds, cx) => {
+    if (!kind) {
+      if (view.subMenu != null || subState.open != null) {
+        view.subMenu = null;
+        view.subAt = -1;
+        view.subKeys = false;
+        subOpened(subState, null);
+        cx.notify();
+      }
+      return;
+    }
+    const z = Number(settings()?.zoom) || 1;
+    const count = kind === "grouping" ? groupingOptions.length : ORDERING_OPTIONS.length;
+    const sub = rowBounds ? { x: rowBounds.x + rowBounds.width + 4 * z, y: rowBounds.y - 4 * z, width: 200 * z, height: (count * FILTER_ROW + 8) * z } : null;
+    subOpened(subState, kind, sub, "right");
+    if (view.subMenu !== kind || view.subKeys) {
+      view.subMenu = kind;
+      view.subAt = -1;
+      view.subKeys = false;
+      cx.notify();
+    }
+  };
+
+  const sectionHeader = (text) => div().px(10).pt(6).pb(4).flex_none().text_size(12).font_medium().text_color(t.dim)
+    .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
+    .child(text);
+  const divider = () => div().h(1).my(4).flex_none().bg(t.border);
+
+  const displayRow = (kind, label, valueLabel) => {
+    const idx = navItems.length;
+    const item = { id: kind, kind: "submenu", value: kind, label };
+    navItems.push(item);
+    const open = view.subMenu === kind;
+    const lit = view.filterAt === idx || open;
+    const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys;
+    return h_flex().id(`sidebar-filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
+      .when(lit && !keyRing, (r) => r.bg(t.selected))
+      .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+      .on_hover((over, cx) => {
+        if (over) {
+          if (view.filterAt !== idx || view.filterKeys) {
+            view.filterAt = idx;
+            view.filterKeys = false;
+            cx.notify();
+          }
+        } else if (view.filterAt === idx && !view.filterKeys) {
+          view.filterAt = -1;
+          cx.notify();
+        }
+      })
+      .on_mouse_move((e, cx) => {
+        (view.subRows ??= {})[kind] = e.bounds;
+        hoverRow(subState, kind, e, cx, openSub);
+      })
+      .role("button").accessibility_label(`${label}: ${valueLabel}`)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        openSub(kind, view.subRows?.[kind], cx);
+      })
+      .child(div().flex_1().min_w(0).truncate().text_color(lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
+      .child(div().flex_none().text_size(13).text_color(t.dim).child(valueLabel))
+      .child(svg("mods/t3-chrome/icons/chevron-right.svg").size(14).flex_none().text_color(t.dim));
+  };
+
+  const displayHeader = projectsMode ? null : v_flex().id("sidebar-filter-display").flex_none()
+    .child(displayRow("grouping", "Grouping", groupingLabel(activeGrouping)))
+    .child(displayRow("ordering", "Sorting", orderingLabel(activeOrdering)))
+    .child(divider());
+
+  const filterRow = (item, { iconEl, label, rowCount = null, checked = false, medium = false, also = null }) => {
+    const idx = navItems.length;
+    navItems.push(item);
+    scrollIndices.set(idx, at());
+    const lit = view.filterAt === idx;
+    const keyRing = lit && view.filterKeys;
+    const el = h_flex().id(`sidebar-filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
+      .when(lit && !keyRing, (r) => r.bg(t.selected))
+      .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+      .on_hover((over, cx) => {
+        if (over) {
+          if (view.filterAt !== idx || view.filterKeys) {
+            view.filterAt = idx;
+            view.filterKeys = false;
+            cx.notify();
+          }
+        } else if (view.filterAt === idx && !view.filterKeys) {
+          view.filterAt = -1;
+          cx.notify();
+        }
+      })
+      .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
+      .role("button").accessibility_label(label)
+      .on_click((_e, cx) => { cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; activateSidebarFilterItem(view, item, cx); })
+      .child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl))
+      .child(div().flex_1().min_w(0).truncate().when(medium || checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
+      .when(rowCount !== null, (r) => r.child(div().flex_none().text_size(12).text_color(t.dim).child(String(rowCount))))
+      .child(h_flex().w(14).flex_none().items_center().justify_end()
+        .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
+    return also ? also(el) : el;
+  };
+
+  const input = projectsMode ? view.projectSearch : view.titleInput;
+  const query = projectsMode ? (view.projectSearch?.value?.() ?? "") : filters.titleQuery;
+  const focusedInput = projectsMode ? view.projectSearching : view.titleFocused;
+  const placeTo = center ? "sidebar" : "center", placeLabel = center ? "Open filter in sidebar" : "Open filter in center";
+  const titleBox = h_flex().id("sidebar-filter-title-header").flex_none().pt(6).pb(2).gap(4).pr(4)
+    .child(h_flex().id("sidebar-filter-title-box").ml(4).flex_1().min_w(0).h(34).px(10).gap(8).items_center().rounded(8)
+      .border_1().border_color(focusedInput ? alpha(t.accent, "99") : t.border).bg(focusedInput ? alpha(t.foreground, "08") : t.popover)
+      .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
+      .on_mouse_down("left", (_e, cx) => { subOpened(subState, null); view.subMenu = null; input?.focus(); cx.stop_propagation(); })
+      .child(svg("mods/t3-chrome/icons/search.svg").size(16).flex_none().text_color(t.dim))
+      .child(Input.new(input).id(projectsMode ? "sidebar-filter-project-input" : "sidebar-filter-title-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground)
+        .accessibility_label(projectsMode ? "Find a project" : "Filter by title"))
+      .when(Boolean(query), (el) => el.child(button(t, "sidebar-filter-title-clear", { size: "micro", icon: "mods/t3-chrome/icons/x.svg", label: projectsMode ? "Clear project search" : "Clear title filter", surface: "card", hot: view.hot === "sidebar-filter-title-clear" })
+        .mr(-4).on_hover(glow(view, "sidebar-filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { input?.set_value(""); if (!projectsMode) writeListsFilter({ titleQuery: "" }); cx.notify(); }))))
+    .child(tip(view, t, "sidebar-filter-place", placeLabel, button(t, "sidebar-filter-place", { size: "sm", icon: center ? "mods/t3-chrome/icons/minimize-2.svg" : "mods/t3-chrome/icons/maximize-2.svg", label: placeLabel, surface: "card", hot: view.hot === "sidebar-filter-place" })
+      .flex_none().on_hover(glow(view, "sidebar-filter-place")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); setShared(SETTINGS, { ...shared(SETTINGS), filterPlacement: placeTo }); close(); cx.notify(); run("t3-tabs.filter"); }), { below: true }));
+
+  const modeTab = (id, label) => button(t, `sidebar-filter-mode-${id}`, { size: "xs", text: label, surface: "card", on: mode === id, hot: view.hot === `sidebar-filter-mode-${id}` })
+    .on_hover(glow(view, `sidebar-filter-mode-${id}`)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { cx.stop_propagation(); setFilterMode(view, id, cx); });
+  const modeRow = h_flex().id("sidebar-filter-modes").flex_none().mx(4).pb(4).gap(4).items_center()
+    .child(modeTab("all", "All")).child(modeTab("projects", "Projects"))
+    .child(div().flex_1())
+    .child(div().px(4).text_size(12).text_color(t.dim).child("Tab switches"));
+
+  // Popover: one scroller under Grouping and Sorting. Center: All's facets on the left, the projects on the right, each scrolling.
+  const scroller = (id, handle) => v_flex().id(id).overflow_y_scroll().when(Boolean(handle), (el) => el.track_scroll(handle));
+  const facetsBody = center ? scroller("sidebar-filter-scroll", view.filterScroll).flex_1().min_h(0)
+    : scroller("sidebar-filter-scroll", view.filterScroll).max_h(projectsMode ? FILTER_MAX_H - 96 : FILTER_MAX_H - 150);
+  const projectsBody = center ? scroller("sidebar-filter-projects", view.projectScroll).flex_1().min_h(0) : facetsBody;
+  const counts = new Map();
+  let into = facetsBody;
+  const addChild = (el) => { into.child(el); counts.set(into, (counts.get(into) ?? 0) + 1); };
+  const at = () => [into === facetsBody ? view.filterScroll : view.projectScroll, (counts.get(into) ?? 0)];
+
+  if (!projectsMode) addChild(sectionHeader("Filters"));
+  let firstSection = true;
+  const addSection = (draw) => { if (!firstSection) addChild(divider()); firstSection = false; draw(); };
+
+  if (!projectsMode && quick.length > 0) {
+    addSection(() => {
+      for (const item of quick) {
+        addChild(filterRow(item, {
+          iconEl: svg("mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
+          label: item.label,
+          rowCount: item.rowCount,
+          checked: item.checked,
+        }));
+      }
+    });
+  }
+
+  if (!projectsMode && updated.length > 0) {
+    addSection(() => {
+      addChild(sectionHeader("Updated"));
+      for (const item of updated) {
+        addChild(filterRow(item, {
+          iconEl: svg("mods/t3-chrome/icons/clock.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
+          label: item.label,
+          rowCount: item.rowCount,
+          checked: item.checked,
+        }));
+      }
+      if (view.customOpen) {
+        const dateField = (id, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.input).items_center()
+          .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
+          .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
+        addChild(v_flex().id("sidebar-filter-custom-range").mx(8).my(4).p(8).gap(6).flex_none().rounded(6).border_1().border_color(t.border).bg(t.chrome)
+          .child(h_flex().gap(6).items_center()
+            .child(dateField("sidebar-filter-range-from", view.rangeFrom, "From date"))
+            .child(div().text_size(12).text_color(t.dim).child("to"))
+            .child(dateField("sidebar-filter-range-to", view.rangeTo, "To date")))
+          .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
+          .child(h_flex().gap(6).justify_end()
+            .child(button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
+              .on_click((_e, cx) => { cx.stop_propagation(); view.customOpen = false; view.customError = null; cx.notify(); }))
+            .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
+              .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
+      }
+    });
+  }
+
+  if (!projectsMode && agentRows.length > 0) {
+    addSection(() => {
+      addChild(sectionHeader("Agent"));
+      for (const item of agentRows) {
+        const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-chrome/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
+        addChild(filterRow(item, {
+          iconEl: pic,
+          label: item.label,
+          rowCount: item.rowCount,
+          checked: item.checked,
+        }));
+      }
+    });
+  }
+
+  if (!projectsMode && machineRows.length > 0) {
+    addSection(() => {
+      addChild(sectionHeader("Machine"));
+      for (const item of machineRows) {
+        const iconPath = item.machine === "" ? "mods/t3-chrome/icons/monitor.svg" : "mods/t3-chrome/icons/server.svg";
+        addChild(filterRow(item, {
+          iconEl: svg(iconPath).size(16).text_color(item.checked ? t.foreground : t.muted),
+          label: item.label,
+          rowCount: item.rowCount,
+          checked: item.checked,
+        }));
+      }
+    });
+  }
+
+  if (showProjects || projectsMode) {
+    if (center) { into = projectsBody; firstSection = true; }
+    addSection(() => {
+      if (!projectsMode) addChild(sectionHeader("Project"));
+      if (projects.length > 0) {
+        for (const item of projects) {
+          addChild(filterRow(item, {
+            iconEl: avatar(item.spaceId, item.label, 16),
+            label: item.label,
+            rowCount: item.rowCount,
+            checked: item.checked,
+            medium: true,
+            also: (el) => el.when(Boolean(item.spaceId), (r) => r.on_mouse_down("right", (_e, cx) => {
+              close();
+              openMenu(view, "space", { id: item.spaceId }, cx);
+              cx.notify();
+            })),
+          }));
+        }
+      } else {
+        addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child(projectsMode && view.projectSearch?.value?.() ? "No matching projects." : "No projects yet."));
+      }
+    });
+  }
+  into = facetsBody;
+  addChild(div().id("sidebar-filter-bottom-pad").flex_none().h(4));
+
+  const clearIdx = active ? navItems.length : -1;
+  if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
+  const clearLit = active && view.filterAt === clearIdx;
+  const clearKeyRing = clearLit && view.filterKeys && !view.subKeys;
+  const clearRow = h_flex().id("sidebar-filter-clear").h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6)
+    .role("button").accessibility_label("Clear filters")
+    .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))
+    .when(active && clearLit && !clearKeyRing, (el) => el.bg(t.selected).text_color(t.foreground))
+    .when(clearKeyRing, (el) => el.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7).text_color(t.foreground))
+    .when(active, (el) => el.cursor_pointer().text_color(clearLit ? t.foreground : alpha(t.foreground, "e6"))
+      .on_hover((over, cx) => {
+        if (over) { if (view.filterAt !== clearIdx || view.filterKeys) { view.filterAt = clearIdx; view.filterKeys = false; cx.notify(); } }
+        else if (view.filterAt === clearIdx && !view.filterKeys) { view.filterAt = -1; cx.notify(); }
+      })
+      .on_click((_e, cx) => { cx.stop_propagation(); clearAllSidebarFilters(view, cx); }))
+    .child(h_flex().size(16).flex_none().items_center().justify_center()
+      .child(svg("mods/t3-chrome/icons/x.svg").size(14).text_color(active ? t.muted ?? t.foreground : t.dim)))
+    .child(div().flex_1().min_w(0).truncate().child("Clear filters"));
+
+  const menuKind = view.subMenu;
+  const subPanel = menuKind && subOptions.length > 0 ? div().id(`sidebar-filter-subwrap-${menuKind}`)
+    .flex_none().when(!center, (el) => el.mt(83 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
+    .when(center, (el) => el.absolute().left(CENTER_FACETS_W).top(83 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
+    .on_hover((over) => { if (over) subLeft(subState); })
+    .on_mouse_move((e) => { subLeft(subState); if (e?.bounds) subState.sub = e.bounds; })
+    .child(v_flex().id(`sidebar-filter-submenu-${menuKind}`).w(196).p(4).rounded(8)
+      .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
+      .children(subOptions.map((opt, si) => {
+        const checked = menuKind === "grouping" ? activeGrouping === opt.id : activeOrdering === opt.id;
+        const lit = view.subAt === si;
+        const keyRing = lit && view.subKeys;
+        return h_flex().id(`sidebar-filter-${menuKind}-${opt.id}`).h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
+          .when(lit && !keyRing, (r) => r.bg(t.selected))
+          .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+          .on_hover((over, cx) => {
+            if (over) { subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
+            else if (view.subAt === si && !view.subKeys) { view.subAt = -1; cx.notify(); }
+          })
+          .role("button").accessibility_label(opt.label)
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            subLeft(subState);
+            if (menuKind === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
+            else if (menuKind === "ordering") pickSidebarOrdering(view, opt.id, cx);
+          })
+          .child(h_flex().size(16).flex_none().items_center().justify_center()
+            .child(svg(subIconPath(opt.icon)).size(16).text_color(checked ? t.foreground : t.muted)))
+          .child(div().flex_1().min_w(0).truncate().when(checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(opt.label))
+          .child(h_flex().w(14).flex_none().items_center().justify_end()
+            .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
+      }))) : null;
+
+  const enterSubmenu = (kind, cx) => {
+    const opts = kind === "grouping" ? groupingOptions : ORDERING_OPTIONS;
+    const curId = kind === "grouping" ? activeGrouping : activeOrdering;
+    const hit = opts.findIndex((o) => o.id === curId);
+    view.subMenu = kind;
+    view.subAt = hit >= 0 ? hit : 0;
+    view.subKeys = true;
+    subOpened(subState, kind, null, "right");
+    view.filterFocus?.focus();
+    cx.stop_propagation();
+    cx.notify();
+  };
+
+  const mainPanel = v_flex().id("sidebar-filter-panel").when(!center, (el) => el.w(288).mt(4)).when(center, (el) => el.size_full().relative()).rounded(8)
+    .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
+    .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
+    .on_key_down((e, cx) => {
+      const inInput = Boolean(view.titleFocused || view.projectSearching || view.rangeFocused);
+      if (e.key === "escape") {
+        if (view.subMenu) { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); cx.stop_propagation(); cx.notify(); return; }
+        if (view.customOpen) { view.customOpen = false; view.customError = null; view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
+        if (inInput) {
+          if (view.filterAt < 0) view.filterAt = 0;
+          view.filterKeys = true;
+          view.filterFocus?.focus();
+          cx.stop_propagation();
+          cx.notify();
+          return;
+        }
+        close();
+        cx.stop_propagation();
+        cx.notify();
+        return;
+      }
+      if (view.rangeFocused) return;
+      const allowVim = !inInput;
+      const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
+      if (allowVim && noMod(e) && e.key === "/") {
+        input?.focus();
+        cx.stop_propagation();
+        cx.notify();
+        return;
+      }
+      if (view.subMenu && view.subKeys && subOptions.length > 0) {
+        if (navLeft(e, allowVim)) {
+          view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null);
+          cx.stop_propagation(); cx.notify(); return;
+        }
+        const subTo = navStep(e, view.subAt, subOptions.length, allowVim);
+        if (subTo >= 0) {
+          view.subAt = subTo;
+          cx.stop_propagation(); cx.notify(); return;
+        }
+        if (!inInput && !justSubmitted && (e.key === "enter" || (allowVim && e.key === "space")) && view.subAt >= 0 && view.subAt < subOptions.length) {
+          const opt = subOptions[view.subAt];
+          if (view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
+          else pickSidebarOrdering(view, opt.id, cx);
+          cx.stop_propagation(); return;
+        }
+      }
+      if ((navRight(e, allowVim) || (inInput && e.key === "right")) && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
+        enterSubmenu(navItems[view.filterAt].value, cx);
+        return;
+      }
+      const to = navStep(e, view.filterAt, navItems.length, allowVim);
+      if (to >= 0) {
+        view.filterAt = to;
+        view.filterKeys = true;
+        if (navItems[to]?.kind !== "submenu") { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); }
+        const [scroll, scrollAt] = scrollIndices.get(to) ?? [];
+        if (scrollAt !== undefined) scroll?.scroll_to_item(scrollAt);
+        cx.stop_propagation();
+        cx.notify();
+        return;
+      }
+      if (!inInput && !justSubmitted && (e.key === "enter" || (allowVim && e.key === "space")) && view.filterAt >= 0 && view.filterAt < navItems.length) {
+        const item = navItems[view.filterAt];
+        if (item.kind === "submenu") { enterSubmenu(item.value, cx); return; }
+        activateSidebarFilterItem(view, item, cx);
+        cx.stop_propagation();
+      }
+    })
+    .child(titleBox)
+    .child(modeRow)
+    .child(divider())
+    .when(!center && !projectsMode, (el) => el.child(displayHeader))
+    .when(!center, (el) => el.child(facetsBody))
+    .when(center && projectsMode, (el) => el.child(projectsBody))
+    .when(center && !projectsMode, (el) => el.child(h_flex().id("sidebar-filter-columns").flex_1().min_h(0).items_start()
+      .child(v_flex().id("sidebar-filter-facets").w(CENTER_FACETS_W).h_full().flex_none().border_r_1().border_color(t.border).child(displayHeader).child(facetsBody))
+      .child(v_flex().id("sidebar-filter-projects-col").flex_1().min_w(0).h_full().child(projectsBody))))
+    .when(center && Boolean(subPanel), (el) => el.child(subPanel))
+    .child(v_flex().id("sidebar-filter-footer").flex_none().border_t_1().border_color(t.border).p(4).child(clearRow));
+
+  // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
+  if (center) return mainPanel;
+  return h_flex().id("sidebar-filter-wrap").items_start().child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
 }

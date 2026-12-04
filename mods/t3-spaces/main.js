@@ -544,7 +544,7 @@ export default class Spaces extends View {
           .child(tool("space-new-tab", "New tab in…", "square-pen", { closed: closedKey(props()?.newMenu ?? "new-menu"), onOpen: () => run("mod.open", { name: props()?.newMenu ?? "new-menu" }) }))))
       .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()
         .track_focus(this.navHandle).tab_index(0)
-        .on_mouse_down("left", () => { this.navKeyboard = false; })
+        .on_mouse_down("left", () => { this.navKeyboard = false; this.navHandle.focus(); })
         .on_key_down((e, cx) => { sidebarKeyDown(this, e, cx, { items: this.navItems, onEdgeDown: () => requestSidebarFocus("lists", "first") }); })
         .on_mouse_move((e, cx) => this.dragTo(e, cx))
         // Released anywhere in the list, it lands where the gap is.

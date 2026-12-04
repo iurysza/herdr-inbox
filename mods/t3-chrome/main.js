@@ -11,7 +11,7 @@ import { toggleLeft, sidebarParts } from "./sidebar.js";
 import { brand, BRAND_FIXED, BRAND_GAP } from "./brand.js";
 import { initSettings, settingsView } from "./settings.js";
 import { KEY, closedKey } from "./store.js";
-import { panelState, showPage, hidePanel, toggleWide, activateSurface, closeSurface, reviewRepo, layoutNode, REVIEW_STATUS } from "./panel.js";
+import { panelState, enterPanel, pickSurface, hidePanel, toggleWide, closeSurface, reviewRepo, layoutNode, REVIEW_STATUS } from "./panel.js";
 import { workFolder } from "./terminal-context.js";
 import { stripAt, stripEnds, stripWheel, stripPage, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, GROUP_GAP } from "./button.js";
@@ -20,7 +20,9 @@ import { statusMark } from "./status-mark.js";
 import { tab as closableTab } from "./tab.js";
 import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
-import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger } from "./filter.js";
+import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger, filterBody, sidebarFilterModel, switchFilterMode } from "./filter.js";
+import { tabAction } from "./filter-mode.js";
+import { FILTER_CENTER } from "./layout-settings.js";
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
 // as the Review bar does: a review, not a git command. In its colors, so an image.
@@ -39,6 +41,7 @@ export default class WorkspaceChrome extends View {
   async close() {
     closeSidebarFilter(this);
     stopsEnd(this);
+    if (props()?.part === "filter" && shared(FILTER_CENTER) === props().overlay) setShared(FILTER_CENTER, null);
     if (props()?.part === "surface-menu") setShared(SURFACE_CLOSED, Date.now());
   }
 
@@ -49,7 +52,7 @@ export default class WorkspaceChrome extends View {
     this.brandNameW = 0;
     // The footer Undo notice's available width and measured text widths (unzoomed logical px).
     this.noticeW = null; this.noticeSummaryW = {}; this.noticeUndoW = {};
-    if (props()?.view === "settings") return initSettings(this, cx);
+    if (props()?.view === "settings") { this.listenTab(cx); return initSettings(this, cx); }
     stopsInit(this, cx);
     if (props()?.part?.startsWith("surface-")) {
       this.surfaceKeys = cx.focus_handle(); this.surfaceAt = propsLit(); this.reviewReason = "";
@@ -60,12 +63,32 @@ export default class WorkspaceChrome extends View {
     }
     // The panel's cmd-t (keys.json mod:t3-files and mod:review): + 's menu, under +. Only the head's copy listens.
     if (props()?.part === "panel") cx.spawn(async () => { for (;;) if (await nextCommand() === "surface-menu") this.openSurfaceMenu(null); });
+    this.listenTab(cx);
+    if (props()?.part === "filter") {
+      initSidebarFilter(this, cx);
+      this.filterOpen = true;
+      cx.timer.after(0, () => { const v = /** @type {any} */ (this); (globalThis.t3FilterMode === "projects" ? v.projectSearch : v.titleInput)?.focus(); });
+    }
     if (!props()?.footer && !props()?.part) {
       initSidebarFilter(this, cx);
       this.alignLayout(cx);
       // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom or the name's width changes the file.
       cx.timer.every(1000, cx => this.alignLayout(cx));
     }
+  }
+
+  // Tab in mod:t3-chrome (keys.json): every copy hears it, one acts (filter-mode.js tabAction).
+  listenTab(cx) {
+    cx.spawn(async () => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command !== "filter-mode" && command !== "filter-mode:back") continue;
+        const act = tabAction({ view: props()?.view, part: props()?.part, footer: props()?.footer, filterOpen: Boolean(this.filterOpen),
+          centerOpen: Boolean(shared(FILTER_CENTER)), sidebarHidden: Boolean(sidebarParts(layout()).rail?.hidden) });
+        if (act === "mode") switchFilterMode(this, cx);
+        else if (act === "walk") { if (command === "filter-mode") globalThis.window.focus_next(); else globalThis.window.focus_prev(); }
+      }
+    });
   }
 
   // As T3's (AppSidebarLayout, SidebarBrandWidthProbe), in the one layout file the window reads: the macOS window buttons on the
@@ -126,6 +149,7 @@ export default class WorkspaceChrome extends View {
     if (props()?.part?.startsWith("surface-") && props().part !== "surface-context") this.probeReview(cx);
     if (props()?.part?.startsWith("surface-")) return this.surfaceView(t);
     if (props()?.part === "panel") return this.panelHead(t);
+    if (props()?.part === "filter") return filterBody(this, t, sidebarFilterModel(), { form: "center" });
     if (props()?.footer) {
       // As T3's footer: a row of 32px icon buttons, and at its end, once Herdr has downloaded an update, its restart.
       const ready = updates().app.ready;
@@ -260,7 +284,7 @@ export default class WorkspaceChrome extends View {
       // As T3's: same names aren't told apart. Shared with the tab bar's (tab.js); selecting and the measured width are the head's own.
       return closableTab(this, t, key, { mod: "mods/t3-chrome", label, icon, active: on, maxW: 144, mark: id === "review" ? mark : null, close: () => closeSurface(id),
         menu: () => openOverlay({ mod: "t3-chrome", kind: "popup", width: MENU_W, height: menuHeight(tab.path ? 5 : 4), props: { part: "surface-context", space: space?.id, target: id, born: tab.born } }) }, el => el
-        .on_click(() => activateSurface(id))
+        .on_click(() => pickSurface(id))
         .on_size_change((size, cx) => { const w = size.width / zoomOf(); if (widths[id] !== w) { widths[id] = w; cx.notify(); } }));
     };
     const button = (id, icon, label, action, { key = undefined, size = /** @type {"xs" | "sm"} */ ("sm"), disabled = false } = {}) => tip(this, t, id, label, stop(this, t, id, drawButton(t, id, {
@@ -307,10 +331,10 @@ export default class WorkspaceChrome extends View {
       { label: "Close to the right", disabled: at === s.tabs.length - 1, act: () => closeSurface(p.target, "right") },
       { label: "Close all", act: () => closeSurface(p.target, "all") },
     ] : [
-      { label: "Files", key: "f", icon: "mods/t3-chrome/icons/folder-tree.svg", act: () => showPage("files") },
-      ...(s.pages.includes("mentions") ? [{ label: "Mentions", key: "m", icon: "mods/t3-chrome/icons/at-sign.svg", act: () => showPage("mentions") }] : []),
-      ...(s.pages.includes("chats") ? [{ label: "Agent Chat", key: "c", icon: "mods/t3-chrome/icons/message-square.svg", act: () => showPage("chats") }] : []),
-      ...(s.pages.includes("review") ? [{ label: "Review", key: "r", icon: image("mods/t3-chrome/icons/pulls-review.svg").size(16), disabled: Boolean(this.reviewReason), reason: this.reviewReason, act: () => showPage("review") }] : []),
+      { label: "Files", key: "f", icon: "mods/t3-chrome/icons/folder-tree.svg", act: () => enterPanel("files") },
+      ...(s.pages.includes("mentions") ? [{ label: "Mentions", key: "m", icon: "mods/t3-chrome/icons/at-sign.svg", act: () => enterPanel("mentions") }] : []),
+      ...(s.pages.includes("chats") ? [{ label: "Agent Chat", key: "c", icon: "mods/t3-chrome/icons/message-square.svg", act: () => enterPanel("chats") }] : []),
+      ...(s.pages.includes("review") ? [{ label: "Review", key: "r", icon: image("mods/t3-chrome/icons/pulls-review.svg").size(16), disabled: Boolean(this.reviewReason), reason: this.reviewReason, act: () => enterPanel("review") }] : []),
     ];
     const choose = (i, cx) => {
       // The popup's tab can disappear or be reopened before a repaint; its path isn't its instance.
