@@ -78,6 +78,7 @@ for d in mods/t3-inbox mods/t3-agents mods/t3-picker mods/t3-spaces mods/t3-new-
 for d in mods/t3-pane mods/t3-agents mods/t3-tabs mods/t3-picker mods/t3-chrome mods/t3-inbox mods/t3-menu mods/t3-spaces extras/mods/pulls-review extras/mods/review; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/circle-dashed.svg" "$src/$d/icons/"; done
 for d in mods/t3-files extras/mods/review extras/mods/asciicn-wallpaper; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/loader-circle.svg" "$src/$d/icons/"; done
 for d in mods/t3-inbox mods/t3-agents; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/mail.svg" "$src/$d/icons/"; done
+for d in mods/t3-inbox mods/t3-spaces; do mkdir -p "$src/$d/icons"; cp "$src/shared/icons/ui/idle-villager.svg" "$src/$d/icons/"; done
 # Open in's app artwork, the ones Details uses, copied into Files' own folder.
 for icon in finder vscode vscodium cursor zed app-window; do cp "$src/mods/t3-actions/icons/$icon.svg" "$src/mods/t3-files/icons/$icon.svg"; done
 # Review's shared path menu draws the same artwork from its own folder, including the standalone extra.

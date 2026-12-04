@@ -117,6 +117,7 @@ function harness(initial) {
     sidebarParts: () => ({ stack: { active: "inbox" } }),
     agentStep: () => null,
     cycleStep: () => ({ to: null }),
+    idleStep: () => null,
     newTab: () => {},
     placeOf: () => "/repo",
     rememberProjects: () => null,

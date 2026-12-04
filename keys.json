@@ -14,6 +14,7 @@
     "ctrl-alt-r": "t3-tabs.cleanup",
     "cmd-]": "t3-tabs.next",
     "cmd-[": "t3-tabs.prev",
+    "cmd-.": "t3-tabs.idle-next",
     "ctrl-shift-]": "t3-tabs.next",
     "ctrl-shift-[": "t3-tabs.prev",
     "cmd-w": "t3-tabs.close-tab",

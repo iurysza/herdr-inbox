@@ -529,6 +529,22 @@ export default class Spaces extends View {
     if (d?.moved) d.drawn = true;
     this.landed = null;
     const tool = (id, label, icon, options) => trigger(this, t, id, { icon: `mods/t3-spaces/icons/${icon}.svg`, label, ...options });
+    const idleCount = (shared(KEY.agentsRows)?.idle ?? []).length;
+    const idleSize = idleCount > 0 ? "compact" : "sm";
+    const idleLabel = idleCount > 0 ? `Next idle agent (${idleCount})` : "No idle agents";
+    const idleBtn = tip(this, t, "space-idle-villager", idleLabel,
+      stop(this, t, "space-idle-villager", button(t, "space-idle-villager", {
+        size: idleSize,
+        icon: "mods/t3-spaces/icons/idle-villager.svg",
+        label: idleLabel,
+        hot: this.hot === "space-idle-villager",
+        disabled: idleCount === 0,
+        ...(idleCount > 0 ? { text: String(idleCount), color: t.ansi3 } : {}),
+      }).on_hover(glow(this, "space-idle-villager"))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .when(idleCount > 0, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); run("t3-tabs.idle-next"); })),
+      radiusOf(idleSize)),
+      idleCount > 0 ? { action: "t3-tabs.idle-next", below: true } : { below: true });
     return focusRoot(this, v_flex().size_full().min_h(0).bg(t.chrome).text_size(14)
       .when(this.dragFocus, el => el.track_focus(this.dragKeys).on_key_down((e, cx) => {
         if (e.keystroke !== "escape" || !this.dragFocus) return;
@@ -538,8 +554,9 @@ export default class Spaces extends View {
       // As tall as Inbox's top row, T3's.
       .child(h_flex().id("spaces-heading").h(32).flex_none().pl(18).pr(8).items_center().justify_between().text_size(12).font_medium().text_color(t.dim)
         .child(div().text_color(t.muted).child("Spaces"))
-        // The same two creation buttons as Inbox's top row, so switching modes moves nothing.
+        // The same creation buttons as Inbox's top row, so switching modes moves nothing.
         .child(h_flex().flex_none().items_center()
+          .child(idleBtn)
           .child(tool("space-new", "New space", "folder-plus", newSpaceButton(props()?.newMenu, sp)))
           .child(tool("space-new-tab", "New tab in…", "square-pen", { closed: closedKey(props()?.newMenu ?? "new-menu"), onOpen: () => run("mod.open", { name: props()?.newMenu ?? "new-menu" }) }))))
       .child(v_flex().id("space-list").flex_1().min_h(0).overflow_y_scroll()

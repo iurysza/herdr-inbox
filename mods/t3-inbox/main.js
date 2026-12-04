@@ -627,15 +627,16 @@ export default class Inbox extends View {
     const visibleOut = (sections.outGroups ?? [{ headless: true, members: out }])
       .flatMap((g) => (g.headless || !this.foldedGroups?.[g.id] ? g.members : g.members.filter(viewing)));
     const orderedCards = workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
-    if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView);
-    return { now, all, ps, sp, f, every, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded };
+    const idle = orderedCards.filter((a) => !working(a) && !a.mod && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
+    if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
+    return { now, all, ps, sp, f, every, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
-  publishRows(inboxMode, cards, rest, view) {
+  publishRows(inboxMode, cards, rest, view, idle = []) {
     if (!inboxMode) { this.agentOrder = null; return; }
     const visible = [...cards, ...rest];
-    const drawn = { order: visible.map((a) => a.address), view, cards: cards.length };
+    const drawn = { order: visible.map((a) => a.address), idle, view, cards: cards.length };
     if (JSON.stringify(drawn) !== JSON.stringify(shared(KEY.inboxRows) ?? null)) setShared(KEY.inboxRows, drawn);
     const order = visible.filter((a) => !a.mod).map((a) => a.address);
     if (JSON.stringify(order) !== this.agentOrder || shared(KEY.agentOrder) !== "inbox") {
@@ -660,7 +661,7 @@ export default class Inbox extends View {
       this.worktrees.frame().flush(cx);
       this.plannotator?.frame().flush(cx);
       sessionTitles?.flush(cx);
-      this.publishRows(inboxMode, cards, [...napRows, ...model.rows], inView);
+      this.publishRows(inboxMode, cards, [...napRows, ...model.rows], inView, model.idle);
       const results = inboxSearchResults(model, query);
       const at = results[this.inlineIndex(results)]?.a.address ?? null;
       if (at !== this.inline.at) {
@@ -671,7 +672,7 @@ export default class Inbox extends View {
       tree.child(top).child(list);
     } else {
       const actions = inboxActions(this, model), drag = inboxDrag(this, t, model, actions);
-      this.publishRows(inboxMode, cards, [...napRows, ...drag.rows], inView);
+      this.publishRows(inboxMode, cards, [...napRows, ...drag.rows], inView, model.idle);
       drawn = new Set([...cards, ...napRows, ...drag.rows].map((a) => a.address));
       const rows = inboxRowView(this, t, model, actions, drag);
       const { top, list } = inboxList(this, t, model, drag, rows, cx);

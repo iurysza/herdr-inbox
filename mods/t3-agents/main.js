@@ -304,7 +304,11 @@ export default class Agents extends View {
       ? g.members
       : g.members.filter((a) => facts.get(a.address).viewed)));
     const order = [...new Set(visible.map((a) => a.address))];
-    this.publishRows({ order, view: ancestor }, parts);
+    const idle = [...new Set(visible.filter((a) => {
+      const st = facts.get(a.address)?.status;
+      return st === "idle" || st === "done";
+    }).map((a) => a.address))];
+    this.publishRows({ order, idle, view: ancestor }, parts);
     return { list: ordered, every, all, shown, ancestor, ps, sp, now, byPriority, grouping, ordering, facts, listed, groups, parts, known, filters };
   }
 

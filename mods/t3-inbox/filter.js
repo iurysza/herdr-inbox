@@ -801,10 +801,28 @@ export function inboxTop(view, t, model) {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => view.clearInline(cx, true)), radiusOf("micro")))),
     6, { enter: () => view.inlineInput.focus() });
 
+  const idleCount = model.idle?.length ?? 0;
+  const idleSize = idleCount > 0 ? "compact" : "sm";
+  const idleLabel = idleCount > 0 ? `Next idle agent (${idleCount})` : "No idle agents";
+  const idleBtn = tip(view, t, "inbox-idle-villager", idleLabel,
+    stop(view, t, "inbox-idle-villager", button(t, "inbox-idle-villager", {
+      size: idleSize,
+      icon: "mods/t3-inbox/icons/idle-villager.svg",
+      label: idleLabel,
+      hot: view.hot === "inbox-idle-villager",
+      disabled: idleCount === 0,
+      ...(idleCount > 0 ? { text: String(idleCount), color: t.ansi3 } : {}),
+    }).on_hover(glow(view, "inbox-idle-villager"))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .when(idleCount > 0, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); run("t3-tabs.idle-next"); })),
+    radiusOf(idleSize)),
+    idleCount > 0 ? { action: "t3-tabs.idle-next", below: true } : { below: true });
+
   const top = h_flex().id("inbox-top").h(32).px(8).gap(4).flex_none().items_center()
     .child(search)
     .child(h_flex().flex_none().items_center()
       .when(!model.sharedFilter, (el) => el.child(tip(view, t, "inbox-scope", summary, filter, { off: view.scopeOpen, below: true })))
+      .child(idleBtn)
       .child(tool("inbox-new-space", "New space", "folder-plus", newSpaceButton(props()?.newMenu, sp)))
       .child(tool("inbox-new-tab", "New tab in…", "square-pen", { closed: closedKey(props()?.newMenu ?? "new-menu"), onOpen: () => run("mod.open", { name: props()?.newMenu ?? "new-menu" }) })));
 
