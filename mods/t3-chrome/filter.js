@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
 import { SETTINGS, t3Settings } from "./layout-settings.js";
-import { otherMode, matchProjects, filterNavOrder } from "./filter-mode.js";
+import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
@@ -45,6 +45,44 @@ export function setFilterMode(view, mode, cx) {
 }
 export const switchFilterMode = (view, cx) => setFilterMode(view, otherMode(filterMode()), cx);
 
+const searchInput = (view) => filterMode() === "projects" ? view.projectSearch : view.titleInput;
+const focusSearch = (view) => (searchInput(view) ?? view.filterFocus)?.focus();
+// One press can reach the filter three ways (its key handler, its bound action, the mod: binding); the first acts.
+function once(view, key) {
+  const now = Date.now(), seen = (view.filterPressAt ??= {});
+  if (now - (seen[key] ?? 0) < 60) return false;
+  seen[key] = now;
+  return true;
+}
+export function filterTab(view, cx) { if (once(view, "tab")) switchFilterMode(view, cx); }
+const closeSub = (view) => { view.subMenu = null; view.subAt = -1; view.subKeys = false; if (view.subState) subOpened(view.subState, null); };
+// Escape pops one thing (filter-mode.js escapeAction); the search box keeps the keyboard until the filter closes.
+export function filterEscape(view, cx, close) {
+  if (!once(view, "escape")) return;
+  const input = searchInput(view);
+  const act = escapeAction({ subMenu: view.subMenu, customOpen: view.customOpen, query: input?.value?.() });
+  if (act === "close") { close(); cx.notify(); return; }
+  if (act === "submenu") closeSub(view);
+  else if (act === "custom") { view.customOpen = false; view.customError = null; }
+  else { input.set_value(""); view.filterAt = -1; if (filterMode() === "all") writeListsFilter({ titleQuery: "" }); }
+  focusSearch(view);
+  cx.notify();
+}
+// A printable key pressed while the search box lost the keyboard (a click on the panel) goes into it.
+function typeIntoSearch(view, e, cx) {
+  const c = typedChar(e), input = searchInput(view);
+  if (!c || !input) return false;
+  closeSub(view);
+  const next = input.value() + c;
+  input.set_value(next);
+  input.focus();
+  input.set_selected_range({ start: next.length, end: next.length });
+  view.filterAt = -1;
+  if (filterMode() === "all") writeListsFilter({ titleQuery: next.trim() });
+  cx.notify();
+  return true;
+}
+
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
 function navStep(e, at, n, allowVim = true) {
@@ -61,6 +99,7 @@ export function initSidebarFilter(view, cx) {
   view.filterScroll = ScrollHandle.new();
   view.projectScroll = ScrollHandle.new();
   view.filterFocus = cx.focus_handle();
+  if (!globalThis.t3FilterKeys) { globalThis.t3FilterKeys = true; cx.bind_keys(FILTER_KEYS); }
   view.filterOpen = false;
   view.filterToggleSeen = shared("t3.filterToggle") ?? 0;
   view.filterAt = -1;
@@ -89,6 +128,14 @@ export function initSidebarFilter(view, cx) {
     const model = sidebarFilterModel();
     const items = sidebarFilterItems(view, model);
     if (hasActiveListsFilters(model.filters)) items.push({ id: "clear", kind: "clear", label: "Clear filters" });
+    if (view.subMenu && view.subKeys && view.subAt >= 0) {
+      const knownMachines = model.known ?? [""];
+      const opts = view.subMenu === "grouping" ? GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1) : ORDERING_OPTIONS;
+      const opt = opts[view.subAt];
+      if (opt && view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx);
+      else if (opt) pickSidebarOrdering(view, opt.id, cx);
+      return;
+    }
     const item = view.filterAt >= 0 ? items[view.filterAt] : null;
     if (item?.kind === "submenu") {
       const knownMachines = model.known ?? [""];
@@ -103,7 +150,6 @@ export function initSidebarFilter(view, cx) {
       view.subAt = hit >= 0 ? hit : 0;
       view.subKeys = true;
       if (view.subState) subOpened(view.subState, item.value, null, "right");
-      view.filterFocus?.focus();
       cx.notify();
     } else if (item) {
       activateSidebarFilterItem(view, item, cx);
@@ -859,7 +905,6 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     view.subAt = hit >= 0 ? hit : 0;
     view.subKeys = true;
     subOpened(subState, kind, null, "right");
-    view.filterFocus?.focus();
     cx.stop_propagation();
     cx.notify();
   };
@@ -867,35 +912,21 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const mainPanel = v_flex().id("sidebar-filter-panel").when(!center, (el) => el.w(288).mt(4)).when(center, (el) => el.size_full().relative()).rounded(8)
     .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
     .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
+    .key_context("T3Filter")
+    .on_action("t3_filter_mode", (_e, cx) => { cx.stop_propagation(); filterTab(view, cx); })
+    .on_action("t3_filter_escape", (_e, cx) => { cx.stop_propagation(); filterEscape(view, cx, close); })
+    .on_mouse_up("left", () => { if (view.filterOpen && !view.rangeFocused && !view.titleFocused && !view.projectSearching) focusSearch(view); })
     .on_key_down((e, cx) => {
       const inInput = Boolean(view.titleFocused || view.projectSearching || view.rangeFocused);
-      if (e.key === "escape") {
-        if (view.subMenu) { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); cx.stop_propagation(); cx.notify(); return; }
-        if (view.customOpen) { view.customOpen = false; view.customError = null; view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
-        if (inInput) {
-          if (view.filterAt < 0) view.filterAt = 0;
-          view.filterKeys = true;
-          view.filterFocus?.focus();
-          cx.stop_propagation();
-          cx.notify();
-          return;
-        }
-        close();
-        cx.stop_propagation();
-        cx.notify();
-        return;
-      }
+      if (e.key === "escape") { cx.stop_propagation(); filterEscape(view, cx, close); return; }
+      if (e.key === "tab" && !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt) { cx.stop_propagation(); filterTab(view, cx); return; }
       if (view.rangeFocused) return;
-      const allowVim = !inInput;
+      // Bare letters type into the search box; rows walk by arrows and ctrl-j/k/n/p.
+      const allowVim = false;
       const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
-      if (allowVim && noMod(e) && e.key === "/") {
-        input?.focus();
-        cx.stop_propagation();
-        cx.notify();
-        return;
-      }
+      if (!inInput && typeIntoSearch(view, e, cx)) { cx.stop_propagation(); return; }
       if (view.subMenu && view.subKeys && subOptions.length > 0) {
-        if (navLeft(e, allowVim)) {
+        if (navLeft(e, allowVim) || e.key === "left") {
           view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null);
           cx.stop_propagation(); cx.notify(); return;
         }
@@ -904,14 +935,14 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
           view.subAt = subTo;
           cx.stop_propagation(); cx.notify(); return;
         }
-        if (!inInput && !justSubmitted && (e.key === "enter" || (allowVim && e.key === "space")) && view.subAt >= 0 && view.subAt < subOptions.length) {
+        if (!inInput && !justSubmitted && e.key === "enter" && view.subAt >= 0 && view.subAt < subOptions.length) {
           const opt = subOptions[view.subAt];
           if (view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
           else pickSidebarOrdering(view, opt.id, cx);
           cx.stop_propagation(); return;
         }
       }
-      if ((navRight(e, allowVim) || (inInput && e.key === "right")) && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
+      if ((navRight(e, allowVim) || e.key === "right") && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
         enterSubmenu(navItems[view.filterAt].value, cx);
         return;
       }
@@ -926,7 +957,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
         cx.notify();
         return;
       }
-      if (!inInput && !justSubmitted && (e.key === "enter" || (allowVim && e.key === "space")) && view.filterAt >= 0 && view.filterAt < navItems.length) {
+      if (!inInput && !justSubmitted && e.key === "enter" && view.filterAt >= 0 && view.filterAt < navItems.length) {
         const item = navItems[view.filterAt];
         if (item.kind === "submenu") { enterSubmenu(item.value, cx); return; }
         activateSidebarFilterItem(view, item, cx);
@@ -947,5 +978,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
 
   // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
   if (center) return mainPanel;
-  return h_flex().id("sidebar-filter-wrap").items_start().child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
+  return h_flex().id("sidebar-filter-wrap").items_start()
+    .on_mouse_up("left", () => { if (view.filterOpen && !view.rangeFocused && !view.titleFocused && !view.projectSearching) focusSearch(view); })
+    .child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
 }

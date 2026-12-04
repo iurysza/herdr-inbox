@@ -28,3 +28,27 @@ export function tabAction({ view, part, footer, filterOpen, centerOpen, sidebarH
   if (filterOpen) return "mode";
   return centerOpen || sidebarHidden ? "none" : "walk";
 }
+
+// GPUI's Input keymap answers Tab and Escape before any mod: binding, moving the keyboard out of the search box; bound in
+// the filter's own context, these win while it or its inputs have the keyboard (as pilot's PilotSearch > Input).
+export const FILTER_KEYS = ["T3Filter > Input", "T3Filter"].flatMap((context) => [
+  { keystroke: "tab", action: "t3_filter_mode", context },
+  { keystroke: "shift-tab", action: "t3_filter_mode", context },
+  { keystroke: "escape", action: "t3_filter_escape", context },
+]);
+
+// Escape pops one thing at a time: a submenu, the date range, the search text, then the filter itself.
+export function escapeAction({ subMenu, customOpen, query }) {
+  if (subMenu) return "submenu";
+  if (customOpen) return "custom";
+  if ((query ?? "") !== "") return "clear";
+  return "close";
+}
+
+// The character a key would type into the search box, or null: navigation, chords and whitespace-only keys type nothing.
+export function typedChar(e) {
+  const m = e?.modifiers ?? {};
+  if (m.control || m.alt || m.platform || m.function) return null;
+  const c = e?.key_char;
+  return typeof c === "string" && c.length === 1 && c.trim() ? c : null;
+}

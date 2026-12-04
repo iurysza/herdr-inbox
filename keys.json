@@ -63,10 +63,10 @@
     "ctrl-alt-8": "t3-tabs.tab:8",
     "cmd-9": "t3-tabs.tab:9",
     "ctrl-alt-9": "t3-tabs.tab:9",
-    "ctrl-tab": "t3-tabs.tab-next",
+    "ctrl-tab": "t3-tabs.cycle-next",
     "cmd-shift-]": "t3-tabs.tab-next",
     "ctrl-alt-]": "t3-tabs.tab-next",
-    "ctrl-shift-tab": "t3-tabs.tab-prev",
+    "ctrl-shift-tab": "t3-tabs.cycle-prev",
     "cmd-shift-[": "t3-tabs.tab-prev",
     "ctrl-alt-[": "t3-tabs.tab-prev",
     "cmd-shift-,": "t3-tabs.settings"
@@ -102,8 +102,8 @@
     "ctrl-alt-x": "overlay.close",
     "ctrl-alt-h": "t3-tabs.sidebar-resize:-40",
     "ctrl-alt-l": "t3-tabs.sidebar-resize:40",
-    "ctrl-tab": "t3-tabs.next",
-    "ctrl-shift-tab": "t3-tabs.prev"
+    "ctrl-tab": "t3-tabs.cycle-next",
+    "ctrl-shift-tab": "t3-tabs.cycle-prev"
   },
   "mod:t3-agents": {
     "cmd-w": "overlay.close",

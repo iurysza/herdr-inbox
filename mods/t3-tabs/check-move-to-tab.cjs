@@ -116,6 +116,7 @@ function harness(initial) {
     focusPane: (p) => calls.focus.push(["pane", p]),
     sidebarParts: () => ({ stack: { active: "inbox" } }),
     agentStep: () => null,
+    cycleStep: () => ({ to: null }),
     newTab: () => {},
     placeOf: () => "/repo",
     rememberProjects: () => null,

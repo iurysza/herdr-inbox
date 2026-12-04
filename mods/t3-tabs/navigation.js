@@ -3,7 +3,7 @@ import { namer, programOf, isSubAgent } from "./name.js";
 import { descendants, ownStatus, stillSettled, subAgents, terminalByAddress, treeStatus } from "./tree.js";
 import { focusAgent, focusPane } from "./zoom.js";
 import { sidebarParts } from "./sidebar.js";
-import { agentStep } from "./agent-step.js";
+import { agentStep, cycleStep } from "./agent-step.js";
 import { newTab, placeOf } from "./project.js";
 import { rememberProjects } from "./projects.js";
 import { t3Settings } from "./layout-settings.js";
@@ -822,6 +822,13 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
       else if (command.startsWith("tab:")) {
         const c = tabOrder().tabs[Number(command.slice("tab:".length)) - 1];
         if (c) run("tab.select", { id: c.id });
+      }
+      // Ctrl+Tab: in Inbox mode around the visible agents, in Lists mode around the tabs.
+      else if (command === "cycle-next" || command === "cycle-prev") {
+        const { to, tabs } = cycleStep(layout(), shared, spaces(), command === "cycle-next" ? 1 : -1);
+        if (tabs) walkTabs(tabs);
+        else if (to?.startsWith("pane:")) focusPane(to.slice(5));
+        else if (to) focusAgent(to);
       }
       else if (command === "tab-next") walkTabs(1);
       else if (command === "tab-prev") walkTabs(-1);

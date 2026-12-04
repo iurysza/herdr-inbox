@@ -20,7 +20,7 @@ import { statusMark } from "./status-mark.js";
 import { tab as closableTab } from "./tab.js";
 import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
-import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger, filterBody, sidebarFilterModel, switchFilterMode } from "./filter.js";
+import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger, filterBody, sidebarFilterModel, filterTab } from "./filter.js";
 import { tabAction } from "./filter-mode.js";
 import { FILTER_CENTER } from "./layout-settings.js";
 
@@ -85,7 +85,7 @@ export default class WorkspaceChrome extends View {
         if (command !== "filter-mode" && command !== "filter-mode:back") continue;
         const act = tabAction({ view: props()?.view, part: props()?.part, footer: props()?.footer, filterOpen: Boolean(this.filterOpen),
           centerOpen: Boolean(shared(FILTER_CENTER)), sidebarHidden: Boolean(sidebarParts(layout()).rail?.hidden) });
-        if (act === "mode") switchFilterMode(this, cx);
+        if (act === "mode") filterTab(this, cx);
         else if (act === "walk") { if (command === "filter-mode") globalThis.window.focus_next(); else globalThis.window.focus_prev(); }
       }
     });

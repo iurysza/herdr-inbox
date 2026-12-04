@@ -1,7 +1,7 @@
 // filter-mode.js: Tab's two modes, what each lists, and which copy of t3-chrome answers Tab.
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 const src = fs.readFileSync(`${__dirname}/filter-mode.js`, "utf8").replace(/^export /gm, "");
-const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction });");
+const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS });");
 
 assert.equal(m.otherMode("all"), "projects");
 assert.equal(m.otherMode("projects"), "all");
@@ -29,4 +29,24 @@ assert.deepEqual(settingsCopies({ sidebarHidden: false }), ["walk"], "sidebar sh
 assert.deepEqual(settingsCopies({ sidebarHidden: true }), ["walk"], "sidebar hidden: Settings walks");
 assert.equal(m.tabAction({ view: "settings", sidebarHidden: false }), "none", "Settings leaves the walk to the brand copy");
 assert.equal(m.tabAction({ sidebarHidden: true }), "none", "a hidden brand copy never walks");
-console.log("ok: filter modes, project search, walk order and the one copy that answers Tab");
+// Escape pops one thing at a time, the filter last.
+assert.equal(m.escapeAction({ subMenu: "grouping", customOpen: true, query: "x" }), "submenu");
+assert.equal(m.escapeAction({ subMenu: null, customOpen: true, query: "x" }), "custom");
+assert.equal(m.escapeAction({ subMenu: null, customOpen: false, query: "her" }), "clear", "text in the box: Escape clears it");
+assert.equal(m.escapeAction({ subMenu: null, customOpen: false, query: "" }), "close");
+assert.equal(m.escapeAction({}), "close");
+
+// Typing always searches: printable keys type, bare letters too; chords, arrows and whitespace don't.
+const key = (key, key_char, modifiers = {}) => ({ key, key_char, modifiers });
+assert.equal(m.typedChar(key("j", "j")), "j", "bare j types, it doesn't walk");
+assert.equal(m.typedChar(key("a", "A", { shift: true })), "A");
+assert.equal(m.typedChar(key("j", "j", { control: true })), null, "ctrl-j walks");
+assert.equal(m.typedChar(key("k", "k", { platform: true })), null);
+assert.equal(m.typedChar(key("down", undefined)), null);
+assert.equal(m.typedChar(key("space", " ")), null);
+assert.equal(m.typedChar(key("tab", "\t")), null);
+
+// Tab and Escape are bound in the filter's context, inside its inputs too, ahead of GPUI's Input keymap.
+for (const ctx of ["T3Filter > Input", "T3Filter"]) for (const k of ["tab", "shift-tab", "escape"])
+  assert.ok(m.FILTER_KEYS.some((b) => b.context === ctx && b.keystroke === k), `${k} bound in ${ctx}`);
+console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops and typing to search");
