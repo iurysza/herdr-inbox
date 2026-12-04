@@ -46,7 +46,9 @@ assert.equal(m.typedChar(key("down", undefined)), null);
 assert.equal(m.typedChar(key("space", " ")), null);
 assert.equal(m.typedChar(key("tab", "\t")), null);
 
-// Tab and Escape are bound in the filter's context, inside its inputs too, ahead of GPUI's Input keymap.
-for (const ctx of ["T3Filter > Input", "T3Filter"]) for (const k of ["tab", "shift-tab", "escape"])
-  assert.ok(m.FILTER_KEYS.some((b) => b.context === ctx && b.keystroke === k), `${k} bound in ${ctx}`);
-console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops and typing to search");
+// Tab, Escape, Cmd+K (close) and Cmd+Shift+Backspace (clear) are bound in the filter's context, inside its inputs too.
+for (const ctx of ["T3Filter > Input", "T3Filter"]) {
+  for (const [k, act] of [["tab", "t3_filter_mode"], ["shift-tab", "t3_filter_mode"], ["escape", "t3_filter_escape"], ["cmd-k", "t3_filter_close"], ["cmd-shift-backspace", "t3_filter_clear"]])
+    assert.ok(m.FILTER_KEYS.some((b) => b.context === ctx && b.keystroke === k && b.action === act), `${k} -> ${act} bound in ${ctx}`);
+}
+console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops, Cmd+K/clear keys and typing to search");

@@ -35,6 +35,8 @@ export const FILTER_KEYS = ["T3Filter > Input", "T3Filter"].flatMap((context) =>
   { keystroke: "tab", action: "t3_filter_mode", context },
   { keystroke: "shift-tab", action: "t3_filter_mode", context },
   { keystroke: "escape", action: "t3_filter_escape", context },
+  { keystroke: "cmd-k", action: "t3_filter_close", context },
+  { keystroke: "cmd-shift-backspace", action: "t3_filter_clear", context },
 ]);
 
 // Escape pops one thing at a time: a submenu, the date range, the search text, then the filter itself.
