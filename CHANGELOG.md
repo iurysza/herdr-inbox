@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-07
+
+- Plannotator Inbox indicators (`shared/plannotator.js`, `t3-inbox`, `t3-agents`) now resolve Claude Code sessions from `~/.claude/sessions/<pid>.json` when a terminal has no `claude.session` label, matching the existing PID fallback used for Pi and Antigravity.
+
 ## 2026-12-02
 
 - Plannotator Inbox indicators on sidebar cards and rows (`shared/plannotator.js`, `t3-inbox`, `t3-agents`) now mirror Plannotator's live attached-agent state: sessions without a live attached agent (`live: true` and `state !== "ended"`) and threads marked `session_ended` no longer show an Inbox icon, while continued and launched live sessions follow Plannotator's own thread ownership rules.

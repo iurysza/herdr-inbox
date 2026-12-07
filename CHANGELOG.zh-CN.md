@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-07
+
+- Plannotator Inbox 指示图标（`shared/plannotator.js`、`t3-inbox`、`t3-agents`）现在会在终端缺少 `claude.session` 标签时，从 `~/.claude/sessions/<pid>.json` 按进程 PID 解析 Claude Code 会话，与现有的 Pi 和 Antigravity PID 回退方式一致。
+
 ## 2026-12-02
 
 - 侧栏卡片与行上的 Plannotator Inbox 指示图标（`shared/plannotator.js`、`t3-inbox`、`t3-agents`）现在与 Plannotator 的实时附着状态保持一致：未附着活跃 agent（需满足 `live: true` 且 `state !== "ended"`）的会话和已标记 `session_ended` 的线程不再显示 Inbox 图标，续接与启动的活跃会话按 Plannotator 自身规则归属线程。

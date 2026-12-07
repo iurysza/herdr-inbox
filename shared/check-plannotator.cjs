@@ -325,13 +325,22 @@ function load() {
                   unread: true,
                   author: { session: "af13130a-83c2-484c-bc47-9d5db9e98ee0" },
                 },
+                {
+                  thread_id: "msg_claude",
+                  subject: "Claude lead check",
+                  section: "waiting",
+                  questions: { open: 2 },
+                  unread: false,
+                  author: { session: "38165310-cc09-4b50-8659-410d4d4adcd0" },
+                },
               ],
             }],
           },
           archived: { threads: [] },
           lsof: "p15986\nn/Users/me/.gemini/antigravity-cli/presence/af13130a-83c2-484c-bc47-9d5db9e98ee0.lock\n",
-          ps: "15986 15855\n15855 1\n",
+          ps: "15986 15855\n15855 1\n16324 16205\n16205 1\n",
           piPids: {},
+          claudePids: { "16324": "38165310-cc09-4b50-8659-410d4d4adcd0" },
         }),
       };
     });
@@ -339,25 +348,34 @@ function load() {
       if (args[0] === "get" && args[1] === "t1fm") {
         return { code: 0, stdout: JSON.stringify({ pid: 15855, foreground: { pid: 15986, name: "agy" } }) };
       }
+      if (args[0] === "get" && args[1] === "t1t5") {
+        return { code: 0, stdout: JSON.stringify({ pid: 16205, foreground: { pid: 16324, name: "2.1.337" } }) };
+      }
       return { code: 1, stdout: "" };
     });
 
     const terms = [
       { address: "t1fm", state: "live", program: { key: "antigravity", name: "Antigravity" }, labels: {} },
+      { address: "t1t5", state: "live", program: { key: "claude", name: "Claude Code" }, labels: {} },
       { address: "work-herdr/t101", state: "live", program: { key: "pi", name: "Pi" }, labels: { "pi.session.file": "/home/w/2026-11-29_11111111-1111-1111-1111-111111111111.jsonl" } },
     ];
     const tracker = env.api.plannotatorTracker();
     const f1 = tracker.frame(terms);
     assert.equal(f1.forAddress("t1fm"), null);
+    assert.equal(f1.forAddress("t1t5"), null);
     assert.equal(f1.forAddress("work-herdr/t101"), null);
     f1.flush(env.cx);
     await env.drain();
 
     const f2 = tracker.frame(terms);
     const agyInfo = plain(f2.forAddress("t1fm"));
+    const claudeInfo = plain(f2.forAddress("t1t5"));
     const workInfo = plain(f2.forAddress("work-herdr/t101"));
     assert.equal(agyInfo.hasOpen, false);
     assert.equal(agyInfo.threads[0].url, "http://localhost:61726/#thread=msg_agy", "local agy resolves via lsof+ps+hc get to localhost URL");
+    assert.equal(claudeInfo.hasOpen, true);
+    assert.equal(claudeInfo.openCount, 2);
+    assert.equal(claudeInfo.threads[0].url, "http://localhost:61726/#thread=msg_claude", "local Claude Code resolves via claudePids+ps+hc get without claude.session label");
     assert.equal(workInfo.hasOpen, true);
     assert.equal(workInfo.threads[0].url, "https://work-mac.example.ts.net:57348/#thread=msg_work", "remote Pi resolves to Tailnet URL");
 

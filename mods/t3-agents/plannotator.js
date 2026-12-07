@@ -81,12 +81,18 @@ const getJson = async (url) => {
   if (fs.existsSync(piDir)) {
     try { piNames = fs.readdirSync(piDir); } catch {}
   }
+  const claudeDir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "sessions");
+  let claudeNames = [];
+  if (fs.existsSync(claudeDir)) {
+    try { claudeNames = fs.readdirSync(claudeDir); } catch {}
+  }
   let ps = "";
   const piPids = {};
-  if (lsof || piNames.length) {
+  const claudePids = {};
+  if (lsof || piNames.length || claudeNames.length) {
     const psRes = cp.spawnSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 1500 });
     ps = psRes.status === 0 ? (psRes.stdout || "") : "";
-    if (piNames.length && ps) {
+    if ((piNames.length || claudeNames.length) && ps) {
       const live = new Set();
       for (const line of ps.split(/\\r?\\n/)) {
         const m = /^\\s*(\\d+)\\s+\\d+\\s*$/.exec(line);
@@ -95,6 +101,15 @@ const getJson = async (url) => {
       for (const name of piNames) {
         const m = /^([0-9a-f-]{16,})\\.(\\d+)\\.json$/i.exec(name);
         if (m && live.has(Number(m[2]))) piPids[m[2]] = m[1];
+      }
+      for (const name of claudeNames) {
+        const m = /^(\\d+)\\.json$/.exec(name);
+        if (!m || !live.has(Number(m[1]))) continue;
+        try {
+          const data = JSON.parse(fs.readFileSync(path.join(claudeDir, name), "utf8"));
+          const sid = data && typeof data.sessionId === "string" ? data.sessionId.trim() : "";
+          if (sid) claudePids[m[1]] = sid;
+        } catch {}
       }
     }
   }
@@ -107,6 +122,7 @@ const getJson = async (url) => {
     lsof,
     ps,
     piPids,
+    claudePids,
   }));
 })();
 `;
@@ -329,12 +345,13 @@ function plannotatorNeedsPid(term) {
   const app = String(term.report?.app ?? "").toLowerCase();
   const name = String(term.program?.name ?? "").toLowerCase();
   return key === "antigravity" || app === "antigravity" || name.includes("antigravity") || /\bagy\b/.test(name)
-    || key === "pi" || app === "pi";
+    || key === "pi" || app === "pi"
+    || key === "claude" || app === "claude" || name.includes("claude");
 }
 
 function plannotatorStore() {
-  if (globalThis.t3Plannotator?.version === 2) return globalThis.t3Plannotator;
-  const store = { version: 2, machines: new Map(), pids: new Map(), lanes: new Set(), pidLanes: new Set() };
+  if (globalThis.t3Plannotator?.version === 3) return globalThis.t3Plannotator;
+  const store = { version: 3, machines: new Map(), pids: new Map(), lanes: new Set(), pidLanes: new Set() };
   globalThis.t3Plannotator = store;
   return store;
 }
@@ -371,10 +388,12 @@ export function plannotatorTracker() {
     const baseUrl = plannotatorBaseUrl(payload, on || null);
     const { bySession } = normalizePlannotatorThreads(payload.active, payload.archived, baseUrl);
     const directPids = parsePresenceLsof(payload.lsof);
-    if (payload.piPids && typeof payload.piPids === "object") {
-      for (const [pid, session] of Object.entries(payload.piPids)) {
-        const n = Number(pid);
-        if (n > 0 && typeof session === "string" && session && !directPids.has(n)) directPids.set(n, session);
+    for (const pidMap of [payload.piPids, payload.claudePids]) {
+      if (pidMap && typeof pidMap === "object") {
+        for (const [pid, session] of Object.entries(pidMap)) {
+          const n = Number(pid);
+          if (n > 0 && typeof session === "string" && session && !directPids.has(n)) directPids.set(n, session);
+        }
       }
     }
     const pidSessions = propagatePidParents(directPids, payload.ps);
