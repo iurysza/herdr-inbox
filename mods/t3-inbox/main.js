@@ -52,6 +52,8 @@ export default class Inbox extends View {
   async close() {
     if (this.subState) subLeft(this.subState);
     this.worktrees?.close();
+    this.clockTimer?.cancel();
+    this.minuteTimer?.cancel();
     this.plannotatorWatch?.cancel();
     this.plannotator?.close();
     this.sessionTitles?.close();
@@ -203,7 +205,7 @@ export default class Inbox extends View {
     this.keys = cx.focus_handle();
     // A Working time is drawn again once it reads differently (`clockAt`, list-view.js).
     // Render says when again each time, so a list hidden meanwhile draws nothing.
-    cx.timer.every(1000, (cx) => {
+    this.clockTimer = cx.timer.every(1000, (cx) => {
       if (window()?.visible === false) return;
       const parts = sidebarParts(layout()), inboxMode = parts.stack?.active !== "lists";
       if (this.clockAt <= Date.now() && inboxVisible(parts)) {
@@ -218,7 +220,7 @@ export default class Inbox extends View {
       }
     });
     // The cards' times (5m, 2h) move on by the minute, as T3's do.
-    cx.timer.every(60000, (cx) => {
+    this.minuteTimer = cx.timer.every(60000, (cx) => {
       if (window()?.visible !== false && inboxVisible()) cx.notify();
     });
     this.plannotatorWatch = cx.timer.every(30000, (cx) => {
@@ -506,7 +508,7 @@ export default class Inbox extends View {
       // shortcut: a tab's time is its latest agent's, so two agents changing in one hidden tab both read the later; fine until agents() gives each its own.
       changed: state(a) === ownStatus(a.status, a.address, all) ? tabs.get(a.tab)?.changed_at : null,
     })), all, now, cx);
-    const nameOf = namer({ terminals: all, spaces: sp, panes: ps });
+    const nameOf = namer({ terminals: all, spaces: sp, agents: every, panes: ps });
     const entries = every.map((a) => {
       const fact = facts(a);
       const program = entryProgram(a);
@@ -629,7 +631,7 @@ export default class Inbox extends View {
     const orderedCards = workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
     const idle = orderedCards.filter((a) => !working(a) && !a.mod && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
+    return { now, all, ps, sp, f, every, nameOf, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -660,6 +662,7 @@ export default class Inbox extends View {
       // No cards request checkout data while the compact results are drawn.
       this.worktrees.frame().flush(cx);
       this.plannotator?.frame().flush(cx);
+      this.chats?.frame().flush(cx);
       sessionTitles?.flush(cx);
       this.publishRows(inboxMode, cards, [...napRows, ...model.rows], inView, model.idle);
       const results = inboxSearchResults(model, query);
@@ -693,6 +696,7 @@ export default class Inbox extends View {
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);
       rows.flushPlannotator(cx);
+      rows.flushChats(cx);
       sessionTitles?.flush(cx);
     }
     if (!checking()) {

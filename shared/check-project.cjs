@@ -145,7 +145,24 @@ const t = { background: "#000000", dim: "DIM" };
     assert.equal(wrote.length, 1);
   }
 
-  // Multiple mod copies share globalThis.t3ProjectLooked, and checks can reset it.
+  // Oversized icons (>350KB base64) are skipped so QuickJS never stalls decoding/hashing them.
+  {
+    let wrote = 0;
+    const { lookUp: lookHuge } = load({
+      appHome: () => "/app",
+      fs: { exists: async () => false, mkdir: async () => {}, writeFile: async () => { wrote++; } },
+      readTextFile: async () => null,
+      exec: async (cmd, args) => {
+        if (cmd === "git") return { code: 128, stdout: "" };
+        if (args[1].startsWith("base64")) return { code: 0, stdout: "A".repeat(360000) };
+        return { code: 0, stdout: "favicon.png" };
+      },
+    });
+    assert.equal(await lookHuge(null, "/proj"), null, "skips oversized icon");
+    assert.equal(wrote, 0, "writes nothing for oversized icon");
+  }
+
+  // Multiple mod copies share globalThis.t3ProjectLooked, and lookups defer out of render().
   {
     const sharedState = {};
     let lookCalls = 0, now = 1000;
@@ -163,12 +180,18 @@ const t = { background: "#000000", dim: "DIM" };
     vm.runInContext(`${modSrc}\nglobalThis.copy1 = { projectMark };`, ctx);
     vm.runInContext(`(() => {\n${modSrc}\nglobalThis.copy2 = { projectMark };\n})();`, ctx);
     ctx.copy1.projectMark("mods/t3-a", sp, 16, t, []);
-    assert.equal(lookCalls, 1);
+    assert.equal(lookCalls, 0, "lookup does not start exec() synchronously during render");
+    await Promise.resolve();
+    assert.equal(lookCalls, 1, "lookup runs after render microtask");
     ctx.copy2.projectMark("mods/t3-b", sp, 16, t, []);
+    await Promise.resolve();
     assert.equal(lookCalls, 1, "second copy reuses shared t3ProjectLooked");
     ctx.t3ProjectLooked.clear();
+    ctx.t3ProjectInFlight.clear();
     ctx.copy2.projectMark("mods/t3-b", sp, 16, t, []);
-    assert.equal(lookCalls, 2, "clearing t3ProjectLooked triggers a fresh lookup");
+    assert.equal(lookCalls, 1, "fresh lookup is also deferred out of render");
+    await Promise.resolve();
+    assert.equal(lookCalls, 2, "clearing t3ProjectLooked triggers a fresh lookup after render");
   }
 
   console.log("ok: a space's monogram, icon and place, read once for a draw's list of panes.");

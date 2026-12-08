@@ -113,7 +113,8 @@ async function lookUp(on, dir) {
   const ext = dot > hit.lastIndexOf("/") ? hit.slice(dot).toLowerCase() : "";
   if (!ICON_EXTS.has(ext)) return null;
   const r = await exec("sh", ["-c", 'base64 < "$1"', "sh", hit], { cwd: root, on });
-  if (r.code !== 0) return null;
+  // Skip oversized icons (>~256 KiB raw) so base64 decode and SHA-256 never stall QuickJS.
+  if (r.code !== 0 || r.stdout.length > 350000) return null;
   const bytes = Buffer.from(r.stdout.replace(/\s+/g, ""), "base64");
   // Named by its content: a changed icon is a new file, so nothing keeps showing the old one.
   const name = `cache/t3-icons/${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}${ext}`;
@@ -142,6 +143,7 @@ export const newTab = (s) => {
 // Shared KEY.spaceIcons: [machine, folder] -> the copy's path or null, so every mod shows what one found.
 // shortcut: folders with an icon that no space uses any more stay listed; prune them if the list ever grows noticeably.
 const looked = () => (globalThis.t3ProjectLooked ??= new Map()); // [machine, folder] -> when any copy last looked
+const inFlight = () => (globalThis.t3ProjectInFlight ??= new Set());
 const lastIcon = new Map(); // space -> its icon where it last had an answer
 const iconKey = (s, ps) => JSON.stringify([s.machine ?? null, placeOf(s, ps)]);
 const iconsOf = (ps) => (ps ? drawOf(ps).icons ??= shared(KEY.spaceIcons) ?? {} : shared(KEY.spaceIcons) ?? {});
@@ -151,18 +153,21 @@ function projectIcon(s, ps, follow) {
   if (!folder) return null;
   const key = iconKey(s, ps), icons = iconsOf(ps), known = icons[key] ?? null;
   if (checking()) return known;
-  const seen = looked();
+  const seen = looked(), busy = inFlight();
   // As T3's cache: a missing icon is looked for again sooner than a found one.
   const stale = !seen.has(key) || Date.now() - seen.get(key) > (known ? 600000 : 60000);
-  if (stale && !(follow && key in icons)) {
+  if (stale && !busy.has(key) && !(follow && key in icons)) {
     seen.set(key, Date.now());
-    lookUp(s.machine ?? null, folder).then((found) => {
+    busy.add(key);
+    const on = s.machine ?? null;
+    // Defer out of render() so host exec/readTextFile never starts synchronously during a draw.
+    Promise.resolve().then(() => lookUp(on, folder)).then((found) => {
       const all = shared(KEY.spaceIcons) ?? {};
       if (all[key] === found) return;
       // Each folder a terminal passes through would otherwise stay listed as having none.
       const ps = panes(), used = new Set(spaces().map((x) => iconKey(x, ps)));
       setShared(KEY.spaceIcons, { ...Object.fromEntries(Object.entries(all).filter(([k, icon]) => icon || used.has(k))), [key]: found });
-    }, () => {}); // a machine away, no sh: the next look tries again
+    }, () => {}).finally(() => { busy.delete(key); }); // a machine away, no sh: the next look tries again
   }
   // Until a place new to it answers (a cd), the space keeps the icon it had, not a flash of its letter.
   if (!(key in icons)) return lastIcon.get(s.id) ?? null;

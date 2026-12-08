@@ -142,45 +142,54 @@ export function chatsTracker() {
   let closed = false;
   let started = false;
   let loading = false;
-  let hostCx = null;
   let lastRaw = undefined;
   let index = { agents: {}, threads: {}, byAddress: new Map() };
   const fgPids = new Map();
   const fgPidCheckedAt = new Map();
   const probingPids = new Set();
+  let wantedPids = new Set();
+  let pidTimer = null;
   let watch = null;
   let poll = null;
   const dir = `${home()}/${STORE_REL}`;
 
-  const probeFgPid = (address) => {
-    if (!address || closed || checking() || typeof hc !== "function" || !hostCx || window?.()?.visible === false) return;
+  const duePid = (address) => {
+    if (!address || closed || checking() || typeof hc !== "function" || window?.()?.visible === false) return false;
+    if (probingPids.has(address)) return false;
     const lastAt = fgPidCheckedAt.get(address) || 0;
-    if (Date.now() - lastAt < PID_TTL_MS) return;
-    if (probingPids.has(address)) return;
-    probingPids.add(address);
-    hc(["get", "--json", address])
-      .then((res) => {
-        probingPids.delete(address);
-        if (closed) return;
-        fgPidCheckedAt.set(address, Date.now());
-        let nextPid = null;
-        if (res?.code === 0 && res.stdout) {
-          try {
-            const info = JSON.parse(res.stdout);
-            const fg = Number(info?.foreground?.pid);
-            const shellPid = Number(info?.pid);
-            if (Number.isInteger(fg) && fg > 0) {
-              nextPid = fg !== shellPid ? fg : 0;
-            }
-          } catch { /* ignore */ }
+    return Date.now() - lastAt >= PID_TTL_MS;
+  };
+
+  const drainPids = (cx) => {
+    pidTimer = null;
+    if (closed || checking() || typeof hc !== "function" || window?.()?.visible === false) return;
+    for (const address of [...wantedPids]) {
+      if (!duePid(address)) continue;
+      probingPids.add(address);
+      cx.spawn(async (cx) => {
+        try {
+          const res = await hc(["get", "--json", address]).catch(() => null);
+          if (closed) return;
+          fgPidCheckedAt.set(address, Date.now());
+          let nextPid = null;
+          if (res?.code === 0 && res.stdout) {
+            try {
+              const info = JSON.parse(res.stdout);
+              const fg = Number(info?.foreground?.pid);
+              const shellPid = Number(info?.pid);
+              if (Number.isInteger(fg) && fg > 0) {
+                nextPid = fg !== shellPid ? fg : 0;
+              }
+            } catch { /* ignore */ }
+          }
+          const prev = fgPids.has(address) ? fgPids.get(address) : undefined;
+          fgPids.set(address, nextPid);
+          if (prev !== nextPid) cx.notify();
+        } finally {
+          probingPids.delete(address);
         }
-        const prev = fgPids.has(address) ? fgPids.get(address) : undefined;
-        fgPids.set(address, nextPid);
-        if (prev !== nextPid) hostCx?.notify();
-      })
-      .catch(() => {
-        probingPids.delete(address);
       });
+    }
   };
 
   const reload = async (cx) => {
@@ -200,46 +209,40 @@ export function chatsTracker() {
     }
   };
 
-  const watchNext = (cx, hadError = false) => {
-    if (closed || typeof watchFolder !== "function") return;
-    try {
-      const handle = watchFolder(dir);
-      watch = handle;
-      if (hadError) reload(cx);
-      handle.then(
-        (changed) => {
+  const start = (cx) => {
+    if (started || closed || checking() || typeof readTextFile !== "function") return;
+    started = true;
+    cx.spawn(async (cx) => {
+      await reload(cx);
+      if (typeof watchFolder !== "function") return;
+      let hadError = false;
+      while (!closed) {
+        try {
+          const handle = watchFolder(dir);
+          watch = handle;
+          if (hadError) { hadError = false; await reload(cx); }
+          const changed = await handle;
           if (watch === handle) watch = null;
           if (closed) return;
           if (Array.isArray(changed) && changed.some((p) => p === dir || p.endsWith("/index.json"))) {
-            reload(cx);
+            await reload(cx);
           }
-          watchNext(cx, false);
-        },
-        () => {
-          if (watch === handle) watch = null;
+        } catch {
+          watch = null;
+          hadError = true;
           if (closed) return;
-          cx.timer?.after?.(4000, () => watchNext(cx, true));
-        },
-      );
-    } catch {
-      if (!closed) cx.timer?.after?.(4000, () => watchNext(cx, true));
-    }
-  };
-
-  const start = (cx) => {
-    hostCx = cx;
-    if (started || closed || checking() || typeof readTextFile !== "function") return;
-    started = true;
-    reload(cx);
-    watchNext(cx, false);
+          await cx.sleep?.(4000);
+        }
+      }
+    });
     // Visibility-gated slow safety fallback; skips notify completely when raw index is unchanged.
     poll = cx.timer?.every?.(30_000, (cx) => {
       if (window?.()?.visible === false) return;
-      reload(cx);
+      cx.spawn((cx) => reload(cx));
     }) ?? null;
   };
 
-  const buildLive = (agentOrAddr, termByAddr) => {
+  const buildLive = (agentOrAddr, termByAddr, pidRequests) => {
     const isObj = agentOrAddr && typeof agentOrAddr === "object";
     const addr = isObj ? agentOrAddr.address : agentOrAddr;
     if (!addr || (isObj && agentOrAddr.mod)) return { addr: null, live: null };
@@ -258,15 +261,15 @@ export function chatsTracker() {
     const turn = Number.isFinite(Number(term?.turn)) ? Number(term.turn) : null;
     const fgPid = probedPid && probedPid > 0 ? probedPid : null;
 
-    // Lazily probe fgPid only for addresses that have @pid-scoped threads in index.json.
+    // Queue fgPid probe for addresses that have @pid-scoped threads; executed after render via flush(cx).
     const candidates = index.byAddress.get(addr);
-    if (isAgent && candidates && candidates.length > 0) {
+    if (isAgent && pidRequests && candidates && candidates.length > 0) {
       const needsPid = candidates.some((t) => {
         const aAddr = t.aAddress || addressOfParticipant(t.a);
         const myId = aAddr === addr ? t.a : t.b;
         return Boolean(pidOfParticipant(myId) || index.agents?.[myId]?.fgPid);
       });
-      if (needsPid) probeFgPid(addr);
+      if (needsPid) pidRequests.add(addr);
     }
 
     return {
@@ -281,6 +284,7 @@ export function chatsTracker() {
     frame(terms = []) {
       const seen = shared(SEEN_KEY) ?? {};
       const font = settings()?.font_family ?? "JetBrains Mono";
+      const pidRequests = new Set();
       const termByAddr = new Map();
       if (Array.isArray(terms)) {
         for (const term of terms) {
@@ -290,14 +294,19 @@ export function chatsTracker() {
       return {
         font,
         forAddress: (agentOrAddr) => {
-          const { addr, live } = buildLive(agentOrAddr, termByAddr);
+          const { addr, live } = buildLive(agentOrAddr, termByAddr, pidRequests);
           if (!addr) return null;
           return chatsSummaryFor(index, addr, seen, live);
+        },
+        flush(cx) {
+          if (closed || checking() || typeof hc !== "function") return;
+          wantedPids = pidRequests;
+          if (!pidTimer && [...wantedPids].some(duePid)) pidTimer = cx.timer.after(0, drainPids);
         },
       };
     },
     forAddress(agentOrAddr) {
-      const { addr, live } = buildLive(agentOrAddr, null);
+      const { addr, live } = buildLive(agentOrAddr, null, null);
       if (!addr) return null;
       return chatsSummaryFor(index, addr, shared(SEEN_KEY) ?? {}, live);
     },
@@ -305,8 +314,11 @@ export function chatsTracker() {
       closed = true;
       try { watch?.cancel(); } catch { /* ignore */ }
       try { poll?.cancel(); } catch { /* ignore */ }
+      try { pidTimer?.cancel(); } catch { /* ignore */ }
       watch = null;
       poll = null;
+      pidTimer = null;
+      wantedPids.clear();
     },
   };
 }

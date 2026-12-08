@@ -33,7 +33,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   const { settle, unsettle, away, pick, unpinRow } = actions;
   const { dragging, plan, verb, badge, swept, row, open, sweepFrom, justDropped } = drag;
   const zoom = Number(settings()?.zoom) || 1;
-  const title = namer({ terminals: model.all, spaces: sp, panes: ps });
+  const title = model.nameOf ?? namer({ terminals: model.all, spaces: sp, agents: model.every, panes: ps });
   const titleEl = (a, color, medium) => {
     const p = title.parts(a);
     if (!p.tag) return div().flex_1().min_w(0).truncate().text_size(14).when(medium, (el) => el.font_medium()).text_color(color).child(p.title);
@@ -286,5 +286,5 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
 
 
-  return { card, slim, go: actions.go, flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
+  return { card, slim, go: actions.go, flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx), flushChats: (cx) => chatsFrame?.flush(cx) };
 }

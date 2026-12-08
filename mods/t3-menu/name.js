@@ -55,7 +55,13 @@ function unwrapArgv(argv) {
 function matchesArgv(live, argv) {
   const list = unwrapArgv(argv);
   if (!list.length) return false;
-  const cmd = list.join(" ").trim();
+  // Cap joined argv head so huge handoff prompts never allocate/scan tens of KB per card render.
+  let cmd = "";
+  const cap = Math.max(live.length + 64, 512);
+  for (let i = 0; i < list.length && cmd.length < cap; i++) {
+    cmd += (i ? " " : "") + (list[i].length > cap ? list[i].slice(0, cap) : list[i]);
+  }
+  cmd = cmd.trim();
   const bin = baseName(list[0]).toLowerCase();
   const lower = live.toLowerCase();
   if (!cmd) return false;

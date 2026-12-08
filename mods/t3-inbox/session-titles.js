@@ -304,7 +304,8 @@ export function sessionIdHint(agent, term) {
   }
   for (const source of [agent?.title, term?.title, ...(term?.foreground?.argv ?? []), ...(term?.argv ?? [])]) {
     if (typeof source !== "string") continue;
-    const m = UUID_FLAG_RE.exec(source);
+    const head = source.length > 4000 ? source.slice(0, 4000) : source;
+    const m = UUID_FLAG_RE.exec(head);
     if (m) return m[1];
   }
   return null;

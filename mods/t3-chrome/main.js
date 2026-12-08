@@ -39,6 +39,7 @@ const SURFACE_CLOSED = closedKey("t3-chrome", "surface");
 
 export default class WorkspaceChrome extends View {
   async close() {
+    this.alignTimer?.cancel();
     closeSidebarFilter(this);
     stopsEnd(this);
     if (props()?.part === "filter" && shared(FILTER_CENTER) === props().overlay) setShared(FILTER_CENTER, null);
@@ -73,7 +74,7 @@ export default class WorkspaceChrome extends View {
       initSidebarFilter(this, cx);
       this.alignLayout(cx);
       // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom or the name's width changes the file.
-      cx.timer.every(1000, cx => this.alignLayout(cx));
+      this.alignTimer = cx.timer.every(1000, cx => this.alignLayout(cx));
     }
   }
 
