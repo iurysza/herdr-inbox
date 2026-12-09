@@ -256,24 +256,24 @@ function harness(initial) {
   // 5. Remote space strips machine prefix when writing herdr.space and herdr.tab labels.
   {
     const h = harness({
-      spaces: [{ id: "work-herdr/sp9", machine: "work-herdr", active: true, tabs: [{ id: "work-herdr/tb1", name: "1", active: true }] }],
+      spaces: [{ id: "jetson-nano/sp9", machine: "jetson-nano", active: true, tabs: [{ id: "jetson-nano/tb1", name: "1", active: true }] }],
       panes: [
-        { pane: "work-herdr/p1", terminal: "work-herdr/t1", tab: "work-herdr/tb1", name: null, focused: false },
-        { pane: "work-herdr/p2", terminal: "work-herdr/t2", tab: "work-herdr/tb1", name: null, focused: true },
+        { pane: "jetson-nano/p1", terminal: "jetson-nano/t1", tab: "jetson-nano/tb1", name: null, focused: false },
+        { pane: "jetson-nano/p2", terminal: "jetson-nano/t2", tab: "jetson-nano/tb1", name: null, focused: true },
       ],
       terminals: [
-        { address: "work-herdr/t1", state: "live", keep: true, labels: {} },
-        { address: "work-herdr/t2", state: "live", keep: true, labels: {} },
+        { address: "jetson-nano/t1", state: "live", keep: true, labels: {} },
+        { address: "jetson-nano/t2", state: "live", keep: true, labels: {} },
       ],
-      machines: [{ name: "work-herdr", layout: "ready" }],
-      focused: { space: "work-herdr/sp9", tab: "work-herdr/tb1", pane: "work-herdr/p2", terminal: "work-herdr/t2" },
+      machines: [{ name: "jetson-nano", layout: "ready" }],
+      focused: { space: "jetson-nano/sp9", tab: "jetson-nano/tb1", pane: "jetson-nano/p2", terminal: "jetson-nano/t2" },
     });
-    await h.drain(h.nav.handle("move-to-tab:work-herdr/p2", h.cx));
-    assert.equal(h.calls.hc[0][1], "work-herdr/t2");
+    await h.drain(h.nav.handle("move-to-tab:jetson-nano/p2", h.cx));
+    assert.equal(h.calls.hc[0][1], "jetson-nano/t2");
     assert.equal(h.calls.hc[0][2], "herdr.space=sp9");
     assert.match(h.calls.hc[0][3], /^herdr\.tab=tb[0-9a-f]{32}$/);
     const localTab = h.calls.hc[0][3].slice("herdr.tab=".length);
-    assert.deepEqual(h.state.spaces[0].tabs.map((c) => c.id), ["work-herdr/tb1", `work-herdr/${localTab}`]);
+    assert.deepEqual(h.state.spaces[0].tabs.map((c) => c.id), ["jetson-nano/tb1", `jetson-nano/${localTab}`]);
     assert.equal(h.calls.focus.length, 1);
   }
 

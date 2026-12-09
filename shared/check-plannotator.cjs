@@ -10,7 +10,7 @@ const { find, walk, strings, fire, plain } = kit;
 
 function load() {
   const execCalls = [], hcCalls = [], notices = [], boundKeys = [], jobs = [], timers = [];
-  let online = [{ name: null, layout: "ready" }, { name: "work-herdr", layout: "ready" }];
+  let online = [{ name: null, layout: "ready" }, { name: "jetson-nano", layout: "ready" }];
   let platform = "macos";
   let execAnswer = async () => ({ code: 1, stdout: "" });
   let hcAnswer = async () => ({ code: 1, stdout: "" });
@@ -129,8 +129,8 @@ function load() {
     const { api } = load();
     const urls = { localUrl: "http://localhost:61726/", tailnetUrl: "https://home-mac.example.ts.net:61726/" };
     assert.equal(api.plannotatorBaseUrl(urls, null), "http://localhost:61726");
-    assert.equal(api.plannotatorBaseUrl(urls, "work-herdr"), "https://home-mac.example.ts.net:61726");
-    assert.equal(api.plannotatorBaseUrl({ localUrl: "http://localhost:57348/" }, "work-herdr"), "http://localhost:57348");
+    assert.equal(api.plannotatorBaseUrl(urls, "jetson-nano"), "https://home-mac.example.ts.net:61726");
+    assert.equal(api.plannotatorBaseUrl({ localUrl: "http://localhost:57348/" }, "jetson-nano"), "http://localhost:57348");
   }
 
   // 4. normalizePlannotatorThreads: open questions, dedupe active vs archived, participants, sort order
@@ -277,23 +277,23 @@ function load() {
     assert.deepEqual(none.bySession, {}, "empty Plannotator agents list hides all icons");
   }
 
-  // 5. plannotatorTracker: probes local Pi + local Agy (via hc get + lsof) + remote work-herdr Tailnet URL
+  // 5. plannotatorTracker: probes local Pi + local Agy (via hc get + lsof) + remote jetson-nano Tailnet URL
   {
     const env = load();
     env.setExec(async (_cmd, _args, opts) => {
-      if (opts?.on === "work-herdr") {
+      if (opts?.on === "jetson-nano") {
         return {
           code: 0,
           stdout: JSON.stringify({
             ok: true,
             localUrl: "http://localhost:57348/",
-            tailnetUrl: "https://work-mac.example.ts.net:57348/",
+            tailnetUrl: "https://jetson-nano.example.ts.net:57348/",
             active: {
               sections: [{
                 id: "waiting",
                 threads: [{
-                  thread_id: "msg_work",
-                  subject: "Work PR review",
+                  thread_id: "msg_remote",
+                  subject: "Remote PR review",
                   section: "waiting",
                   questions: { open: 1 },
                   author: { session: "11111111-1111-1111-1111-111111111111" },
@@ -357,32 +357,32 @@ function load() {
     const terms = [
       { address: "t1fm", state: "live", program: { key: "antigravity", name: "Antigravity" }, labels: {} },
       { address: "t1t5", state: "live", program: { key: "claude", name: "Claude Code" }, labels: {} },
-      { address: "work-herdr/t101", state: "live", program: { key: "pi", name: "Pi" }, labels: { "pi.session.file": "/home/w/2026-11-29_11111111-1111-1111-1111-111111111111.jsonl" } },
+      { address: "jetson-nano/t101", state: "live", program: { key: "pi", name: "Pi" }, labels: { "pi.session.file": "/home/w/2026-11-29_11111111-1111-1111-1111-111111111111.jsonl" } },
     ];
     const tracker = env.api.plannotatorTracker();
     const f1 = tracker.frame(terms);
     assert.equal(f1.forAddress("t1fm"), null);
     assert.equal(f1.forAddress("t1t5"), null);
-    assert.equal(f1.forAddress("work-herdr/t101"), null);
+    assert.equal(f1.forAddress("jetson-nano/t101"), null);
     f1.flush(env.cx);
     await env.drain();
 
     const f2 = tracker.frame(terms);
     const agyInfo = plain(f2.forAddress("t1fm"));
     const claudeInfo = plain(f2.forAddress("t1t5"));
-    const workInfo = plain(f2.forAddress("work-herdr/t101"));
+    const remoteInfo = plain(f2.forAddress("jetson-nano/t101"));
     assert.equal(agyInfo.hasOpen, false);
     assert.equal(agyInfo.threads[0].url, "http://localhost:61726/#thread=msg_agy", "local agy resolves via lsof+ps+hc get to localhost URL");
     assert.equal(claudeInfo.hasOpen, true);
     assert.equal(claudeInfo.openCount, 2);
     assert.equal(claudeInfo.threads[0].url, "http://localhost:61726/#thread=msg_claude", "local Claude Code resolves via claudePids+ps+hc get without claude.session label");
-    assert.equal(workInfo.hasOpen, true);
-    assert.equal(workInfo.threads[0].url, "https://work-mac.example.ts.net:57348/#thread=msg_work", "remote Pi resolves to Tailnet URL");
+    assert.equal(remoteInfo.hasOpen, true);
+    assert.equal(remoteInfo.threads[0].url, "https://jetson-nano.example.ts.net:57348/#thread=msg_remote", "remote Pi resolves to Tailnet URL");
 
     // Disconnected remote machine clears its cached state.
     env.setOnline([{ name: null, layout: "ready" }]);
     const f3 = tracker.frame(terms);
-    assert.equal(f3.forAddress("work-herdr/t101"), null);
+    assert.equal(f3.forAddress("jetson-nano/t101"), null);
     f3.flush(env.cx);
     tracker.close();
   }
