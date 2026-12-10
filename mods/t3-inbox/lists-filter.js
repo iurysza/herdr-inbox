@@ -55,9 +55,14 @@ export function activeMachines(selected, known) {
   return known.length > 1 ? normalizeMachines(selected).filter((m) => known.includes(m)) : [];
 }
 
+// The filter counts call this per entry per row with one `now`; two Dates each is most of the filter's render cost.
+let dayFor = NaN, dayStart = 0;
 export function startOfLocalDay(ms) {
+  if (ms === dayFor) return dayStart;
   const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  dayFor = ms;
+  dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return dayStart;
 }
 
 export function formatIsoDate(ms) {
