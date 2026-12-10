@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
 import { SETTINGS, t3Settings } from "./layout-settings.js";
-import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder } from "./filter-mode.js";
+import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
@@ -62,7 +62,7 @@ export function filterClear(view, cx) {
   if (dirty) clearAllSidebarFilters(view, cx);
   focusSearch(view);
 }
-const closeSub = (view) => { view.subMenu = null; view.subAt = -1; view.subKeys = false; if (view.subState) subOpened(view.subState, null); };
+const closeSub = (view) => { view.subMenu = null; view.subAt = -1; view.subKeys = false; view.subOver = false; if (view.subState) subOpened(view.subState, null); };
 // Escape pops one thing (filter-mode.js escapeAction); the search box keeps the keyboard until the filter closes.
 export function filterEscape(view, cx, close) {
   if (!once(view, "escape")) return;
@@ -114,6 +114,9 @@ export function initSidebarFilter(view, cx) {
   view.subMenu = null;
   view.subAt = -1;
   view.subKeys = false;
+  view.subOver = false;
+  view.subClickAt = 0;
+  view.lastPointer = null;
   view.subState = {};
   view.subRows = {};
   view.customOpen = false;
@@ -616,6 +619,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
         view.subMenu = null;
         view.subAt = -1;
         view.subKeys = false;
+        view.subOver = false;
         subOpened(subState, null);
         cx.notify();
       }
@@ -623,18 +627,23 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     }
     const z = Number(settings()?.zoom) || 1;
     const count = kind === "grouping" ? groupingOptions.length : ORDERING_OPTIONS.length;
-    const sub = rowBounds ? { x: rowBounds.x + rowBounds.width + 4 * z, y: rowBounds.y - 4 * z, width: 200 * z, height: (count * FILTER_ROW + 8) * z } : null;
+    const sub = rowBounds ? { x: rowBounds.x + rowBounds.width, y: rowBounds.y - 4 * z, width: 204 * z, height: (count * FILTER_ROW + 8) * z } : null;
     subOpened(subState, kind, sub, "right");
     if (view.subMenu !== kind || view.subKeys) {
       view.subMenu = kind;
       view.subAt = -1;
       view.subKeys = false;
+      view.subOver = false;
       cx.notify();
     }
   };
 
-  const sectionHeader = (text) => div().px(10).pt(6).pb(4).flex_none().text_size(12).font_medium().text_color(t.dim)
-    .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
+  const sectionHeader = (text, inProjects = false) => div().px(10).pt(6).pb(4).flex_none().text_size(12).font_medium().text_color(t.dim)
+    .on_mouse_move((e, cx) => {
+      if (e?.position) view.lastPointer = e.position;
+      if (submenuBlocksMove({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, pos: e?.position, subBox: subState.sub })) return;
+      if (view.subMenu) hoverRow(subState, null, e, cx, openSub);
+    })
     .child(text);
   const divider = () => div().h(1).my(4).flex_none().bg(t.border);
 
@@ -679,17 +688,19 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     .child(displayRow("ordering", "Sorting", orderingLabel(activeOrdering)))
     .child(divider());
 
-  const filterRow = (item, { iconEl, label, rowCount = null, checked = false, medium = false, also = null }) => {
+  const filterRow = (item, { iconEl, label, rowCount = null, checked = false, medium = false, also = null, inProjects = false }) => {
     const idx = navItems.length;
     navItems.push(item);
     scrollIndices.set(idx, at());
-    const lit = view.filterAt === idx;
+    const hoverBlocked = submenuBlocksHover({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver });
+    const lit = view.filterAt === idx && !hoverBlocked;
     const keyRing = lit && view.filterKeys;
     const el = h_flex().id(`sidebar-filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
       .when(lit && !keyRing, (r) => r.bg(t.selected))
       .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
       .on_hover((over, cx) => {
         if (over) {
+          if (submenuBlocksHover({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver })) return;
           if (view.filterAt !== idx || view.filterKeys) {
             view.filterAt = idx;
             view.filterKeys = false;
@@ -700,9 +711,17 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
           cx.notify();
         }
       })
-      .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
+      .on_mouse_move((e, cx) => {
+        if (e?.position) view.lastPointer = e.position;
+        if (submenuBlocksMove({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, pos: e?.position, subBox: subState.sub })) return;
+        if (view.subMenu) hoverRow(subState, null, e, cx, openSub);
+      })
+      .on_mouse_down("left", (e) => { if (e?.position) view.lastPointer = e.position; })
       .role("button").accessibility_label(label)
-      .on_click((_e, cx) => { cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; activateSidebarFilterItem(view, item, cx); })
+      .on_click((_e, cx) => {
+        if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: view.lastPointer, subBox: subState.sub })) return;
+        cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; view.subOver = false; activateSidebarFilterItem(view, item, cx);
+      })
       .child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl))
       .child(div().flex_1().min_w(0).truncate().when(medium || checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
       .when(rowCount !== null, (r) => r.child(div().flex_none().text_size(12).text_color(t.dim).child(String(rowCount))))
@@ -827,8 +846,9 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
 
   if (showProjects || projectsMode) {
     if (center) { into = projectsBody; firstSection = true; }
+    const inProjects = center && !projectsMode;
     addSection(() => {
-      if (!projectsMode) addChild(sectionHeader("Project"));
+      if (!projectsMode) addChild(sectionHeader("Project", inProjects));
       if (projects.length > 0) {
         for (const item of projects) {
           addChild(filterRow(item, {
@@ -837,7 +857,9 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
             rowCount: item.rowCount,
             checked: item.checked,
             medium: true,
-            also: (el) => el.when(Boolean(item.spaceId), (r) => r.on_mouse_down("right", (_e, cx) => {
+            inProjects,
+            also: (el) => el.when(Boolean(item.spaceId), (r) => r.on_mouse_down("right", (e, cx) => {
+              if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: e?.position ?? view.lastPointer, subBox: subState.sub })) return;
               close();
               openMenu(view, "space", { id: item.spaceId }, cx);
               cx.notify();
@@ -880,8 +902,34 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const subPanel = menuKind && subOptions.length > 0 ? div().id(`sidebar-filter-subwrap-${menuKind}`)
     .flex_none().when(!center, (el) => el.mt(83 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
     .when(center, (el) => el.absolute().left(CENTER_FACETS_W).top(83 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
-    .on_hover((over) => { if (over) subLeft(subState); })
-    .on_mouse_move((e) => { subLeft(subState); if (e?.bounds) subState.sub = e.bounds; })
+    .on_hover((over, cx) => {
+      view.subOver = Boolean(over);
+      if (over) {
+        subLeft(subState);
+        if (center && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "project") { view.filterAt = -1; cx.notify(); }
+      }
+    })
+    .on_mouse_move((e, cx) => {
+      view.subOver = true;
+      if (e?.position) view.lastPointer = e.position;
+      subLeft(subState);
+      if (e?.bounds) subState.sub = e.bounds;
+      cx.stop_propagation();
+    })
+    .on_mouse_down("left", (e, cx) => {
+      view.subOver = true;
+      view.subClickAt = Date.now();
+      if (e?.position) view.lastPointer = e.position;
+      cx.stop_propagation();
+    })
+    .on_mouse_down("right", (e, cx) => {
+      view.subOver = true;
+      view.subClickAt = Date.now();
+      if (e?.position) view.lastPointer = e.position;
+      cx.stop_propagation();
+    })
+    .on_click((_e, cx) => { view.subClickAt = Date.now(); cx.stop_propagation(); })
+    .on_scroll_wheel((_e, cx) => { cx.stop_propagation(); })
     .child(v_flex().id(`sidebar-filter-submenu-${menuKind}`).w(196).p(4).rounded(8)
       .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
       .children(subOptions.map((opt, si) => {
@@ -892,12 +940,14 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
           .when(lit && !keyRing, (r) => r.bg(t.selected))
           .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
           .on_hover((over, cx) => {
-            if (over) { subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
+            if (over) { view.subOver = true; subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
             else if (view.subAt === si && !view.subKeys) { view.subAt = -1; cx.notify(); }
           })
           .role("button").accessibility_label(opt.label)
           .on_click((_e, cx) => {
             cx.stop_propagation();
+            view.subClickAt = Date.now();
+            view.subOver = false;
             subLeft(subState);
             if (menuKind === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
             else if (menuKind === "ordering") pickSidebarOrdering(view, opt.id, cx);

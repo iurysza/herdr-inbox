@@ -623,7 +623,11 @@ export function inboxTop(view, t, model) {
     const subPanel = menuKind && subOptions.length > 0 ? div().id(`filter-subwrap-${menuKind}`)
       .flex_none().mt(51 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4)
       .on_hover((over) => { if (over) subLeft(subState); })
-      .on_mouse_move((e) => { subLeft(subState); if (e?.bounds) subState.sub = e.bounds; })
+      .on_mouse_move((e, cx) => { subLeft(subState); if (e?.bounds) subState.sub = e.bounds; cx.stop_propagation(); })
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); })
+      .on_click((_e, cx) => { cx.stop_propagation(); })
+      .on_scroll_wheel((_e, cx) => { cx.stop_propagation(); })
       .child(v_flex().id(`filter-submenu-${menuKind}`).w(196).p(4).rounded(8)
         .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
         .children(subOptions.map((opt, si) => {

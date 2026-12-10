@@ -54,3 +54,28 @@ export function typedChar(e) {
   const c = e?.key_char;
   return typeof c === "string" && c.length === 1 && c.trim() ? c : null;
 }
+
+// Center-mode Grouping/Sorting submenus float over the right-hand projects list without GPUI occlude(), so sibling
+// project rows still receive pointer events. These guards isolate hover, move and click (including the same-click
+// window right after a submenu option closes the submenu).
+export const SUB_CLICK_GUARD = 100;
+
+export function pointInBox(pos, box) {
+  if (!pos || !box) return false;
+  return pos.x >= box.x && pos.x <= box.x + box.width && pos.y >= box.y && pos.y <= box.y + box.height;
+}
+
+export function submenuBlocksHover({ center, inProjects, subMenu, subOver }) {
+  return Boolean(center && inProjects && (subMenu || subOver));
+}
+
+export function submenuBlocksMove({ center, inProjects, subMenu, subOver, pos, subBox }) {
+  return Boolean(center && inProjects && subMenu && (subOver || pointInBox(pos, subBox)));
+}
+
+export function submenuBlocksClick({ center, inProjects, subMenu, subOver, subClickAt, now, pos, subBox }) {
+  if (!center || !inProjects) return false;
+  if (subOver) return true;
+  if (subClickAt && now - subClickAt < SUB_CLICK_GUARD) return true;
+  return Boolean(subMenu && pointInBox(pos, subBox));
+}

@@ -1,7 +1,7 @@
 // filter-mode.js: Tab's two modes, what each lists, and which copy of t3-chrome answers Tab.
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 const src = fs.readFileSync(`${__dirname}/filter-mode.js`, "utf8").replace(/^export /gm, "");
-const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS });");
+const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS, SUB_CLICK_GUARD, pointInBox, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick });");
 
 assert.equal(m.otherMode("all"), "projects");
 assert.equal(m.otherMode("projects"), "all");
@@ -51,4 +51,27 @@ for (const ctx of ["T3Filter > Input", "T3Filter"]) {
   for (const [k, act] of [["tab", "t3_filter_mode"], ["shift-tab", "t3_filter_mode"], ["escape", "t3_filter_escape"], ["cmd-k", "t3_filter_close"], ["cmd-shift-backspace", "t3_filter_clear"]])
     assert.ok(m.FILTER_KEYS.some((b) => b.context === ctx && b.keystroke === k && b.action === act), `${k} -> ${act} bound in ${ctx}`);
 }
-console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops, Cmd+K/clear keys and typing to search");
+// Center-mode Grouping/Sorting submenu isolates hover, move, and click from project rows behind it.
+const subBox = { x: 300, y: 80, width: 204, height: 104 };
+const inside = { x: 360, y: 120 }, outside = { x: 360, y: 260 };
+assert.equal(m.pointInBox(inside, subBox), true);
+assert.equal(m.pointInBox(outside, subBox), false);
+assert.equal(m.pointInBox(null, subBox), false);
+
+assert.equal(m.submenuBlocksHover({ center: true, inProjects: true, subMenu: "grouping", subOver: false }), true, "center open submenu blocks project hover");
+assert.equal(m.submenuBlocksHover({ center: true, inProjects: true, subMenu: "ordering", subOver: true }), true, "center hovered submenu blocks project hover");
+assert.equal(m.submenuBlocksHover({ center: true, inProjects: false, subMenu: "grouping", subOver: false }), false, "left-column facets stay hoverable");
+assert.equal(m.submenuBlocksHover({ center: false, inProjects: true, subMenu: "grouping", subOver: false }), false, "sidebar popover has no overlapping projects column");
+assert.equal(m.submenuBlocksHover({ center: true, inProjects: true, subMenu: null, subOver: false }), false, "closed submenu allows project hover");
+
+assert.equal(m.submenuBlocksMove({ center: true, inProjects: true, subMenu: "grouping", subOver: false, pos: inside, subBox }), true, "move inside submenu box does not close submenu via project row");
+assert.equal(m.submenuBlocksMove({ center: true, inProjects: true, subMenu: "grouping", subOver: true, pos: outside, subBox }), true, "move while subOver does not close submenu");
+assert.equal(m.submenuBlocksMove({ center: true, inProjects: true, subMenu: "grouping", subOver: false, pos: outside, subBox }), false, "move onto project row outside submenu can dismiss submenu");
+
+assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: "grouping", subOver: true, subClickAt: 0, now: 1000, pos: inside, subBox }), true, "click while over submenu does not toggle project behind it");
+assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: null, subOver: false, subClickAt: 980, now: 1000, pos: inside, subBox }), true, "same-click close race after submenu option click still blocks project toggle");
+assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: "ordering", subOver: false, subClickAt: 0, now: 1000, pos: inside, subBox }), true, "click inside submenu bounds blocks project toggle even before subOver");
+assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: "grouping", subOver: false, subClickAt: 0, now: 1000, pos: outside, subBox }), false, "click on project row outside submenu works");
+assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: null, subOver: false, subClickAt: 800, now: 1000, pos: inside, subBox }), false, "click after guard expires works once submenu is closed");
+
+console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops, Cmd+K/clear keys, typing to search and submenu bleed isolation");
