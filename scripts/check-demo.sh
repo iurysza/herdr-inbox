@@ -51,7 +51,7 @@ check_review_bar() {
   DEMO=$scratch/actions sh -c 'set -- do true; . "$0"; layout review' "$stage" || return 1
   if ! jq -e '[.. | objects | select(.content?.mod? == "pulls-review")] | length == 1 and
     .[0].content.props.block == "review-bar" and (.[0].content.props.toggle | not)' \
-    "$scratch/actions/app/layouts/herdr-t3.json" >/dev/null; then
+    "$scratch/actions/app/layouts/herdr-inbox.json" >/dev/null; then
     echo 'FAIL the demo Review bar must show counts' >&2
     return 1
   fi

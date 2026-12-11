@@ -12,7 +12,7 @@ trap '
   rm -rf "$tmp"
 ' EXIT
 app="$tmp/home"
-layout="$app/layouts/herdr-t3.json"
+layout="$app/layouts/herdr-inbox.json"
 fail=0
 ok() { "$@" || { echo "FAIL check-update: $*"; exit 1; }; }
 is() {
@@ -44,11 +44,11 @@ reject_preflight() {
 mkdir -p "$app/mods/t3-tabs" "$app/mods/mine" "$app/mods/pulls-review" "$app/layouts" "$app/themes"
 touch "$app/mods/t3-tabs/stale.js" "$app/mods/t3-tabs/check-old.cjs" "$app/mods/t3-tabs/jsconfig.json" "$app/mods/mine/main.js" "$app/themes/t3-code-dark.json"
 echo '{"open":"herdr"}' > "$app/mods/pulls-review/config.json"
-echo '{"global":{"a":"b"},"layout:herdr-t3":{"cmd-p":"old","cmd-x":"mine"}}' > "$app/keys.json"
+echo '{"global":{"a":"b"},"layout:herdr-inbox":{"cmd-p":"old","cmd-x":"mine"}}' > "$app/keys.json"
 chmod 640 "$app/keys.json"
 review='{"id":"my-review","type":"block","size":{"px":0},"window_drag":true,"content":{"mod":"pulls-review","props":{"block":"my-review","toggle":false}}}'
 jq --argjson review "$review" '.theme = "win98" | (.. | objects | .focus? | objects | .color) = "accent"
-  | (.. | objects | select(.id? == "tabs-row") | .children) |= (. + [$review])' "$src/layouts/herdr-t3.json" > "$layout"
+  | (.. | objects | select(.id? == "tabs-row") | .children) |= (. + [$review])' "$src/layouts/herdr-inbox.json" > "$layout"
 chmod 644 "$layout"
 mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 
@@ -70,7 +70,7 @@ for bad in broken empty multi wrong-root bad-section; do
     (empty) : ;;
     (multi) printf '%s\n' '{}' '{}' ;;
     (wrong-root) printf '%s\n' '[]' ;;
-    (bad-section) printf '%s\n' '{"layout:herdr-t3":"mine"}' ;;
+    (bad-section) printf '%s\n' '{"layout:herdr-inbox":"mine"}' ;;
   esac > "$bad_home/keys.json"
   reject_preflight "$bad_home" keys.json "$bad keys.json"
 done
@@ -81,7 +81,7 @@ cp -R "$app/." "$tmp/no-stage"
 real_mktemp=$(command -v mktemp)
 cat > "$tmp/no-stage-bin/mktemp" <<EOF
 #!/bin/sh
-case "\$*" in (*.herdr-t3-keys.*) echo "mktemp: cannot stage \$*" >&2; exit 1 ;; esac
+case "\$*" in (*.herdr-inbox-keys.*) echo "mktemp: cannot stage \$*" >&2; exit 1 ;; esac
 exec "$real_mktemp" "\$@"
 EOF
 cat > "$tmp/no-stage-bin/update" <<EOF
@@ -114,8 +114,8 @@ review_blocks='[.. | objects | select(.content?.mod? == "pulls-review")]'
 is "$review_blocks" "$layout" "$(printf '%s\n' "$review" | jq -cS '[.]')"
 is '[.. | objects | select(.id? == "tabs-row") | .children[].id] | join(",")' "$layout" tabs,my-review,tabs-end,actions,window-end,tabs-end-inset
 is .global.a "$app/keys.json" b
-is '.["layout:herdr-t3"]["cmd-p"]' "$app/keys.json" mod.open:t3-picker
-is '.["layout:herdr-t3"]["cmd-x"]' "$app/keys.json" mine
+is '.["layout:herdr-inbox"]["cmd-p"]' "$app/keys.json" mod.open:t3-picker
+is '.["layout:herdr-inbox"]["cmd-x"]' "$app/keys.json" mine
 is '.["mod:t3-picker"]["cmd-w"]' "$app/keys.json" overlay.close
 case "$out" in *"replaced: cmd-p = old"*) ;; *) echo "FAIL check-update: no word of the replaced key"; exit 1 ;; esac
 case "$out" in *"kept, not in the repo: cmd-x = mine"*) ;; *) echo "FAIL check-update: no word of the kept key"; exit 1 ;; esac
@@ -181,7 +181,7 @@ other="$tmp/other-home"
 mkdir -p "$held/mods/workspace-status" "$other/mods/workspace-status" "$tmp/bin"
 touch "$held/mods/workspace-status/main.js" "$other/mods/workspace-status/main.js"
 mkdir "$held/layouts"
-cp "$src/layouts/herdr-t3.json" "$held/layouts/"
+cp "$src/layouts/herdr-inbox.json" "$held/layouts/"
 echo '{}' > "$held/keys.json"
 echo '{}' > "$other/keys.json"
 CHECK_UPDATE_REAL_RSYNC=$(command -v rsync)
@@ -205,7 +205,7 @@ cat > "$tmp/bin/mv" <<'EOF'
 set -eu
 "$CHECK_UPDATE_REAL_MV" "$@"
 case "${CHECK_UPDATE_ROLE:-}:$2" in
-  (late:*/layouts/herdr-t3.json) cp "$CHECK_UPDATE_GATE/saved-keys.json" "$HERDR_APP_HOME/keys.json" ;;
+  (late:*/layouts/herdr-inbox.json) cp "$CHECK_UPDATE_GATE/saved-keys.json" "$HERDR_APP_HOME/keys.json" ;;
 esac
 EOF
 chmod +x "$tmp/bin/rsync" "$tmp/bin/mv"
@@ -262,13 +262,13 @@ if [ -e "$tmp/competed" ]; then
   fail=1
 fi
 HERDR_APP_HOME="$other" "$src/scripts/update.sh" >/dev/null
-ok test -f "$other/layouts/herdr-t3.json"
-is '.["layout:herdr-t3"]["cmd-p"]' "$other/keys.json" mod.open:t3-picker
+ok test -f "$other/layouts/herdr-inbox.json"
+is '.["layout:herdr-inbox"]["cmd-p"]' "$other/keys.json" mod.open:t3-picker
 
 # A save stops it, even with t3-chrome's own write (below) riding along.
-jq '.theme = "win98" | (.. | objects | .focus? | objects | .color) = "accent" | .traffic_lights[1] = 14' "$held/layouts/herdr-t3.json" > "$tmp/saved-layout.json"
-cp "$tmp/saved-layout.json" "$held/layouts/herdr-t3.json"
-expect_conflict layouts/herdr-t3.json "$tmp/saved-layout.json" 'Layout and keys were not replaced.'
+jq '.theme = "win98" | (.. | objects | .focus? | objects | .color) = "accent" | .traffic_lights[1] = 14' "$held/layouts/herdr-inbox.json" > "$tmp/saved-layout.json"
+cp "$tmp/saved-layout.json" "$held/layouts/herdr-inbox.json"
+expect_conflict layouts/herdr-inbox.json "$tmp/saved-layout.json" 'Layout and keys were not replaced.'
 ok test -f "$held/mods/t3-home/main.js"
 is 'length' "$held/keys.json" 0
 
@@ -276,7 +276,7 @@ hold_update
 echo '{"global":{"new":"binding"}}' > "$tmp/saved-keys.json"
 cp "$tmp/saved-keys.json" "$held/keys.json"
 expect_conflict keys.json "$tmp/saved-keys.json" 'Layout and keys were not replaced.'
-ok cmp -s "$tmp/saved-layout.json" "$held/layouts/herdr-t3.json"
+ok cmp -s "$tmp/saved-layout.json" "$held/layouts/herdr-inbox.json"
 
 # A save after the layout rename still wins, and the error names the already-published layout.
 echo '{"global":{"new":"late binding"}}' > "$tmp/saved-keys.json"
@@ -286,16 +286,16 @@ expect_conflict keys.json "$tmp/saved-keys.json" 'The layout JSON was also updat
 
 # The next run takes fresh snapshots and retains both saves while updating normally.
 HERDR_APP_HOME="$held" "$src/scripts/update.sh" >/dev/null
-is .theme "$held/layouts/herdr-t3.json" win98
-is '[.. | objects | .focus? | objects | .color][0]' "$held/layouts/herdr-t3.json" accent
+is .theme "$held/layouts/herdr-inbox.json" win98
+is '[.. | objects | .focus? | objects | .color][0]' "$held/layouts/herdr-inbox.json" accent
 is .global.new "$held/keys.json" 'late binding'
-is '.["layout:herdr-t3"]["cmd-p"]' "$held/keys.json" mod.open:t3-picker
+is '.["layout:herdr-inbox"]["cmd-p"]' "$held/keys.json" mod.open:t3-picker
 
 # t3-chrome fits the window buttons and the sidebar's minimum to the brand row itself, as soon as its new copy loads:
 # its write, reformatted here, isn't the person's save. The update goes on and the repo's values go in, which it fits again.
 hold_update
-jq '.traffic_lights[1] = 14 | (.. | objects | select(.id? == "sidebar")) .min = 239' "$held/layouts/herdr-t3.json" > "$tmp/aligned.json"
-cp "$tmp/aligned.json" "$held/layouts/herdr-t3.json"
+jq '.traffic_lights[1] = 14 | (.. | objects | select(.id? == "sidebar")) .min = 239' "$held/layouts/herdr-inbox.json" > "$tmp/aligned.json"
+cp "$tmp/aligned.json" "$held/layouts/herdr-inbox.json"
 release
 if ! wait "$worker"; then
   echo "FAIL check-update: t3-chrome's own layout write stopped the update"
@@ -303,7 +303,25 @@ if ! wait "$worker"; then
   fail=1
 fi
 worker=
-is '.traffic_lights' "$held/layouts/herdr-t3.json" "$(jq -c .traffic_lights "$src/layouts/herdr-t3.json")"
-is '[.. | objects | select(.id? == "sidebar") | .min][0]' "$held/layouts/herdr-t3.json" 208
-is .theme "$held/layouts/herdr-t3.json" win98
+is '.traffic_lights' "$held/layouts/herdr-inbox.json" "$(jq -c .traffic_lights "$src/layouts/herdr-inbox.json")"
+is '[.. | objects | select(.id? == "sidebar") | .min][0]' "$held/layouts/herdr-inbox.json" 208
+is .theme "$held/layouts/herdr-inbox.json" win98
+
+# A home from when the layout was called herdr-t3: its choices, keys and state move to herdr-inbox, the old file aside.
+legacy="$tmp/legacy"
+cp -R "$other" "$legacy"
+mkdir -p "$legacy/layouts/.state"
+jq '.theme = "win98"' "$legacy/layouts/herdr-inbox.json" > "$legacy/layouts/herdr-t3.json"
+rm "$legacy/layouts/herdr-inbox.json"
+mv "$legacy/layouts/herdr-inbox.svg" "$legacy/layouts/herdr-t3.svg"
+echo '{"open":true}' > "$legacy/layouts/.state/herdr-t3.json"
+echo '{"layout:herdr-t3":{"cmd-x":"mine"}}' > "$legacy/keys.json"
+HERDR_APP_HOME="$legacy" "$src/scripts/update.sh" >/dev/null
+is .theme "$legacy/layouts/herdr-inbox.json" win98
+is .open "$legacy/layouts/.state/herdr-inbox.json" true
+is '.["layout:herdr-inbox"]["cmd-x"]' "$legacy/keys.json" mine
+is 'has("layout:herdr-t3")' "$legacy/keys.json" false
+ok test -f "$legacy/layouts/herdr-t3.json.bak"
+ok test ! -e "$legacy/layouts/herdr-t3.json"
+ok test ! -e "$legacy/layouts/herdr-t3.svg"
 exit "$fail"

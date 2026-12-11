@@ -1,5 +1,5 @@
 {
-  "layout:herdr-t3": {
+  "layout:herdr-inbox": {
     "cmd-b": "t3-tabs.toggle-sidebar",
     "cmd-shift-l": "t3-tabs.sidebar",
     "cmd-k": "t3-tabs.filter",

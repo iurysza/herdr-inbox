@@ -56,12 +56,12 @@ Insert refuses paths containing control characters; use Copy path instead.
   - **After putting away**: Home (the default), or Next card: settling, snoozing, dragging or sweeping away the agent in view opens the next card, and Home once none is left. Closing an agent's tab still goes to Home.
   - **Home shows**: Default, the page with its three buttons; Terminal, a shell in your home folder; or a mod of your own. A mod is offered once its `mod.json` in `~/.config/herdr-app/mods` says `"home": true`. Home swaps at once. Start an agent in Home's terminal and that space becomes an ordinary one, named for its folder, right where you are; the next time you go Home you get a new Home.
   - **Sidebar shows** (on the Sidebar page): Inbox or Lists, the same switch as `cmd-shift-l`.
-- **Focus ring** (off by default): in `~/.config/herdr-app/layouts/herdr-t3.json`, set the pane's `focus.color` from `"background"` to `"accent"` (or any theme color) to ring the focused pane. It applies on save.
+- **Focus ring** (off by default): in `~/.config/herdr-app/layouts/herdr-inbox.json`, set the pane's `focus.color` from `"background"` to `"accent"` (or any theme color) to ring the focused pane. It applies on save.
 - **Snooze**: hover a card (working ones too, not one that needs you), click the clock and pick a time. It waits on the Snoozed shelf and wakes where it was, marked `Woke` until you look at it with Inbox selected, or click that. It shows meanwhile while it needs you; a failed turn, new work you give it in view (in Lists too), a pin or Settle ends the snooze. `Undo` takes it back for 5 seconds; on the shelf, hover a row for the crossed-out alarm clock (press and move across rows to wake the run), or drag it out.
 
 ## Keys
 
-The layout's bindings live in the `layout:herdr-t3` section of `keys.json` and are merged on install. The table includes the supplied alternatives, such as `ctrl-alt-r` for Clean up. On Linux and Windows, you can also bind Herdr's native keys to the commands below in your own `keys.json` to use the layout's close confirmations and space numbering.
+The layout's bindings live in the `layout:herdr-inbox` section of `keys.json` and are merged on install. The table includes the supplied alternatives, such as `ctrl-alt-r` for Clean up. On Linux and Windows, you can also bind Herdr's native keys to the commands below in your own `keys.json` to use the layout's close confirmations and space numbering.
 
 | Key | Command | Does |
 | --- | --- | --- |
@@ -101,18 +101,18 @@ By keyboard: move onto a sidebar list with Herdr's `pane.go` and Tab walks every
 
 The updater checks that the layout and key bindings each contain one JSON object and that each required mod has an entry file. If you save either configuration during the copy, it reports the conflict and keeps your edit. Finish saving, then rerun the updater. Its message tells you which files were already updated.
 
-Only one update runs per app home. If an interrupted update leaves `.herdr-t3-update.lock`, wait for its updater and `rsync` processes to exit, remove the empty lock directory with `rmdir`, then retry.
+Only one update runs per app home. If an interrupted update leaves `.herdr-inbox-update.lock`, wait for its updater and `rsync` processes to exit, remove the empty lock directory with `rmdir`, then retry.
 
 Herdr doesn't update mods or layouts from others, and adding this again would install a renamed second copy (`t3-inbox-2`), since an install never overwrites. Update by overwriting instead:
 
 ```sh
-git clone --depth 1 https://github.com/JinJieBeWater/herdr-t3 && herdr-t3/scripts/update.sh
+git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/scripts/update.sh
 ```
 
-Or tell your Herdr agent: "Update Herdr T3: clone github.com/JinJieBeWater/herdr-t3, run its `scripts/update.sh`, then run `herdr-app check` on each `mods/t3-*`." Mods reload by themselves on save; no restart. It needs `jq` and `rsync`, and stops before changing anything if one is missing or your `keys.json` or layout isn't valid JSON.
+Or tell your Herdr agent: "Update Herdr Inbox: clone github.com/iurysza/herdr-inbox, run its `scripts/update.sh`, then run `herdr-app check` on each `mods/t3-*`." Mods reload by themselves on save; no restart. It needs `jq` and `rsync`, and stops before changing anything if one is missing or your `keys.json` or layout isn't valid JSON.
 
-- It overwrites `mods/t3-*` and `layouts/herdr-t3.*`, deleting files that are gone, and the Review and theme-export extras and the extra themes you've installed. Extras you haven't are left out.
-- It merges `keys.json`: the repo's keys go into your `layout:herdr-t3` section and the popups' `mod:…` sections, replacing the same key, and it prints each one it replaced so a remap can go back. Your other keys and sections stay. It also prints keys of yours that aren't in the repo: an old one (`"cmd-shift-a": "t3-tabs.view"`, say) can be deleted.
+- It overwrites `mods/t3-*` and `layouts/herdr-inbox.*`, deleting files that are gone, and the Review and theme-export extras and the extra themes you've installed. Extras you haven't are left out.
+- It merges `keys.json`: the repo's keys go into your `layout:herdr-inbox` section and the popups' `mod:…` sections, replacing the same key, and it prints each one it replaced so a remap can go back. Your other keys and sections stay. It also prints keys of yours that aren't in the repo: an old one (`"cmd-shift-a": "t3-tabs.view"`, say) can be deleted.
 - Kept: pins, folds, sort, the agents' machine filter, the layout's settings, the Settled shelf, settled agents, projects remembered by New, and your actions. From the installed layout: the theme, the sidebar you were on, the focus ring color, the panel's Review slot and the settings of any Review bar or theme-export block whose extra is still installed. Uninstalling an extra removes its blocks on the next update.
 - Lost: your other edits to the overwritten files; make those again. Going on to the next card after a Settle is a setting now, not an edit.
 - If the first install renamed something because of a clash, the script doesn't know: it installs the original names, so point the layout back at your copy or delete it.

@@ -30,7 +30,7 @@ git clone --depth 1 https://github.com/iurysza/herdr-inbox
 herdr-inbox/scripts/update.sh
 ```
 
-脚本会先校验配置和必需 mod 入口，再把 `layouts/herdr-t3.json`、`layouts/herdr-t3.svg` 和 `mods/t3-*` 复制进 `~/.config/herdr-app/`，并合并 `keys.json`，保留你的主题、置顶、已收起状态和已安装的扩展（`mentions`、`pulls-review`、`t3-theme-export`）。
+脚本会先校验配置和必需 mod 入口，再把 `layouts/herdr-inbox.json`、`layouts/herdr-inbox.svg` 和 `mods/t3-*` 复制进 `~/.config/herdr-app/`，并合并 `keys.json`，保留你的主题、置顶、已收起状态和已安装的扩展（`mentions`、`pulls-review`、`t3-theme-export`）。
 
 本仓库是 [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) 的个人分支。如果只需要独立的 Inbox 侧栏，见 [herdr-t3-inbox](https://github.com/JinJieBeWater/herdr-t3-inbox)。
 

@@ -58,7 +58,7 @@ git clone --depth 1 https://github.com/iurysza/herdr-inbox
 herdr-inbox/scripts/update.sh
 ```
 
-`scripts/update.sh` validates your JSON configs and required mod files before copying `layouts/herdr-t3.json`, `layouts/herdr-t3.svg` and `mods/t3-*` into `~/.config/herdr-app/`. It merges `keys.json` while keeping your theme, focus ring color, pins, settled agents, layout settings and installed extras (`mentions`, `chats`, `pulls-review`, `t3-theme-export` and `asciicn-wallpaper`). Re-run `scripts/update.sh` after pulling updates. Herdr reloads mods automatically.
+`scripts/update.sh` validates your JSON configs and required mod files before copying `layouts/herdr-inbox.json`, `layouts/herdr-inbox.svg` and `mods/t3-*` into `~/.config/herdr-app/`. It merges `keys.json` while keeping your theme, focus ring color, pins, settled agents, layout settings and installed extras (`mentions`, `chats`, `pulls-review`, `t3-theme-export` and `asciicn-wallpaper`). Re-run `scripts/update.sh` after pulling updates. Herdr reloads mods automatically.
 
 ## Keyboard shortcuts
 

@@ -1,4 +1,4 @@
-# The layout scene, sourced by `stage.sh scene layout`: the whole window, for herdr-t3's cover. Five of the author's
+# The layout scene, sourced by `stage.sh scene layout`: the whole window, for herdr-inbox's cover. Five of the author's
 # open-source repos as spaces, fourteen agents working out of sight, the cards that need the person, three settled, and
 # in view one tab: a real pi on a pull request, and beside it the space panel's review with its AI analysis.
 clear_stage

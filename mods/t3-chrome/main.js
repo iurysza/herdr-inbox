@@ -96,7 +96,7 @@ export default class WorkspaceChrome extends View {
   // brand row's middle, and the sidebar never narrower than the brand row, so the name ends where the filter icon below does.
   alignLayout(cx) {
     if (checking()) return;
-    if (shared("layout") !== "herdr-t3") return;
+    if (shared("layout") !== "herdr-inbox") return;
     const root = /** @type {any} */ (layout()), w = window(), zoom = Number(settings().zoom) || 1;
     if (w?.visible === false || w?.platform !== "macos" || w.fullscreen || root?.titlebar !== "none" || !root.traffic_lights || this.layoutWriting) return;
     // Native buttons are unzoomed, centered 8px below y; the brand row's center is 20 logical px.
@@ -113,7 +113,7 @@ export default class WorkspaceChrome extends View {
     this.layoutWriting = true;
     cx.spawn(async () => {
       try {
-        const file = `${appHome()}/layouts/herdr-t3.json`, before = await readTextFile(file);
+        const file = `${appHome()}/layouts/herdr-inbox.json`, before = await readTextFile(file);
         if (before === null) throw new Error("Couldn't read the layout file.");
         const saved = JSON.parse(before);
         if (saved.titlebar !== "none" || !saved.traffic_lights) return;

@@ -52,7 +52,7 @@ up() {
   demo hc server status --json >/dev/null
   mine || { echo "the demo core is your own: stopping" >&2; exit 1; }
   app
-  demo herdr-app do layout.switch '{"name":"herdr-t3"}' >/dev/null
+  demo herdr-app do layout.switch '{"name":"herdr-inbox"}' >/dev/null
   echo "up: $D"
   grep -q opencode-go "$H/.pi/agent/auth.json" 2>/dev/null || echo "now copy your OpenCode Go key in: sh $0 key"
 }
@@ -109,7 +109,7 @@ layout() {
   jq --arg r "${1-}" '(.. | objects | select(.id? == "work") | .children) += [{ "id": "stage", "type": "block", "size": { "px": 0 }, "content": { "mod": "demo-stage" } }, { "id": "theme-export", "type": "block", "size": { "px": 0 }, "content": { "mod": "t3-theme-export" } }]
     | (.. | objects | select(.id? == "panel-body") | .children) += [{ "id": "review", "type": "block", "content": { "mod": "review" } }]
     | if $r == "review" then (.. | objects | select(.id? == "tabs-row") | .children) |= ((map(.id) | index("tabs-end")) as $i | .[0:$i] + [{ "id": "review-bar", "type": "block", "size": { "px": 0 }, "window_drag": true, "content": { "mod": "pulls-review", "props": { "block": "review-bar", "toggle": false } } }] + .[$i:]) else . end' \
-    "$src/layouts/herdr-t3.json" > "$A/layouts/herdr-t3.json"
+    "$src/layouts/herdr-inbox.json" > "$A/layouts/herdr-inbox.json"
 }
 
 install_app() {
@@ -117,14 +117,14 @@ install_app() {
   for d in "$src"/mods/t3-*/ "$src"/extras/mods/*/ "$src"/scripts/demo/mods/*/; do rsync -a $gen "$d" "$A/mods/$(basename "$d")/"; done
   cp "$src/shared/store.js" "$A/mods/demo-stage/"
   layout
-  cp "$src/layouts/herdr-t3.svg" "$A/layouts/"; cp "$src"/extras/themes/*.json "$A/themes/"; cp "$src/keys.json" "$A/"
+  cp "$src/layouts/herdr-inbox.svg" "$A/layouts/"; cp "$src"/extras/themes/*.json "$A/themes/"; cp "$src/keys.json" "$A/"
   cat > "$A/settings.json" <<EOF
 { "appearance": "dark", "theme": { "light": "catppuccin-latte", "dark": "catppuccin-mocha" }, "font": "Geist Mono", "font_size": 12, "ui_font": "Geist", "zoom": 1.1,
   "minimum_contrast": 3, "sounds": { "enabled": false } }
 EOF
   cat > "$A/shared.json" <<'EOF'
 {
-  "frame.welcomed": "finished", "layout": "herdr-t3",
+  "frame.welcomed": "finished", "layout": "herdr-inbox",
   "t3-actions.actions": { "last": "test", "list": [
     { "id": "test", "name": "Test", "command": "npm test", "icon": "test", "place": "down" },
     { "id": "retro", "name": "Retro", "command": "pi \"/skill:retro Look over this space's agent sessions: what slowed them down, and what would help next time? Your three strongest findings, a few lines each.\"", "icon": "configure", "place": "tab" },
@@ -161,7 +161,7 @@ reopen() {
   ! ours || kill "$(cat "$D/app.pid")"; sleep 2
   [ -z "${1-}" ] || $1
   app
-  demo herdr-app do layout.switch '{"name":"herdr-t3"}' >/dev/null
+  demo herdr-app do layout.switch '{"name":"herdr-inbox"}' >/dev/null
 }
 # `open_tab <repo> <tab name> <argv…>`: a tab in that repo's space, made with it the first time; its terminal in $t.
 # The Inbox titles a card by its tab's name.

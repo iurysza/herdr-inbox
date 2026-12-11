@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-11
+
+- 布局改名为 **herdr-inbox**，与仓库同名：Herdr 的布局选择器显示 herdr-inbox，文件是 `layouts/herdr-inbox.json`，快捷键在 `keys.json` 的 `layout:herdr-inbox` 分区。`scripts/update.sh` 会迁移旧的 herdr-t3 安装：布局选择、快捷键和状态转到新名字，旧文件保留为 `layouts/herdr-t3.json.bak`。更新后在布局选择器里选一次 herdr-inbox。
+
 ## 2026-12-07
 
 - Plannotator Inbox 指示图标（`shared/plannotator.js`、`t3-inbox`、`t3-agents`）现在会在终端缺少 `claude.session` 标签时，从 `~/.claude/sessions/<pid>.json` 按进程 PID 解析 Claude Code 会话，与现有的 Pi 和 Antigravity PID 回退方式一致。

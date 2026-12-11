@@ -56,12 +56,12 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
   - **After putting away**：Home（默认），或 Next card：Settle、Snooze、拖走或划走当前查看的 agent 后打开下一张卡片，没有下一张就回 Home。关闭 agent 的标签仍回 Home。
   - **Home shows**：Default 是三个按钮的页面；Terminal 是主目录下的 shell；也可以选你自己的 mod。`~/.config/herdr-app/mods` 里 `mod.json` 写了 `"home": true` 的 mod 才会出现在选项里。选了立即替换。在 Home 的终端里起 agent，这个 space 会原地变成普通 space，按目录命名，画面不动；下次回 Home 会新建一个 Home。
   - **Sidebar shows**（在 Sidebar 页）：Inbox 或 Lists，和 `cmd-shift-l` 是同一个开关。
-- **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/herdr-t3.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
+- **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/herdr-inbox.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
 - **Snooze**：鼠标移到卡片上（工作中的也可以，需要你的不行），点时钟选时间。它进 Snoozed 收纳区等待，到点回到原位并标 `Woke`，直到你在选中 Inbox 时看过它，或点一下这个标记。其间需要你时它会出现；这一轮失败、你在查看时给了新工作（Lists 里也算）、置顶或 Settle 都会结束 Snooze。5 秒内可以点 `Undo` 撤回；在收纳区里，悬停一行出现划掉的闹钟（按住划过多行可以一次叫醒整段），也可以把它拖出来。
 
 ## 快捷键
 
-布局的快捷键写在 `keys.json` 的 `layout:herdr-t3` 里，安装时会合并进去。下表也列出随布局提供的替代键，例如 Clean up 的 `ctrl-alt-r`。在 Linux 和 Windows 上，也可以在自己的 `keys.json` 里把 Herdr 原生快捷键绑定到下面的命令，使用布局的关闭确认和 space 编号规则。
+布局的快捷键写在 `keys.json` 的 `layout:herdr-inbox` 里，安装时会合并进去。下表也列出随布局提供的替代键，例如 Clean up 的 `ctrl-alt-r`。在 Linux 和 Windows 上，也可以在自己的 `keys.json` 里把 Herdr 原生快捷键绑定到下面的命令，使用布局的关闭确认和 space 编号规则。
 
 | 快捷键 | 命令 | 作用 |
 | --- | --- | --- |
@@ -101,18 +101,18 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
 
 更新器会检查布局和快捷键配置各自包含一个 JSON 对象，并检查必需 mod 的入口文件。如果复制期间保存了布局或快捷键，更新器会保留你的修改，提示冲突和已经更新的内容。保存完毕后重新运行即可。
 
-同一 Herdr 目录每次只运行一个更新。如果中断后留下 `.herdr-t3-update.lock`，先确认该次更新和 `rsync` 进程都已结束，用 `rmdir` 移除空锁目录，再重试。
+同一 Herdr 目录每次只运行一个更新。如果中断后留下 `.herdr-inbox-update.lock`，先确认该次更新和 `rsync` 进程都已结束，用 `rmdir` 移除空锁目录，再重试。
 
 Herdr 不会更新别人做的 mod 和布局。再添加一次也不行：安装从不覆盖已有文件，只会装出一份改了名的副本（如 `t3-inbox-2`）。更新要靠覆盖：
 
 ```sh
-git clone --depth 1 https://github.com/JinJieBeWater/herdr-t3 && herdr-t3/scripts/update.sh
+git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/scripts/update.sh
 ```
 
-也可以对你的 Herdr agent 说：「更新 Herdr T3：clone github.com/JinJieBeWater/herdr-t3，运行里面的 `scripts/update.sh`，然后对每个 `mods/t3-*` 跑 `herdr-app check`。」mod 保存后自动重载，不用重启。脚本需要 `jq` 和 `rsync`；缺少其中之一，或者你的 `keys.json`、布局不是有效的 JSON 时，它会在改动任何文件前停下。
+也可以对你的 Herdr agent 说：「更新 Herdr Inbox：clone github.com/iurysza/herdr-inbox，运行里面的 `scripts/update.sh`，然后对每个 `mods/t3-*` 跑 `herdr-app check`。」mod 保存后自动重载，不用重启。脚本需要 `jq` 和 `rsync`；缺少其中之一，或者你的 `keys.json`、布局不是有效的 JSON 时，它会在改动任何文件前停下。
 
-- 覆盖：`mods/t3-*` 和 `layouts/herdr-t3.*`（并删掉已移除的文件），以及你已安装的 Review、主题导出扩展和附带主题。没安装的扩展不会被装上。
-- 合并 `keys.json`：仓库的按键写进你的 `layout:herdr-t3` 分区和弹窗的 `mod:…` 分区，相同的键被替换，并逐条打印被替换的，方便你改回去；其他按键和分区不动。你的分区里有、仓库没有的键也会打印出来：旧键（比如 `"cmd-shift-a": "t3-tabs.view"`）可以删掉。
+- 覆盖：`mods/t3-*` 和 `layouts/herdr-inbox.*`（并删掉已移除的文件），以及你已安装的 Review、主题导出扩展和附带主题。没安装的扩展不会被装上。
+- 合并 `keys.json`：仓库的按键写进你的 `layout:herdr-inbox` 分区和弹窗的 `mod:…` 分区，相同的键被替换，并逐条打印被替换的，方便你改回去；其他按键和分区不动。你的分区里有、仓库没有的键也会打印出来：旧键（比如 `"cmd-shift-a": "t3-tabs.view"`）可以删掉。
 - 会保留的内容包括置顶、折叠、排序、Agents 的机器筛选、布局的设置、Settled 收纳区和已 Settle 的 agent、New 记住的项目，以及你的动作。已安装布局里的主题、当前侧栏、聚焦边框颜色、面板的 Review 位，以及仍已安装的 Review 栏和主题导出块配置也会保留。扩展卸载后，下次更新会移除它的布局块。
 - 会丢掉：你对被覆盖文件的其他修改，需要重新改。Settle 后跳到下一张卡片现在是一项设置，不用再改文件。
 - 如果首次安装时因为重名改过名字，脚本并不知道：它会装上原来的名字，你可以让布局改回指向自己那份，或者删掉那份。

@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-11
+
+- The layout is now called **herdr-inbox**, after the repo: Herdr's layout picker shows herdr-inbox, its file is `layouts/herdr-inbox.json` and its keys live in the `layout:herdr-inbox` section of `keys.json`. `scripts/update.sh` carries an old herdr-t3 install over: your layout choices, keys and state move to the new name and the old file is kept as `layouts/herdr-t3.json.bak`. Pick herdr-inbox in the layout picker once after updating.
+
 ## 2026-12-07
 
 - Plannotator Inbox indicators (`shared/plannotator.js`, `t3-inbox`, `t3-agents`) now resolve Claude Code sessions from `~/.claude/sessions/<pid>.json` when a terminal has no `claude.session` label, matching the existing PID fallback used for Pi and Antigravity.

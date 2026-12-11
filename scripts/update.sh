@@ -4,7 +4,9 @@
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
-layout="$app/layouts/herdr-t3.json"
+layout="$app/layouts/herdr-inbox.json"
+# The layout was called herdr-t3: its file, keys section and state carry over to the new name.
+legacy="$app/layouts/herdr-t3.json"
 keys="$app/keys.json"
 
 # The checks run from the repo: they aren't sent, and -s lets --delete take an older update's copies.
@@ -16,7 +18,7 @@ for tool in jq rsync; do command -v "$tool" >/dev/null || { echo "update needs $
 [ -d "$app" ] || { echo "no Herdr App home at $app" >&2; exit 1; }
 
 # Hold the lock from the first installed-file read to the last write.
-lock="$app/.herdr-t3-update.lock"
+lock="$app/.herdr-inbox-update.lock"
 if ! mkdir "$lock" 2>/dev/null; then
   if [ -d "$lock" ]; then
     printf '%s\n' "Herdr T3 update already active or interrupted: $lock" \
@@ -39,7 +41,7 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-staging=$(mktemp -d "${TMPDIR:-/tmp}/herdr-t3-update.XXXXXX")
+staging=$(mktemp -d "${TMPDIR:-/tmp}/herdr-inbox-update.XXXXXX")
 printf '%s\n' '{}' > "$staging/empty.json"
 
 require_object() {
@@ -64,8 +66,15 @@ snapshot "$layout" "$staging/layout.old"
 snapshot "$keys" "$staging/keys.old"
 layout_input="$staging/layout.old"
 keys_input="$staging/keys.old"
-[ -f "$layout_input" ] || layout_input="$staging/empty.json"
+if [ ! -f "$layout_input" ]; then
+  snapshot "$legacy" "$staging/legacy.old"
+  layout_input="$staging/legacy.old"
+  [ -f "$layout_input" ] || layout_input="$staging/empty.json"
+fi
 [ -f "$keys_input" ] || keys_input="$staging/empty.json"
+jq 'if has("layout:herdr-t3") then .["layout:herdr-inbox"] = (.["layout:herdr-t3"] + (.["layout:herdr-inbox"] // {})) | del(.["layout:herdr-t3"]) else . end' \
+  "$keys_input" > "$staging/keys.in" 2>/dev/null || cp "$keys_input" "$staging/keys.in"
+keys_input="$staging/keys.in"
 require_object "$src/keys.json" "$src/keys.json"
 
 # The repo's bindings win in sections it owns. Keep the user's other bindings and report the differences.
@@ -124,7 +133,7 @@ if [ -d "$app/mods/pulls-review" ]; then review_extra=true; fi
 if [ -d "$app/mods/t3-theme-export" ]; then theme_export=true; fi
 if [ -f "$app/mods/mentions/main.js" ]; then mentions_extra=true; fi
 if [ -f "$app/mods/chats/main.js" ]; then chats_extra=true; fi
-require_object "$src/layouts/herdr-t3.json" "$src/layouts/herdr-t3.json"
+require_object "$src/layouts/herdr-inbox.json" "$src/layouts/herdr-inbox.json"
 jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --argjson theme_export "$theme_export" --argjson mentions_extra "$mentions_extra" --argjson chats_extra "$chats_extra" '
     $old[0] as $old
   | [$old | .. | objects | .focus? | objects | .color][0] as $c
@@ -142,7 +151,7 @@ jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --a
   | (if $review_extra then (.. | objects | select(.id? == "panel-body") | .children) |= (. + [{ id: "review", type: "block", content: { mod: "review" } }]) else . end)
   | (.. | objects | select((.id | strings) and .type == "stack")) |= (
       $active[.id] as $choice | if $choice and any(.children[]?; .id == $choice) then .active = $choice else . end
-    )' "$src/layouts/herdr-t3.json" > "$staging/layout.new"
+    )' "$src/layouts/herdr-inbox.json" > "$staging/layout.new"
 
 # Herdr App can fall back to its own layout if a mod named in this one is missing.
 used_mods=$(jq -r '
@@ -170,8 +179,8 @@ fi
 mkdir -p "$app/mods" "$app/layouts"
 # Stage on the destination filesystems before copying any mod, so a failure here leaves the install as it was.
 # Check both originals before publishing either replacement.
-layout_tmp=$(mktemp "$app/layouts/.herdr-t3-update.XXXXXX")
-keys_tmp=$(mktemp "$app/.herdr-t3-keys.XXXXXX")
+layout_tmp=$(mktemp "$app/layouts/.herdr-inbox-update.XXXXXX")
+keys_tmp=$(mktemp "$app/.herdr-inbox-keys.XXXXXX")
 prepare_replacement "$staging/layout.new" "$staging/layout.old" "$layout_tmp"
 prepare_replacement "$staging/keys.new" "$staging/keys.old" "$keys_tmp"
 # One mod at a time: other t3-* folders in the app (yours, a test's) are left alone.
@@ -193,5 +202,13 @@ layout_tmp=
 check_unchanged "$keys" "$staging/keys.old" 'The layout JSON was also updated. Keys were not replaced.'
 mv "$keys_tmp" "$keys"
 keys_tmp=
-cp "$src/layouts/herdr-t3.svg" "$app/layouts/"
+cp "$src/layouts/herdr-inbox.svg" "$app/layouts/"
+if [ -f "$legacy" ]; then
+  mv "$legacy" "$legacy.bak"
+  rm -f "$app/layouts/herdr-t3.svg"
+  old_state="$app/layouts/.state/herdr-t3.json"
+  [ ! -f "$old_state" ] || [ -e "$app/layouts/.state/herdr-inbox.json" ] || mv "$old_state" "$app/layouts/.state/herdr-inbox.json"
+  printf '%s\n' "The layout is now called herdr-inbox; your herdr-t3 layout is kept as $legacy.bak." \
+    'Pick herdr-inbox in the layout picker.'
+fi
 if [ -n "$key_changes" ]; then printf '%s\n' "$key_changes"; fi

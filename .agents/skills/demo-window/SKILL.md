@@ -18,7 +18,7 @@ description: Build, drive and screenshot Herdr T3's demo window, a Herdr App kep
 
 - Mods reload when their files change. After editing one, copy it in: `rsync -a --exclude gpui-kit.d.ts --exclude jsconfig.json mods/<mod>/ "$DEMO/app/mods/<mod>/"`, and `extras/mods/<mod>/` the same way.
 - A `shared/` edit reaches the mod folders only through `scripts/sync.sh`, which also updates the person's installed app; then copy the mods in as above.
-- A change to `layouts/herdr-t3.json`, `keys.json` or the themes: `down`, then `up`. `up` adds the demo's own blocks to the layout, so don't copy it by hand.
+- A change to `layouts/herdr-inbox.json`, `keys.json` or the themes: `down`, then `up`. `up` adds the demo's own blocks to the layout, so don't copy it by hand.
 - `stage.sh do herdr-app status` reports file and mod errors. A broken save keeps the old version running, so check before you look.
 
 ## Drive it

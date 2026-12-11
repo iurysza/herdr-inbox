@@ -4,7 +4,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const kit = require("./check-kit.js");
 // The standalone Review checkout runs this check from an app home with T3 installed.
-const layoutFile = "layouts/herdr-t3.json", layoutInRepo = path.join(__dirname, "../../..", layoutFile);
+const layoutFile = "layouts/herdr-inbox.json", layoutInRepo = path.join(__dirname, "../../..", layoutFile);
 const paneHeadCentre = kit.paneHeadCentre(fs.readFileSync(fs.existsSync(layoutInRepo) ? layoutInRepo : layoutFile, "utf8"));
 
 // rows.js runs as is; main.js runs on inert elements, to reach every render path with a review in hand.

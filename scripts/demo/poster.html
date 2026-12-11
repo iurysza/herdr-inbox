@@ -43,12 +43,12 @@ const text = (tag, cls, html, style = "") => { const el = document.createElement
 const accent = (a, b, gx, gy) => { P.style.setProperty("--a", a); P.style.setProperty("--b", b); P.style.setProperty("--gx", gx); P.style.setProperty("--gy", gy); };
 
 const posters = {
-  // herdr-t3's: the layout is the whole window, so the whole window, with the macOS buttons a shot leaves out.
+  // herdr-inbox's: the layout is the whole window, so the whole window, with the macOS buttons a shot leaves out.
   layout() {
     const s = 750 / H, win = shot("layout.png", { left: (1200 - W * s) / 2, top: 0, cssW: W * s, style: "border: 0; border-radius: 0;" });
     ["#ed6a5e", "#f5bf4f", "#61c554"].forEach((c, i) => { const d = document.createElement("div"); d.style.cssText = "position:absolute;left:" + (32 + i * 40) * s + "px;top:" + 28 * s + "px;width:" + 24 * s + "px;height:" + 24 * s + "px;border-radius:50%;background:" + c + ";"; win.append(d); });
   },
-  // The cover of herdr-t3 and herdr-t3-inbox both: the real sidebar, with fourteen agents out of sight. The room is the point.
+  // The cover of herdr-inbox and herdr-t3-inbox both: the real sidebar, with fourteen agents out of sight. The room is the point.
   inbox() {
     accent("#f0a33a", "#6b93ff", "76%", "34%");
     // Without the title bar's row: a shot has no window buttons, and the toggle would float beside the room they leave.

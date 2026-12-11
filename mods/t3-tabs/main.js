@@ -30,7 +30,7 @@ import { nameText, named as namedLabel } from "./measured-text.js";
 import { tab } from "./tab.js";
 
 const inboxShown = () => sidebarParts(layout()).stack?.active === "inbox";
-// The tab bar's row, as layouts/herdr-t3.json has it.
+// The tab bar's row, as layouts/herdr-inbox.json has it.
 const ROW_PX = 40;
 
 const TAB_GAP = 4;
