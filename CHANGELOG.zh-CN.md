@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-13
+
+- 重命名过的标签页在分屏后仍用它的名字称呼原来的 Agent（`shared/name.js`）。以前标签页里多了第二个顶层 Agent（比如在负责人旁边恢复的 Pi 会话）时，两张卡片都会丢掉标签页名字、改用终端标题，于是 "👑 Thoughtbox RS Lead" 显示成 "pi | you-are-the-project-lead"。现在标签页里最早的顶层 Agent 保留标签页名字，之后加入的 Agent 显示自己的标题，没有标题时显示带标记的标签页名字。未命名的标签页仍回退到 Agent 自己的标题。
+
 ## 2026-12-11
 
 - 布局改名为 **herdr-inbox**，与仓库同名：Herdr 的布局选择器显示 herdr-inbox，文件是 `layouts/herdr-inbox.json`，快捷键在 `keys.json` 的 `layout:herdr-inbox` 分区。`scripts/update.sh` 会迁移旧的 herdr-t3 安装：布局选择、快捷键和状态转到新名字，旧文件保留为 `layouts/herdr-t3.json.bak`。更新后在布局选择器里选一次 herdr-inbox。

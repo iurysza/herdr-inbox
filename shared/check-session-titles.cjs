@@ -103,7 +103,8 @@ async function run() {
   await new Promise((r) => setImmediate(r));
 
   const label = namer({ terminals: [t1jd, t1jk], spaces: sp, agents: ags });
-  assert.equal(label(ags[0]), "Inbox And Artifacts Analysis");
+  assert.equal(context.t3SessionTitles.byAddress.t1jd, "Inbox And Artifacts Analysis", "t1jd's session title resolved");
+  assert.equal(label(ags[0]), "Heavy Runners Research", "the tab's first agent still shows the tab name");
   assert.equal(label(ags[1]), "Implicit state machines");
   assert.ok(notified >= 2, "notified when resolved titles updated");
 

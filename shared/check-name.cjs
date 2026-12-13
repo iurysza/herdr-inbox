@@ -46,8 +46,8 @@ terms[0].labels["pi.session"] = "Fix login";
 assert.equal(named(), "Fix login");
 delete terms[0].labels["pi.session"];
 
-// Split tab with two top-level agents: telling titles beat the tab name so each shows its own,
-// while colliding unnamed agents are disambiguated so two cards never read identically.
+// Split tab with two top-level agents: the oldest keeps the tab's name (the agent the tab was named for), later ones
+// show their own telling titles, and colliding untitled agents are disambiguated so two cards never read identically.
 {
   const claude = { name: "Claude Code", key: "claude", agent: true };
   const opencode = { name: "OpenCode", key: "opencode", agent: true };
@@ -55,27 +55,27 @@ delete terms[0].labels["pi.session"];
   const piB = { pane: "p5", terminal: "t5", tab: "b", title: "pi", cwd: "/home/me/project", program, status: "idle" };
   terms.push({ address: "t5", state: "live", status: "idle", program, labels: {} });
   agentList = [{ address: "t2", tab: "b" }, { address: "t5", tab: "b" }];
-  assert.equal(named(piA), "Release #1", "first colliding unnamed Pi in a split named tab gets ordinal #1");
+  assert.equal(named(piA), "Release", "the tab's first agent keeps the bare tab name");
   assert.equal(named(piB), "Release #2", "second colliding unnamed Pi in a split named tab gets ordinal #2");
-  assert.deepEqual({ ...namer().parts(piA) }, { title: "Release", tag: "#1", full: "Release #1" });
+  assert.deepEqual({ ...namer().parts(piB) }, { title: "Release", tag: "#2", full: "Release #2" });
 
-  // Two agents with telling titles each keep their own title instead of sharing the tab name.
+  // The first agent keeps the tab name over its telling title; the one split in later keeps its own title.
   const tellingA = { ...piA, program: claude, title: "✳ Fix auth" };
   const tellingB = { ...piB, program: opencode, title: "OC | Review PR" };
   agentList = [
     { address: "t2", tab: "b", program: claude, title: "✳ Fix auth", status: "working" },
     { address: "t5", tab: "b", program: opencode, title: "OC | Review PR", status: "idle" },
   ];
-  assert.equal(named(tellingA), "Fix auth", "telling title beats tab name in a shared tab");
-  assert.equal(named(tellingB), "Review PR", "second telling title keeps its own name in a shared tab");
+  assert.equal(named(tellingA), "Release", "the tab's first agent keeps the tab name over its telling title");
+  assert.equal(named(tellingB), "Review PR", "a later agent in the tab keeps its own telling title");
 
-  // One telling title and one untitled: the telling one uses its title, the untitled keeps the plain tab name.
+  // A later untitled agent falls back to the tab name too, so the two are told apart.
   agentList = [
     { address: "t2", tab: "b", program: claude, title: "✳ Fix auth", status: "working" },
     { address: "t5", tab: "b", program, title: "pi", status: "idle" },
   ];
-  assert.equal(named(tellingA), "Fix auth");
-  assert.equal(named(piB), "Release", "sole untitled peer in a split tab keeps the plain tab name");
+  assert.equal(named(tellingA), "Release", "the tab's first agent keeps the bare tab name");
+  assert.equal(named(piB), "Release · Pi", "an untitled later agent falls back to the tab name and carries the tag");
 
   // A Pi with pi.session in a split tab still prioritizes its session name.
   terms[0].labels["pi.session"] = "Fix login";
@@ -243,47 +243,47 @@ assert.equal(modStatus(review), "blocked");
   assert.equal(needsSessionTitle(ags[0], { term: t1jd, tab: sp[0].tabs[0], leads: 2 }), true, "shared untitled agy agent requests session title");
 
   // Fallback before session titles resolve: never shows "agy" or UUIDs, and always distinguishes cards stably.
-  assert.equal(withoutSessions(ags[0]), "Heavy Runners Research #1");
-  assert.equal(withoutSessions(ags[1]), "Heavy Runners Research #2");
-  assert.deepEqual({ ...withoutSessions.parts(ags[0]) }, { title: "Heavy Runners Research", tag: "#1", full: "Heavy Runners Research #1" });
+  assert.equal(withoutSessions(ags[0]), "Heavy Runners Research");
+  assert.equal(withoutSessions(ags[1]), "Heavy Runners Research #2", "the later agent falling back to the tab name carries the tag");
+  assert.deepEqual({ ...withoutSessions.parts(ags[0]) }, { title: "Heavy Runners Research", tag: null, full: "Heavy Runners Research" });
 
-  // With resolved session titles: each card gets its real task title with no redundant suffix.
+  // With resolved session titles: the first keeps the tab name, the later one gets its real task title.
   const withSessions = namer({
     terminals: [t1jd, t1jk, t1j7], spaces: sp, agents: ags,
     sessionTitles: { t1jd: "Inbox And Artifacts Analysis", t1jk: "Implicit state machines" },
   });
-  assert.equal(withSessions(ags[0]), "Inbox And Artifacts Analysis");
+  assert.equal(withSessions(ags[0]), "Heavy Runners Research", "the tab's first agent keeps its name");
   assert.equal(withSessions(ags[1]), "Implicit state machines");
   assert.equal(withSessions.parts(ags[0]).tag, null);
   assert.equal(withSessions(ags[2]), "Sync Agents2 Macs", "lone control agent still keeps its named tab");
 
-  // Identical session titles (e.g. unrenamed fork) still get disambiguated.
+  // Identical session titles (e.g. unrenamed fork): the first keeps the tab name, so the two no longer collide.
   const sameSessions = namer({
     terminals: [t1jd, t1jk], spaces: sp, agents: ags.slice(0, 2),
     sessionTitles: { t1jd: "Inbox And Artifacts Analysis", t1jk: "Inbox And Artifacts Analysis" },
   });
-  assert.equal(sameSessions(ags[0]), "Inbox And Artifacts Analysis #1");
-  assert.equal(sameSessions(ags[1]), "Inbox And Artifacts Analysis #2");
+  assert.equal(sameSessions(ags[0]), "Heavy Runners Research");
+  assert.equal(sameSessions(ags[1]), "Inbox And Artifacts Analysis");
 
   // Disambiguation ladder: branch > folder > harness > model > ordinal.
   const byBranch = namer({
     terminals: [t1jd, t1jk], spaces: sp, agents: ags.slice(0, 2),
     panes: [{ pane: "p1", terminal: "t1jd", tab: "tb-heavy", branch: "fix/auth" }, { pane: "p2", terminal: "t1jk", tab: "tb-heavy", branch: "main" }],
   });
-  assert.equal(byBranch(ags[0]), "Heavy Runners Research · fix/auth");
+  assert.equal(byBranch(ags[0]), "Heavy Runners Research");
   assert.equal(byBranch(ags[1]), "Heavy Runners Research · main");
 
   const byFolder = namer({
     terminals: [{ ...t1jd, cwd: "/repo/web" }, { ...t1jk, cwd: "/repo/api" }], spaces: sp, agents: ags.slice(0, 2),
   });
-  assert.equal(byFolder(ags[0]), "Heavy Runners Research · web");
+  assert.equal(byFolder(ags[0]), "Heavy Runners Research");
   assert.equal(byFolder(ags[1]), "Heavy Runners Research · api");
 
   const mixedHarness = namer({
     terminals: [t1jd, { ...t1jk, program: claude }], spaces: sp,
     agents: [ags[0], { ...ags[1], program: claude, title: "claude" }],
   });
-  assert.equal(mixedHarness(ags[0]), "Heavy Runners Research · Antigravity");
+  assert.equal(mixedHarness(ags[0]), "Heavy Runners Research");
   assert.equal(mixedHarness({ ...ags[1], program: claude, title: "claude" }), "Heavy Runners Research · Claude Code");
 
   const byModel = namer({
@@ -293,7 +293,7 @@ assert.equal(modStatus(review), "blocked");
     ],
     spaces: sp, agents: ags.slice(0, 2),
   });
-  assert.equal(byModel(ags[0]), "Heavy Runners Research · gemini-4-neon-high");
+  assert.equal(byModel(ags[0]), "Heavy Runners Research");
   assert.equal(byModel(ags[1]), "Heavy Runners Research · gemini-4-neon-low");
 
   // Explicit pane_name and initial argv prompt beat fallback too.
@@ -318,7 +318,8 @@ assert.equal(modStatus(review), "blocked");
   const paneA = { pane: "p9a", terminal: "t9a", tab: "tw", title: "pi", name: null, cwd: "/w", program, status: "working" };
   const paneB = { pane: "p9b", terminal: "t9b", tab: "tw", title: "pi", name: null, cwd: "/w", program, status: "working" };
   const view = () => namer({ terminals: [wA, wB], spaces: sp, agents: [agA, agB], panes: [paneA, paneB] });
-  assert.match(view()(agA), /#1$/, "same prompt title, told apart only by #1/#2");
+  assert.equal(view()(agA), "Prepare Fleet PRs", "the tab's first worker keeps the tab name");
+  assert.equal(view()(agB), "Prepare the fleet PRs for the scale set", "the later worker shows its prompt, so the two read apart");
 
   wA.labels["pi.session"] = wB.labels["pi.session"] = "prepare-fleet-prs";
   agA.pane_name = paneA.name = "Fleet Rollout";
@@ -336,6 +337,27 @@ assert.equal(modStatus(review), "blocked");
   assert.equal(view()(agA), "prepare-fleet-prs #1", "a name typed over Smart Rename's no longer carries its mark");
   delete wA.labels["pi.session"];
   assert.equal(view()(agA), "Typed By Hand", "without Pi's session an ordinary pane name still names the agent");
+}
+
+// Real Thoughtbox RS scenario: a tab renamed "👑 Thoughtbox RS Lead" holds the lead Pi (its terminal title set by
+// pi-tmux-kebab-title) and a Pi resumed later in a split. The lead keeps the tab's name; the resumed one shows its own.
+// In an unnamed tab the lead still falls back to its own title.
+{
+  const lead = { address: "t21m", state: "live", status: "idle", created_ms: 100, program, cwd: "/w/thoughtbox-rs", title: "pi | you-are-the-project-lead", labels: {}, argv: ["pi", "--model", "m", "You are the project lead for Thoughtbox RS. Load the skill."] };
+  const resumed = { address: "t22q", state: "live", status: "idle", created_ms: 200, program, cwd: "/w/thoughtbox-rs", title: "π - thoughtbox-rs", labels: {}, argv: ["pi", "--session", "/x.jsonl"] };
+  const kid = { address: "t224", parent: "t21m", state: "live", status: "done", created_ms: 150, program, cwd: "/w/s4", title: "pi | you-are-an-independent-r", labels: {} };
+  const agLead = { address: "t21m", tab: "tl", status: "idle", program, title: lead.title };
+  const agResumed = { address: "t22q", tab: "tl", status: "idle", program, title: resumed.title };
+  const agKid = { address: "t224", tab: "tl", status: "done", program, title: kid.title };
+  const view = (tabEntry, sessionTitles = {}) => namer({
+    terminals: [lead, resumed, kid], spaces: [{ id: "s", name: "Thoughtbox RS", tabs: [tabEntry] }],
+    agents: [agResumed, agKid, agLead], sessionTitles,
+  });
+  const renamed = { id: "tl", name: "👑 Thoughtbox RS Lead", named: true };
+  assert.equal(view(renamed)(agLead), "👑 Thoughtbox RS Lead", "a renamed tab names its lead even after a split");
+  assert.equal(view(renamed, { t22q: "You are the project lead for Thoughtbox RS" })(agResumed), "You are the project lead for Thoughtbox RS");
+  assert.equal(view(renamed)(agKid), "pi | you-are-an-independent-r", "a sub-agent never inherits the tab name");
+  assert.equal(view({ id: "tl", name: "1", named: false })(agLead), "pi | you-are-the-project-lead", "an unnamed tab falls back to the agent's own title");
 }
 
 console.log("ok: one name for a terminal everywhere, from the lists its caller already read.");

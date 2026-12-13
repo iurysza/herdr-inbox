@@ -281,6 +281,19 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     if (!group) { group = []; leadsByTab.set(a.tab, group); }
     group.push(a);
   }
+  // Oldest first: the agent a tab was named for keeps that name when a split adds another (see baseOf).
+  for (const group of leadsByTab.values()) {
+    const order = new Map(group.map((a, i) => [a.address, i]));
+    group.sort((a, b) => ((term.get(a.address)?.created_ms ?? Infinity) - (term.get(b.address)?.created_ms ?? Infinity))
+      || (order.get(a.address) - order.get(b.address)));
+  }
+
+  // A named tab keeps naming the agent it was named for, its oldest top-level agent, after a split adds others;
+  // those later ones show their own titles so the cards still read apart.
+  const ownsTabName = (tabId, address) => {
+    const leads = leadsByTab.get(tabId);
+    return !leads || leads.length < 2 || leads[0].address === address;
+  };
 
   const baseOf = (x) => {
     if (x.mod) return shared(`${x.mod}.titles`)?.[x.tab] || x.title;
@@ -310,14 +323,14 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     const argvPrompt = argvPromptRaw && isTellingTitle(argvPromptRaw, ctx) ? argvPromptRaw : "";
     const ownTitle = title || termName || resolved || argvPrompt;
     const tabName = status != null && tab?.named && !sub(address) && tab.name;
-    const leadCount = leadsByTab.get(x.tab)?.length ?? 0;
+    const ownsTab = ownsTabName(x.tab, address);
     // Smart Rename marks the pane name it wrote (smart-rename.pane = that name); only that one beats Pi's session.
     // A name typed later no longer matches the mark and ranks as an ordinary pane name again.
     const smartName = paneName && clean(k?.labels?.["smart-rename.pane"]) === paneNameRaw ? paneName : "";
     return smartName
       || (prog?.key === "pi" && k?.labels?.["pi.session"])
       || paneName
-      || (tabName && leadCount < 2 ? tabName : (ownTitle || tabName))
+      || (tabName && ownsTab ? tabName : (ownTitle || tabName))
       || prog?.name || address || "shell";
   };
 
@@ -338,7 +351,10 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
       if (baseOf(candidate).toLowerCase() === key) colliding.push(candidate);
     }
     if (!sawSelf) colliding.push({ ...x, address });
-    if (colliding.length < 2) return { title, tag: null, full: title };
+    // The tab's own agent keeps its name bare; a later one that fell back to it carries the tag.
+    const tab = tabs.get(x.tab);
+    const ownsName = tab?.named && title === tab.name && ownsTabName(x.tab, address);
+    if (colliding.length < 2 || ownsName) return { title, tag: null, full: title };
     const tag = disambiguatorFor(colliding, address, term, paneByTerm);
     return { title, tag, full: formatWithTag(title, tag) };
   };
