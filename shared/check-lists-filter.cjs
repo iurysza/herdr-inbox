@@ -1,4 +1,4 @@
-// Lists filter (lists-filter.js): "Updated today" follows the clock it is asked at; Leads only and Project team match proj's labels.
+// Lists filter (lists-filter.js): "Updated today" follows the clock it is asked at; Leads only and Project match proj's labels across spaces.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -7,13 +7,13 @@ const { strip } = require("./check-kit.js");
 
 const store = {};
 const context = vm.createContext({
-  Date, Set, Array, Math, Number, String, RegExp, Boolean, Object,
+  Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object,
   KEY: { listsFilter: "t3.listsFilter" }, shared: (k) => store[k], setShared: (k, v) => { store[k] = v; },
   normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d,
 });
 vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "lists-filter.js"), "utf8")) + `
-globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, projectSlugChoices, normalizeListsFilter, effectiveListsFilter,
-  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter };`, context);
+globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, projectFacts, normalizeListsFilter, effectiveListsFilter,
+  matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter };`, context);
 const f = context.f;
 const { startOfLocalDay, matchesUpdated } = f;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -34,32 +34,40 @@ assert.deepEqual(plain(f.projectLabels({ labels: { project: "" } })), { lead: fa
 assert.deepEqual(plain(f.projectLabels(undefined)), { lead: false, projectSlug: "" });
 
 const entry = (space, projectSlug, lead) => ({ title: "t", branch: "", space, spaceName: space, machine: "", programKey: "pi", notSeen: false, activityAt: 1, projectSlug, lead });
-const entries = [entry("s1", "inbox", true), entry("s2", "inbox", false), entry("s3", "inbox", false), entry("s1", "proj", true), entry("s4", "", false)];
-const shown = (filters, omit) => entries.filter((e) => f.matchesAgentFilters(e, filters, 0, omit)).map((e) => `${e.space}:${e.projectSlug}`);
-assert.deepEqual(shown({ leadsOnly: true }), ["s1:inbox", "s1:proj"], "Leads only keeps Leads");
-assert.deepEqual(shown({ projectSlug: ["inbox"] }), ["s1:inbox", "s2:inbox", "s3:inbox"], "a project's Lead and workers, across spaces");
-assert.deepEqual(shown({ projectSlug: ["inbox", "proj"], leadsOnly: true }), ["s1:inbox", "s1:proj"]);
-assert.deepEqual(shown({ projectSlug: ["inbox"], leadsOnly: true }, "lead"), ["s1:inbox", "s2:inbox", "s3:inbox"], "a facet's own count leaves it out");
-assert.deepEqual(shown({ projectSlug: ["inbox"], scope: ["s2"] }), ["s2:inbox"], "and narrows with Space");
-assert.deepEqual([...f.projectSlugChoices(entries)], ["inbox", "proj"], "each slug once, no empty");
-assert.deepEqual([...f.projectSlugChoices(entries, ["gone"])], ["gone", "inbox", "proj"], "a chosen slug stays to be unchecked");
+// demo-lab's Lead in s1, its workers in s2 and s3; another project's Lead in s1 too; s4 outside any project.
+const entries = [entry("s1", "demo-lab", true), entry("s2", "demo-lab", false), entry("s3", "demo-lab", false), entry("s5", "other", true), entry("s4", "", false)];
+const facts = f.projectFacts(entries);
+const shown = (filters, omit) => entries.filter((e) => f.matchesAgentFilters(e, { ...facts, ...filters }, 0, omit)).map((e) => `${e.space}:${e.projectSlug}`);
+assert.deepEqual(shown({ leadsOnly: true }), ["s1:demo-lab", "s5:other"], "Leads only keeps Leads");
+assert.deepEqual(shown({ scope: ["s1"] }), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab"], "a Project keeps its space and its project's workers in other spaces");
+assert.deepEqual(shown({ scope: ["s2"] }), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab"], "from a worker's space too");
+assert.deepEqual(shown({ scope: ["s4"] }), ["s4:"], "a space with no project label is only itself");
+assert.deepEqual(shown({ scope: ["s1"], leadsOnly: true }), ["s1:demo-lab"]);
+assert.deepEqual(shown({ scope: ["s1"], leadsOnly: true }, "lead"), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab"], "a facet's own count leaves it out");
+assert.deepEqual(shown({ scope: ["s1"] }, "scope"), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab", "s5:other", "s4:"]);
+assert.equal(f.matchesAgentFilters(entry("s2", "demo-lab", false), { scope: ["s1"] }, 0), false, "with no facts, a Project is its space alone");
 
-// Stored, counted, cleared.
-assert.deepEqual(plain(f.normalizeListsFilter({ leadsOnly: 1, projectSlug: ["a", "a", "", 3, "b"] })).projectSlug, ["a", "b"]);
+// Spaces: a Project keeps the spaces its project's agents are in; Leads only keeps spaces with a Lead.
+const space = (id) => ({ id, name: id, machine: null });
+const spacesShown = (filters) => ["s1", "s2", "s3", "s4", "s5"].filter((id) => f.matchesSpaceFilters(space(id), {}, { ...facts, ...filters }));
+assert.deepEqual(spacesShown({ scope: ["s1"] }), ["s1", "s2", "s3"], "a project's sibling spaces");
+assert.deepEqual(spacesShown({ leadsOnly: true }), ["s1", "s5"], "Leads only keeps spaces with a Lead");
+assert.deepEqual(spacesShown({ scope: ["s1"], leadsOnly: true }), ["s1"]);
+assert.deepEqual(spacesShown({}), ["s1", "s2", "s3", "s4", "s5"]);
+
+// Stored, counted, cleared; Project team's old projectSlug is dropped.
+assert.equal("projectSlug" in f.normalizeListsFilter({ projectSlug: ["a"] }), false, "an old Project team choice is forgotten");
 assert.equal(f.normalizeListsFilter({ leadsOnly: 1 }).leadsOnly, true);
 assert.equal(f.normalizeListsFilter(null).leadsOnly, false);
 assert.equal(f.hasActiveListsFilters(f.normalizeListsFilter({})), false);
 assert.equal(f.hasActiveListsFilters({ leadsOnly: true }), true);
-assert.equal(f.hasActiveListsFilters({ projectSlug: ["a"] }), true);
-assert.equal(f.activeListsFilterCount({ leadsOnly: true, projectSlug: ["a", "b"], notSeen: true }), 4);
-const eff = f.effectiveListsFilter({ leadsOnly: true, projectSlug: ["inbox"] }, [""], [{ id: "s1" }]);
+assert.equal(f.activeListsFilterCount({ leadsOnly: true, scope: ["a", "b"], notSeen: true }), 4);
+const eff = f.effectiveListsFilter({ leadsOnly: true }, [""], [{ id: "s1" }]);
 assert.equal(eff.leadsOnly, true);
-assert.deepEqual(plain(eff.projectSlug), ["inbox"], "a slug with no live terminal stays chosen until unchecked");
-f.writeListsFilter({ leadsOnly: true, projectSlug: ["inbox"], grouping: "space" });
+f.writeListsFilter({ leadsOnly: true, grouping: "space" });
 assert.equal(f.readListsFilter().leadsOnly, true);
 const cleared = f.clearListsFilter();
 assert.equal(cleared.leadsOnly, false);
-assert.deepEqual(plain(cleared.projectSlug), []);
 assert.equal(cleared.grouping, "space", "Clear filters keeps Grouping");
 
-console.log("ok: Updated today follows the clock; Leads only and Project team follow proj's labels.");
+console.log("ok: Updated today follows the clock; Leads only and Project follow proj's labels.");

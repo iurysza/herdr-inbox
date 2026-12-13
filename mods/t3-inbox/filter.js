@@ -19,7 +19,7 @@ import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { GROUPING_OPTIONS, ORDERING_OPTIONS, groupingLabel, orderingLabel } from "./view-order.js";
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, fold, matchQuality, formatIsoDate, parseDateRange,
-  matchesUpdated, normalizeMachines, matchesProjectLabels, projectSlugChoices,
+  matchesUpdated, normalizeMachines, inScope,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
@@ -50,16 +50,16 @@ export function matchesFilters(entry, filters, now, omit = null) {
     if (q && matchQuality(entry.title, q, true) === 0 && matchQuality(entry.branch, q, false) === 0 && matchQuality(entry.a?.space_name ?? "", q, false) === 0) return false;
   }
   if (omit !== "notSeen" && notSeen && !entry.notSeen) return false;
-  if (!matchesProjectLabels(entry, filters, omit)) return false;
+  if (omit !== "lead" && filters.leadsOnly && !entry.lead) return false;
   if (omit !== "updated" && updated && !matchesUpdated(entry.activityAt, updated, customRange, now)) return false;
   if (omit !== "agent" && agentFilter.length && !agentFilter.includes(entry.programKey)) return false;
-  if (omit !== "scope" && scope.length && !scope.includes(entry.a.space)) return false;
+  if (omit !== "scope" && scope.length && !inScope(entry.a.space, entry.projectSlug, scope, filters.spaceSlugs)) return false;
   return true;
 }
 
 export function hasActiveFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || filters.projectSlug?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeFilterCount(filters) {
@@ -70,7 +70,6 @@ export function activeFilterCount(filters) {
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
-    + (filters.projectSlug?.length ?? 0)
     + normalizeMachines(filters.machine).length;
 }
 
@@ -154,11 +153,6 @@ export function visibleFilterSections(view, model) {
     return rowCount > 0 || checked ? [{ id: `agent-${p.key}`, kind: "agent", value: p.key, program: p, label: p.name, rowCount, checked }] : [];
   });
 
-  const teams = projectSlugChoices(entries, filters.projectSlug ?? []).map((slug) => ({
-    id: `team-${slug}`, kind: "projectSlug", value: slug, label: slug,
-    rowCount: count("projectSlug", (e) => e.projectSlug === slug), checked: (filters.projectSlug ?? []).includes(slug),
-  }));
-
   const machineRows = known.length > 1 ? known.map((c) => {
     const checked = selectedMachines.includes(c);
     const rowCount = count("machine", (e) => e.machine === c);
@@ -167,22 +161,22 @@ export function visibleFilterSections(view, model) {
 
   const allProjects = projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines, query: "" }).flatMap((p) => {
     const checked = scope.includes(p.id);
-    const rowCount = p.spaceId ? count("scope", (e) => e.a.space === p.spaceId) : 0;
+    const rowCount = p.spaceId ? count("scope", (e) => inScope(e.a.space, e.projectSlug, [p.spaceId], filters.spaceSlugs)) : 0;
     return rowCount > 0 || checked ? [{ ...p, label: p.name, rowCount, checked }] : [];
   });
   const q = view.search.value().trim().toLowerCase();
   const projects = q ? allProjects.filter((p) => p.name.toLowerCase().includes(q)) : allProjects;
   const showProjects = allProjects.length > 0 || Boolean(q);
 
-  return { quick, updated, agents, teams, machineRows, projects, showProjects };
+  return { quick, updated, agents, machineRows, projects, showProjects };
 }
 
 export function inboxFilterItems(view, model) {
-  const { quick, updated, agents, teams, machineRows, projects } = visibleFilterSections(view, model);
+  const { quick, updated, agents, machineRows, projects } = visibleFilterSections(view, model);
   return [
     { id: "grouping", kind: "submenu", value: "grouping", label: "Grouping" },
     { id: "ordering", kind: "submenu", value: "ordering", label: "Sorting" },
-    ...quick, ...updated, ...agents, ...teams, ...machineRows, ...projects,
+    ...quick, ...updated, ...agents, ...machineRows, ...projects,
   ];
 }
 
@@ -215,14 +209,6 @@ export function toggleNotSeen(view, cx) {
 export function toggleLeadsOnly(view, cx) {
   view.leadsOnly = !view.leadsOnly;
   localStorage.setItem("filter.leads", String(view.leadsOnly));
-  view.limit = FIRST;
-  cx.notify();
-}
-
-export function toggleProjectSlug(view, slug, cx) {
-  const cur = view.projectSlug ?? [];
-  view.projectSlug = cur.includes(slug) ? cur.filter((s) => s !== slug) : [...cur, slug];
-  localStorage.setItem("filter.projects", JSON.stringify(view.projectSlug));
   view.limit = FIRST;
   cx.notify();
 }
@@ -302,7 +288,6 @@ export function clearAllFilters(view, cx) {
   view.search?.set_value("");
   view.notSeen = false;
   view.leadsOnly = false;
-  view.projectSlug = [];
   view.updated = null;
   view.customRange = null;
   view.customOpen = false;
@@ -313,7 +298,6 @@ export function clearAllFilters(view, cx) {
   view.limit = FIRST;
   localStorage.setItem("filter.notSeen", "false");
   localStorage.setItem("filter.leads", "false");
-  localStorage.setItem("filter.projects", "[]");
   localStorage.setItem("filter.updated", "");
   localStorage.setItem("filter.range", "null");
   localStorage.setItem("filter.agents", "[]");
@@ -334,7 +318,6 @@ export function activateFilterItem(view, item, cx) {
   }
   if (item.kind === "notSeen") return toggleNotSeen(view, cx);
   if (item.kind === "leadsOnly") return toggleLeadsOnly(view, cx);
-  if (item.kind === "projectSlug") return toggleProjectSlug(view, item.value, cx);
   if (item.kind === "updated") return pickUpdated(view, item.value, cx);
   if (item.kind === "agent") return toggleAgentFilter(view, item.value, cx);
   if (item.kind === "machine") return pickInboxMachine(view, item.machine, cx);
@@ -354,7 +337,6 @@ function filterSummary(filters, sp, agents) {
     const names = new Map(agents.map((a) => [a.key, a.name]));
     parts.push(...filters.agentFilter.map((k) => names.get(k) ?? k));
   }
-  if (filters.projectSlug?.length) parts.push(...filters.projectSlug.map((slug) => `${slug} team`));
   const selectedMachines = normalizeMachines(filters.machine);
   if (selectedMachines.length) parts.push(`on ${selectedMachines.map(choiceLabel).join(", ")}`);
   if (filters.scope?.length) {
@@ -390,7 +372,7 @@ export function inboxTop(view, t, model) {
   const shownSpaces = multiSpaces ? scopedItems.slice(0, scopedItems.length <= 4 ? scopedItems.length : 3) : [];
   const extraSpaces = multiSpaces ? scopedItems.length - shownSpaces.length : 0;
   const panel = () => {
-    const { quick, updated, agents, teams, machineRows, projects, showProjects } = visibleFilterSections(view, model);
+    const { quick, updated, agents, machineRows, projects, showProjects } = visibleFilterSections(view, model);
     const knownMachines = model.known ?? [""];
     const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
     const activeGrouping = filters.grouping ?? "none";
@@ -580,21 +562,6 @@ export function inboxTop(view, t, model) {
           const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-inbox/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
           addChild(filterRow(item, {
             iconEl: pic,
-            label: item.label,
-            rowCount: item.rowCount,
-            checked: item.checked,
-          }));
-        }
-      });
-    }
-
-    // Project team: proj's `project=<slug>` label, a Lead and its workers across spaces.
-    if (teams.length > 0) {
-      addSection(() => {
-        addChild(sectionHeader("Project team"));
-        for (const item of teams) {
-          addChild(filterRow(item, {
-            iconEl: svg("mods/t3-inbox/icons/users.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
             label: item.label,
             rowCount: item.rowCount,
             checked: item.checked,

@@ -22,7 +22,7 @@ import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, o
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, formatIsoDate, parseDateRange, matchesUpdated, entryProgram,
   readListsFilter, writeListsFilter, clearListsFilter, effectiveListsFilter,
-  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectSlugChoices,
+  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectFacts, inScope,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
@@ -324,7 +324,7 @@ export function sidebarFilterModel() {
   const sp = spaces(), ps = panes(), ags = agents(), reportedMachines = machines();
   const known = sidebarKnownMachines(reportedMachines, ags, sp);
   const entries = sidebarEntries(sp, ps, now);
-  const filters = effectiveListsFilter(readListsFilter(), known, sp);
+  const filters = { ...effectiveListsFilter(readListsFilter(), known, sp), ...projectFacts(entries) };
   return { now, sp, ps, known, reportedMachines, entries, filters };
 }
 
@@ -368,11 +368,6 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
     return rowCount > 0 || checked ? [{ id: `agent-${p.key}`, kind: "agent", value: p.key, program: p, label: p.name, rowCount, checked }] : [];
   });
 
-  const teamRows = projectSlugChoices(entries, filters.projectSlug).map((slug) => ({
-    id: `team-${slug}`, kind: "projectSlug", value: slug, label: slug,
-    rowCount: count("projectSlug", (e) => e.projectSlug === slug), checked: filters.projectSlug.includes(slug),
-  }));
-
   const machineRows = known.length > 1 ? known.map((c) => {
     const checked = selectedMachines.includes(c);
     const rowCount = count("machine", (e) => e.machine === c);
@@ -381,13 +376,13 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
 
   const allProjects = projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines }).flatMap((p) => {
     const checked = filters.scope.includes(p.id);
-    const n = p.spaceId ? count("scope", (e) => e.space === p.spaceId) : 0;
+    const n = p.spaceId ? count("scope", (e) => inScope(e.space, e.projectSlug, [p.spaceId], filters.spaceSlugs)) : 0;
     return !p.dormant || n > 0 || checked ? [{ ...p, label: p.name, rowCount: n > 0 ? n : null, checked }] : [];
   });
   const projects = filterMode() === "projects" ? matchProjects(allProjects, view.projectSearch?.value?.()) : allProjects;
   const showProjects = allProjects.length > 0;
 
-  return { quick, updated, agentRows, teamRows, machineRows, projects, showProjects };
+  return { quick, updated, agentRows, machineRows, projects, showProjects };
 }
 
 export function sidebarFilterItems(view, model) {
@@ -459,14 +454,6 @@ export function activateSidebarFilterItem(view, item, cx) {
     cx.notify();
     return;
   }
-  if (item.kind === "projectSlug") {
-    const next = cur.projectSlug.includes(item.value)
-      ? cur.projectSlug.filter((s) => s !== item.value)
-      : [...cur.projectSlug, item.value];
-    writeListsFilter({ projectSlug: next });
-    cx.notify();
-    return;
-  }
   if (item.kind === "updated") {
     if (item.value === "custom") {
       view.customOpen = !view.customOpen;
@@ -523,7 +510,6 @@ function filterSummary(filters, sp, agentsList) {
     const names = new Map(agentsList.map((a) => [a.key, a.name]));
     parts.push(...filters.agentFilter.map((k) => names.get(k) ?? k));
   }
-  if (filters.projectSlug.length) parts.push(...filters.projectSlug.map((slug) => `${slug} team`));
   if (filters.machine.length) parts.push(`on ${filters.machine.map(choiceLabel).join(", ")}`);
   if (filters.scope.length) {
     const names = new Map(sp.map((s) => [s.id, s.name]));
@@ -620,7 +606,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const active = hasActiveListsFilters(filters);
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
   const close = () => { if (center) closeOverlay(props().overlay); else view.filterOpen = false; };
-  const { quick, updated, agentRows, teamRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
+  const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
   const knownMachines = model.known ?? [""];
   const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
   const fallbackGrouping = inbox ? "none" : (shared("agents.sort") === "grouped" ? "space" : "status");
@@ -846,20 +832,6 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
         const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-chrome/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
         addChild(filterRow(item, {
           iconEl: pic,
-          label: item.label,
-          rowCount: item.rowCount,
-          checked: item.checked,
-        }));
-      }
-    });
-  }
-
-  if (!projectsMode && teamRows.length > 0) {
-    addSection(() => {
-      addChild(sectionHeader("Project team"));
-      for (const item of teamRows) {
-        addChild(filterRow(item, {
-          iconEl: svg("mods/t3-chrome/icons/users.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
           label: item.label,
           rowCount: item.rowCount,
           checked: item.checked,

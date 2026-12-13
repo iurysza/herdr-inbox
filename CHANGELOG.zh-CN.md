@@ -4,7 +4,8 @@
 
 ## 2026-12-13
 
-- **Filter** 弹层可以按 `proj` 项目筛选（`shared/lists-filter.js`、`t3-inbox`、`t3-agents`、`t3-chrome`）。**Not seen** 旁边的 **Leads only** 只留下带 `project.role=lead` 标签的 agent。**Project team** 按 `project=<slug>` 标签列出各项目及计数，留下该项目的负责人和 worker，不论它们在哪个 space 或哪台机器上。两者都计入筛选按钮的数字，跳到被它们藏起的 agent 时会放宽，**Clear filters** 一并清空。只有 agent 带这些标签或筛选已开启时才出现。
+- **Filter** 弹层跟随 `proj` 项目（`shared/lists-filter.js`、`t3-inbox`、`t3-agents`、`t3-chrome`、`t3-spaces`）。**Not seen** 下方的 **Leads only** 只留下带 `project.role=lead` 标签的 agent，Spaces 也只留下有负责人的 space。在 **Project** 中选一个 space 时，也会留下带有该 space 中 `project=<slug>` 标签的所有 agent 和 space，所以项目的负责人和它在别的 space 里的 worker 会一起显示。Leads only 计入筛选按钮的数字，跳到被它藏起的 agent 时会放宽，**Clear filters** 一并清空；只有 agent 带该标签或筛选已开启时才出现。
+- 置顶的 agent 现在在 Inbox 与 Lists 中遵循筛选：符合的置顶 agent 仍在 **Pinned** 中置顶，不符合的会隐藏直到清除筛选。跳到被隐藏的置顶 agent 时，会像其他 agent 一样放宽藏起它的筛选。
 - 为 `work` 列设置 320px 最小宽度（`layouts/herdr-inbox.json`），避免在较窄或缩放后的窗口中打开较宽侧边面板时把终端窗格挤压到 2 列。
 - 重命名过的标签页在分屏后仍用它的名字称呼原来的 Agent（`shared/name.js`）。以前标签页里多了第二个顶层 Agent（比如在负责人旁边恢复的 Pi 会话）时，两张卡片都会丢掉标签页名字、改用终端标题，于是 "👑 Thoughtbox RS Lead" 显示成 "pi | you-are-the-project-lead"。现在标签页里最早的顶层 Agent 保留标签页名字，之后加入的 Agent 显示自己的标题，没有标题时显示带标记的标签页名字。未命名的标签页仍回退到 Agent 自己的标题。
 

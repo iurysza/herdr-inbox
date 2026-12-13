@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { foldArrow, planMotion, flying, leavingRows } from "./motion.js";
 import { v_flex, h_flex } from "gpui-base";
-import { checking, spaces, agents, machines, panes, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, props, layout, nextCommand } from "herdr";
+import { checking, spaces, agents, terminals, machines, panes, focused, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, props, layout, nextCommand } from "herdr";
 import { projectMark, monogramColor } from "./project.js";
 import { newSpaceButton } from "./new-space.js";
 import { repoFacts } from "./repos.js";
@@ -20,7 +20,7 @@ import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { prepareSpace } from "./space-arrival.js";
 import { machineChoices } from "./machine.js";
-import { readListsFilter, clearListsFilter, effectiveListsFilter, matchesSpaceFilters } from "./lists-filter.js";
+import { readListsFilter, clearListsFilter, effectiveListsFilter, matchesSpaceFilters, projectFacts, projectLabels } from "./lists-filter.js";
 
 // T3's project row, and its list's 1px between items (gap-px). A drag's math goes by the pitch.
 const ROW = 32, STACK = 1, PITCH = ROW + STACK;
@@ -200,7 +200,7 @@ export default class Spaces extends View {
   // `sp`, `ps`: the draw's one read of spaces() and panes().
   grouped(t, sp, ps, filters = null) {
     const rawRows = this.order.rows(sp, ps);
-    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery));
+    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery || filters.leadsOnly));
     const filterRows = (list) => {
       if (!hasSpaceNarrow) return list;
       const kept = new Set();
@@ -454,9 +454,13 @@ export default class Spaces extends View {
     // The shipped mods (the Terminals picker) still color spaces from "space.colors": the same color, from the name.
     const colors = Object.fromEntries(sp.filter(p => p.name !== "~").map(p => [p.id, monogramColor(p.name, false)]));
     if (JSON.stringify(colors) !== JSON.stringify(shared("space.colors") ?? {})) setShared("space.colors", colors);
-    const withSpaces = [...agents(), ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
+    const every = agents();
+    const withSpaces = [...every, ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
     const known = machineChoices(machines(), withSpaces);
-    const filters = effectiveListsFilter(readListsFilter(), known, sp);
+    const raw = effectiveListsFilter(readListsFilter(), known, sp);
+    // Project and Leads only follow proj's labels on the agents in each space.
+    const labelled = raw.scope.length || raw.leadsOnly ? new Map(terminals().map((k) => [k.address, k])) : null;
+    const filters = labelled ? { ...raw, ...projectFacts(every.map((a) => ({ space: a.space, ...projectLabels(labelled.get(a.address)) }))) } : raw;
     const rows = this.rows = this.grouped(t, sp, ps, filters);
     const hasMachines = rows.some((e) => e.key.startsWith("machine-"));
     const navItems = [];
@@ -510,7 +514,7 @@ export default class Spaces extends View {
         },
       });
     }
-    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery);
+    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery || filters.leadsOnly);
     // New space here goes as the space it made arrives, with no leave to say so: it would come back lit.
     if (this.hot?.startsWith("machine-new-") && !rows.some((e) => e.key === this.hot)) this.hot = null;
     // A row that left the list (closed, folded away) can't be dropped.

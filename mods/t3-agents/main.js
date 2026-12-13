@@ -18,7 +18,7 @@ import { machineOf, machineChoices, choiceLabel } from "./machine.js";
 import { namer } from "./name.js";
 import {
   readListsFilter, clearListsFilter, effectiveListsFilter, entryProgram,
-  matchesAgentFilters, projectLabels, hasActiveListsFilters, activeListsFilterCount,
+  matchesAgentFilters, projectLabels, projectFacts, hasActiveListsFilters, activeListsFilterCount,
 } from "./lists-filter.js";
 import { UPDATED_BUCKETS, effectiveGrouping, updatedBucket } from "./view-order.js";
 // Past this many rows the list is windowed (render); before its first measure it draws this tall, and two rows past each end.
@@ -187,15 +187,16 @@ export default class Agents extends View {
     // Filter using shared Lists filter (t3.listsFilter) after observe(), which must still see every agent's pins and folds.
     const withSpaces = [...every, ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
     const known = machineChoices(machines(), withSpaces);
-    const filters = effectiveListsFilter(readListsFilter(), known, sp);
-    const topAll = every.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
+    const raw = effectiveListsFilter(readListsFilter(), known, sp);
     const byAddress = new Map(all.map((k) => [k.address, k]));
+    const filters = hasActiveListsFilters(raw)
+      ? { ...raw, ...projectFacts(every.map((a) => ({ space: a.space, ...projectLabels(byAddress.get(a.address)) }))) } : raw;
+    const topAll = every.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
     const paneById = new Map(ps.map((p) => [p.pane, p]));
     const tabChanged = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, c.changed_at || 0])));
     const under = subAgents(every, all);
     const nameOf = namer({ terminals: all, spaces: sp, agents: every, panes: ps });
     const list = hasActiveListsFilters(filters) ? topAll.filter((a) => {
-      if (pinSet.has(a.address)) return true;
       const kids = under(a.address), own = ownStatus(a.status, a.address, all);
       const st = treeStatus(own, kids);
       const term = byAddress.get(a.address);

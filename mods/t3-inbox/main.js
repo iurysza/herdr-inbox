@@ -16,7 +16,7 @@ import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections } from "
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
 import { normalizeGrouping, normalizeOrdering, effectiveGrouping } from "./view-order.js";
-import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
+import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, projectFacts, inScope, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
 import { subLeft } from "./submenu.js";
 import { step } from "./list.js";
 import { inboxActions } from "./actions.js";
@@ -133,7 +133,6 @@ export default class Inbox extends View {
     this.machine = normalizeMachines(readLocal("machine", []));
     this.notSeen = localStorage.getItem("filter.notSeen") === "true";
     this.leadsOnly = localStorage.getItem("filter.leads") === "true";
-    this.projectSlug = readLocal("filter.projects", []);
     this.grouping = normalizeGrouping(localStorage.getItem("filter.grouping"), "none");
     this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "priority");
     this.updated = localStorage.getItem("filter.updated") || null;
@@ -537,6 +536,7 @@ export default class Inbox extends View {
     });
     const sharedFilter = hasBrand(parts.rail);
     const currentScope = (raw) => raw.filter((id) => id.startsWith(PROJECT_KEY_PREFIX) || sp.some((s) => s.id === id));
+    const projectOf = projectFacts(entries.map((x) => ({ space: x.a.space, projectSlug: x.projectSlug, lead: x.lead })));
     const currentFilters = () => {
       if (sharedFilter) {
         const sf = readListsFilter();
@@ -546,7 +546,7 @@ export default class Inbox extends View {
           titleQuery: sf.titleQuery,
           notSeen: sf.notSeen,
           leadsOnly: sf.leadsOnly,
-          projectSlug: sf.projectSlug,
+          ...projectOf,
           updated: sf.updated,
           customRange: sf.customRange,
           agentFilter: sf.agentFilter,
@@ -560,7 +560,7 @@ export default class Inbox extends View {
         titleQuery: this.titleFilter,
         notSeen: this.notSeen,
         leadsOnly: this.leadsOnly,
-        projectSlug: this.projectSlug,
+        ...projectOf,
         updated: this.updated,
         customRange: this.customRange,
         agentFilter: this.agentFilter,
@@ -569,13 +569,12 @@ export default class Inbox extends View {
       };
     };
     // Route reveal: an external jump to a filtered-out agent widens whichever filter(s) hid it.
-    // Pinned non-snoozed agents ignore filters and stay visible on top, so focusing one leaves active filters intact.
     if (inboxMode && normalRoute && inView && hasActiveFilters(currentFilters())) {
       const target = entries.find((x) => x.address === inView);
       const cur = currentFilters();
-      if (target && !(pins.includes(target.address) && !target.hidden) && !matchesFilters(target, cur, now)) {
+      if (target && !matchesFilters(target, cur, now)) {
         /** @type {any} */ const patch = {};
-        if (cur.scope.length && !cur.scope.includes(target.a.space)) {
+        if (cur.scope.length && !inScope(target.a.space, target.projectSlug, cur.scope, cur.spaceSlugs)) {
           if (sharedFilter) patch.scope = [];
           else { this.scope = []; localStorage.setItem("scope", "[]"); }
           this.limit = FIRST;
@@ -601,11 +600,6 @@ export default class Inbox extends View {
         if (cur.leadsOnly && !target.lead) {
           if (sharedFilter) patch.leadsOnly = false;
           else { this.leadsOnly = false; localStorage.setItem("filter.leads", "false"); }
-          this.limit = FIRST;
-        }
-        if (cur.projectSlug.length && !cur.projectSlug.includes(target.projectSlug)) {
-          if (sharedFilter) patch.projectSlug = [];
-          else { this.projectSlug = []; localStorage.setItem("filter.projects", "[]"); }
           this.limit = FIRST;
         }
         if (cur.updated && !matchesUpdated(target.activityAt, cur.updated, cur.customRange, now)) {
