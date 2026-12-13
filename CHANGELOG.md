@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-13
 
+- Set a 320px minimum width on the `work` column (`layouts/herdr-inbox.json`) so opening a wide side panel in a narrower or zoomed window never squeezes terminal panes down to 2 columns.
 - A renamed tab now keeps naming its agent after a split (`shared/name.js`). Before, a second top-level agent in the tab, such as a Pi session resumed beside the lead, made both cards drop the tab name and show their terminal titles, so "👑 Thoughtbox RS Lead" read as "pi | you-are-the-project-lead". Now the tab's oldest top-level agent keeps the tab name, and agents added later show their own titles, or the tab name with a tag when they have none. Unnamed tabs still fall back to the agent's own title.
 
 ## 2026-12-11

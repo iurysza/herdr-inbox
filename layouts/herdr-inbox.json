@@ -84,6 +84,7 @@
     {
       "id": "work",
       "type": "column",
+      "min": 320,
       "children": [
         {
           "id": "work-view",

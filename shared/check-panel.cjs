@@ -226,5 +226,11 @@ const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active 
     assert.deepEqual([ui.panelSize, context.globalThis?.t3PanelPx ?? vm.runInContext('globalThis.t3PanelPx', context)], [{ px: 580 }, 580], 'the restored width follows the key');
     ui.open = false;
   }
+  {
+    // The work column keeps a minimum width in the layout so opening a wide panel on a narrower or zoomed window never collapses terminals to 2 cols.
+    const layoutJson = JSON.parse(fs.readFileSync(`${__dirname}/../layouts/herdr-inbox.json`, 'utf8'));
+    const work = layoutJson.children.find(c => c.id === 'work');
+    assert.ok(Number.isFinite(work?.min) && work.min >= 240, `work column must set a positive min width >= 240, got ${work?.min}`);
+  }
   console.log('ok: each space keeps its panel and tabs, hides, widens and restores; Review reads the tab\'s repository; Herdr\'s own stack');
 })().catch(e => { console.error(e); process.exit(1); });
