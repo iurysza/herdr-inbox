@@ -12,8 +12,8 @@ assert.deepEqual([...m.matchProjects(projects, " HERD ").map((p) => p.id)], ["a"
 assert.deepEqual([...m.matchProjects(projects, "").map((p) => p.id)], ["a", "b", "c"]);
 assert.deepEqual([...m.matchProjects(projects, null).map((p) => p.id)], ["a", "b", "c"]);
 
-const s = { quick: [{ id: "q" }], updated: [{ id: "u" }], agentRows: [{ id: "g" }], machineRows: [{ id: "m" }], projects: [{ id: "p1" }, { id: "p2" }] };
-assert.deepEqual([...m.filterNavOrder("all", s).map((i) => i.id)], ["grouping", "ordering", "q", "u", "g", "m", "p1", "p2"]);
+const s = { quick: [{ id: "q" }], updated: [{ id: "u" }], agentRows: [{ id: "g" }], teamRows: [{ id: "t" }], machineRows: [{ id: "m" }], projects: [{ id: "p1" }, { id: "p2" }] };
+assert.deepEqual([...m.filterNavOrder("all", s).map((i) => i.id)], ["grouping", "ordering", "q", "u", "g", "t", "m", "p1", "p2"]);
 assert.deepEqual([...m.filterNavOrder("projects", s).map((i) => i.id)], ["p1", "p2"], "Projects walks only projects");
 
 // Every copy hears Tab: exactly one acts.

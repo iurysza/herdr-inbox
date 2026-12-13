@@ -18,7 +18,7 @@ import { machineOf, machineChoices, choiceLabel } from "./machine.js";
 import { namer } from "./name.js";
 import {
   readListsFilter, clearListsFilter, effectiveListsFilter, entryProgram,
-  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount,
+  matchesAgentFilters, projectLabels, hasActiveListsFilters, activeListsFilterCount,
 } from "./lists-filter.js";
 import { UPDATED_BUCKETS, effectiveGrouping, updatedBucket } from "./view-order.js";
 // Past this many rows the list is windowed (render); before its first measure it draws this tall, and two rows past each end.
@@ -216,6 +216,7 @@ export default class Agents extends View {
         programKey: entryProgram(a).key,
         notSeen: visibleSt === "blocked" || visibleSt === "done",
         activityAt,
+        ...projectLabels(term),
       }, filters, now);
     }) : topAll;
     const top = new Set(list.map((a) => a.address));

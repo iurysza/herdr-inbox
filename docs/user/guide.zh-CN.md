@@ -40,6 +40,8 @@
 
 在 Inbox 的 **Search** 中输入名字，侧栏会显示紧凑的结果列表。↑、↓ 选结果，Enter 打开，Esc 清空。`cmd-p` 仍可在整个窗口里跳转。顶部品牌栏（模式切换按钮左侧，快捷键 `cmd-k`）的 **Filter** 按钮在 Inbox 与 Lists 之间共享同一份筛选、分组与排序状态：顶部为 **Grouping**（`Space`、`Updated` 含 3 天档的按天分组、`Status`、`Machine`；再次选择当前项取消分组）和 **Ordering**（`Updated`、`Status`）子菜单，下方为 **Filters**（**Title...**、**Not seen**、**Updated** 预设与自定义日期、**Agent**、连接多台机器时的可叠加 **Machine**、可搜索的 **Project**）及底部固定的 **Clear filters**。可用方向键或 Vim 键（`j`/`k`/`h`/`l`）浏览、`Enter` 切换选中项、`/` 跳至标题筛选。点选条件可组合筛选而不关闭弹层；**Clear filters** 清空筛选但保留 Grouping 与 Ordering。
 
+由 `proj` 启动的 agent 带有标签，会多出两个筛选。**Leads only** 在 **Not seen** 旁边，只留下各项目的负责人。**Project team** 按 slug 列出项目，把一个项目的负责人和 worker 放在一起，即使它们在不同的 space 里。上面的 **Project** 针对 space 和文件夹；**Project team** 针对 `proj` 标签，所以在别的 space 里的 worker 也会显示。
+
 点击卡片打开 agent。点卡片上的图钉可取消置顶，Undo 可恢复它的位置。鼠标移到未置顶的卡片上，点右上角最左边的图钉即可置顶，工作中的卡片也有。悬停分支旁的工作树图标可查看 checkout 目录名和分支名。
 
 从 Home 回到 space 或在 space 间跳转时，目标终端直接出现在该 space 的工作区域。如果上次离开时开着 Files，它会和终端一起出现。切到已缓存的文件标签时，面包屑和预览一起恢复。

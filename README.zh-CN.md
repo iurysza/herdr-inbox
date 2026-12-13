@@ -9,7 +9,7 @@
 正在工作的 agent 保持安静，直到完成、失败或需要输入。看完用 Settle 或 Snooze 收起，通过顶部统一的筛选与分组菜单控制两个侧栏，并在同一窗口内查看文件、Mentions 或 diff。
 
 - **Inbox 与 Lists 双侧栏**：用品牌栏按钮或 `cmd-shift-l` 切换。Inbox 按注意力排列 agent，支持 Settle、Snooze、悬停置顶（Pin）与 Mark unread；Lists 列出本机与远程机器上的 space、工作树和 agent。
-- **顶部品牌栏共享 Filter（`cmd-k`）**：一个弹层同时控制 Inbox、Spaces 与 Agents 的 **Grouping**（`Space`、`Updated`、`Status`、`Machine`）、**Ordering**（`Updated`、`Status`）和分面 **Filters**（**Title...**、**Not seen**、**Updated** 时间范围、**Agent**、**Machine**、**Project**），支持方向键与 Vim 键（`j`/`k`/`h`/`l`、`Enter`、`/`）导航。
+- **顶部品牌栏共享 Filter（`cmd-k`）**：一个弹层同时控制 Inbox、Spaces 与 Agents 的 **Grouping**（`Space`、`Updated`、`Status`、`Machine`）、**Ordering**（`Updated`、`Status`）和分面 **Filters**（**Title...**、**Not seen**、**Leads only**、**Updated** 时间范围、**Agent**、**Project team**、**Machine**、**Project**），支持方向键与 Vim 键（`j`/`k`/`h`/`l`、`Enter`、`/`）导航。
 - **安静的 Home 与 Clean up**：收起当前 agent 后回到 Home 而不是抢走焦点；`cmd-shift-r` 一键清理已 Settle 的 agent、空闲 shell 与残留程序。
 - **右侧可折叠面板**：在同一标签栏中切换只读 **Files**（支持预览 space 外的绝对路径）、**Mentions**（`cmd-2`）和可选的 **Review**（`cmd-shift-g`）。
 

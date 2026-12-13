@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-13
 
+- The **Filter** popover can narrow to `proj` projects (`shared/lists-filter.js`, `t3-inbox`, `t3-agents`, `t3-chrome`). **Leads only**, beside **Not seen**, keeps agents labelled `project.role=lead`. **Project team** lists each `project=<slug>` label with counts and keeps that project's Lead and workers, whichever spaces or machines they run in. Both count toward the filter badge, reveal a hidden agent you jump to, and reset with **Clear filters**. They appear only when an agent carries those labels or the filter is on.
 - Set a 320px minimum width on the `work` column (`layouts/herdr-inbox.json`) so opening a wide side panel in a narrower or zoomed window never squeezes terminal panes down to 2 columns.
 - A renamed tab now keeps naming its agent after a split (`shared/name.js`). Before, a second top-level agent in the tab, such as a Pi session resumed beside the lead, made both cards drop the tab name and show their terminal titles, so "👑 Thoughtbox RS Lead" read as "pi | you-are-the-project-lead". Now the tab's oldest top-level agent keeps the tab name, and agents added later show their own titles, or the tab name with a tag when they have none. Unnamed tabs still fall back to the agent's own title.
 

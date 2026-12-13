@@ -22,7 +22,7 @@ import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, o
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, formatIsoDate, parseDateRange, matchesUpdated, entryProgram,
   readListsFilter, writeListsFilter, clearListsFilter, effectiveListsFilter,
-  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount,
+  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectSlugChoices,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
@@ -273,6 +273,7 @@ function sidebarEntries(sp, ps, now) {
       programKey: program.key,
       notSeen: visibleSt === "blocked" || visibleSt === "done",
       activityAt,
+      ...projectLabels(term),
     };
   });
 }
@@ -338,6 +339,10 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   if (notSeenCount > 0 || filters.notSeen) {
     quick.push({ id: "not-seen", kind: "notSeen", label: "Not seen", rowCount: notSeenCount, checked: Boolean(filters.notSeen) });
   }
+  const leadCount = count("lead", (e) => e.lead);
+  if (leadCount > 0 || filters.leadsOnly) {
+    quick.push({ id: "leads-only", kind: "leadsOnly", label: "Leads only", rowCount: leadCount, checked: Boolean(filters.leadsOnly) });
+  }
 
   /** @type {any[]} */ const updated = [];
   for (const opt of UPDATED_OPTIONS) {
@@ -363,6 +368,11 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
     return rowCount > 0 || checked ? [{ id: `agent-${p.key}`, kind: "agent", value: p.key, program: p, label: p.name, rowCount, checked }] : [];
   });
 
+  const teamRows = projectSlugChoices(entries, filters.projectSlug).map((slug) => ({
+    id: `team-${slug}`, kind: "projectSlug", value: slug, label: slug,
+    rowCount: count("projectSlug", (e) => e.projectSlug === slug), checked: filters.projectSlug.includes(slug),
+  }));
+
   const machineRows = known.length > 1 ? known.map((c) => {
     const checked = selectedMachines.includes(c);
     const rowCount = count("machine", (e) => e.machine === c);
@@ -377,7 +387,7 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   const projects = filterMode() === "projects" ? matchProjects(allProjects, view.projectSearch?.value?.()) : allProjects;
   const showProjects = allProjects.length > 0;
 
-  return { quick, updated, agentRows, machineRows, projects, showProjects };
+  return { quick, updated, agentRows, teamRows, machineRows, projects, showProjects };
 }
 
 export function sidebarFilterItems(view, model) {
@@ -444,6 +454,19 @@ export function activateSidebarFilterItem(view, item, cx) {
     cx.notify();
     return;
   }
+  if (item.kind === "leadsOnly") {
+    writeListsFilter({ leadsOnly: !cur.leadsOnly });
+    cx.notify();
+    return;
+  }
+  if (item.kind === "projectSlug") {
+    const next = cur.projectSlug.includes(item.value)
+      ? cur.projectSlug.filter((s) => s !== item.value)
+      : [...cur.projectSlug, item.value];
+    writeListsFilter({ projectSlug: next });
+    cx.notify();
+    return;
+  }
   if (item.kind === "updated") {
     if (item.value === "custom") {
       view.customOpen = !view.customOpen;
@@ -491,6 +514,7 @@ function filterSummary(filters, sp, agentsList) {
   const parts = [];
   if (filters.titleQuery) parts.push(`"${filters.titleQuery}"`);
   if (filters.notSeen) parts.push("Not seen");
+  if (filters.leadsOnly) parts.push("Leads only");
   if (filters.updated) {
     if (filters.updated === "custom" && filters.customRange) parts.push(`${filters.customRange.fromText}..${filters.customRange.toText}`);
     else parts.push(UPDATED_OPTIONS.find((o) => o.id === filters.updated)?.label ?? filters.updated);
@@ -499,6 +523,7 @@ function filterSummary(filters, sp, agentsList) {
     const names = new Map(agentsList.map((a) => [a.key, a.name]));
     parts.push(...filters.agentFilter.map((k) => names.get(k) ?? k));
   }
+  if (filters.projectSlug.length) parts.push(...filters.projectSlug.map((slug) => `${slug} team`));
   if (filters.machine.length) parts.push(`on ${filters.machine.map(choiceLabel).join(", ")}`);
   if (filters.scope.length) {
     const names = new Map(sp.map((s) => [s.id, s.name]));
@@ -595,7 +620,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const active = hasActiveListsFilters(filters);
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
   const close = () => { if (center) closeOverlay(props().overlay); else view.filterOpen = false; };
-  const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
+  const { quick, updated, agentRows, teamRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
   const knownMachines = model.known ?? [""];
   const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
   const fallbackGrouping = inbox ? "none" : (shared("agents.sort") === "grouped" ? "space" : "status");
@@ -775,7 +800,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     addSection(() => {
       for (const item of quick) {
         addChild(filterRow(item, {
-          iconEl: svg("mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
+          iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-chrome/icons/crown.svg" : "mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
           label: item.label,
           rowCount: item.rowCount,
           checked: item.checked,
@@ -821,6 +846,20 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
         const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-chrome/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
         addChild(filterRow(item, {
           iconEl: pic,
+          label: item.label,
+          rowCount: item.rowCount,
+          checked: item.checked,
+        }));
+      }
+    });
+  }
+
+  if (!projectsMode && teamRows.length > 0) {
+    addSection(() => {
+      addChild(sectionHeader("Project team"));
+      for (const item of teamRows) {
+        addChild(filterRow(item, {
+          iconEl: svg("mods/t3-chrome/icons/users.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
           label: item.label,
           rowCount: item.rowCount,
           checked: item.checked,

@@ -22,6 +22,8 @@ export const EMPTY_LISTS_FILTER = Object.freeze({
   agentFilter: [],
   machine: [],
   scope: [],
+  leadsOnly: false,
+  projectSlug: [],
   grouping: null,
   ordering: "priority",
 });
@@ -102,8 +104,22 @@ export function entryProgram(a) {
   return { key, name, icon: a.program?.icon ?? null, tint: Boolean(a.program?.tint) };
 }
 
+// What `proj` labels a terminal with: `project=<slug>` on a project's Lead and workers, `project.role=lead` on its Lead.
+export function projectLabels(term) {
+  const labels = term?.labels ?? {};
+  return { lead: labels["project.role"] === "lead", projectSlug: typeof labels.project === "string" ? labels.project.trim() : "" };
+}
+
+export function projectSlugChoices(entries, selected = []) {
+  const slugs = new Set(selected);
+  for (const e of entries) if (e.projectSlug) slugs.add(e.projectSlug);
+  return [...slugs].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
+const strings = (value) => Array.isArray(value) ? [...new Set(value.filter((v) => typeof v === "string" && v))] : [];
+
 export function normalizeListsFilter(raw) {
-  if (!raw || typeof raw !== "object") return { ...EMPTY_LISTS_FILTER, agentFilter: [], machine: [], scope: [] };
+  if (!raw || typeof raw !== "object") return { ...EMPTY_LISTS_FILTER, agentFilter: [], machine: [], scope: [], projectSlug: [] };
   const customRange = raw.customRange && typeof raw.customRange === "object" && typeof raw.customRange.from === "number" && typeof raw.customRange.to === "number"
     ? raw.customRange : null;
   const updated = typeof raw.updated === "string" && raw.updated && (raw.updated !== "custom" || customRange) ? raw.updated : null;
@@ -115,6 +131,8 @@ export function normalizeListsFilter(raw) {
     agentFilter: Array.isArray(raw.agentFilter) ? [...new Set(raw.agentFilter.filter((k) => typeof k === "string"))] : [],
     machine: normalizeMachines(raw.machine),
     scope: Array.isArray(raw.scope) ? [...new Set(raw.scope.filter((id) => typeof id === "string"))] : [],
+    leadsOnly: Boolean(raw.leadsOnly),
+    projectSlug: strings(raw.projectSlug),
     grouping: raw.grouping == null ? null : normalizeGrouping(raw.grouping, null),
     ordering: normalizeOrdering(raw.ordering, "priority"),
   };
@@ -132,7 +150,7 @@ export function writeListsFilter(patch) {
 
 export function clearListsFilter() {
   const cur = readListsFilter();
-  const next = { ...EMPTY_LISTS_FILTER, agentFilter: [], machine: [], scope: [], grouping: cur.grouping, ordering: cur.ordering };
+  const next = { ...EMPTY_LISTS_FILTER, agentFilter: [], machine: [], scope: [], projectSlug: [], grouping: cur.grouping, ordering: cur.ordering };
   setShared(KEY.listsFilter, next);
   return next;
 }
@@ -155,10 +173,18 @@ export function matchesAgentFilters(entry, filters, now, omit = null) {
     const q = fold(titleQuery);
     if (q && matchQuality(entry.title, q, true) === 0 && matchQuality(entry.branch, q, false) === 0 && matchQuality(entry.spaceName, q, false) === 0) return false;
   }
+  if (!matchesProjectLabels(entry, filters, omit)) return false;
   if (omit !== "notSeen" && notSeen && !entry.notSeen) return false;
   if (omit !== "updated" && updated && !matchesUpdated(entry.activityAt, updated, customRange, now)) return false;
   if (omit !== "agent" && agentFilter.length && !agentFilter.includes(entry.programKey)) return false;
   if (omit !== "scope" && scope.length && !scope.includes(entry.space)) return false;
+  return true;
+}
+
+// Leads only and Project team: label facets, so they match across spaces and machines.
+export function matchesProjectLabels(entry, { leadsOnly = false, projectSlug = [] }, omit = null) {
+  if (omit !== "lead" && leadsOnly && !entry.lead) return false;
+  if (omit !== "projectSlug" && projectSlug?.length && !projectSlug.includes(entry.projectSlug)) return false;
   return true;
 }
 
@@ -176,15 +202,17 @@ export function matchesSpaceFilters(space, { branch = "", repoName = "" } = {}, 
 
 export function hasActiveListsFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || filters.projectSlug?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeListsFilterCount(filters) {
   if (!filters) return 0;
   return (filters.titleQuery ? 1 : 0)
     + (filters.notSeen ? 1 : 0)
+    + (filters.leadsOnly ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
+    + (filters.projectSlug?.length ?? 0)
     + normalizeMachines(filters.machine).length;
 }

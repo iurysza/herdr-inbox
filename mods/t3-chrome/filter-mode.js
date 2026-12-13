@@ -8,12 +8,12 @@ export function matchProjects(projects, query) {
 }
 
 // The rows ↑/↓ walk, in the order drawn: in the center form All's two columns read left then right, so the order is one.
-export function filterNavOrder(mode, { quick, updated, agentRows, machineRows, projects }) {
+export function filterNavOrder(mode, { quick, updated, agentRows, teamRows = [], machineRows, projects }) {
   if (mode === "projects") return [...projects];
   return [
     { id: "grouping", kind: "submenu", value: "grouping", label: "Grouping" },
     { id: "ordering", kind: "submenu", value: "ordering", label: "Sorting" },
-    ...quick, ...updated, ...agentRows, ...machineRows, ...projects,
+    ...quick, ...updated, ...agentRows, ...teamRows, ...machineRows, ...projects,
   ];
 }
 

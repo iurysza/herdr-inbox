@@ -16,7 +16,7 @@ import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections } from "
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
 import { normalizeGrouping, normalizeOrdering, effectiveGrouping } from "./view-order.js";
-import { PROJECT_KEY_PREFIX, entryProgram, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
+import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
 import { subLeft } from "./submenu.js";
 import { step } from "./list.js";
 import { inboxActions } from "./actions.js";
@@ -132,6 +132,8 @@ export default class Inbox extends View {
     this.scope = readLocal("scope", []);
     this.machine = normalizeMachines(readLocal("machine", []));
     this.notSeen = localStorage.getItem("filter.notSeen") === "true";
+    this.leadsOnly = localStorage.getItem("filter.leads") === "true";
+    this.projectSlug = readLocal("filter.projects", []);
     this.grouping = normalizeGrouping(localStorage.getItem("filter.grouping"), "none");
     this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "priority");
     this.updated = localStorage.getItem("filter.updated") || null;
@@ -530,6 +532,7 @@ export default class Inbox extends View {
         notSeen: st === "blocked" || ownSt === "done" || woke(a),
         machine: machineOfEntry(a),
         program, programKey: program.key,
+        ...projectLabels(term.get(a.address)),
       };
     });
     const sharedFilter = hasBrand(parts.rail);
@@ -542,6 +545,8 @@ export default class Inbox extends View {
           scope: currentScope(sf.scope),
           titleQuery: sf.titleQuery,
           notSeen: sf.notSeen,
+          leadsOnly: sf.leadsOnly,
+          projectSlug: sf.projectSlug,
           updated: sf.updated,
           customRange: sf.customRange,
           agentFilter: sf.agentFilter,
@@ -554,6 +559,8 @@ export default class Inbox extends View {
         scope: currentScope(this.scope),
         titleQuery: this.titleFilter,
         notSeen: this.notSeen,
+        leadsOnly: this.leadsOnly,
+        projectSlug: this.projectSlug,
         updated: this.updated,
         customRange: this.customRange,
         agentFilter: this.agentFilter,
@@ -589,6 +596,16 @@ export default class Inbox extends View {
         if (cur.notSeen && !target.notSeen) {
           if (sharedFilter) patch.notSeen = false;
           else { this.notSeen = false; localStorage.setItem("filter.notSeen", "false"); }
+          this.limit = FIRST;
+        }
+        if (cur.leadsOnly && !target.lead) {
+          if (sharedFilter) patch.leadsOnly = false;
+          else { this.leadsOnly = false; localStorage.setItem("filter.leads", "false"); }
+          this.limit = FIRST;
+        }
+        if (cur.projectSlug.length && !cur.projectSlug.includes(target.projectSlug)) {
+          if (sharedFilter) patch.projectSlug = [];
+          else { this.projectSlug = []; localStorage.setItem("filter.projects", "[]"); }
           this.limit = FIRST;
         }
         if (cur.updated && !matchesUpdated(target.activityAt, cur.updated, cur.customRange, now)) {
