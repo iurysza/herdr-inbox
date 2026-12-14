@@ -139,7 +139,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
     // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
-    const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(2).gap(8).flex_none().items_center().rounded(6).text_size(13)
+    const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(6).text_size(13)
       .children(s.lines.flatMap((l, j) => [
         l === "│" || l === "├" ? div().absolute().left(7.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
         l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
@@ -190,7 +190,9 @@ export function inboxRowView(view, t, model, actions, drag) {
     // As T3's rows: what you're on or what wants you leads; the rest recede until hovered, in color only so nothing reflows.
     const leads = on || ghost || st === "blocked" || st === "done" || woke(a);
     const showMachine = Boolean(machine) && !groupedMachine;
-    const marks = chatsMark || inboxMark || boardMark || showMachine || pic ? h_flex().gap(4).flex_none().items_center()
+    // The last mark's glyph ends on the card's right edge, where the corner's time and Settle's check do: each mark's own inset, overhung.
+    const tail = pic || showMachine ? 0 : boardMark ? 2 : inboxMark ? 1 : chatsMark ? 5 : 0;
+    const marks = chatsMark || inboxMark || boardMark || showMachine || pic ? h_flex().gap(4).mr(-tail).flex_none().items_center()
       .when(Boolean(chatsMark), (el) => el.child(chatsMark))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
@@ -235,18 +237,18 @@ export function inboxRowView(view, t, model, actions, drag) {
     const status = running(a) && wokeMark ? h_flex().gap(4).flex_none().items_center().when(!acting, (el) => el.child(word)).child(wokeMark) : word;
     // T3's align="end" with its flip, here since Popover only clamps: right edges together if the menu fits left of the clock, else out over the sidebar.
     const clock = canNap && snoozeButton(view, t, a, { now, offer: napOffer, delay }, pick);
-    // The corner is as wide as the controls it can offer, at rest too, so hovering never moves the marks or the title:
-    // pin 16, clock 24, Settle 22 (4 of it past the edge).
+    // The corner is as wide as what it shows: the state at rest, the controls hovered, the other laid over it. Nothing else
+    // shares its line but the name, which only truncates, so no width is held empty.
     const pinnable = !ghost && !a.mod && !pins.includes(a.address);
-    const cornerW = Math.max(32, (pinnable ? 16 : 0) + (canNap ? 24 : 0) + 18);
     const corner = ghost ? (verb ? badge(verb) : div())
       : swept(a) ? badge("settle")
       // As T3's corner: hovered, the controls take the slot and the state fades out from under them, but for Woke.
-      : h_flex().id(`corner-${a.address}`).relative().h(20).min_w(cornerW).gap(4).flex_none().items_center().justify_end()
+      : h_flex().id(`corner-${a.address}`).relative().h(20).gap(4).flex_none().items_center().justify_end()
         .when(acting, (el) => el.on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); }))
-        .child(div().flex_none().opacity(quiet ? 0 : 1).transition("opacity", MOTION).child(status))
-        // Over the state, not beside it: only Woke, which stays, pushes the controls along.
-        .child(h_flex().id(`controls-${a.address}`).h(20).flex_none().items_center().when(!acting || quiet, (el) => el.absolute().top(0).right(0))
+        // Hovered, the controls take the state's place; it goes at once, so a wide one never fades over the name.
+        .child(div().flex_none().when(quiet, (s) => s.absolute().top(0).right(0).opacity(0)).when(!quiet, (s) => s.opacity(1).transition("opacity", MOTION)).child(status))
+        // Only Woke, which stays, keeps its place beside them.
+        .child(h_flex().id(`controls-${a.address}`).h(20).flex_none().items_center().when(!acting, (el) => el.absolute().top(0).right(0))
         .when(pinnable, (el) => el.child(div().when(!pinOffer, (p) => p.absolute().top(0).right(0)).child(tip(view, t, pinId, "Pin agent",
           button(t, pinId, { size: "tiny", surface: "row", label: "Pin agent", icon: "mods/t3-inbox/icons/pin.svg", hot: view.hot === pinId })
             .opacity(pinOffer ? 1 : 0).transition("opacity", MOTION)
@@ -260,7 +262,8 @@ export function inboxRowView(view, t, model, actions, drag) {
                 pinAgent(a.address);
                 cx.notify();
               }), radiusOf("tiny"))), { delay }))))
-        .when(Boolean(clock), (el) => el.child(clock))
+        // Last, the clock's glyph ends on the edge, as Settle's check does.
+        .when(Boolean(clock), (el) => el.child(div().flex_none().when(!offer, (c) => c.mr(-6)).child(clock)))
         .child(div().when(!offer, (el) => el.absolute().top(0).right(0)).child(tip(view, t, id, a.mod ? "Settle and close" : "Settle agent", h_flex().id(id).h(20).w(22).mr(-4).flex_none().items_center().justify_center().rounded(6)
         .text_color(lit(id, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
         // Faded out it's no button: a click there is the card's. As T3's row controls, hover only lights it: no ground.
@@ -301,23 +304,25 @@ export function inboxRowView(view, t, model, actions, drag) {
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
     if (face.project) {
-      // A Project: its mark, name and crown on one line with its state; what else it says on a quiet line under the name.
+      // A Project: line 1 its mark, name and crown with its corner, so hover changes only that corner; line 2, under the
+      // name, its fold, branch or detail, and its marks on the right edge.
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       const under = branch || face.detail;
-      // One line stands 48 high, so it doesn't read thinner than a two-line card; a line under it or sub-agents, 10.
-      return withSubs(a, ghost, shell.py(under || subCount ? 10 : 14)
+      const second = Boolean(under) || Boolean(foldEl) || Boolean(marks);
+      // One line stands 48 high, so it doesn't read thinner than a two-line card; two, 10.
+      return withSubs(a, ghost, shell.py(second ? 10 : 14)
         .child(h_flex().h(20).gap(6).items_center()
           .child(avatar(a.space, a.space_name, 16))
           .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
           .child(h_flex().flex_1().min_w(0).gap(4).items_center()
             .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.name))
             .child(crown()))
-          .when(Boolean(foldEl), (el) => el.child(foldEl))
-          .when(Boolean(marks) && !under, (el) => el.child(marks))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
-        .when(Boolean(under), (el) => el.child(h_flex().h(16).mt(2).pl(22).gap(6).items_center().text_size(12).text_color(t.dim)
+        .when(second, (el) => el.child(h_flex().h(20).mt(2).pl(22).gap(6).items_center().text_size(12).text_color(t.dim)
+          // The fold's count lines up under the name, its 6 of padding hung out to the left.
+          .when(Boolean(foldEl), (m) => m.child(div().flex_none().ml(-6).child(foldEl)))
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
-          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch ?? face.detail))
+          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(under || ""))
           .when(Boolean(marks), (m) => m.child(marks)))))
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
