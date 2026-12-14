@@ -29,7 +29,7 @@ flowchart LR
   Agents["Running agents"] -->|"finish, fail or ask"| Inbox["Inbox sidebar<br/>Needs you, Done, Working"]
   Inbox -->|"Settle or Snooze"| Home["Quiet Home"]
   Inbox -->|"Enter or click"| Terminal["Active terminal pane"]
-  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Files, Mentions, Chats, Review"]
+  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Files, Project, Mentions, Chats, Review"]
 ```
 
 Switch between **Inbox** and **Lists** from the brand bar or with `cmd-shift-l`. **Inbox** orders agents by attention and supports **Settle** (`cmd-shift-s`), **Snooze**, **Pin** and **Mark unread** with 5-second **Undo** (`cmd-shift-z`). **Lists** shows spaces, linked worktrees and agents across local and remote machines.
@@ -76,6 +76,7 @@ herdr-inbox/scripts/update.sh
 | `cmd-shift-h` | Go to Home |
 | `cmd-alt-b` | Show or hide the right panel |
 | `cmd-shift-e` | Toggle Files in the right panel |
+| `cmd-shift-j` | Toggle Project in the right panel |
 | `cmd-shift-g` | Toggle Review in the right panel (Review extra) |
 | `cmd-shift-,` | Open Herdr Inbox settings |
 | `cmd-t` (in panel) | Open right-panel surface menu (`F`, `M`, `C`, `R`) |

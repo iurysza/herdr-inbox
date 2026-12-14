@@ -207,6 +207,7 @@
           "active": "panel-empty",
           "children": [
             { "id": "files", "type": "block", "content": { "mod": "t3-files" } },
+            { "id": "project", "type": "block", "content": { "mod": "t3-project" } },
             { "id": "panel-empty", "type": "block", "content": { "mod": "t3-chrome", "props": { "part": "surface-empty" } } }
           ]
         }

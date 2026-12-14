@@ -68,6 +68,7 @@ flowchart LR
 | `cmd-shift-h` | 回到 Home |
 | `cmd-alt-b` | 显示或隐藏右侧面板 |
 | `cmd-shift-e` | 在右侧面板打开 Files |
+| `cmd-shift-j` | 在右侧面板打开 Project |
 | `cmd-shift-g` | 在右侧面板打开 Review（Review 扩展） |
 | `cmd-shift-z` | 撤销上次 Settle、Snooze 或 Unpin |
 | `cmd-shift-,` | 打开布局设置 |

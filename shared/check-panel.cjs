@@ -117,6 +117,11 @@ const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active 
   p.showPage('mentions'); assert.deepEqual([ui.open, ui.page, tabs()], [true, 'mentions', '*mentions']);
   assert.equal(p.surfacesFor('home', ['files', 'mentions', 'panel-empty']).tabs.map(t => t.id).join(' '), 'mentions');
   assert.equal(p.surfacesFor('home', ['files', 'panel-empty']).tabs.map(t => t.id).join(' '), '');
+  // Project, the same: its own slot, never Files', and dropped where the stack has none.
+  ui.slots = ['files', 'project', 'panel-empty']; ui.open = false;
+  p.showPage('project'); assert.deepEqual([ui.open, ui.page], [true, 'project']);
+  assert.equal(p.surfacesFor('home', ['files', 'panel-empty']).tabs.some(t => t.id === 'project'), false);
+  ui.slots = ['files', 'mentions', 'panel-empty'];
   // The keys that take the keyboard in (⌘2 on Mentions, ⌃Tab in the panel): the page shown and asked for the keyboard, the next
   // tab each press, wrapping, and putting the panel away from inside it gives the terminal it came from the keyboard back.
   {

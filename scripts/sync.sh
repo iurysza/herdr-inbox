@@ -17,7 +17,7 @@ share status-mark mods/t3-pane mods/t3-agents mods/t3-tabs mods/t3-picker mods/t
 share project mods/t3-inbox mods/t3-agents mods/t3-picker mods/t3-spaces mods/t3-new-menu mods/t3-tabs mods/t3-actions mods/t3-chrome
 share projects mods/t3-tabs mods/t3-new-menu mods/t3-inbox mods/t3-chrome
 share new-space mods/t3-inbox mods/t3-spaces mods/t3-new-menu
-share tip mods/t3-menu mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
+share tip mods/t3-menu mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project
 share details mods/t3-inbox mods/t3-agents mods/t3-tabs extras/mods/pulls-review
 share measured-text mods/t3-actions mods/t3-chrome mods/t3-tabs
 share tab mods/t3-tabs mods/t3-chrome
@@ -31,15 +31,15 @@ share sidebar mods/t3-chrome mods/t3-home mods/t3-tabs mods/t3-spaces mods/t3-ag
 share sidebar-nav mods/t3-tabs mods/t3-inbox mods/t3-agents mods/t3-spaces
 share layout-settings mods/t3-chrome mods/t3-tabs mods/t3-inbox mods/t3-agents
 share snooze-presets mods/t3-inbox mods/t3-menu
-share store mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-picker mods/t3-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
+share store mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-picker mods/t3-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project
 share labels mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-menu
 share pins mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-menu
 share notice mods/t3-tabs mods/t3-inbox
 share menu mods/t3-inbox mods/t3-agents mods/t3-spaces mods/t3-tabs mods/t3-pane mods/t3-chrome
-share panel mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review
-share panel-focus mods/t3-files extras/mods/review
-share terminal-context mods/t3-tabs mods/t3-actions mods/t3-files mods/t3-chrome extras/mods/pulls-review extras/mods/review
-share surfaces mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review
+share panel mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review mods/t3-project
+share panel-focus mods/t3-files extras/mods/review mods/t3-project
+share terminal-context mods/t3-tabs mods/t3-actions mods/t3-files mods/t3-chrome extras/mods/pulls-review extras/mods/review mods/t3-project
+share surfaces mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review mods/t3-project
 share scroll-strip mods/t3-tabs mods/t3-chrome
 share submenu mods/t3-menu mods/t3-files mods/t3-actions mods/t3-inbox mods/t3-chrome extras/mods/review
 share review-git mods/t3-actions extras/mods/pulls-review extras/mods/review
@@ -54,8 +54,8 @@ share nav-column mods/t3-files extras/mods/review
 share menu-row mods/t3-pane mods/t3-files mods/t3-actions mods/t3-chrome mods/t3-menu mods/t3-inbox mods/t3-agents extras/mods/review extras/mods/asciicn-wallpaper extras/mods/pulls-review
 share open-in mods/t3-files mods/t3-actions extras/mods/review
 share panel-states mods/t3-files extras/mods/review
-share color mods/t3-menu mods/t3-actions mods/t3-agents mods/t3-spaces mods/t3-inbox mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-files mods/t3-home mods/t3-new-menu mods/t3-picker extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
-share button mods/t3-menu mods/t3-actions mods/t3-agents mods/t3-spaces mods/t3-inbox mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-files mods/t3-new-menu extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper
+share color mods/t3-menu mods/t3-actions mods/t3-agents mods/t3-spaces mods/t3-inbox mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-files mods/t3-home mods/t3-new-menu mods/t3-picker extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project
+share button mods/t3-menu mods/t3-actions mods/t3-agents mods/t3-spaces mods/t3-inbox mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-files mods/t3-new-menu extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project
 share trigger mods/t3-actions mods/t3-chrome mods/t3-pane mods/t3-tabs mods/t3-inbox mods/t3-spaces mods/t3-files extras/mods/review extras/mods/asciicn-wallpaper extras/mods/pulls-review
 share popup-menu mods/t3-menu mods/t3-files mods/t3-actions extras/mods/review
 share titlebar mods/t3-chrome mods/t3-actions

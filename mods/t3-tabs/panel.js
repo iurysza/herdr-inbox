@@ -9,6 +9,8 @@ import { surfaceActivate, surfaceAdd, surfaceOpenFile, surfaceNavigate, surfaceC
 
 /** Layout `node`'s descendant (or itself) with `id`, else null. */
 export const layoutNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? layoutNode(c, id), null);
+// Pages with a slot of their own in the stack; any other tab is Files'.
+const PAGE_SLOTS = ["review", "mentions", "chats", "project"];
 const activeSpaceId = () => spaces().find(p => p.active)?.id;
 const panelSlots = () => (layoutNode(layout(), "panel-body")?.children ?? []).map(c => c.id);
 // A tab's instance name: later than now, any copy's last born, and any tab already kept for this space, so a tab closed and added again in one moment is still another.
@@ -20,7 +22,7 @@ function newBorn(space = activeSpaceId()) {
 
 /** `space`'s tabs and the active one; Review's, Mentions' and Chats' only where their slot is in the stack. */
 export function surfacesFor(space = activeSpaceId(), slots = panelSlots()) {
-  const kept = shared(KEY.panels)?.[space], tabs = (kept?.tabs ?? []).filter(t => (t.id !== "review" && t.id !== "mentions" && t.id !== "chats") || slots.includes(t.id));
+  const kept = shared(KEY.panels)?.[space], tabs = (kept?.tabs ?? []).filter(t => !PAGE_SLOTS.includes(t.id) || slots.includes(t.id));
   return { tabs, active: tabs.some(t => t.id === kept?.active) ? kept.active : tabs[0]?.id ?? null };
 }
 
@@ -61,7 +63,7 @@ function sizeWindowEnd(open, space, force = false) {
   if (force || end.size?.px !== px) run("layout.resize", { id: "window-end", px });
 }
 
-const slot = (active) => active === "review" || active === "mentions" || active === "chats" ? active : active ? "files" : "panel-empty";
+const slot = (active) => PAGE_SLOTS.includes(active) ? active : active ? "files" : "panel-empty";
 
 // The active space's record, only its fields: what an older build kept beside them goes at the first write.
 function save(want) {
@@ -87,7 +89,7 @@ export function activateSurface(id, keepDetails = false) {
   return true;
 }
 
-/** "files", "review" or "mentions" added, or picked if it's there. In Herdr's own layout, its page shown. */
+/** "files", "review", "mentions", "chats" or "project" added, or picked if it's there. In Herdr's own layout, its page shown. */
 export function showPage(page, keepDetails = false) {
   const s = panelState();
   if (!s.pages.includes(page)) return false;

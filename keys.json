@@ -6,6 +6,7 @@
     "cmd-shift-b": "t3-tabs.details",
     "cmd-shift-e": "t3-tabs.files",
     "cmd-shift-g": "t3-tabs.review",
+    "cmd-shift-j": "t3-tabs.project",
     "cmd-alt-b": "t3-tabs.panel",
     "cmd-shift-s": "t3-tabs.settle",
     "cmd-shift-z": "t3-tabs.undo",
@@ -204,6 +205,17 @@
     "ctrl-alt-l": "t3-tabs.panel-resize:-40"
   },
   "mod:chats": {
+    "cmd-t": "t3-chrome.surface-menu",
+    "cmd-w": "t3-tabs.panel-close-surface",
+    "ctrl-alt-shift-x": "t3-tabs.panel-close-surface",
+    "cmd-shift-w": "t3-tabs.panel-close-surface",
+    "ctrl-alt-x": "t3-tabs.panel-close-surface",
+    "ctrl-tab": "t3-tabs.panel-next",
+    "ctrl-shift-tab": "t3-tabs.panel-prev",
+    "ctrl-alt-h": "t3-tabs.panel-resize:40",
+    "ctrl-alt-l": "t3-tabs.panel-resize:-40"
+  },
+  "mod:t3-project": {
     "cmd-t": "t3-chrome.surface-menu",
     "cmd-w": "t3-tabs.panel-close-surface",
     "ctrl-alt-shift-x": "t3-tabs.panel-close-surface",

@@ -138,6 +138,7 @@ export default class Tabs extends View {
         // terminal), `panel-close` that put-away alone, and ⌃Tab / ⌃⇧Tab, bound under each page's `mod:` section, step the panel's tabs.
         else if (command === "mentions") { if (!toggleEnter("mentions")) notify({ title: "Mentions unavailable", body: "This layout has no Mentions page.", level: "warning" }); }
         else if (command === "chats") { if (!toggleEnter("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
+        else if (command === "project") { if (!toggleEnter("project")) notify({ title: "Project unavailable", body: "This layout has no Project page.", level: "warning" }); }
         else if (command === "chats-open") { if (!enterPanel("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
         else if (command === "panel-close") leavePanel();
         else if (command === "panel-close-surface") closeActiveSurface();

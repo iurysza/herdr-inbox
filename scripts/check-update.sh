@@ -123,7 +123,7 @@ case "$out" in *"kept, not in the repo: cmd-x = mine"*) ;; *) echo "FAIL check-u
 # The Review extra's review is the space panel's page, after Files; no id twice.
 pages='[.. | objects | select(.id? == "panel-body") | .children[].id] | join(",")'
 unique='[.. | objects | .id? | strings] | length == (unique | length)'
-is "$pages" "$layout" files,panel-empty,review
+is "$pages" "$layout" files,project,panel-empty,review
 is "$unique" "$layout" true
 
 # rsync --delete would remove the installed entry, so the copied source must have one too.
@@ -152,14 +152,14 @@ update >/dev/null
 is "$review_blocks" "$layout" "$(printf '%s\n' "$legacy" | jq -cS '[.]')"
 is '(.. | objects | select(.content?.mod? == "t3-theme-export"))' "$layout" "$(printf '%s\n' "$export_block" | jq -cS .)"
 is '(.. | objects | select(.id? == "panel-body") | .active)' "$layout" review
-is "$pages" "$layout" files,panel-empty,mentions,review
+is "$pages" "$layout" files,project,panel-empty,mentions,review
 is "$unique" "$layout" true
 
 # Uninstall the extras while the layout still names them, including the Review bar in the tab row.
 rm -rf "$app/mods/pulls-review" "$app/mods/review" "$app/mods/t3-theme-export" "$app/mods/mentions"
 update >/dev/null
 is '[.. | objects | .mod? | strings | select(. == "pulls-review" or . == "review" or . == "t3-theme-export" or . == "mentions")]' "$layout" '[]'
-is "$pages" "$layout" files,panel-empty
+is "$pages" "$layout" files,project,panel-empty
 is '(.. | objects | select(.id? == "panel-body") | .active)' "$layout" panel-empty
 ok test ! -e "$app/mods/pulls-review"
 ok test ! -e "$app/mods/review"

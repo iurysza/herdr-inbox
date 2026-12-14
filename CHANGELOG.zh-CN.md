@@ -4,6 +4,7 @@
 
 ## 2026-12-14
 
+- 右侧面板新增 **Project** 页（`t3-project`，`cmd-shift-j`，或面板 `+` 菜单里的 **Project**）。它跟随聚焦终端所在的 `proj` 项目（先看 `project=` 标签，再看 space，再看目录），显示项目名、负责人和 worker，以及 16 KB 上下文预算：一条按 Contract、Inline links、Onboarding、State、Memory 分段的进度条，接近上限变琥珀色，超出变红。**Files** 列出核心文件、`links/` 和 `artifacts/`：点一个就在面板里阅读，**Edit** 在原处修改（`cmd-s` 保存，Escape 返回），也可在外部打开。`project.json` 和 `~/.agents`、`~/.pi` 下的文件只能阅读。**Config** 可把每个链接在 inline 和 reference 间切换，设置 `proj config set` 允许的六个 `project.json` 键（`proj` 报错时显示在该行下方），并只读显示 bootstrap 信任状态：在终端里用 `proj trust <slug>` 批准。标题栏可打开项目的 Plannotator Inbox 和 Board。
 - Inbox 卡片对齐了（`t3-inbox`）。项目卡片第一行只有名字和状态，子 agent 数量以及对话、邮件和看板标记移到低调的第二行，状态旁的空白不见了。悬停只把状态换成置顶、稍后提醒和 Settle，第二行一动不动。每行最后一个图标、时间、子 agent 的状态标记和悬停控件现在都止于同一条右边线。
 - 处理 Plannotator Board 卡片的 agent 现在会显示这张卡片（`t3-inbox`、`shared/plannotator.js`）。终端带有 `card=crd_…` 标签时（`proj spawn --card` 会设置），它的 Inbox 卡片、已处理行和子 agent 行会出现一个低调的灰色看板图标，悬停时变亮。提示是 `Open card on the board`，点击即在该机器的 Plannotator Board 上打开这张卡片（`<base>/#board&card=<id>`）。它占固定 16px 的位置，不会挪动标题或悬停控件。
 - Inbox 卡片更安静了（`t3-inbox`、`shared/plannotator.js`）。悬停卡片不再移动标题和标记：角落始终为置顶、稍后提醒和 Settle 留出位置，Settle 现在是一个对勾图标（提示仍是 Settle agent 和它的快捷键）。agent 对话数和 Plannotator 邮件标记改为低调的灰色，不再有蓝色底色和蓝点，让名字和状态成为主角。单行的项目卡片更高，皇冠也更贴近名字。
