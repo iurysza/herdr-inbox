@@ -23,6 +23,19 @@ for s in shared/*.js; do
   done
 done
 
+# shared/file-browser/ holds the single source for the shared file browser; scripts/share-file-browser.sh copies it (copy-only).
+for fb_dir in $(find mods extras/mods -type d -name fb); do
+  mod_dir=$(dirname "$fb_dir")
+  for s in shared/file-browser/fb-*.js shared/file-browser/plannotator-session.mjs; do
+    c="$fb_dir/$(basename "$s")"
+    [ -f "$c" ] && cmp -s "$s" "$c" || { echo "FAIL $c differs from $s: edit $s, then run scripts/share-file-browser.sh"; fail=1; }
+  done
+  for s in shared/file-browser/icons/*.svg; do
+    c="$mod_dir/icons/$(basename "$s")"
+    [ -f "$c" ] && cmp -s "$s" "$c" || { echo "FAIL $c differs from $s: edit $s, then run scripts/share-file-browser.sh"; fail=1; }
+  done
+done
+
 # What scripts/vendor.sh bundles has to run in a mod: no npm or Node imports and none of what Herdr's runtime lacks.
 for f in $(find mods extras/mods -path '*/vendor/*.js'); do
   grep -nE "(^|[^.])\b(import|from) *[\"'][^./]|require\(|\bprocess\.|\bBuffer\b|\bset(Timeout|Interval)\b|\bWorker\b|WebAssembly|__dirname" "$f" \
@@ -47,7 +60,7 @@ done
 
 # UI icons are Lucide's 24 grid at one 1.75 stroke (docs/internals/t3-tokens.md「规则」P4): a currentColor stroke at any other
 # width, or at Lucide's default 2 by leaving it out, fails. Pierre's vendored set and the Windows caption glyphs (1px) are drawn so.
-for f in $(grep -rl --include='*.svg' 'stroke="currentColor"' shared/icons mods extras/mods | grep -vE '/icons/(pierre|cat)/|/win-[a-z]+\.svg$'); do
+for f in $(grep -rl --include='*.svg' 'stroke="currentColor"' shared/icons shared/file-browser/icons mods extras/mods | grep -vE '/icons/(pierre|cat)/|/win-[a-z]+\.svg$'); do
   [ "$(grep -o 'stroke-width="[^"]*"' "$f" | sort -u)" = 'stroke-width="1.75"' ] || { echo "FAIL $f: a UI icon's stroke is 1.75"; fail=1; }
 done
 # The same for what a mod borrows from Herdr's shipped workspace-chrome: read where Herdr ships it. A borrowed path built at

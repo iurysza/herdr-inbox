@@ -212,3 +212,41 @@ export const boardUrl = (base) => base ? `${base}/#board` : null;
 
 /** How a file shows: markdown read as prose, everything else as code. */
 export const fileKind = (name) => /\.(md|markdown)$/i.test(name) ? "md" : /\.json$/i.test(name) ? "json" : "text";
+
+/**
+ * Map a normalised `proj` project to the three root folders of the shared FileBrowser:
+ * Core (flat), links/ (flat, using label and inline badge), and artifacts/ (nested folder tree via `buildTree`).
+ * @param {any} project
+ * @param {(entries: any[], opts: any) => any[]} buildTree
+ */
+export function projectFileRoots(project, buildTree) {
+  if (!project?.files) return [];
+  const fileNode = (id, name, f) => ({
+    id,
+    name,
+    path: f.url ? undefined : f.abs,
+    url: f.url || undefined,
+    kind: f.url ? "url" : "file",
+    editable: Boolean(f.editable),
+    exists: f.exists !== false,
+    badges: f.load === "inline" ? [{ text: "inline", tone: "inline" }] : [],
+    meta: f.url ? "url" : (f.exists !== false ? `${kb(f.bytes)}K` : "missing"),
+    icon: f.url ? "link" : (f.editable ? "file-text" : "lock"),
+    data: f,
+  });
+
+  const core = (project.files.core ?? []).map((f) => fileNode(`core:${f.abs || f.name}`, f.name, f));
+  const links = (project.files.links ?? []).map((f) => fileNode(`link:${f.label || f.abs || f.url || f.name}`, f.label || f.name, f));
+  const artifacts = buildTree(project.files.artifacts ?? [], {
+    stripPrefix: "artifacts/",
+    idPrefix: "artdir:",
+    relOf: (f) => f.rel || f.name,
+    toNode: (f, name) => fileNode(`art:${f.abs || f.rel || name}`, name, f),
+  });
+
+  return [
+    { id: "grp:core", name: "Core", kind: "folder", flat: false, children: core },
+    { id: "grp:links", name: "links/", kind: "folder", flat: false, children: links },
+    { id: "grp:artifacts", name: "artifacts/", kind: "folder", flat: false, children: artifacts },
+  ];
+}

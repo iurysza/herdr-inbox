@@ -15,9 +15,11 @@ The Project page (`t3-project`): the `proj` project the focused terminal works i
 
 ## Layout
 
-- Card (name, slug, Lead, worker count; Inbox, Board, open folder, Refresh), then the budget bar, then the Files / Config toggle and its scrolling body.
+- Card (name, slug, Lead, worker count; Inbox, Board, open folder, Refresh), then the budget bar, then the Files / Config toggle and its body.
 - Budget: one 6px bar, segments in `SECTIONS` order; the total turns amber over 90% and red over the limit or when `proj` reports `truncated`.
-- The Preview / Edit sheet replaces the toggle and body in layout, so it always starts under the budget, whatever the card's height. Escape or the back chevron closes it; `cmd-s` saves in Edit.
+- Files uses the shared file browser (`shared/file-browser/`, copied into `mods/t3-project/fb/` by `scripts/share-file-browser.sh`): **Core** (flat), **links/** (flat, `inline` badge), and **artifacts/** (nested collapsible folders from `relPath`), with `/` filter, Vim keys (`j`/`k` move, `h`/`l` fold/expand, `Enter` preview/toggle, `esc` returns to the terminal), bottom action bar (`Preview ↵`, `Annotate a`, `Neovim e`, `Default app o`, `Copy path y`, `Edit E`), and split or expanded preview (`f` toggles full-panel preview, `s` toggles source, `[`/`]` step between files).
+- Edit (`E`) expands inline under the budget bar so the budget stays in view and moves as a save changes it. Escape or the back chevron leaves Edit; `cmd-s` saves.
+- Annotate (`a`) runs the detached `fb/plannotator-session.mjs` runner (`--browser none`, 15 s start timeout) so Plannotator never blocks the mod, opens its loopback URL in the browser, and delivers submitted annotations back to the focused terminal via `hc send`.
 
 ## Writing files
 

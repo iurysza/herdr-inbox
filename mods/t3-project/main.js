@@ -1,14 +1,19 @@
 // The space panel's Project page (docs/internals/specs/project.md): the `proj` project the active terminal works in, its 16 KB
-// context budget pinned on top, then its Files or its Config. Everything it learns or changes goes through `proj` (model.js).
+// context budget pinned on top, then its Files (shared FileBrowser) or its Config. Everything it learns or changes goes through `proj` (model.js).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Editor, EditorState, TextView } from "gpui-base";
-import { checking, spaces, panes, terminals, focused, nextCommand, exec, readTextFile, writeTextFile, theme, settings, home, notify } from "herdr";
+import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
+import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify } from "herdr";
 import { closeSurface } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { LIMIT, SECTIONS, CONFIG_KEYS, kb, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
-  linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, fileKind } from "./model.js";
+import { FileBrowser } from "./fb/fb-view.js";
+import { buildTreeFromPaths } from "./fb/fb-model.js";
+import {
+  LIMIT, SECTIONS, CONFIG_KEYS, kb, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
+  linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, fileKind,
+  projectFileRoots,
+} from "./model.js";
 
 const MOD = "mods/t3-project";
 // What a page looks at: the focus each LOOK ms (cheap, no process), the project again each FRESH ms while shown, the list each LIST.
@@ -16,7 +21,6 @@ const LOOK = 1000, FRESH = 15000, LIST = 60000, PROJ_WAIT = 10000;
 // The budget's parts, as v2.html draws them; warn and over are the bar's readout past 90% and past the limit.
 const SEG = { contract: "#545f6e", inlineLinks: "#7ca69c", onboarding: "#6e87a1", state: "#99a87a", memory: "#8a82a6" };
 const WARN = "#d4a656", OVER = "#d46a6a";
-const GROUPS = [["core", "Core"], ["links", "links/"], ["artifacts", "artifacts/"]];
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
@@ -28,26 +32,90 @@ export default class Project extends View {
     /** @type {{ slug: string, by: string } | null} */ this.at = null;
     this.project = null; this.problem = ""; this.loading = false;
     this.projects = []; this.listAt = 0; this.shownAt = 0; this.machine = null;
+    this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "files";
-    /** @type {any} */ this.sheet = null;
     /** @type {any} */ this.editing = null;
-    this.rowError = {}; this.busy = new Set(); this.open = new Set(["core", "links", "context", "config", "trust"]);
+    /** @type {any} */ this.fileEdit = null;
+    this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
     this.hot = null; this.width = 380;
     this.inbox = { base: null, ids: null };
+
+    this.browser = new FileBrowser({
+      mod: MOD,
+      id: "t3-project-fb",
+      initialOpen: ["grp:core", "grp:links", "grp:artifacts"],
+      placeholder: "Filter project files…",
+      adapter: {
+        machine: () => this.machine,
+        terminal: () => this.focusedTerminal,
+        pane: () => this.focusedPane,
+        cwd: () => this.focusedCwd,
+        homeDir: () => home(),
+        localPath: async (node) => (this.machine ? null : node.path),
+        canAct: (actionId, node) => {
+          if (actionId === "edit") return Boolean(node?.editable && node.exists !== false && node.kind === "file" && !this.machine);
+          return undefined;
+        },
+        extraActions: [
+          {
+            id: "edit",
+            label: "Edit",
+            key: "E",
+            keyLabel: "E",
+            icon: "pencil",
+            run: (node, { cx }) => this.beginFileEdit(node, cx),
+          },
+        ],
+        renderPreview: (node, { preview }, t, cx) => {
+          if (preview.mode === "edit" && this.fileEdit?.id === node.id) {
+            return this.editSheetView(t, this.fileEdit, cx);
+          }
+          return null;
+        },
+        handleKey: (e, state, cx) => {
+          if (state.preview?.mode === "edit" && this.fileEdit) {
+            if (e.keystroke === "cmd-s") { this.saveFileEdit(cx); return true; }
+            if (e.keystroke === "escape") { this.cancelFileEdit(cx); return true; }
+          }
+          return false;
+        },
+        onClosePreview: () => this.stopFileEdit(),
+        onEscape: () => {
+          if (this.focusedPane) run("pane.focus", { pane: this.focusedPane });
+          else closeSurface();
+        },
+      },
+    }, cx);
+
     if (checking()) return;
-    watchPanelFocus(this, "project", cx, () => this.handle);
+    watchPanelFocus(this, "project", cx, () => (this.tab === "files" && this.browser.listFocus ? this.browser.listFocus : this.handle));
     cx.timer.every(LOOK, (cx) => this.look(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "close") { if (this.sheet) this.closeSheet(cx); else closeSurface(); }
-        else if (c === "refresh") this.load(cx, true);
-        // For keys and scripts (the demo's): `tab:files|config`, `open:<a file's name or path>`.
-        else if (c === "tab:files" || c === "tab:config") { this.tab = c.slice(4); this.stopEdit(); }
-        else if (c.startsWith("open:") && this.project) {
-          const want = c.slice(5), all = [...this.project.files.core, ...this.project.files.links, ...this.project.files.artifacts];
+        if (c === "close") {
+          if (this.fileEdit) this.cancelFileEdit(cx);
+          else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
+          else closeSurface();
+        } else if (c === "refresh") {
+          this.load(cx, true);
+        } else if (c === "tab:files" || c === "tab:config") {
+          this.tab = c.slice(4);
+          this.stopEdit();
+          if (this.tab === "files") this.browser.focusList();
+        } else if (c.startsWith("open:") && this.project) {
+          const want = c.slice(5);
+          const all = [...this.project.files.core, ...this.project.files.links, ...this.project.files.artifacts];
           const f = all.find((x) => x.name === want || x.rel === want || x.abs === want);
-          if (f) this.openFile(cx, f);
+          if (f) {
+            this.tab = "files";
+            const id = f.group === "core"
+              ? `core:${f.abs || f.name}`
+              : f.group === "links"
+                ? `link:${f.label || f.abs || f.url || f.name}`
+                : `art:${f.abs || f.rel || f.name}`;
+            this.browser.openPreview(id, cx, { expanded: true });
+          }
         }
         cx.notify();
       }
@@ -62,14 +130,21 @@ export default class Project extends View {
     if (machine !== this.machine) { this.machine = machine; this.projects = []; this.listAt = 0; this.inbox = { base: null, ids: null }; }
     const term = f?.terminal ? terminals().find((k) => k.address === f.terminal || k.id === f.terminal) : null;
     const cwd = f?.cwd || panes().find((p) => sp.tabs.some((tb) => tb.id === p.tab) && p.cwd)?.cwd || sp.folder || "";
+    this.focusedTerminal = f?.terminal || term?.address || "";
+    this.focusedPane = f?.pane ?? this.focusedPane;
+    this.focusedCwd = cwd;
     const label = typeof term?.labels?.project === "string" ? term.labels.project.trim() : "";
     if (Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
     const at = detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     if ((at?.slug ?? null) !== (this.at?.slug ?? null)) {
-      this.at = at; this.project = null; this.problem = ""; this.sheet = null; this.editing = null; this.rowError = {};
+      this.at = at; this.project = null; this.problem = ""; this.stopFileEdit(); this.stopEdit(); this.rowError = {};
+      this.browser.closePreview(cx);
+      this.browser.setRoots([], cx);
       if (at) this.load(cx, true); else cx.notify();
-    } else if (at && Date.now() - this.shownAt > FRESH && !this.loading && !this.sheet?.dirty) this.load(cx);
+    } else if (at && Date.now() - this.shownAt > FRESH && !this.loading && !this.fileEdit?.dirty) {
+      this.load(cx);
+    }
   }
 
   list(cx) {
@@ -95,6 +170,7 @@ export default class Project extends View {
       const p = normalizeShow(raw, home());
       this.project = { ...p, budget: p.budget ?? await this.estimate(p) };
       this.problem = "";
+      this.browser.setRoots(projectFileRoots(this.project, buildTreeFromPaths), cx);
       cx.notify();
     });
   }
@@ -137,46 +213,79 @@ export default class Project extends View {
 
   stopEdit() { this.editing?.input.release(); this.editing = null; }
 
-  // The slide-over: a file read, shown as prose or code, edited in place where proj says it may be.
-  openFile(cx, f) {
-    if (f.url) { this.openOut(f.url); return; }
-    this.closeSheet(cx);
-    const sheet = { file: f, text: null, original: null, mode: "preview", editor: null, error: "", saving: false, dirty: false };
-    this.sheet = sheet; cx.notify();
+  // Project inline Edit + safe writeTextFile save (refreshes `proj show` so the 16 KB budget bar updates immediately).
+  beginFileEdit(node, cx) {
+    if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine) return;
+    this.stopFileEdit();
+    const edit = { id: node.id, node, file: node.data ?? { name: node.name, abs: node.path }, original: null, editor: null, loading: true, dirty: false, saving: false, error: "" };
+    this.fileEdit = edit;
+    if (!this.browser.isPreviewOpen() || this.browser.previewNode()?.id !== node.id) {
+      this.browser.openPreview(node, cx, { expanded: true, mode: "edit" });
+    } else {
+      this.browser.setExpanded(true, cx);
+      this.browser.setPreviewMode("edit", cx);
+    }
+    cx.notify();
     cx.spawn(async (cx) => {
-      const text = await readTextFile(f.abs, { on: this.machine }).catch((e) => { sheet.error = String(e?.message ?? e); return null; });
-      if (this.sheet !== sheet) return;
-      sheet.text = text ?? ""; sheet.original = text;
-      if (text == null && !sheet.error) sheet.error = "It doesn't exist yet.";
+      const text = await readTextFile(edit.file.abs, { on: this.machine }).catch((e) => { edit.error = String(e?.message ?? e); return null; });
+      if (this.fileEdit !== edit) return;
+      edit.loading = false;
+      if (text == null) {
+        if (!edit.error) edit.error = "It doesn't exist yet.";
+        cx.notify();
+        return;
+      }
+      edit.original = text;
+      edit.editor = EditorState.new({
+        value: text,
+        soft_wrap: true,
+        font_family: mono(),
+        font_size: 12,
+        language: fileKind(edit.file.name) === "json" ? "json" : "markdown",
+      });
+      edit.editor.on("change", (_e, cx) => { edit.dirty = edit.editor.value() !== edit.original; cx.notify(); });
+      edit.editor.focus();
       cx.notify();
     });
   }
 
-  edit(cx) {
-    const s = this.sheet;
-    if (!s || !this.canEdit(s)) return;
-    s.mode = "edit";
-    s.editor ??= EditorState.new({ value: s.text, soft_wrap: true, font_family: mono(), font_size: 12, language: fileKind(s.file.name) === "json" ? "json" : "markdown" });
-    s.editor.on("change", (_e, cx) => { s.dirty = s.editor.value() !== s.original; cx.notify(); });
-    s.editor.focus();
-    cx.notify();
-  }
-
-  // Saved only over what was read (writeTextFile's expected): a file changed under it says so instead of losing that change.
-  save(cx) {
-    const s = this.sheet;
+  saveFileEdit(cx) {
+    const s = this.fileEdit;
     if (!s?.editor || s.saving) return;
     const text = s.editor.value();
     s.saving = true; s.error = ""; cx.notify();
     cx.spawn(async (cx) => {
-      try { await writeTextFile(s.file.abs, text, s.original); s.original = text; s.text = text; s.dirty = false; s.mode = "preview"; this.load(cx); }
-      catch (e) { s.error = /stale|match|changed/i.test(String(e?.message ?? e)) ? "It changed on disk since it opened. Close and open it again." : String(e?.message ?? e); }
-      s.saving = false; cx.notify();
+      try {
+        await writeTextFile(s.file.abs, text, s.original);
+        s.original = text;
+        s.dirty = false;
+        s.saving = false;
+        this.browser.setPreviewText(text);
+        this.stopFileEdit();
+        this.browser.setPreviewMode("preview", cx);
+        this.browser.focusList();
+        this.load(cx);
+      } catch (e) {
+        s.error = /stale|match|changed/i.test(String(e?.message ?? e))
+          ? "It changed on disk since it opened. Close and open it again."
+          : String(e?.message ?? e);
+        s.saving = false;
+      }
+      cx.notify();
     });
   }
 
-  closeSheet(cx) { this.sheet?.editor?.release(); this.sheet = null; this.handle.focus(); cx.notify(); }
-  canEdit(s) { return s.file.editable && s.text != null && s.original != null && !this.machine; }
+  cancelFileEdit(cx) {
+    this.stopFileEdit();
+    this.browser.setPreviewMode("preview", cx);
+    this.browser.focusList();
+    cx.notify();
+  }
+
+  stopFileEdit() {
+    this.fileEdit?.editor?.release();
+    this.fileEdit = null;
+  }
 
   openOut(target) {
     if (!target) return;
@@ -205,12 +314,15 @@ export default class Project extends View {
 
   render(cx) {
     const t = theme();
+    const expanded = this.tab === "files" && this.browser.isExpanded();
     const root = v_flex().id("t3-project").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .track_focus(this.handle).on_mouse_down("left", () => { if (!this.editing) this.handle.focus(); })
+      .track_focus(this.handle)
+      .on_mouse_down("left", () => { if (!this.editing && !this.fileEdit && this.tab === "config") this.handle.focus(); })
       .on_size_change((size, cx) => { const w = size.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } })
       .on_key_down((e, cx) => {
-        if (e.keystroke === "escape") { if (this.editing) this.stopEdit(); else if (this.sheet) this.closeSheet(cx); else return; cx.stop_propagation(); cx.notify(); }
-        else if (e.keystroke === "cmd-s" && this.sheet?.mode === "edit") { this.save(cx); cx.stop_propagation(); }
+        if (e.keystroke === "escape" && this.editing) { this.stopEdit(); cx.stop_propagation(); cx.notify(); return; }
+        if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
+        if (this.tab === "files" && this.browser.key(e, cx)) cx.stop_propagation();
       });
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a proj project, or one in its folder or space."));
     const p = this.project;
@@ -218,9 +330,9 @@ export default class Project extends View {
     return root
       .child(this.card(t, p))
       .child(this.budget(t, p.budget))
-      .when(Boolean(this.sheet), (el) => el.child(this.sheetView(t, this.sheet, cx)))
-      .when(!this.sheet, (el) => el.child(this.toggle(t))
-        .child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.tab === "files" ? this.files(t, p) : this.config(t, p))));
+      .when(!expanded, (el) => el.child(this.toggle(t)))
+      .when(this.tab === "files", (el) => el.child(this.browser.render(t, cx)))
+      .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
   }
 
   empty(t, title, hint, loading = false) {
@@ -275,7 +387,12 @@ export default class Project extends View {
       return div().id(`t3-project-tab-${id}`).flex_1().h(24).flex().items_center().justify_center().rounded(4).text_size(12).font_medium().cursor_pointer()
         .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14"))).when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .role("tab").accessibility_label(label)
-        .on_click((_e, cx) => { this.tab = id; this.stopEdit(); cx.notify(); }).child(label);
+        .on_click((_e, cx) => {
+          this.tab = id;
+          this.stopEdit();
+          if (id === "files") this.browser.focusList();
+          cx.notify();
+        }).child(label);
     };
     return h_flex().id("t3-project-toggle").flex_none().mx(12).my(8).p(2).gap(2).rounded(6).border(1).border_color(t.border)
       .child(seg("files", "Files")).child(seg("config", "Config"));
@@ -289,24 +406,6 @@ export default class Project extends View {
         .on_click((_e, cx) => { if (open) this.open.delete(id); else this.open.add(id); cx.notify(); })
         .child(div().w(10).child(open ? "▾" : "▸")).child(div().flex_1().child(title)).when(count != null, (el) => el.child(div().font_family(mono()).child(String(count)))))
       .when(open, (el) => el.child(body));
-  }
-
-  files(t, p) {
-    return v_flex().id("t3-project-files").pb(12).children(GROUPS.map(([g, title]) => this.group(t, g, title, p.files[g].length,
-      v_flex().id(`t3-project-files-${g}`).children(p.files[g].length ? p.files[g].map((f, i) => this.fileRow(t, f, `${g}-${i}`))
-        : [div().id(`t3-project-files-${g}-none`).px(28).py(4).text_size(12).text_color(t.dim).child("Nothing here")]))));
-  }
-
-  fileRow(t, f, key) {
-    const on = this.sheet?.file?.abs === f.abs && Boolean(f.abs);
-    return h_flex().id(`t3-project-file-${key}`).h(26).pl(28).pr(12).gap(6).items_center().cursor_pointer().text_size(12)
-      .when(on, (el) => el.bg(alpha(t.foreground, "12"))).hover((s) => s.bg(alpha(t.foreground, "0a")))
-      .text_color(f.exists ? t.foreground : t.dim)
-      .on_click((_e, cx) => this.openFile(cx, f))
-      .child(svg(`${MOD}/icons/${f.url ? "link" : f.editable ? "file-text" : "lock"}.svg`).size(13).flex_none().text_color(t.dim))
-      .child(div().flex_1().min_w(0).truncate().child(f.name))
-      .when(f.load === "inline", (el) => el.child(div().text_size(10).text_color(SEG.inlineLinks).child("inline")))
-      .child(div().flex_none().font_family(mono()).text_size(11).text_color(t.dim).child(f.exists ? `${kb(f.bytes)}K` : "missing"));
   }
 
   config(t, p) {
@@ -372,33 +471,24 @@ export default class Project extends View {
         .child(`Approve in a terminal: proj trust ${p.slug}`)));
   }
 
-  // The slide-over: over the page from below the card, so the budget stays in view while a save changes it.
-  sheetView(t, s, cx) {
-    const editing = s.mode === "edit", canEdit = this.canEdit(s), md = fileKind(s.file.name) === "md";
-    const why = !s.file.editable ? (s.file.name === "project.json" ? "proj owns it: change it in Config." : "Read-only here.") : this.machine ? "Editing works on this machine only." : "";
+  // Inline Edit view rendered inside the FileBrowser preview slot (budget stays pinned above).
+  editSheetView(t, s, _cx) {
     const head = h_flex().id("t3-project-sheet-head").flex_none().h(36).px(8).gap(4).items_center().border_b(1).border_color(t.border)
-      .child(this.icon(t, "t3-project-sheet-back", "chevron-left", "Back", (cx) => this.closeSheet(cx)))
+      .child(this.icon(t, "t3-project-sheet-back", "chevron-left", "Back", (cx) => this.cancelFileEdit(cx)))
       .child(div().id("t3-project-sheet-name").flex_1().min_w(0).truncate().text_size(12).font_medium().tooltip(s.file.abs).child(s.file.name))
-      .when(canEdit && !editing, (el) => el.child(button(t, "t3-project-sheet-edit", { text: "Edit", variant: "outline", act: (cx) => this.edit(cx) })))
-      .when(editing, (el) => el
-        .child(button(t, "t3-project-sheet-cancel", { text: "Cancel", act: (cx) => { s.editor?.set_value(s.original ?? ""); s.dirty = false; s.mode = "preview"; cx.notify(); } }))
-        .child(button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.save(cx) })))
-      .child(this.icon(t, "t3-project-sheet-open", "external-link", "Open in editor", () => this.openOut(s.file.abs)));
-    const body = s.text == null && !s.error ? this.empty(t, "Reading…", "", true)
-      : editing ? div().id("t3-project-sheet-editor").flex_1().min_h(0).child(Editor.new(s.editor).size_full())
-      : md ? div().id("t3-project-sheet-md").flex_1().min_h(0).overflow_y_scrollbar().px(12).py(12)
-        .child(TextView.markdown(`t3-project-md-${s.file.abs}`, s.text ?? "").selectable(true).scrollable(false).text_size(13))
-      : div().id("t3-project-sheet-code").flex_1().min_h(0).overflow_y_scrollbar().px(12).py(10).text_size(12).font_family(mono())
-        .child(TextView.markdown(`t3-project-code-${s.file.abs}`, "```" + (fileKind(s.file.name) === "json" ? "json" : "") + "\n" + (s.text ?? "") + "\n```").selectable(true).scrollable(false));
-    // Below the card: the budget stays in view and moves as a save changes it.
-    return v_flex().id("t3-project-sheet").flex_1().min_h(0).bg(t.background).border_t(1).border_color(t.border)
+      .child(button(t, "t3-project-sheet-cancel", { text: "Cancel", act: (cx) => this.cancelFileEdit(cx) }))
+      .child(button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.saveFileEdit(cx) }));
+    const body = s.loading
+      ? this.empty(t, "Reading…", "", true)
+      : s.editor
+        ? div().id("t3-project-sheet-editor").flex_1().min_h(0).child(Editor.new(s.editor).size_full())
+        : this.empty(t, "Couldn't open editor", s.error || "Unable to read file.");
+    return v_flex().id("t3-project-sheet").flex_1().min_h(0).w_full().bg(t.background)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(head)
-      .when(Boolean(why) && !editing, (el) => el.child(div().id("t3-project-sheet-why").flex_none().px(12).py(4).text_size(11).text_color(t.dim).child(why)))
       .when(Boolean(s.error), (el) => el.child(div().id("t3-project-sheet-err").flex_none().px(12).py(4).text_size(11).text_color(OVER).child(s.error)))
       .child(body);
   }
-
 }
 
 const pick = (cfg) => Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]]));

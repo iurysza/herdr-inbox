@@ -6,9 +6,12 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^export /gm, "");
+const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, utf8Bytes, kb, editableKey };", context);
+vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, utf8Bytes, kb, editableKey, projectFileRoots };", context);
 const m = context.m;
+const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, msg) => assert.deepEqual(plain(a), plain(b), msg);
 
@@ -143,4 +146,36 @@ const show = {
   assert.equal(m.boardUrl("http://x:1"), "http://x:1/#board");
 }
 
-console.log("ok: Project reads proj show/list, works out a budget without one, sets only the six keys, flips links and finds the focused project");
+// Shared FileBrowser adapter: Core (flat), links/ (flat with inline badge & URL support), artifacts/ (nested tree from relPath).
+{
+  const nestedShow = {
+    ...show,
+    files: {
+      ...show.files,
+      links: [
+        { name: "hard-rules.md", relPath: "/h/hard-rules.md", absPath: "/h/hard-rules.md", bytes: 1126, exists: true, editable: true, group: "links", label: "hard-rules.md", load: "inline" },
+        ...show.files.links,
+      ],
+      artifacts: [
+        { name: "b.md", relPath: "artifacts/reports/sub/b.md", absPath: "/h/.projects/ai/artifacts/reports/sub/b.md", bytes: 512, exists: true, editable: true, group: "artifacts" },
+        { name: "a.md", relPath: "artifacts/handoffs/a.md", absPath: "/h/.projects/ai/artifacts/handoffs/a.md", bytes: 2048, exists: true, editable: true, group: "artifacts" },
+      ],
+    },
+  };
+  const p = m.normalizeShow(nestedShow, "/h");
+  const roots = m.projectFileRoots(p, buildTreeFromPaths);
+  eq(roots.map((r) => [r.id, r.name, r.flat]), [
+    ["grp:core", "Core", false],
+    ["grp:links", "links/", false],
+    ["grp:artifacts", "artifacts/", false],
+  ]);
+  assert.equal(roots[0].children[0].icon, "lock", "read-only project.json shows lock icon");
+  assert.equal(roots[0].children[2].meta, "missing", "missing STATE.md shows missing");
+  eq(roots[1].children[0].badges, [{ text: "inline", tone: "inline" }], "inline link gets inline badge");
+  assert.equal(roots[1].children[2].kind, "url", "URL link maps to kind url");
+  eq(roots[2].children.map((n) => [n.kind, n.name]), [["folder", "handoffs"], ["folder", "reports"]], "artifacts/ builds nested folders");
+  eq(roots[2].children[1].children[0].name, "sub");
+  eq(roots[2].children[1].children[0].children[0].name, "b.md");
+}
+
+console.log("ok: Project reads proj show/list, works out a budget without one, sets only the six keys, flips links, builds file-browser trees and finds the focused project");
