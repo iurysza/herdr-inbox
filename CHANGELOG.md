@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-14
+
+- **Copy address** now copies the agent's name with its address, as `👑 Project Layer Lead (t28c)` or `Nano bench (jetson/t7)`, so a paste into a prompt says who it is (`t3-menu`, agent and pane menus). An agent known only by its program or address still copies the bare address.
+
 ## 2026-12-13
 
 - The **Filter** popover follows `proj` projects (`shared/lists-filter.js`, `t3-inbox`, `t3-agents`, `t3-chrome`, `t3-spaces`). **Leads only**, under **Not seen**, keeps agents labelled `project.role=lead`, and Spaces keeps only the spaces that hold one. Picking a space in **Project** also keeps every agent, and every space, carrying a `project=<slug>` label found in that space, so a project's Lead and its workers in other spaces show together. Leads only counts toward the filter badge, reveals a hidden agent you jump to, and resets with **Clear filters**; it appears only when an agent carries the label or it is on.

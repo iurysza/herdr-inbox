@@ -64,6 +64,13 @@ function paneAncestors(byAddress, byAgent) {
 
 const terminalPane = (address) => panes().find((p) => p.terminal === address);
 
+// What Copy address copies: the name the person sees, then the address `hc` takes, as `Release lead (t28c)`, so a paste
+// into a prompt says who it is. A name that is only the program's (`Pi`, `zsh`) or the address itself adds nothing.
+const addressText = (address, name, program) => {
+  const n = String(name ?? "").trim();
+  return !n || n === address || n === program?.name ? address : `${n} (${address})`;
+};
+
 // New tab goes through t3-tabs, which opens it and has the Inbox bar read it as something started there (`fresh`).
 // The key acts on the space in view alone, so it shows only there.
 const startTab = (sp) => run(`t3-tabs.new:${sp.id}`);
@@ -99,7 +106,7 @@ function agentItems(address) {
     ],
     [
       ...(rename ? [[tabLeads >= 2 ? "Rename tab" : "Rename", "tab.rename", { id: a.tab }]] : []),
-      ["Copy address", "copy", { text: address }],
+      ["Copy address", "copy", { text: addressText(address, a ? namer({ terminals: all, agents: every, panes: panes() })(a) : k.name || k.template, a?.program ?? k.program) }],
       ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: address }]] : []),
     ],
     pane ? [["Close pane", "pane.close", { pane: pane.pane }]] : [],
@@ -139,7 +146,7 @@ function items(p, git) {
             ]
           : [],
         [
-          ...(term ? [["Copy address", "copy", { text: term.address }]] : []),
+          ...(term ? [["Copy address", "copy", { text: addressText(term.address, tabbed ? namer({ terminals: all, panes: allPanes })(tabbed) : term.name || term.template, term.program) }]] : []),
           ...(term
             ? [
                 toProgram

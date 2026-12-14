@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-14
+
+- **Copy address** 现在连同 agent 的名字一起复制地址，如 `👑 Project Layer Lead (t28c)` 或 `Nano bench (jetson/t7)`，粘贴进提示词时就知道是谁（`t3-menu`，agent 与窗格菜单）。只以程序名或地址称呼的 agent 仍只复制地址。
+
 ## 2026-12-13
 
 - **Filter** 弹层跟随 `proj` 项目（`shared/lists-filter.js`、`t3-inbox`、`t3-agents`、`t3-chrome`、`t3-spaces`）。**Not seen** 下方的 **Leads only** 只留下带 `project.role=lead` 标签的 agent，Spaces 也只留下有负责人的 space。在 **Project** 中选一个 space 时，也会留下带有该 space 中 `project=<slug>` 标签的所有 agent 和 space，所以项目的负责人和它在别的 space 里的 worker 会一起显示。Leads only 计入筛选按钮的数字，跳到被它藏起的 agent 时会放宽，**Clear filters** 一并清空；只有 agent 带该标签或筛选已开启时才出现。

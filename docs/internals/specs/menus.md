@@ -30,7 +30,7 @@ Context menus (`t3-menu`, opened through `shared/menu.js`), submenus (`shared/su
 - Rename / Rename tab: top-level agents only (no live agent ancestor along the parent chain, aligned with `shared/name.js`), hidden while Pi's `pi.session` names the agent. Shows `Rename` when it is the tab's only top-level agent and `Rename tab` when another top-level agent shares the tab; both run `tab.rename` on its tab.
 - Send back: a sub-agent split out on its own whose parent still lives.
 - Close pane, on an agent: the terminal address has a live pane, including a sub-agent before its first status report. Runs `t3-tabs.close-pane`, which confirms and leaves first as × does.
-- Copy address: terminals and pane headers; a click copies the address (such as `t2`), which the row doesn't show; never mod panes.
+- Copy address: terminals and pane headers; a click copies the name the person sees, then the address, as `Release (t2)`; a name that is blank, the address or only the program's (`Pi`, `zsh`) copies the bare address. The row shows neither; never mod panes.
 - Machine heading: New space here and Connect, only when connected or its core was rebuilt.
 
 ### Not done
