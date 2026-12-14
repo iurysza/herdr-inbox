@@ -229,14 +229,19 @@ export function inboxRowView(view, t, model, actions, drag) {
     const status = running(a) && wokeMark ? h_flex().gap(4).flex_none().items_center().when(!acting, (el) => el.child(word)).child(wokeMark) : word;
     // T3's align="end" with its flip, here since Popover only clamps: right edges together if the menu fits left of the clock, else out over the sidebar.
     const clock = canNap && snoozeButton(view, t, a, { now, offer: napOffer, delay }, pick);
+    // The corner is as wide as the controls it can offer, at rest too, so hovering never moves the marks or the title:
+    // pin 16, clock 24, Settle 22 (4 of it past the edge).
+    const pinnable = !ghost && !a.mod && !pins.includes(a.address);
+    const cornerW = Math.max(32, (pinnable ? 16 : 0) + (canNap ? 24 : 0) + 18);
     const corner = ghost ? (verb ? badge(verb) : div())
       : swept(a) ? badge("settle")
       // As T3's corner: hovered, the controls take the slot and the state fades out from under them, but for Woke.
-      : h_flex().id(`corner-${a.address}`).relative().h(20).min_w(32).gap(4).flex_none().items_center().justify_end()
+      : h_flex().id(`corner-${a.address}`).relative().h(20).min_w(cornerW).gap(4).flex_none().items_center().justify_end()
         .when(acting, (el) => el.on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); }))
-        .child(div().flex_none().when(quiet, (el) => el.absolute().top(0).right(0)).opacity(quiet ? 0 : 1).transition("opacity", MOTION).child(status))
-        .child(h_flex().id(`controls-${a.address}`).h(20).flex_none().items_center().when(!acting, (el) => el.absolute().top(0).right(0))
-        .when(!ghost && !a.mod && !pins.includes(a.address), (el) => el.child(div().when(!pinOffer, (p) => p.absolute().top(0).right(0)).child(tip(view, t, pinId, "Pin agent",
+        .child(div().flex_none().opacity(quiet ? 0 : 1).transition("opacity", MOTION).child(status))
+        // Over the state, not beside it: only Woke, which stays, pushes the controls along.
+        .child(h_flex().id(`controls-${a.address}`).h(20).flex_none().items_center().when(!acting || quiet, (el) => el.absolute().top(0).right(0))
+        .when(pinnable, (el) => el.child(div().when(!pinOffer, (p) => p.absolute().top(0).right(0)).child(tip(view, t, pinId, "Pin agent",
           button(t, pinId, { size: "tiny", surface: "row", label: "Pin agent", icon: "mods/t3-inbox/icons/pin.svg", hot: view.hot === pinId })
             .opacity(pinOffer ? 1 : 0).transition("opacity", MOTION)
             // Faded out it's no button: a click there is the card's.
@@ -250,8 +255,8 @@ export function inboxRowView(view, t, model, actions, drag) {
                 cx.notify();
               }), radiusOf("tiny"))), { delay }))))
         .when(Boolean(clock), (el) => el.child(clock))
-        .child(div().when(!offer, (el) => el.absolute().top(0).right(0)).child(tip(view, t, id, a.mod ? "Settle and close" : "Settle agent", h_flex().id(id).h(20).px(6).mr(-4).gap(4).flex_none().items_center().rounded(6)
-        .text_size(12).text_color(lit(id, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
+        .child(div().when(!offer, (el) => el.absolute().top(0).right(0)).child(tip(view, t, id, a.mod ? "Settle and close" : "Settle agent", h_flex().id(id).h(20).w(22).mr(-4).flex_none().items_center().justify_center().rounded(6)
+        .text_color(lit(id, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
         // Faded out it's no button: a click there is the card's. As T3's row controls, hover only lights it: no ground.
         .when(offer, (el) => el.on_hover(glow(view, id)).role("button").accessibility_label(a.mod ? "Settle and close" : "Settle").when(!a.mod, (b) => b.on_mouse_down("left", sweepFrom("settle", a))).on_click((_e, cx) => {
           cx.stop_propagation();
@@ -262,7 +267,6 @@ export function inboxRowView(view, t, model, actions, drag) {
           cx.notify();
         }))
         .child(svg("mods/t3-inbox/icons/check.svg").size(14).flex_none().text_color(lit(id, t.muted)))
-        .child("Settle")
         .when(offer, (el) => stop(view, t, id, el, 6)), { action: on ? settleKey() : undefined, delay }))));
     // T3's card row, 8 in, not T3's 10, so its words and icons end where the buttons' icons above do (t3-tokens「规则」R3).
     const base = v_flex().id(`${ghost ? "ghost-" : ""}card-${a.address}`).px(8).py(groupedSpace ? 6 : 8).flex_none().rounded(6)
@@ -294,11 +298,12 @@ export function inboxRowView(view, t, model, actions, drag) {
       // A Project: its mark, name and crown on one line with its state; what else it says on a quiet line under the name.
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       const under = branch || face.detail;
-      return withSubs(a, ghost, shell
+      // One line stands 48 high, so it doesn't read thinner than a two-line card; a line under it or sub-agents, 10.
+      return withSubs(a, ghost, shell.py(under || subCount ? 10 : 14)
         .child(h_flex().h(20).gap(6).items_center()
           .child(avatar(a.space, a.space_name, 16))
           .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
-          .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+          .child(h_flex().flex_1().min_w(0).gap(4).items_center()
             .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.name))
             .child(crown()))
           .when(Boolean(foldEl), (el) => el.child(foldEl))

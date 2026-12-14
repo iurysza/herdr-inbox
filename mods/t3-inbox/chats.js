@@ -4,7 +4,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, hc, home, readTextFile, run, setShared, settings, shared, watchFolder, window } from "herdr";
-import { alpha } from "./color.js";
 import { stop, within } from "./focus.js";
 import { glow, tip } from "./tip.js";
 
@@ -329,8 +328,8 @@ export function chatsButton(view, t, { mod, address, info, font, delay, ghost, j
   const id = `chats-${address}`;
   const hot = !ghost && (view.hot === id || within(view, [id]));
   const unread = info.unread > 0;
-  const fg = hot ? t.foreground : unread ? t.accent : t.muted;
-  const bg = unread ? alpha(t.accent, "22") : alpha(t.foreground, hot ? "18" : "0d");
+  // A secondary mark: no fill and no accent, so the name and the state lead. Unread is a step brighter than read.
+  const fg = hot ? t.foreground : unread ? t.muted : t.dim;
   const label = `Talking with ${info.peers} ${info.peers === 1 ? "agent" : "agents"}${unread ? ` (${info.unread} unread)` : ""}`;
 
   const mark = h_flex()
@@ -341,7 +340,6 @@ export function chatsButton(view, t, { mod, address, info, font, delay, ghost, j
     .flex_none()
     .items_center()
     .rounded(4)
-    .bg(bg)
     .child(svg(`${mod}/icons/message-square.svg`).size(11).flex_none().text_color(fg))
     .child(
       div()

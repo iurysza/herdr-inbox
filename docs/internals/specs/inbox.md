@@ -27,7 +27,7 @@ Geometry, constants and edge rules of the Inbox sidebar (`t3-inbox`) and its Sno
 - Titles of the viewed, needs-you and done agents are medium `foreground`; others normal `muted`, brightened on hover. Hover never moves anything.
 - Working cards are 70% until hovered or viewed.
 - A pinned card shows a pin after its space mark.
-- A Project card (a `proj` Lead: `project=<slug>` and `project.role=lead`; `row-model.js` `inboxCardFace`): line 1 is the space mark, the name in medium 14px, a 12px `crown` in `dim`, the sub-agent count and the corner. Its title is dropped when, without a leading crown and a trailing "Lead", it matches or extends the space name; a title named for the project's slug leads and the space becomes the detail. Optional line 2 (16, 22 in, under the name): a branch other than `main`/`master`/`trunk`, else the detail. No program icon. The fold shows its count open or folded. Grouped by Space, the header names the space and the card says crown + title, or "Lead".
+- A Project card (a `proj` Lead: `project=<slug>` and `project.role=lead`; `row-model.js` `inboxCardFace`): line 1 is the space mark, the name in medium 14px, a 12px `crown` in `dim` 4 after it, the sub-agent count and the corner. Alone (no line 2, no sub-agents) the card is `py` 14, 48 high; else 10. Its title is dropped when, without a leading crown and a trailing "Lead", it matches or extends the space name; a title named for the project's slug leads and the space becomes the detail. Optional line 2 (16, 22 in, under the name): a branch other than `main`/`master`/`trunk`, else the detail. No program icon. The fold shows its count open or folded. Grouped by Space, the header names the space and the card says crown + title, or "Lead".
 
 ### Attention
 
@@ -43,7 +43,8 @@ Geometry, constants and edge rules of the Inbox sidebar (`t3-inbox`) and its Sno
 
 - 36px, radius 6, 1 apart: a 16px space mark (40% until lit), the title, then elapsed or remaining time.
 - Hover replaces the time with Un-settle or Wake. Snoozed rows show an `accent` alarm clock; `Woke` is `blocked` text and stays beside the hover controls.
-- Controls replace the status corner by a cross-fade, never a reflow.
+- Controls replace the status corner by a cross-fade, never a reflow. A card's corner is at least as wide as the controls it can offer (pin 16, clock 24, Settle 22 less its 4 overhang), at rest too, so hover moves nothing. Settle is an icon-only `check`; its tooltip names it.
+- The chats count and the Plannotator mark are secondary: no fill, `dim` (unread chats `muted`), the open-question dot `muted`.
 
 ## Ordering
 

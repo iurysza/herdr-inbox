@@ -541,7 +541,7 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
   if (!info?.threads?.length) return null;
   const { threads, hasOpen } = info;
   const id = `plannotator-${address}`;
-  const dot = () => div().when(!ghost, (d) => d.id(`${id}-dot`)).absolute().top(0).right(0).size(5).flex_none().rounded_full().bg(t.accent);
+  const dot = () => div().when(!ghost, (d) => d.id(`${id}-dot`)).absolute().top(0).right(0).size(5).flex_none().rounded_full().bg(t.muted);
 
   if (ghost) {
     return h_flex().relative().size(16).flex_none().items_center().justify_center()

@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-14
 
+- Inbox cards are calmer (`t3-inbox`, `shared/plannotator.js`). Hovering a card no longer moves its title or marks: the corner keeps room for pin, snooze and Settle, which is now a check icon (its tooltip still says Settle agent and its key). The agent-chat count and the Plannotator mail mark are quiet grey, with no blue fill or blue dot, so the name and the state lead. A one-line Project card is taller, and its crown sits closer to the name.
 - Inbox now tells a `proj` Project from a plain Space (`t3-inbox`). A Lead's card is its Project: one line with the project's name, a quiet crown, how many sub-agents it has and its state, then its sub-agents underneath. A title that only repeats the name, as `👑 Thoughtbox Lead` under `Thoughtbox RS`, no longer shows; one that says more stays on a quiet second line. A Lead on `main` hides its branch and its program icon, which its details still show. Other cards keep the space above the title. Grouped by Space, a Project's card says just `Lead` under its space header.
 
 - Inbox cards now show their sub-agents underneath, as the Agents list does: a tree guide, the program icon, the name and its status mark; clicking one peeks it (`t3-inbox`). They're open by default; the chevron beside the title folds them to a count, and folded, a sub-agent that needs you still shows. **Leads only** now shows the Leads alone, in Inbox and Agents: no sub-agent rows and no fold.
