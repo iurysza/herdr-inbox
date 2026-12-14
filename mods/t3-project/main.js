@@ -11,7 +11,7 @@ import { FileBrowser } from "./fb/fb-view.js";
 import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
   LIMIT, SECTIONS, CONFIG_KEYS, kb, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
-  linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, fileKind,
+  linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, fileKind,
   projectFileRoots, pickerChoices, pickChoice,
 } from "./model.js";
 
@@ -323,8 +323,8 @@ export default class Project extends View {
   openPlannotator(cx, where) {
     cx.spawn(async () => {
       const { base, id } = await this.inboxLinks();
-      const url = where === "board" ? boardUrl(base) : inboxUrl(base, id);
-      if (url) cx_open(url, null); else notify({ title: "Plannotator unavailable", body: "The Plannotator Inbox isn't running here.", level: "warning" });
+      const url = where === "board" ? boardUrl(base, id) : inboxUrl(base, id);
+      if (url) cx_open(url, null, urlOpeners(url)); else notify({ title: "Plannotator unavailable", body: "The Plannotator Inbox isn't running here.", level: "warning" });
     });
   }
 
@@ -526,10 +526,12 @@ export default class Project extends View {
 
 const pick = (cfg) => Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]]));
 
-// A file, folder or URL handed to the system's opener, on the space's machine for a path.
-function cx_open(target, on) {
+// A file, folder or URL handed to the system's opener (or `tries` in turn), on the space's machine for a path.
+/** @param {[string, string[]][]} [tries] */
+function cx_open(target, on, tries = [["open", [target]]]) {
   const url = /^https?:\/\//.test(target);
-  exec("open", [target], { on: url ? null : on }).then((r) => {
-    if (r.code !== 0) notify({ title: "Couldn't open it", body: target, level: "warning" });
-  }).catch(() => notify({ title: "Couldn't open it", body: target, level: "warning" }));
+  (async () => {
+    for (const [cmd, args] of tries) if ((await exec(cmd, args, { on: url ? null : on }).catch(() => null))?.code === 0) return;
+    notify({ title: "Couldn't open it", body: target, level: "warning" });
+  })();
 }

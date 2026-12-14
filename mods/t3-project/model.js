@@ -222,9 +222,13 @@ export function plannotatorProjectId(raw, path) {
   return "";
 }
 
-/** The Inbox filtered to the project when Plannotator knows it, else the whole Inbox; the Board is across projects. */
+/** The Inbox and the Board filtered to the project when Plannotator knows it, else across projects. */
 export const inboxUrl = (base, id) => base ? (id ? `${base}/#project=${encodeURIComponent(id)}` : `${base}/`) : null;
-export const boardUrl = (base) => base ? `${base}/#board` : null;
+export const boardUrl = (base, id) => base ? (id ? `${base}/#board&project=${encodeURIComponent(id)}` : `${base}/#board`) : null;
+
+/** The commands that open a Plannotator link, tried in turn: Zen Browser first, then the default browser. */
+/** @returns {[string, string[]][]} */
+export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]];
 
 /** How a file shows: markdown read as prose, everything else as code. */
 export const fileKind = (name) => /\.(md|markdown)$/i.test(name) ? "md" : /\.json$/i.test(name) ? "json" : "text";

@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -152,14 +152,18 @@ const show = {
   assert.equal(at({}), null);
 }
 
-// Plannotator: the project's id by root (a combined one's too), the Inbox filtered to it, the Board across projects.
+// Plannotator: the project's id by root (a combined one's too), the Inbox and Board filtered to it, both across projects without it.
 {
   const raw = { projects: [{ id: "prj_A", root: "/a", combined: [{ id: "prj_B", root: "/b" }] }] };
   assert.equal(m.plannotatorProjectId(raw, "/a"), "prj_A"); assert.equal(m.plannotatorProjectId(raw, "/b"), "prj_B"); assert.equal(m.plannotatorProjectId(raw, "/c"), "");
   assert.equal(m.inboxUrl("http://x:1", "prj_A"), "http://x:1/#project=prj_A");
   assert.equal(m.inboxUrl("http://x:1", ""), "http://x:1/");
   assert.equal(m.inboxUrl(null, "prj_A"), null);
+  assert.equal(m.boardUrl("http://x:1", "prj_A"), "http://x:1/#board&project=prj_A");
+  assert.equal(m.boardUrl("http://x:1", ""), "http://x:1/#board");
   assert.equal(m.boardUrl("http://x:1"), "http://x:1/#board");
+  assert.equal(m.boardUrl(null, "prj_A"), null);
+  eq(m.urlOpeners("http://x:1/#board"), [["open", ["-b", "app.zen-browser.zen", "http://x:1/#board"]], ["open", ["http://x:1/#board"]]]);
 }
 
 // Shared FileBrowser adapter: Core (flat), links/ (flat with inline badge & URL support), artifacts/ (nested tree from relPath).

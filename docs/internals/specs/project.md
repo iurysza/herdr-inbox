@@ -16,6 +16,7 @@ The Project page (`t3-project`): the `proj` project the focused terminal works i
 ## Layout
 
 - Card (name, slug, Lead, worker count; Inbox, Board, open folder, Refresh), then the budget bar, then the Files / Config toggle and its body.
+- Inbox opens `<base>/#project=<prj_id>` and Board `<base>/#board&project=<prj_id>` when Plannotator knows the project's root, else `<base>/` and `<base>/#board`. Both run `open -b app.zen-browser.zen <url>`, then plain `open <url>` if that fails; a folder or other link uses plain `open`.
 - Budget: one 6px bar, segments in `SECTIONS` order; the total turns amber over 90% and red over the limit or when `proj` reports `truncated`.
 - Files uses the shared file browser (`shared/file-browser/`, copied into `mods/t3-project/fb/` by `scripts/share-file-browser.sh`): **Core** (flat), **links/** (flat, `inline` badge), and **artifacts/** (nested collapsible folders from `relPath`), with `/` filter, Vim keys (`j`/`k` move, `h`/`l` fold/expand, `Enter` preview/toggle, `esc` returns to the terminal), bottom action bar (`Preview ↵`, `Annotate a`, `Neovim e`, `Default app o`, `Copy path y`, `Edit E`), and split or expanded preview (`f` toggles full-panel preview, `s` toggles source, `[`/`]` step between files).
 - Edit (`E`) expands inline under the budget bar so the budget stays in view and moves as a save changes it. Escape or the back chevron leaves Edit; `cmd-s` saves.

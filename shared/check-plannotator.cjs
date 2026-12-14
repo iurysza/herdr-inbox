@@ -305,6 +305,7 @@ function load() {
               }],
             },
             archived: { threads: [] },
+            cardProjects: { crd_REMOTE1: "prj_REMOTE" },
             lsof: "",
             ps: "",
             piPids: {},
@@ -385,7 +386,7 @@ function load() {
     assert.equal(remoteInfo.hasOpen, true);
     assert.equal(remoteInfo.threads[0].url, "https://jetson-nano.example.ts.net:57348/#thread=msg_remote", "remote Pi resolves to Tailnet URL");
     assert.deepEqual(plain(f2.cardFor("t1t5")), { id: "crd_01M9T75WCNCSE4JFHKEG4ZC89T", url: "http://localhost:61726/#board&card=crd_01M9T75WCNCSE4JFHKEG4ZC89T" }, "card label opens the card on the local Board");
-    assert.deepEqual(plain(f2.cardFor("jetson-nano/t101")), { id: "crd_REMOTE1", url: "https://jetson-nano.example.ts.net:57348/#board&card=crd_REMOTE1" }, "remote card opens on its Tailnet Board");
+    assert.deepEqual(plain(f2.cardFor("jetson-nano/t101")), { id: "crd_REMOTE1", url: "https://jetson-nano.example.ts.net:57348/#board&project=prj_REMOTE&card=crd_REMOTE1" }, "remote card opens on its Tailnet Board, in its project");
     assert.equal(f2.cardFor("t1fm"), null, "no card label, no card mark");
     assert.equal(f2.cardFor("t1zz"), null, "a blank card label is no card");
     assert.equal(f2.cardFor("pane:p1"), null);
@@ -416,7 +417,7 @@ function load() {
     assert.ok(find(singleEl, "plannotator-t1"), "renders icon button");
     assert.equal(find(singleEl, "plannotator-t1-dot"), null, "no accent dot when no open question");
     fire(find(singleEl, "plannotator-t1"), "on_click", {}, env.cx);
-    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["http://localhost:61726/#thread=msg_1"]], "1-thread click jumps straight to URL");
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "http://localhost:61726/#thread=msg_1"]], "1-thread click jumps straight to URL, in Zen");
 
     const multiOpen = {
       hasOpen: true,
@@ -443,7 +444,7 @@ function load() {
 
     fire(find(panel, "plannotator-pick-1-work/t2"), "on_click", {}, env.cx);
     assert.equal(view.plannotatorMenu, null, "selecting a thread closes picker");
-    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["https://work.ts.net:57348/#thread=msg_b"]], "opens chosen thread URL");
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "https://work.ts.net:57348/#thread=msg_b"]], "opens chosen thread URL");
   }
 
   // 7. Board card: `card=<crd_id>` label, its URL, and the dim mark that opens it
@@ -462,6 +463,9 @@ function load() {
     assert.equal(api.cardUrl("", "crd_X1"), null, "no base, no link");
     assert.equal(api.cardUrl(null, "crd_X1"), null);
     assert.equal(api.cardUrl("http://localhost:61726", null), null);
+    assert.equal(api.cardUrl("http://localhost:61726/", "crd_X1", "prj_P1"), "http://localhost:61726/#board&project=prj_P1&card=crd_X1", "a known project keeps one Board tab per project");
+    assert.equal(api.cardUrl("http://localhost:61726/", "crd_X1", "nope&x"), "http://localhost:61726/#board&card=crd_X1", "a malformed project id is left out");
+    assert.equal(api.cardUrl("http://localhost:61726/", "crd_X1", null), "http://localhost:61726/#board&card=crd_X1");
 
     env.setExec(async () => ({ code: 0, stdout: "" }));
     const view = { hot: null };
@@ -474,9 +478,36 @@ function load() {
     assert.equal(btn.style.accessibility_label, "Open card on the board", "the label says what a click does");
     assert.equal(btn.style.text_color, env.theme.dim, "dim at rest");
     fire(btn, "on_click", {}, env.cx);
-    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["http://localhost:61726/#board&card=crd_X1"]], "click opens the card");
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "http://localhost:61726/#board&card=crd_X1"]], "click opens the card");
     const ghostEl = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card, ghost: true });
     assert.equal(find(ghostEl, "board-card-t1"), null, "the lifted copy has no ids");
+  }
+
+  // 8. Opener: Zen Browser first on macOS, the default browser when Zen fails or isn't installed; one command elsewhere
+  {
+    const env = load();
+    const url = "http://localhost:61726/#board&project=prj_P1";
+    env.setExec(async () => ({ code: 0 }));
+    assert.equal(await env.api.openPlannotatorUrl(url), true);
+    assert.deepEqual(plain(env.execCalls.map((c) => c.slice(0, 2))), [["open", ["-b", "app.zen-browser.zen", url]]], "Zen opens it; no second try");
+
+    env.execCalls.length = 0;
+    env.setExec(async (_cmd, args) => ({ code: args[0] === "-b" ? 1 : 0 }));
+    assert.equal(await env.api.openPlannotatorUrl(url), true);
+    assert.deepEqual(plain(env.execCalls.map((c) => c.slice(0, 2))), [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]], "no Zen: plain open");
+    assert.equal(env.notices.length, 0);
+
+    env.execCalls.length = 0;
+    env.setExec(async () => { throw new Error("gone"); });
+    assert.equal(await env.api.openPlannotatorUrl(url), false);
+    assert.equal(env.execCalls.length, 2, "both tried");
+    assert.equal(env.notices.at(-1).title, "Couldn't open Plannotator Inbox");
+
+    env.execCalls.length = 0;
+    env.setPlatform("linux");
+    env.setExec(async () => ({ code: 0 }));
+    await env.api.openPlannotatorUrl(url);
+    assert.deepEqual(plain(env.execCalls.map((c) => c.slice(0, 2))), [["xdg-open", [url]]]);
   }
 
   console.log("ok: Plannotator Inbox session links, Tailnet routing, thread picker and Board card mark");

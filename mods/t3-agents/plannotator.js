@@ -53,9 +53,10 @@ const getJson = async (url) => {
   } catch { return null; }
 };
 (async () => {
-  const [act, arc] = await Promise.all([
+  const [act, arc, crd] = await Promise.all([
     getJson(base + "/api/inbox/threads"),
     getJson(base + "/api/inbox/threads/archived?limit=100"),
+    getJson(base + "/api/inbox/cards"),
   ]);
   if (!act && !arc) { console.log(JSON.stringify({ ok: false })); return; }
   const agents = act && Array.isArray(act.agents)
@@ -67,6 +68,10 @@ const getJson = async (url) => {
     ? { sections: act.sections.map((s) => ({ id: s.id, threads: Array.isArray(s.threads) ? s.threads.map(slim) : [] })), ...(agents ? { agents } : {}) }
     : (act && Array.isArray(act.threads) ? { threads: act.threads.map(slim), ...(agents ? { agents } : {}) } : null);
   const archived = arc && Array.isArray(arc.threads) ? { threads: arc.threads.map(slim) } : null;
+  const cardProjects = {};
+  for (const c of crd && Array.isArray(crd.cards) ? crd.cards : []) {
+    if (c && typeof c.id === "string" && typeof c.project_id === "string" && c.project_id) cardProjects[c.id] = c.project_id;
+  }
   const presenceDir = path.join(process.env.GEMINI_HOME || path.join(os.homedir(), ".gemini"), "antigravity-cli", "presence");
   let lsof = "";
   let hasLocks = false;
@@ -120,6 +125,7 @@ const getJson = async (url) => {
     tailnetUrl: cfg.tailscale && cfg.tailscale.url ? cfg.tailscale.url : null,
     active,
     archived,
+    cardProjects,
     lsof,
     ps,
     piPids,
@@ -245,10 +251,13 @@ export function cardFromTerm(term) {
   return CARD_ID.test(id) ? id : null;
 }
 
-// Plannotator's router opens the Board on `#board` and the card on `&card=`, across all projects (no project filter needed).
-export function cardUrl(base, id) {
+// Plannotator's router opens the Board on `#board` and the card on `&card=`; `&project=` lets a browser keep one tab per project.
+const PROJECT_ID = /^prj_[0-9A-Za-z]+$/;
+export function cardUrl(base, id, project = null) {
   const b = typeof base === "string" ? base.trim().replace(/\/+$/, "") : "";
-  return b && id ? `${b}/#board&card=${encodeURIComponent(id)}` : null;
+  if (!b || !id) return null;
+  const p = typeof project === "string" && PROJECT_ID.test(project.trim()) ? `&project=${encodeURIComponent(project.trim())}` : "";
+  return `${b}/#board${p}&card=${encodeURIComponent(id)}`;
 }
 
 export function threadUrl(base, id, raw) {
@@ -335,17 +344,22 @@ export function normalizePlannotatorThreads(activePayload, archivedPayload, base
   return { bySession };
 }
 
+// On macOS a Plannotator link opens in Zen Browser, else in the default browser when Zen isn't there.
+export const ZEN_BUNDLE = "app.zen-browser.zen";
 export async function openPlannotatorUrl(url) {
   if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return false;
   if (typeof exec !== "function") return false;
   const plat = window?.()?.platform ?? "macos";
-  const [cmd, args] = plat === "windows"
-    ? ["cmd", ["/c", "start", "", url]]
+  /** @type {[string, string[]][]} */
+  const tries = plat === "windows"
+    ? [["cmd", ["/c", "start", "", url]]]
     : plat === "linux"
-      ? ["xdg-open", [url]]
-      : ["open", [url]];
-  const res = await exec(cmd, args).catch(() => null);
-  if (res?.code === 0) return true;
+      ? [["xdg-open", [url]]]
+      : [["open", ["-b", ZEN_BUNDLE, url]], ["open", [url]]];
+  for (const [cmd, args] of tries) {
+    const res = await exec(cmd, args).catch(() => null);
+    if (res?.code === 0) return true;
+  }
   if (typeof notify === "function") notify({ title: "Couldn't open Plannotator Inbox", body: url, level: "warning" });
   return false;
 }
@@ -418,8 +432,9 @@ export function plannotatorTracker() {
       }
     }
     const pidSessions = propagatePidParents(directPids, payload.ps);
-    const sig = JSON.stringify({ baseUrl, bySession, pidSessions });
-    return { baseUrl, bySession, pidSessions, sig };
+    const cardProjects = payload.cardProjects && typeof payload.cardProjects === "object" ? payload.cardProjects : {};
+    const sig = JSON.stringify({ baseUrl, bySession, pidSessions, cardProjects });
+    return { baseUrl, bySession, pidSessions, cardProjects, sig };
   }
 
   async function probePid(address) {
@@ -449,6 +464,7 @@ export function plannotatorTracker() {
             baseUrl: data?.baseUrl ?? prev?.baseUrl ?? null,
             bySession: data?.bySession ?? {},
             pidSessions: data?.pidSessions ?? {},
+            cardProjects: data?.cardProjects ?? prev?.cardProjects ?? {},
             sig: data?.sig ?? "",
           };
           store.machines.set(key, next);
@@ -523,7 +539,8 @@ export function plannotatorTracker() {
           if (!ready(on)) return null;
           const key = machineKey(on);
           if (need) requests.add(key);
-          const url = cardUrl(store.machines.get(key)?.baseUrl, id);
+          const m = store.machines.get(key);
+          const url = cardUrl(m?.baseUrl, id, m?.cardProjects?.[id]);
           return url ? { id, url } : null;
         },
         flush(cx) {

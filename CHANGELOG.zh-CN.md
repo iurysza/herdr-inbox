@@ -4,6 +4,7 @@
 
 ## 2026-12-14
 
+- Plannotator 链接改在 Zen Browser 中打开（`shared/plannotator.js`、`t3-inbox`、`t3-agents`、`t3-project`）：邮件标记、看板卡片标记，以及 **Project** 的 Inbox 和 Board 按钮。没有安装 Zen 时仍像以前一样用默认浏览器打开。看板卡片链接和 **Project** 的 Board 按钮现在带上所属项目（`#board&project=<prj_id>&card=<crd_id>`、`#board&project=<prj_id>`），这样标签去重工具能让每个项目只保留一个 Plannotator 标签页；不知道项目时链接与以前相同。
 - 新增 **Projects only** 筛选，位于 **Leads only** 旁边（`shared/lists-filter.js`、`t3-inbox`、`t3-chrome`、`t3-spaces`、`t3-agents`）。它保留所有带 `project=<slug>` 标签的 agent，负责人和 worker 都算，隐藏不属于任何项目的 agent；Spaces 只保留含有这类 agent 的 space。与 Leads only 不同，项目卡片下方仍显示子 agent，照常可用小标签折叠。两者同时开启时只显示项目负责人。它计入筛选徽标，会被 **Clear filters** 清除，跳转到被它隐藏的 agent 时会自动放宽。
 - `proj` 的 Chief 在 Inbox 顶部有自己的一行（`t3-inbox`）。带 `project.role=chief` 且不属于任何项目的终端离开列表，在列表上方显示为安静的一行：状态标记和名字（`project.title`，否则为 `Chief`），下方一条细线。无论筛选或搜索如何它都在，是当前查看的 agent 时高亮，点击即跳转。没有 Chief 运行时，这一行不存在。
 - **Project** 的 **Config** 不再因单击就修改 **Worker mode** 或 **Default worktree**（`t3-project`）。单击会在该行打开一个小选择条（`subagent` `tab` `space` 或 `true` `false`，当前值高亮，另有 `×`）；只有选择不同的值才会保存，随后该行显示 `Updated Worker mode → tab`。选择当前值、点 `×` 或按 Escape 会直接关闭，不做任何写入。
