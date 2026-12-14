@@ -43,7 +43,7 @@ Open **Settings** (`cmd-shift-,`) to place the **Working** shelf at the top or b
 Herdr Inbox ships hooks for four optional companions. Install only the ones you use:
 
 - [Herdr Mentions](https://github.com/iurysza/herdr-mentions) docks a live file, image and URL rail in the right panel (`cmd-2`).
-- [Herdr Chats](https://github.com/iurysza/herdr-chats) docks 1:1 agent-to-agent message threads in the right panel and adds peer-chat badges to Inbox cards.
+- [Herdr Chats](https://github.com/iurysza/herdr-chats) docks 1:1 agent-to-agent message threads in the right panel.
 - [Herdr Pilot](https://github.com/iurysza/herdr-pilot) runs alongside Herdr Inbox as a global chord palette (`cmd-shift-k`) for skills, cross-harness session search and Plannotator.
 - [Plannotator Inbox](https://plannotator.ai) links appear directly on Inbox cards and Lists agent rows for Pi and Antigravity sessions, routing remote agents to their Tailnet URL when available.
 

@@ -10,7 +10,6 @@ import { inboxFacts } from "./facts.js";
 import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
-import { chatsTracker } from "./chats.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
 import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
@@ -57,7 +56,6 @@ export default class Inbox extends View {
     this.plannotatorWatch?.cancel();
     this.plannotator?.close();
     this.sessionTitles?.close();
-    this.chats?.close();
     stopSidebarFocus(this);
     this.cancelReveal();
     this.listScroll?.release();
@@ -75,8 +73,6 @@ export default class Inbox extends View {
     this.worktrees = inboxWorktrees();
     this.plannotator = plannotatorTracker();
     this.sessionTitles = sessionTitlesTracker();
-    this.chats = chatsTracker();
-    this.chats.start(cx);
     this.listScroll = ScrollHandle.new();
     this.searchScroll = ScrollHandle.new();
     this.filterScroll = ScrollHandle.new();
@@ -675,7 +671,6 @@ export default class Inbox extends View {
       // No cards request checkout data while the compact results are drawn.
       this.worktrees.frame().flush(cx);
       this.plannotator?.frame().flush(cx);
-      this.chats?.frame().flush(cx);
       sessionTitles?.flush(cx);
       this.publishRows(inboxMode, cards, [...napRows, ...model.rows], inView, model.idle);
       const results = inboxSearchResults(model, query);
@@ -709,7 +704,6 @@ export default class Inbox extends View {
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);
       rows.flushPlannotator(cx);
-      rows.flushChats(cx);
       sessionTitles?.flush(cx);
     }
     if (!checking()) {

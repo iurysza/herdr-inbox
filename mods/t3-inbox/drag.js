@@ -114,7 +114,8 @@ export function inboxDrag(view, t, model, actions) {
     })
     .on_mouse_move((e, cx) => {
       // Lifted, the root tracks the pointer: a second report of one place would read as having stopped.
-      if (!view.drag?.moved && !view.sweep?.moved) detailsAt(view, a.address, e);
+      // A sub-agent row under the pointer keeps its own box: its details are up, not the card's.
+      if (!view.drag?.moved && !view.sweep?.moved && !String(view.hovered ?? "").startsWith("inbox-sub-")) detailsAt(view, a.address, e);
       if (view.sweep?.moved) return sweepTo(a, cx);
       const s = sectionOf(a);
       // Nothing lands in Snoozed: a drop can't say when it wakes, as T3's.
