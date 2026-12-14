@@ -45,6 +45,7 @@ Geometry, constants and edge rules of the Inbox sidebar (`t3-inbox`) and its Sno
 - Hover replaces the time with Un-settle or Wake. Snoozed rows show an `accent` alarm clock; `Woke` is `blocked` text and stays beside the hover controls.
 - Controls replace the status corner by a cross-fade, never a reflow. A card's corner is at least as wide as the controls it can offer (pin 16, clock 24, Settle 22 less its 4 overhang), at rest too, so hover moves nothing. Settle is an icon-only `check`; its tooltip names it.
 - The chats count and the Plannotator mark are secondary: no fill, `dim` (unread chats `muted`), the open-question dot `muted`.
+- A Board card mark (`shared/plannotator.js` `boardCardButton`) shows only for a terminal whose `card` label is a `crd_<alnum>` id, once its machine's Plannotator base URL is known: a tiny 16px `square-kanban` button, `dim`, `foreground` on hover, tooltip `Open card <id>`; a click opens `<base>/#board&card=<id>` (Plannotator's router finds the card across projects). On a card it sits in the marks after the Plannotator mail; on a settled row before the corner; on a sub-agent row between the name and the status mark. Its fixed slot is there at rest too, so nothing reflows.
 
 ## Ordering
 

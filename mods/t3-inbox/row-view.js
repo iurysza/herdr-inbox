@@ -16,7 +16,7 @@ import { projectLabels } from "./lists-filter.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { worktreeLabel } from "./worktree.js";
-import { plannotatorButton } from "./plannotator.js";
+import { boardCardButton, plannotatorButton } from "./plannotator.js";
 import { chatsButton } from "./chats.js";
 import { pin as pinAgent } from "./pins.js";
 
@@ -129,9 +129,12 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; view.hot = null; toggleSubs(a, cx); }), radiusOf("micro")), { delay });
   };
+  // Its Board card (a `card=` label), a dim 16 square before its state: there at rest too, so hover moves nothing.
+  const cardMark = (address, ghost) => boardCardButton(view, t, { mod: "mods/t3-inbox", address, card: plannotator?.cardFor(address, !ghost), delay, ghost, justDropped });
   const subRow = (s, ghost) => {
     const k = s.k, rowId = `inbox-sub-${k.address}`, name = subAgentName(k);
-    const on = !ghost && model.inView === k.address, over = !ghost && (view.hovered === rowId || within(view, [rowId]));
+    const on = !ghost && model.inView === k.address, over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
+    const boardMark = cardMark(k.address, ghost);
     const pic = programIcon(k.program, 14, t.muted);
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
@@ -143,6 +146,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       ].filter(Boolean)))
       .child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (el) => el.child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name))
+      .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(h_flex().w(12).flex_none().justify_center().child(mark));
     if (ghost) return base;
     return stop(view, t, rowId, base.id(rowId).role("button").accessibility_label(name)
@@ -173,6 +177,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
     const chatsInfo = chatsFrame?.forAddress(a);
     const chatsMark = chatsButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: chatsInfo, font: chatsFrame?.font, delay, ghost, justDropped });
+    const boardMark = a.mod ? null : cardMark(a.address, ghost);
     // A Project's program shows in its details: its card says the project, its state and its sub-agents.
     const pic = face.project ? null : programIcon(a.program, 14, t.muted);
     // Snooze is offered for anything not needing the person, working too, as T3's. A failed turn counts as needing them
@@ -181,13 +186,14 @@ export function inboxRowView(view, t, model, actions, drag) {
     const pMenu = !ghost && view.plannotatorMenu === a.address;
     // The pointer or keys going into its menu leave the card, but it stays as it was: the menu hangs from the clock, and
     // Settle going would pull the clock, and the menu with it, out from under the pointer.
-    const over = !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address || within(view, [`card-${a.address}`, `unpin-${a.address}`, `pin-${a.address}`, `settle-${a.address}`, `snooze-${a.address}`, `woke-${a.address}`, `plannotator-${a.address}`, `chats-${a.address}`]));
+    const over = !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address || within(view, [`card-${a.address}`, `unpin-${a.address}`, `pin-${a.address}`, `settle-${a.address}`, `snooze-${a.address}`, `woke-${a.address}`, `plannotator-${a.address}`, `chats-${a.address}`, `board-card-${a.address}`]));
     // As T3's rows: what you're on or what wants you leads; the rest recede until hovered, in color only so nothing reflows.
     const leads = on || ghost || st === "blocked" || st === "done" || woke(a);
     const showMachine = Boolean(machine) && !groupedMachine;
-    const marks = chatsMark || inboxMark || showMachine || pic ? h_flex().gap(4).flex_none().items_center()
+    const marks = chatsMark || inboxMark || boardMark || showMachine || pic ? h_flex().gap(4).flex_none().items_center()
       .when(Boolean(chatsMark), (el) => el.child(chatsMark))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
+      .when(Boolean(boardMark), (el) => el.child(boardMark))
       .when(showMachine, (el) => el.child(div().when(!ghost, (m) => m.id(`machine-${a.address}`).accessibility_label(`On ${machine}`))
         .flex_none().child(svg("mods/t3-inbox/icons/server.svg").size(14).text_color(t.dim))))
       .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(0.6).child(pic))) : null;
@@ -342,8 +348,9 @@ export function inboxRowView(view, t, model, actions, drag) {
     const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
     const chatsInfo = chatsFrame?.forAddress(a);
     const chatsMark = chatsButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: chatsInfo, font: chatsFrame?.font, delay, ghost, justDropped });
+    const boardMark = a.mod ? null : cardMark(a.address, ghost);
     const pMenu = !ghost && view.plannotatorMenu === a.address;
-    const on = viewing(a), over = !dragging && !view.sweep?.moved && (pMenu || view.hovered === a.address || within(view, [`slim-${a.address}`, `wake-${a.address}`, `unsettle-${a.address}`, `plannotator-${a.address}`, `chats-${a.address}`])), bright = on || over || ghost || swept(a);
+    const on = viewing(a), over = !dragging && !view.sweep?.moved && (pMenu || view.hovered === a.address || within(view, [`slim-${a.address}`, `wake-${a.address}`, `unsettle-${a.address}`, `plannotator-${a.address}`, `chats-${a.address}`, `board-card-${a.address}`])), bright = on || over || ghost || swept(a);
     const napping = hidden(a), undoId = `${napping ? "wake" : "unsettle"}-${a.address}`, undoLabel = napping ? "Wake agent" : "Un-settle";
     // As T3's settled rows: its project's mark, not its program's.
     const mark = avatar(a.space, a.space_name, 16);
@@ -372,6 +379,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .child(titleEl(a, bright ? t.foreground : t.muted, on))
       .when(Boolean(chatsMark), (el) => el.child(chatsMark))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
+      .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(ghost ? (verb ? badge(verb) : div()) : swept(a) ? badge(view.sweep.action === "unsnooze" ? "wake" : "unsettle")
         // T3's corner: the time fades out on hover as the undo arrow fades in over it.
         : h_flex().id(`slim-corner-${a.address}`).relative().h(24).min_w(32).flex_none().items_center().justify_end()

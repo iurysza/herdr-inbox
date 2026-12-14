@@ -237,6 +237,20 @@ function liveAgentsIndex(rawAgents) {
   return { liveSessions, aliasToLive, launchByThread };
 }
 
+// A Board card a `proj spawn --card` terminal works on: its `card=<crd_id>` label, else null.
+const CARD_ID = /^crd_[0-9A-Za-z]+$/;
+export function cardFromTerm(term) {
+  const v = term?.labels?.card;
+  const id = typeof v === "string" ? v.trim() : "";
+  return CARD_ID.test(id) ? id : null;
+}
+
+// Plannotator's router opens the Board on `#board` and the card on `&card=`, across all projects (no project filter needed).
+export function cardUrl(base, id) {
+  const b = typeof base === "string" ? base.trim().replace(/\/+$/, "") : "";
+  return b && id ? `${b}/#board&card=${encodeURIComponent(id)}` : null;
+}
+
 export function threadUrl(base, id, raw) {
   const project = String(raw?.project_id || raw?.project?.id || "").trim();
   const thread = `thread=${encodeURIComponent(id)}`;
@@ -404,8 +418,8 @@ export function plannotatorTracker() {
       }
     }
     const pidSessions = propagatePidParents(directPids, payload.ps);
-    const sig = JSON.stringify({ bySession, pidSessions });
-    return { bySession, pidSessions, sig };
+    const sig = JSON.stringify({ baseUrl, bySession, pidSessions });
+    return { baseUrl, bySession, pidSessions, sig };
   }
 
   async function probePid(address) {
@@ -432,6 +446,7 @@ export function plannotatorTracker() {
           if (closed) return;
           const next = {
             until: Date.now() + PLANNOTATOR_FRESH,
+            baseUrl: data?.baseUrl ?? prev?.baseUrl ?? null,
             bySession: data?.bySession ?? {},
             pidSessions: data?.pidSessions ?? {},
             sig: data?.sig ?? "",
@@ -499,6 +514,18 @@ export function plannotatorTracker() {
           if (!session || !m?.bySession?.[session]) return null;
           return { session, ...m.bySession[session] };
         },
+        // The Board card a terminal's `card=` label names, with its link on that machine's Plannotator; null until it's known.
+        cardFor(address, need = true) {
+          if (closed || checking() || !address || address.startsWith("pane:")) return null;
+          const id = cardFromTerm(termByAddress.get(address));
+          if (!id) return null;
+          const on = address.includes("/") ? address.slice(0, address.indexOf("/")) : null;
+          if (!ready(on)) return null;
+          const key = machineKey(on);
+          if (need) requests.add(key);
+          const url = cardUrl(store.machines.get(key)?.baseUrl, id);
+          return url ? { id, url } : null;
+        },
         flush(cx) {
           if (closed || checking() || typeof exec !== "function") return;
           wanted = requests;
@@ -535,6 +562,25 @@ function plannotatorTooltip(info) {
   return hasOpen
     ? `Plannotator: ${threads.length} threads (${openCount} open)`
     : `Plannotator: ${threads.length} threads`;
+}
+
+// A Board card mark: dim at rest as the mail mark, lit on hover; a click opens the card. 16 square, so rows never reflow.
+export function boardCardButton(view, t, { mod, address, card, delay = 150, ghost = false, justDropped = null }) {
+  if (!card?.url) return null;
+  const icon = `${mod}/icons/square-kanban.svg`;
+  if (ghost) return h_flex().size(16).flex_none().items_center().justify_center().child(svg(icon).size(12).flex_none().text_color(t.dim));
+  const id = `board-card-${address}`, label = `Open card ${card.id}`;
+  const el = button(t, id, { size: "tiny", surface: "row", label, icon, hot: view.hot === id || within(view, [id]) })
+    .on_hover(glow(view, id))
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      if (justDropped?.()) return;
+      view.hot = null;
+      openPlannotatorUrl(card.url);
+      cx.notify();
+    });
+  return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
 }
 
 export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {

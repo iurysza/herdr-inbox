@@ -1,4 +1,4 @@
-// Plannotator Inbox session matching, URL routing (local vs Tailnet), tracker and button/picker behavior.
+// Plannotator Inbox session matching, URL routing (local vs Tailnet), tracker, button/picker and Board card mark behavior.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -21,7 +21,7 @@ function load() {
   };
   const files = ["store.js", "color.js", "motion.js", "tip.js", "focus.js", "button.js", "list.js", "menu-row.js", "plannotator.js"];
   const code = files.map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n")
-    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, openPlannotatorUrl, plannotatorTracker, plannotatorButton, stopsInit };";
+    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, openPlannotatorUrl, plannotatorTracker, plannotatorButton, cardFromTerm, cardUrl, boardCardButton, stopsInit };";
   const env = {
     checking: () => false,
     exec: async (cmd, args, opts) => { execCalls.push([cmd, args, opts]); return execAnswer(cmd, args, opts); },
@@ -360,14 +360,16 @@ function load() {
 
     const terms = [
       { address: "t1fm", state: "live", program: { key: "antigravity", name: "Antigravity" }, labels: {} },
-      { address: "t1t5", state: "live", program: { key: "claude", name: "Claude Code" }, labels: {} },
-      { address: "jetson-nano/t101", state: "live", program: { key: "pi", name: "Pi" }, labels: { "pi.session.file": "/home/w/2026-11-29_11111111-1111-1111-1111-111111111111.jsonl" } },
+      { address: "t1t5", state: "live", program: { key: "claude", name: "Claude Code" }, labels: { card: "crd_01M9T75WCNCSE4JFHKEG4ZC89T" } },
+      { address: "jetson-nano/t101", state: "live", program: { key: "pi", name: "Pi" }, labels: { "pi.session.file": "/home/w/2026-11-29_11111111-1111-1111-1111-111111111111.jsonl", card: "crd_REMOTE1" } },
+      { address: "t1zz", state: "live", program: { key: "pi", name: "Pi" }, labels: { card: "  " } },
     ];
     const tracker = env.api.plannotatorTracker();
     const f1 = tracker.frame(terms);
     assert.equal(f1.forAddress("t1fm"), null);
     assert.equal(f1.forAddress("t1t5"), null);
     assert.equal(f1.forAddress("jetson-nano/t101"), null);
+    assert.equal(f1.cardFor("t1t5"), null, "no card link before the machine's Plannotator URL is known");
     f1.flush(env.cx);
     await env.drain();
 
@@ -382,6 +384,11 @@ function load() {
     assert.equal(claudeInfo.threads[0].url, "http://localhost:61726/#thread=msg_claude", "local Claude Code resolves via claudePids+ps+hc get without claude.session label");
     assert.equal(remoteInfo.hasOpen, true);
     assert.equal(remoteInfo.threads[0].url, "https://jetson-nano.example.ts.net:57348/#thread=msg_remote", "remote Pi resolves to Tailnet URL");
+    assert.deepEqual(plain(f2.cardFor("t1t5")), { id: "crd_01M9T75WCNCSE4JFHKEG4ZC89T", url: "http://localhost:61726/#board&card=crd_01M9T75WCNCSE4JFHKEG4ZC89T" }, "card label opens the card on the local Board");
+    assert.deepEqual(plain(f2.cardFor("jetson-nano/t101")), { id: "crd_REMOTE1", url: "https://jetson-nano.example.ts.net:57348/#board&card=crd_REMOTE1" }, "remote card opens on its Tailnet Board");
+    assert.equal(f2.cardFor("t1fm"), null, "no card label, no card mark");
+    assert.equal(f2.cardFor("t1zz"), null, "a blank card label is no card");
+    assert.equal(f2.cardFor("pane:p1"), null);
 
     // Disconnected remote machine clears its cached state.
     env.setOnline([{ name: null, layout: "ready" }]);
@@ -439,5 +446,38 @@ function load() {
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["https://work.ts.net:57348/#thread=msg_b"]], "opens chosen thread URL");
   }
 
-  console.log("ok: Plannotator Inbox session links, Tailnet routing and thread picker");
+  // 7. Board card: `card=<crd_id>` label, its URL, and the dim mark that opens it
+  {
+    const env = load();
+    const { api } = env;
+    assert.equal(api.cardFromTerm({ labels: { card: "crd_01M9T75WCNCSE4JFHKEG4ZC89T" } }), "crd_01M9T75WCNCSE4JFHKEG4ZC89T");
+    assert.equal(api.cardFromTerm({ labels: { card: "  crd_ABC  " } }), "crd_ABC", "trimmed");
+    assert.equal(api.cardFromTerm({ labels: { card: "" } }), null, "empty label");
+    assert.equal(api.cardFromTerm({ labels: { card: "crd_" } }), null, "bare prefix");
+    assert.equal(api.cardFromTerm({ labels: { card: "msg_123" } }), null, "not a card id");
+    assert.equal(api.cardFromTerm({ labels: { card: "crd_a&b" } }), null, "no URL-breaking characters");
+    assert.equal(api.cardFromTerm({ labels: {} }), null);
+    assert.equal(api.cardFromTerm(null), null);
+    assert.equal(api.cardUrl("http://localhost:61726/", "crd_X1"), "http://localhost:61726/#board&card=crd_X1");
+    assert.equal(api.cardUrl("", "crd_X1"), null, "no base, no link");
+    assert.equal(api.cardUrl(null, "crd_X1"), null);
+    assert.equal(api.cardUrl("http://localhost:61726", null), null);
+
+    env.setExec(async () => ({ code: 0, stdout: "" }));
+    const view = { hot: null };
+    env.api.stopsInit(view, env.cx);
+    assert.equal(api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t0", card: null }), null, "no card, nothing drawn");
+    const card = { id: "crd_X1", url: "http://localhost:61726/#board&card=crd_X1" };
+    const el = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card });
+    const btn = find(el, "board-card-t1");
+    assert.ok(btn, "card mark drawn");
+    assert.equal(btn.style.accessibility_label, "Open card crd_X1", "the label names the card");
+    assert.equal(btn.style.text_color, env.theme.dim, "dim at rest");
+    fire(btn, "on_click", {}, env.cx);
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["http://localhost:61726/#board&card=crd_X1"]], "click opens the card");
+    const ghostEl = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card, ghost: true });
+    assert.equal(find(ghostEl, "board-card-t1"), null, "the lifted copy has no ids");
+  }
+
+  console.log("ok: Plannotator Inbox session links, Tailnet routing, thread picker and Board card mark");
 })().catch((e) => { console.error(e); process.exitCode = 1; });
