@@ -1,17 +1,17 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
-import { settings, props } from "herdr";
-import { namer } from "./name.js";
+import { settings, props, run } from "herdr";
+import { namer, subAgentName } from "./name.js";
 import { projectMark } from "./project.js";
 import { glow, tip, tipMark, keyOf } from "./tip.js";
-import { MOTION } from "./motion.js";
+import { MOTION, foldArrow } from "./motion.js";
 import { detailsLive, detailsFor, detailsLine, detailsCard } from "./details.js";
 import { programIcon } from "./program.js";
 import { statusMark, took } from "./status-mark.js";
 import { stop, within } from "./focus.js";
 import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
-import { ago } from "./row-model.js";
+import { ago, inboxSubRows } from "./row-model.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { worktreeLabel } from "./worktree.js";
@@ -101,6 +101,61 @@ export function inboxRowView(view, t, model, actions, drag) {
     if (ghost) return icon;
     const label = worktreeLabel(root, branch);
     return tipMark(view, t, `worktree-${a.address}`, label, div().role("image").accessibility_label(label).child(icon), { delay });
+  };
+
+  // A card's sub-agents, as the Agents list's rows: under the card, a tree guide, its program, name and state. A click peeks.
+  const listed = new Map(model.every.map((x) => [x.address, x.status]));
+  const subsOf = (a) => a.mod ? { count: 0, rows: [] }
+    : inboxSubRows(model.all, a.address, { leadsOnly: Boolean(model.filters?.leadsOnly), folded: Boolean(view.foldedSubs?.[a.address]), listed });
+  const toggleSubs = (a, cx) => {
+    view.foldedSubs = { ...(view.foldedSubs ?? {}), [a.address]: !view.foldedSubs?.[a.address] };
+    if (!view.foldedSubs[a.address]) delete view.foldedSubs[a.address];
+    localStorage.setItem("subs.folded", JSON.stringify(view.foldedSubs));
+    cx.notify();
+  };
+  const fold = (a, count, ghost) => {
+    const open = !view.foldedSubs?.[a.address], id = `subs-fold-${a.address}`, color = !ghost && view.hot === id ? t.foreground : t.dim;
+    const label = open ? "Collapse sub-agents" : "Expand sub-agents";
+    const base = button(t, ghost ? undefined : id, { size: "micro", wide: true, surface: "row", label, hot: !ghost && view.hot === id }).min_w(20)
+      .when(!open, (el) => el.child(String(count)))
+      .child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, color));
+    if (ghost) return base;
+    return tip(view, t, id, label, stop(view, t, id, base.on_hover(glow(view, id))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; view.hot = null; toggleSubs(a, cx); }), radiusOf("micro")), { delay });
+  };
+  const subRow = (s, ghost) => {
+    const k = s.k, rowId = `inbox-sub-${k.address}`, name = subAgentName(k);
+    const on = !ghost && model.inView === k.address, over = !ghost && (view.hovered === rowId || within(view, [rowId]));
+    const pic = programIcon(k.program, 14, t.muted);
+    const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
+      : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
+    // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
+    const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(2).gap(8).flex_none().items_center().rounded(6).text_size(13)
+      .children(s.lines.flatMap((l, j) => [
+        l === "│" || l === "├" ? div().absolute().left(7.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
+        l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
+      ].filter(Boolean)))
+      .child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (el) => el.child(pic)))
+      .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name))
+      .child(h_flex().w(12).flex_none().justify_center().child(mark));
+    if (ghost) return base;
+    return stop(view, t, rowId, base.id(rowId).role("button").accessibility_label(name)
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
+      .on_hover((o, cx) => { if (o) view.hovered = rowId; else if (view.hovered === rowId) view.hovered = null; cx.notify(); })
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (justDropped()) return;
+        detailsFor(view, null, cx);
+        run("terminal.peek", { terminal: k.address });
+      }), 6);
+  };
+  const withSubs = (a, ghost, el) => {
+    const { count, rows } = subsOf(a);
+    if (!count) return el;
+    return rows.length ? el.child(v_flex().mt(4).mx(-6).children(rows.map((s) => subRow(s, ghost)))) : el;
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
@@ -210,18 +265,21 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_click(open(a)).on_size_change((size) => { view.cardH = size.height / zoom; }))
       .when(on, (el) => el.bg(t.selected))
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu || pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)));
+    const subCount = subsOf(a).count;
+    const foldEl = subCount ? fold(a, subCount, ghost) : null;
     if (groupedSpace) {
-      return shell
+      return withSubs(a, ghost, shell
         .child(h_flex().h(20).gap(6).items_center()
           .child(titleEl(a, leads || over || swept(a) ? t.foreground : t.muted, leads))
+          .when(Boolean(foldEl), (el) => el.child(foldEl))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
           .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch ?? ""))
-          .when(Boolean(marks), (m) => m.child(marks))))
+          .when(Boolean(marks), (m) => m.child(marks)))))
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
-    return shell
+    return withSubs(a, ghost, shell
       .child(h_flex().h(20).gap(6).items_center().text_size(12).text_color(t.dim)
         .child(avatar(a.space, a.space_name, 16))
         // Lifted, a pin keeps its glyph only while it stays among the pins.
@@ -230,13 +288,14 @@ export function inboxRowView(view, t, model, actions, drag) {
         .child(corner))
       .child(h_flex().h(20).mt(4).gap(6).items_center()
         .child(titleEl(a, leads || over || swept(a) ? t.foreground : t.muted, leads))
+        .when(Boolean(foldEl), (el) => el.child(foldEl))
         // Marks go on the third line when there is one, as in T3, so the title keeps its whole line.
         .when(Boolean(marks) && !branch, (el) => el.child(marks)))
       .when(Boolean(branch), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
         .when(Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
         // T3's MiddleTruncate: a branch's start and end tell it apart.
         .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch))
-        .when(Boolean(marks), (m) => m.child(marks))))
+        .when(Boolean(marks), (m) => m.child(marks)))))
       .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
   };
 

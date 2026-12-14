@@ -98,6 +98,8 @@ export default class Inbox extends View {
     this.workTopOpen = localStorage.getItem("working.topOpen") !== "false";
     this.napOpen = localStorage.getItem("snoozed.open") === "true";
     this.foldedGroups = readLocal("groups.folded", {});
+    // Cards whose sub-agents are folded away; open by default, as the Agents list's.
+    this.foldedSubs = readLocal("subs.folded", {});
     // The card whose snooze menu is open, and the row its keys are on.
     this.napMenu = null;
     this.napAt = -1;

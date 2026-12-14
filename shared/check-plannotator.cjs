@@ -192,6 +192,10 @@ function load() {
     assert.equal(bySession["sess-1"].threads[0].url, "https://work.ts.net:57348/#thread=msg_open");
     assert.equal(bySession["sess-2"].hasOpen, false);
     assert.equal(bySession["sess-2"].threads[0].archived, true);
+    const proj = (raw) => plain(api.normalizePlannotatorThreads({ threads: [{ thread_id: "msg_p", author: { session: "s" }, ...raw }] }, null, "http://localhost:1")).bySession.s.threads[0].url;
+    assert.equal(proj({ project_id: "prj_A B" }), "http://localhost:1/#project=prj_A%20B&thread=msg_p", "project_id scopes the thread link");
+    assert.equal(proj({ project: { id: "prj_2" } }), "http://localhost:1/#project=prj_2&thread=msg_p", "project.id is the fallback");
+    assert.equal(proj({ project_id: "  " }), "http://localhost:1/#thread=msg_p", "no project keeps the plain thread link");
   }
 
   // 4b. normalizePlannotatorThreads: mirrors Plannotator attached-agent state (live agents, session_ended, continues, launch)

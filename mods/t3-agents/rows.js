@@ -2,7 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, Popup } from "gpui-base";
 import { run } from "herdr";
-import { namer } from "./name.js";
+import { namer, subAgentName } from "./name.js";
 import { focusAgent } from "./zoom.js";
 import { kidStatus, kidTree } from "./tree.js";
 import { statusMark, STATUS_WORD } from "./status-mark.js";
@@ -43,7 +43,7 @@ function agentSubRow(view, t, s, st, shown, card, ghost, plannotator, now) {
   const k = s.k;
   const pic = programIcon(k.program, 14, t.foreground);
   const on = k.address === shown;
-  const name = k.name || k.template || k.program?.name || k.address;
+  const name = subAgentName(k);
   const rowId = `sub-${k.address}`;
   const inboxInfo = plannotator?.forAddress(k.address, !ghost);
   const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-agents", address: k.address, info: inboxInfo, now, ghost, keyContext: "AgentsPlannotatorMenu", actionName: "t3_agents_plannotator_pick" });
@@ -104,11 +104,13 @@ export function agentStatus(view, t, a, note = "", id) {
   return id ? tipMark(view, t, `${id}-mark`, label, el.id(id)) : el;
 }
 
-export function agentEntries(view, t, { list, every, all, shown, ps, sp, now, byPriority, facts, listed, groups, plannotator }) {
+export function agentEntries(view, t, { list, every, all, shown, ps, sp, now, byPriority, facts, listed, groups, plannotator, filters }) {
+  // Leads only shows the Leads themselves: no sub-agent rows and nothing to fold.
+  const leadsOnly = Boolean(filters?.leadsOnly);
   const viewing = (a) => facts.get(a.address).viewed;
   const groupIndent = Math.max(0, Number(t3Settings().groupIndent) || 0);
   const withKids = (a, indent = 0, parentGroupId = undefined) => {
-    const subs = kidTree(all, a.address);
+    const subs = leadsOnly ? [] : kidTree(all, a.address);
     const r = {
       key: a.address, h: ROW + STACK, indent,
       el: () => row(a, subs), ghost: () => row(a, subs, true),

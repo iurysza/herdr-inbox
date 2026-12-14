@@ -19,7 +19,7 @@ import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { GROUPING_OPTIONS, ORDERING_OPTIONS, groupingLabel, orderingLabel } from "./view-order.js";
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, fold, matchQuality, formatIsoDate, parseDateRange,
-  matchesUpdated, normalizeMachines, inScope,
+  matchesUpdated, normalizeMachines, inScope, visibleUpdatedOptions, visibleProjects,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
@@ -130,7 +130,8 @@ export function visibleFilterSections(view, model) {
   }
 
   /** @type {any[]} */ const updated = [];
-  for (const opt of UPDATED_OPTIONS) {
+  const updatedCounts = Object.fromEntries(UPDATED_OPTIONS.filter((o) => o.id !== "custom").map((o) => [o.id, count("updated", (e) => matchesUpdated(e.activityAt, o.id, null, now))]));
+  for (const opt of visibleUpdatedOptions(UPDATED_OPTIONS, updatedCounts, filters.updated)) {
     const isCustom = opt.id === "custom";
     const checked = filters.updated === opt.id;
     if (isCustom) {
@@ -141,10 +142,7 @@ export function visibleFilterSections(view, model) {
       }
       continue;
     }
-    const rowCount = count("updated", (e) => matchesUpdated(e.activityAt, opt.id, null, now));
-    if (rowCount > 0 || checked) {
-      updated.push({ id: `updated-${opt.id}`, kind: "updated", value: opt.id, label: opt.label, rowCount, checked });
-    }
+    updated.push({ id: `updated-${opt.id}`, kind: "updated", value: opt.id, label: opt.label, rowCount: updatedCounts[opt.id], checked });
   }
 
   const agents = agentChoices(view.knownAgents, entries).flatMap((p) => {
@@ -159,11 +157,11 @@ export function visibleFilterSections(view, model) {
     return { id: `machine-${c}`, kind: "machine", machine: c, label: choiceLabel(c), rowCount, checked };
   }) : [];
 
-  const allProjects = projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines, query: "" }).flatMap((p) => {
+  const allProjects = visibleProjects(projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines, query: "" }).map((p) => {
     const checked = scope.includes(p.id);
     const rowCount = p.spaceId ? count("scope", (e) => inScope(e.a.space, e.projectSlug, [p.spaceId], filters.spaceSlugs)) : 0;
-    return rowCount > 0 || checked ? [{ ...p, label: p.name, rowCount, checked }] : [];
-  });
+    return { ...p, label: p.name, rowCount, checked };
+  }));
   const q = view.search.value().trim().toLowerCase();
   const projects = q ? allProjects.filter((p) => p.name.toLowerCase().includes(q)) : allProjects;
   const showProjects = allProjects.length > 0 || Boolean(q);
@@ -610,7 +608,7 @@ export function inboxTop(view, t, model) {
             }));
           }
         } else {
-          addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child("No matching projects."));
+          addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child("No projects match"));
         }
       });
     }

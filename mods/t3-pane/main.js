@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { panes, terminals, agents, spaces, props, run, theme, home, openOverlay, closeOverlay, settings, shared, setShared, layout } from "herdr";
-import { namer, programOf } from "./name.js";
+import { namer, programOf, subAgentName } from "./name.js";
 import { kidStatus, kidTree, subAgents } from "./tree.js";
 import { statusMark, STATUS_WORD, took } from "./status-mark.js";
 import { programIcon } from "./program.js";
@@ -21,7 +21,7 @@ import { button as drawButton, radiusOf, GROUP_GAP } from "./button.js";
 // The list as the layout's other menus (the sort menu, the right-click menu): 4 around 28px rows.
 const KIDS_WIDTH = 280, KIDS_SHOWN = 10, KIDS_CLOSED = closedKey("t3-pane", "kids");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const kidName = (k) => k.name || k.template || k.program?.name || k.address;
+const kidName = subAgentName;
 
 function folder(cwd) {
   if (!cwd) return "";

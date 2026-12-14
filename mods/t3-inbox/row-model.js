@@ -1,4 +1,4 @@
-import { descendants, kidStatus, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { choiceLabel } from "./machine.js";
 import { UPDATED_BUCKETS, updatedBucket } from "./view-order.js";
 
@@ -81,6 +81,16 @@ export function inboxInView(every, all, f) {
   let k = byAddress.get(f?.pane ? f.terminal : f?.agent ?? f?.terminal);
   while (k && !every.some((a) => a.address === k.address) && !seen.has(k.address)) { seen.add(k.address); k = byAddress.get(k.parent); }
   return k && every.some((a) => a.address === k.address) ? k.address : null;
+}
+
+// A card's sub-agent rows, as the Agents list's: the whole tree open, folded only the ones that need the person (hung straight
+// from the card). Leads only shows the Leads themselves. `count` is the whole tree, for the fold's label.
+export function inboxSubRows(all, address, { leadsOnly = false, folded = false, listed = new Map() } = {}) {
+  if (leadsOnly) return { count: 0, rows: [] };
+  const tree = kidTree(all, address).map((s) => ({ ...s, st: kidStatus(s.k, listed) }));
+  if (!folded) return { count: tree.length, rows: tree };
+  const stuck = tree.filter((s) => s.st === "blocked" || s.st === "error");
+  return { count: tree.length, rows: stuck.map((s, j) => ({ ...s, depth: 0, lines: [j === stuck.length - 1 ? "└" : "├"] })) };
 }
 
 // All fields read the same snapshot; labels, focus and run records stay live for handlers drawn from it.

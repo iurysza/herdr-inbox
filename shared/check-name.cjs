@@ -19,8 +19,8 @@ const lists = {
   agents: () => { reads.agents++; return agentList; },
 };
 const context = vm.createContext({ ...lists, shared: (k) => sharedValues[k] ?? null });
-vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "name.js"), "utf8")) + "\nglobalThis.name = { namer, programOf, modStatus, isTellingTitle, cleanPromptTitle, extractPromptFromArgv, extractModelFromArgv, needsSessionTitle };", context);
-const { namer, programOf, modStatus, isTellingTitle, cleanPromptTitle, extractPromptFromArgv, extractModelFromArgv, needsSessionTitle } = context.name;
+vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "name.js"), "utf8")) + "\nglobalThis.name = { namer, programOf, modStatus, isTellingTitle, cleanPromptTitle, extractPromptFromArgv, extractModelFromArgv, needsSessionTitle, subAgentName };", context);
+const { namer, programOf, modStatus, isTellingTitle, cleanPromptTitle, extractPromptFromArgv, extractModelFromArgv, needsSessionTitle, subAgentName } = context.name;
 const named = (x = pane) => namer()(x);
 
 // A caller that has read the lists for its own draw hands them in: each read copies every terminal, space or agent, and a
@@ -358,6 +358,22 @@ assert.equal(modStatus(review), "blocked");
   assert.equal(view(renamed, { t22q: "You are the project lead for Thoughtbox RS" })(agResumed), "You are the project lead for Thoughtbox RS");
   assert.equal(view(renamed)(agKid), "pi | you-are-an-independent-r", "a sub-agent never inherits the tab name");
   assert.equal(view({ id: "tl", name: "1", named: false })(agLead), "pi | you-are-the-project-lead", "an unnamed tab falls back to the agent's own title");
+}
+
+// proj's `project.title`: a worker's slug name (hc run --name) reads as its title; a Lead in a named tab keeps the tab.
+{
+  const lead = { address: "L", state: "live", status: "idle", program, cwd: "/w", title: "pi", labels: { "project.title": "Thoughtbox Lead" } };
+  const worker = { address: "W", parent: "L", state: "live", status: "working", program, cwd: "/w", title: "π - fix - w", name: "fix-nsspellchecker-rootcause",
+    labels: { "project.title": "Fix NSSpellChecker Root Cause", "pi.session": "fix" } };
+  const bare = { address: "B", parent: "L", state: "live", status: "idle", program, name: "heap-leak-sweep", labels: { "project.title": "  " } };
+  const view = (tab) => namer({ terminals: [lead, worker, bare], spaces: [{ id: "s", name: "S", tabs: [tab] }],
+    agents: [{ address: "L", tab: "tl", status: "idle", program, title: "pi" }, { address: "W", tab: "tl", status: "working", program, title: worker.title }] });
+  assert.equal(view({ id: "tl", name: "1", named: false })({ address: "W", tab: "tl", status: "working", program, title: worker.title }), "Fix NSSpellChecker Root Cause", "a sub-agent's project.title beats its Pi session and slug");
+  assert.equal(view({ id: "tl", name: "1", named: false })({ address: "L", tab: "tl", status: "idle", program, title: "pi" }), "Thoughtbox Lead", "a top-level agent's project.title beats a weak title");
+  assert.equal(view({ id: "tl", name: "👑 Lead", named: true })({ address: "L", tab: "tl", status: "idle", program, title: "pi" }), "👑 Lead", "a named tab still names its lone Lead");
+  assert.equal(subAgentName(worker), "Fix NSSpellChecker Root Cause");
+  assert.equal(subAgentName(bare), "heap-leak-sweep", "a blank title falls back to the name");
+  assert.equal(subAgentName({ address: "X", program: { name: "Pi" }, labels: {} }), "Pi");
 }
 
 console.log("ok: one name for a terminal everywhere, from the lists its caller already read.");

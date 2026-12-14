@@ -4,6 +4,10 @@
 
 ## 2026-12-14
 
+- Inbox 卡片下方现在显示它的子 agent，和 Agents 列表一样：树状引导线、程序图标、名字和状态标记；点击一个就 Peek 它（`t3-inbox`）。默认展开；标题旁的箭头可把它们折叠成一个数字，折叠时需要你的子 agent 仍然显示。**Leads only** 现在在 Inbox 和 Agents 中只显示负责人本身：没有子 agent 行，也没有折叠按钮。
+- 由 `proj` 启动的子 agent 显示可读的 `project.title` 标签，如 "Fix NSSpellChecker Root Cause"，代替 slug 名字，见于 Inbox、Agents、窗格标题和菜单（`shared/name.js`）。带该标签的顶层 agent 也优先用它而不是含义不明的终端标题；你命名过的标签页仍然称呼其中唯一的负责人。
+- Filter 弹层不再列出无法缩小范围的选项（`shared/lists-filter.js`、`t3-chrome`、`t3-inbox`）。**Updated** 隐藏与前一个时间段包含相同 agent 的更宽时间段，于是 "Last 3 days 4、Last 7 days 4、Last 30 days 4" 只剩一行；你选中的选项始终保留。**Project** 在 All 和 Projects 标签页中隐藏没有匹配 agent 的项目（除非已选中），匹配的项目不再被挤出视野。Projects 标签页的第一行上方和最后一行下方留出了空间。
+- 从 agent 菜单或 Inbox 卡片打开的 Plannotator 会话现在落在它所属的项目里，Inbox 页面直接显示该会话，而不是别的项目的列表（`shared/plannotator.js`、`t3-inbox`、`t3-agents`）。没有项目的会话照旧打开。
 - **Copy address** 现在连同 agent 的名字一起复制地址，如 `👑 Project Layer Lead (t28c)` 或 `Nano bench (jetson/t7)`，粘贴进提示词时就知道是谁（`t3-menu`，agent 与窗格菜单）。只以程序名或地址称呼的 agent 仍只复制地址。
 
 ## 2026-12-13

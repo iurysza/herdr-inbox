@@ -188,6 +188,12 @@ export function extractModelFromArgv(argv) {
   return null;
 }
 
+// `proj`'s readable name for what it started (`project.title`): terminal names are slugs (`fix-login-bug`).
+const projectTitle = (k) => clean(typeof k?.labels?.["project.title"] === "string" ? k.labels["project.title"] : "");
+
+// A sub-agent's row, which has no pane or tab to name it: proj's title, else its own name.
+export const subAgentName = (k) => projectTitle(k) || k?.name || k?.template || k?.program?.name || k?.address || "";
+
 // What a pane runs, for its icon: its program, or for a mod pane what its mod gives in shared("<mod>.program") ({ icon, tint }).
 export const programOf = (x) => x.mod ? shared(`${x.mod}.program`) ?? null : x.program;
 
@@ -321,13 +327,15 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     const resolved = resolvedRaw && isTellingTitle(resolvedRaw, ctx) ? resolvedRaw : "";
     const argvPromptRaw = isAgent ? (extractPromptFromArgv(k?.foreground?.argv) || extractPromptFromArgv(k?.argv) || "") : "";
     const argvPrompt = argvPromptRaw && isTellingTitle(argvPromptRaw, ctx) ? argvPromptRaw : "";
-    const ownTitle = title || termName || resolved || argvPrompt;
+    const projTitle = isAgent ? projectTitle(k) : "";
+    const ownTitle = projTitle || title || termName || resolved || argvPrompt;
     const tabName = status != null && tab?.named && !sub(address) && tab.name;
     const ownsTab = ownsTabName(x.tab, address);
     // Smart Rename marks the pane name it wrote (smart-rename.pane = that name); only that one beats Pi's session.
     // A name typed later no longer matches the mark and ranks as an ordinary pane name again.
     const smartName = paneName && clean(k?.labels?.["smart-rename.pane"]) === paneNameRaw ? paneName : "";
     return smartName
+      || (projTitle && sub(address) ? projTitle : "")
       || (prog?.key === "pi" && k?.labels?.["pi.session"])
       || paneName
       || (tabName && ownsTab ? tabName : (ownTitle || tabName))

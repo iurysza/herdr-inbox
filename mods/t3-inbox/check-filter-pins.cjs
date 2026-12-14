@@ -11,8 +11,8 @@ const matchesFilters = filterSrc.slice(filterSrc.indexOf("export function matche
 const context = vm.createContext({ Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object, Infinity,
   KEY: {}, shared: () => null, setShared: () => {}, normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d });
 vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), matchesFilters,
-  "globalThis.m = { matchesFilters, inboxSections, projectFacts };"].join("\n"), context);
-const { matchesFilters: matches, inboxSections, projectFacts } = context.m;
+  "globalThis.m = { matchesFilters, inboxSections, projectFacts, inboxSubRows };"].join("\n"), context);
+const { matchesFilters: matches, inboxSections, projectFacts, inboxSubRows } = context.m;
 
 // demo-lab's Lead (pinned) in s1 and a worker in s2; a pinned agent in s3 outside the project; another in s1.
 const row = (address, space, projectSlug = "", lead = false) => ({
@@ -32,5 +32,29 @@ assert.deepEqual(sections({ scope: ["s1"] }), { pinned: ["lead"], out: ["local",
   "Project: the pin outside it goes, its worker in another space comes");
 assert.deepEqual(sections({ leadsOnly: true }), { pinned: ["lead"], out: [] }, "Leads only: a pinned non-Lead goes");
 assert.deepEqual(sections({ scope: ["s3"] }), { pinned: ["stray"], out: [] }, "a matching pin stays pinned");
+
+// A card's sub-agents (row-model.js inboxSubRows): the whole tree by default, none under Leads only, folded only the stuck ones.
+{
+  const pi = { name: "Pi", agent: true };
+  const all = [
+    { address: "L", state: "live", status: "idle", program: pi },
+    { address: "w1", parent: "L", state: "live", status: "working", program: pi },
+    { address: "sh", parent: "L", state: "live", status: null, program: { name: "zsh" } },
+    { address: "w2", parent: "sh", state: "live", status: "blocked", program: pi },
+    { address: "g", parent: "w1", state: "live", status: "idle", program: pi },
+    { address: "gone", parent: "L", state: "exited", status: "done", program: pi },
+  ];
+  const addrs = (r) => [...r.rows.map((s) => s.k.address)];
+  const open = inboxSubRows(all, "L");
+  assert.deepEqual(addrs(open), ["w1", "g", "w2"], "live sub-agents depth first; a shell between isn't one, an exited one goes");
+  assert.equal(open.count, 3);
+  assert.equal(open.rows[1].depth, 1, "a grandchild sits a level in");
+  assert.deepEqual(addrs(inboxSubRows(all, "L", { leadsOnly: true })), [], "Leads only: no sub-agent rows");
+  assert.equal(inboxSubRows(all, "L", { leadsOnly: true }).count, 0, "Leads only: nothing to fold");
+  const folded = inboxSubRows(all, "L", { folded: true });
+  assert.deepEqual(addrs(folded), ["w2"], "folded: only the one that needs the person");
+  assert.equal(folded.count, 3, "folded still counts the whole tree for its label");
+  assert.deepEqual(addrs(inboxSubRows(all, "w2")), [], "no sub-agents, no rows");
+}
 
 console.log("ok: pins follow the filters; a Project keeps its project's agents across spaces.");

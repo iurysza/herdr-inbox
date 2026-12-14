@@ -26,6 +26,7 @@ if (!base) { console.log(JSON.stringify({ ok: false })); process.exit(0); }
 const headers = cfg.token ? { Authorization: "Bearer " + cfg.token } : {};
 const slim = (t) => ({
   thread_id: t.thread_id,
+  project_id: t.project_id || (t.project && t.project.id) || null,
   thread_name: t.thread_name,
   subject: t.subject,
   section: t.section,
@@ -236,6 +237,12 @@ function liveAgentsIndex(rawAgents) {
   return { liveSessions, aliasToLive, launchByThread };
 }
 
+export function threadUrl(base, id, raw) {
+  const project = String(raw?.project_id || raw?.project?.id || "").trim();
+  const thread = `thread=${encodeURIComponent(id)}`;
+  return project ? `${base}/#project=${encodeURIComponent(project)}&${thread}` : `${base}/#${thread}`;
+}
+
 export function normalizePlannotatorThreads(activePayload, archivedPayload, baseUrl) {
   const base = typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : "";
   /** @type {Record<string, { threads: any[], hasOpen: boolean, openCount: number }>} */
@@ -278,7 +285,7 @@ export function normalizePlannotatorThreads(activePayload, archivedPayload, base
       unread: !archived && Boolean(raw.unread),
       archived,
       lastAt: Date.parse(raw.last_at || raw.created_at || "") || 0,
-      url: `${base}/#thread=${encodeURIComponent(id)}`,
+      url: threadUrl(base, id, raw),
     };
     for (const session of sessions) {
       let map = perSession.get(session);

@@ -14,6 +14,22 @@ export const UPDATED_OPTIONS = [
   { id: "custom", label: "Custom range..." },
 ];
 
+// The Updated choices worth showing, by id: a wider window counting what the last shown one does adds nothing, and one
+// counting none matches nothing. The chosen one always shows, so it can be unchosen; Custom range always does.
+export function visibleUpdatedOptions(options, counts, selected) {
+  let last = null;
+  return options.filter((opt) => {
+    if (opt.id === "custom") return true;
+    const n = counts[opt.id] ?? 0;
+    const keep = opt.id === selected || (n > 0 && n !== last);
+    if (keep) last = n;
+    return keep;
+  });
+}
+
+// A project with nothing matching the other filters goes, unless it's chosen: it can always be unchosen.
+export const visibleProjects = (projects) => projects.filter((p) => p.checked || (p.rowCount ?? 0) > 0);
+
 export const EMPTY_LISTS_FILTER = Object.freeze({
   titleQuery: "",
   notSeen: false,

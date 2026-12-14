@@ -22,7 +22,7 @@ import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, o
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, formatIsoDate, parseDateRange, matchesUpdated, entryProgram,
   readListsFilter, writeListsFilter, clearListsFilter, effectiveListsFilter,
-  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectFacts, inScope,
+  matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectFacts, inScope, visibleUpdatedOptions, visibleProjects,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
@@ -345,7 +345,8 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   }
 
   /** @type {any[]} */ const updated = [];
-  for (const opt of UPDATED_OPTIONS) {
+  const updatedCounts = Object.fromEntries(UPDATED_OPTIONS.filter((o) => o.id !== "custom").map((o) => [o.id, count("updated", (e) => matchesUpdated(e.activityAt, o.id, null, now))]));
+  for (const opt of visibleUpdatedOptions(UPDATED_OPTIONS, updatedCounts, filters.updated)) {
     const isCustom = opt.id === "custom";
     const checked = filters.updated === opt.id;
     if (isCustom) {
@@ -356,10 +357,7 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
       }
       continue;
     }
-    const rowCount = count("updated", (e) => matchesUpdated(e.activityAt, opt.id, null, now));
-    if (rowCount > 0 || checked) {
-      updated.push({ id: `updated-${opt.id}`, kind: "updated", value: opt.id, label: opt.label, rowCount, checked });
-    }
+    updated.push({ id: `updated-${opt.id}`, kind: "updated", value: opt.id, label: opt.label, rowCount: updatedCounts[opt.id], checked });
   }
 
   const agentRows = agentChoices(view.knownAgents, entries).flatMap((p) => {
@@ -374,11 +372,11 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
     return { id: `machine-${c}`, kind: "machine", machine: c, label: choiceLabel(c), rowCount, checked };
   }) : [];
 
-  const allProjects = projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines }).flatMap((p) => {
+  const allProjects = visibleProjects(projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines }).map((p) => {
     const checked = filters.scope.includes(p.id);
     const n = p.spaceId ? count("scope", (e) => inScope(e.space, e.projectSlug, [p.spaceId], filters.spaceSlugs)) : 0;
-    return !p.dormant || n > 0 || checked ? [{ ...p, label: p.name, rowCount: n > 0 ? n : null, checked }] : [];
-  });
+    return { ...p, label: p.name, rowCount: n > 0 ? n : null, checked };
+  }));
   const projects = filterMode() === "projects" ? matchProjects(allProjects, view.projectSearch?.value?.()) : allProjects;
   const showProjects = allProjects.length > 0;
 
@@ -858,6 +856,8 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   if (showProjects || projectsMode) {
     if (center) { into = projectsBody; firstSection = true; }
     const inProjects = center && !projectsMode;
+    // Spacers, not padding: pt/pb on a scroller adds that much spurious scroll in GPUI.
+    if (center && projectsMode) addChild(div().id("sidebar-filter-projects-top-pad").flex_none().h(6));
     addSection(() => {
       if (!projectsMode) addChild(sectionHeader("Project", inProjects));
       if (projects.length > 0) {
@@ -878,10 +878,11 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
           }));
         }
       } else {
-        addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child(projectsMode && view.projectSearch?.value?.() ? "No matching projects." : "No projects yet."));
+        addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child("No projects match"));
       }
     });
   }
+  if (center && (showProjects || projectsMode)) addChild(div().id("sidebar-filter-projects-bottom-pad").flex_none().h(projectsMode ? 6 : 4));
   into = facetsBody;
   addChild(div().id("sidebar-filter-bottom-pad").flex_none().h(4));
 

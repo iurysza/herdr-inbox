@@ -4,6 +4,10 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-14
 
+- Inbox cards now show their sub-agents underneath, as the Agents list does: a tree guide, the program icon, the name and its status mark; clicking one peeks it (`t3-inbox`). They're open by default; the chevron beside the title folds them to a count, and folded, a sub-agent that needs you still shows. **Leads only** now shows the Leads alone, in Inbox and Agents: no sub-agent rows and no fold.
+- A sub-agent started by `proj` shows its readable `project.title` label, such as "Fix NSSpellChecker Root Cause", in place of its slug name, in Inbox, Agents, pane headers and menus (`shared/name.js`). A top-level agent with the label uses it ahead of a weak terminal title; a tab you named still names its lone Lead.
+- The Filter popover leaves out what can't narrow anything (`shared/lists-filter.js`, `t3-chrome`, `t3-inbox`). **Updated** hides a wider window that holds the same agents as the one before it, so "Last 3 days 4, Last 7 days 4, Last 30 days 4" becomes one row; the option you picked always stays. **Project** hides projects with no matching agents unless picked, in the All and Projects tabs, so the ones that match are no longer pushed out of sight. The Projects tab has room above its first row and below its last.
+- A Plannotator thread opened from an agent's menu or Inbox card now lands in its own project, so the Inbox page shows the thread instead of another project's list (`shared/plannotator.js`, `t3-inbox`, `t3-agents`). A thread with no project opens as before.
 - **Copy address** now copies the agent's name with its address, as `👑 Project Layer Lead (t28c)` or `Nano bench (jetson/t7)`, so a paste into a prompt says who it is (`t3-menu`, agent and pane menus). An agent known only by its program or address still copies the bare address.
 
 ## 2026-12-13

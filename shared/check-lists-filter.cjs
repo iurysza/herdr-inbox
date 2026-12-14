@@ -13,7 +13,7 @@ const context = vm.createContext({
 });
 vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "lists-filter.js"), "utf8")) + `
 globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, projectFacts, normalizeListsFilter, effectiveListsFilter,
-  matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter };`, context);
+  matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter, visibleUpdatedOptions, visibleProjects, UPDATED_OPTIONS };`, context);
 const f = context.f;
 const { startOfLocalDay, matchesUpdated } = f;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -69,5 +69,19 @@ assert.equal(f.readListsFilter().leadsOnly, true);
 const cleared = f.clearListsFilter();
 assert.equal(cleared.leadsOnly, false);
 assert.equal(cleared.grouping, "space", "Clear filters keeps Grouping");
+
+// Updated: a wider window counting what the last shown one does is no choice; nor is one counting none; the chosen one stays.
+{
+  const ids = (counts, sel = null) => plain(f.visibleUpdatedOptions(f.UPDATED_OPTIONS, counts, sel).map((o) => o.id));
+  const allIds = plain(f.UPDATED_OPTIONS.map((o) => o.id));
+  const windows = allIds.filter((id) => id !== "custom");
+  const same = Object.fromEntries(windows.map((id, i) => [id, i === 0 ? 0 : 4]));
+  assert.deepEqual(ids(same), [windows[1], "custom"], "four in each wider window: only the narrowest that has them");
+  assert.deepEqual(ids(same, windows.at(-1)), [windows[1], windows.at(-1), "custom"], "the chosen one stays, so it can be unchosen");
+  const grow = Object.fromEntries(windows.map((id, i) => [id, i + 1]));
+  assert.deepEqual(ids(grow), allIds, "each window adding rows keeps them all");
+}
+// Projects: one with no match goes, unless chosen.
+assert.deepEqual(plain(f.visibleProjects([{ id: "a", rowCount: 2 }, { id: "b", rowCount: 0 }, { id: "c", rowCount: null }, { id: "d", rowCount: 0, checked: true }]).map((p) => p.id)), ["a", "d"]);
 
 console.log("ok: Updated today follows the clock; Leads only and Project follow proj's labels.");

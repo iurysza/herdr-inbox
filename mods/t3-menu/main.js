@@ -10,7 +10,7 @@ import { hoverRow, subLeft } from "./submenu.js";
 import { openBeside, closeSub, subGone, closeChain, menuClosed } from "./popup-menu.js";
 import { presets } from "./snooze-presets.js";
 import { agentKids, kidStatus, ownStatus, stillSettled, subAgents, treeStatus } from "./tree.js";
-import { isSubAgent, namer, programOf } from "./name.js";
+import { isSubAgent, namer, programOf, subAgentName } from "./name.js";
 import { programIcon } from "./program.js";
 import { statusMark, took } from "./status-mark.js";
 import { alpha } from "./color.js";
@@ -293,7 +293,7 @@ function spaceSwitchEntries(spaceId, now) {
     const snoozed = root && inbox && napping && st !== "working" && st !== "blocked";
     entries.push({
       kind: "agent", id: `space-item-${address}`, address, listed: listed.has(address), depth,
-      label: a ? name(a) : (k.name || k.template || k.program?.name || address), program: a?.program ?? k?.program,
+      label: a ? name(a) : (subAgentName(k) || address), program: a?.program ?? k?.program,
       status: st, newsDone: done && !(a && napping), snoozed,
       snoozedUntil: snoozed || (a && done && napping) ? snoozedUntil : Infinity,
       since: k?.status_ms || k?.created_ms || 0,
