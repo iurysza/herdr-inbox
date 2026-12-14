@@ -12,7 +12,7 @@ import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
   LIMIT, SECTIONS, CONFIG_KEYS, kb, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
   linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, fileKind,
-  projectFileRoots,
+  projectFileRoots, pickerChoices, pickChoice,
 } from "./model.js";
 
 const MOD = "mods/t3-project";
@@ -35,6 +35,8 @@ export default class Project extends View {
     this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "files";
     /** @type {any} */ this.editing = null;
+    /** @type {string | null} */ this.picking = null;
+    /** @type {{ key: string, text: string } | null} */ this.saved = null;
     /** @type {any} */ this.fileEdit = null;
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
     this.hot = null; this.width = 380;
@@ -138,7 +140,7 @@ export default class Project extends View {
     const at = detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     if ((at?.slug ?? null) !== (this.at?.slug ?? null)) {
-      this.at = at; this.project = null; this.problem = ""; this.stopFileEdit(); this.stopEdit(); this.rowError = {};
+      this.at = at; this.project = null; this.problem = ""; this.stopFileEdit(); this.stopEdit(); this.picking = null; this.saved = null; this.rowError = {};
       this.browser.closePreview(cx);
       this.browser.setRoots([], cx);
       if (at) this.load(cx, true); else cx.notify();
@@ -200,10 +202,24 @@ export default class Project extends View {
     this.run(cx, key, argv, (raw) => { if (raw.config) this.project = { ...this.project, config: { ...this.project.config, ...pick(raw.config) } }; this.stopEdit(); });
   }
 
+  // A choice or switch row writes only from its picker: the current value or Cancel closes it with no write.
+  pick(cx, key, chosen) {
+    const r = pickChoice(this.project.slug, key, this.project.config[key], chosen);
+    this.picking = null;
+    if (r.error) { this.rowError[key] = r.error; cx.notify(); return; }
+    if (!r.write) { cx.notify(); return; }
+    this.run(cx, key, r.argv, (raw) => {
+      if (raw.config) this.project = { ...this.project, config: { ...this.project.config, ...pick(raw.config) } };
+      this.saved = { key, text: r.note };
+    });
+  }
+
+  startPick(cx, key) { this.stopEdit(); this.saved = null; delete this.rowError[key]; this.picking = key; this.handle.focus(); cx.notify(); }
+
   toggleLink(cx, link) { this.run(cx, `link:${link.label}`, linkArgs(this.project.slug, link.label, link.load)); }
 
   startEdit(cx, key) {
-    this.stopEdit();
+    this.stopEdit(); this.picking = null; this.saved = null;
     const input = InputState.new({ value: configText(this.project.config[key]) });
     input.on("submit", (_e, cx) => this.setConfig(cx, key, input.value()));
     this.editing = { key, input };
@@ -321,6 +337,7 @@ export default class Project extends View {
       .on_size_change((size, cx) => { const w = size.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } })
       .on_key_down((e, cx) => {
         if (e.keystroke === "escape" && this.editing) { this.stopEdit(); cx.stop_propagation(); cx.notify(); return; }
+        if (e.keystroke === "escape" && this.picking) { this.picking = null; cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
         if (this.tab === "files" && this.browser.key(e, cx)) cx.stop_propagation();
       });
@@ -389,7 +406,7 @@ export default class Project extends View {
         .role("tab").accessibility_label(label)
         .on_click((_e, cx) => {
           this.tab = id;
-          this.stopEdit();
+          this.stopEdit(); this.picking = null;
           if (id === "files") this.browser.focusList();
           cx.notify();
         }).child(label);
@@ -438,22 +455,38 @@ export default class Project extends View {
 
   keyRow(t, p, k) {
     const value = p.config[k.key], editing = this.editing?.key === k.key, busy = this.busy.has(k.key), err = this.rowError[k.key];
-    const text = configText(value);
-    // A choice or a switch is set by a click; text and lists open an input.
-    const next = k.kind === "bool" ? String(!(value === true)) : k.kind === "choice" ? k.choices[(k.choices.indexOf(text) + 1) % k.choices.length] : null;
+    const text = configText(value), choices = pickerChoices(k), picking = this.picking === k.key && Boolean(choices);
+    const saved = this.saved?.key === k.key ? this.saved.text : "";
+    // A choice or a switch opens a picker on a click and writes only on a different pick; text and lists open an input.
+    const chip = (c) => {
+      const on = c === text;
+      return div().id(`t3-project-key-${k.key}-pick-${c}`).px(6).h(18).flex().items_center().rounded(3).text_size(11).font_family(mono()).cursor_pointer()
+        .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "1a"))).when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
+        .tooltip(on ? "Current value" : `Set ${c}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.pick(cx, k.key, c); })
+        .child(c);
+    };
+    const strip = h_flex().id(`t3-project-key-${k.key}-picker`).flex_1().min_w(0).h(22).items_center().gap(4)
+      .child(h_flex().id(`t3-project-key-${k.key}-choices`).p(1).gap(1).rounded(4).border(1).border_color(t.border).children((choices ?? []).map(chip)))
+      .child(div().id(`t3-project-key-${k.key}-pick-cancel`).w(18).h(18).flex().items_center().justify_center().rounded(3).text_size(12).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "0d"))).tooltip("Cancel (Esc)")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.picking = null; cx.notify(); }).child("×"));
     return v_flex().id(`t3-project-key-${k.key}`).pl(28).pr(12).py(4).gap(2).border_b(1).border_color(alpha(t.border, "80"))
       .child(h_flex().id(`t3-project-key-${k.key}-row`).gap(8).items_center()
         .child(div().w(110).flex_none().text_size(11).text_color(t.dim).tooltip(k.key).child(k.label))
         .child(editing
           ? div().flex_1().min_w(0).h(22).child(Input.new(this.editing.input).w_full().h_full().text_size(12).font_family(mono()))
+          : picking ? strip
           : div().id(`t3-project-key-${k.key}-value`).flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(3).text_size(12).font_family(mono())
             .text_color(text ? t.foreground : t.dim).when(busy, (el) => el.opacity(0.5))
             .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
-            .tooltip(next ? `Click to set ${next}` : "Click to edit, Enter to save")
-            .on_click((_e, cx) => { if (busy) return; if (next) this.setConfig(cx, k.key, next); else this.startEdit(cx, k.key); })
+            .tooltip(choices ? "Click to choose" : "Click to edit, Enter to save")
+            .on_click((_e, cx) => { if (busy) return; if (choices) this.startPick(cx, k.key); else this.startEdit(cx, k.key); })
             .child(text || "—")))
       .when(editing, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim)
         .child(k.kind === "list" ? "Comma-separated. Empty clears. Enter saves, Esc cancels." : "Enter saves, Esc cancels.")))
+      .when(picking, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim).child("Pick a value to save it. Esc or × cancels.")))
+      .when(Boolean(saved) && !picking && !busy, (el) => el.child(div().id(`t3-project-key-${k.key}-saved`).text_size(10).text_color(t.dim).child(saved)))
       .when(Boolean(err), (el) => el.child(div().id(`t3-project-key-${k.key}-err`).text_size(11).text_color(OVER).child(err)));
   }
 

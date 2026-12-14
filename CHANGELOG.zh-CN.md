@@ -4,6 +4,7 @@
 
 ## 2026-12-14
 
+- **Project** 的 **Config** 不再因单击就修改 **Worker mode** 或 **Default worktree**（`t3-project`）。单击会在该行打开一个小选择条（`subagent` `tab` `space` 或 `true` `false`，当前值高亮，另有 `×`）；只有选择不同的值才会保存，随后该行显示 `Updated Worker mode → tab`。选择当前值、点 `×` 或按 Escape 会直接关闭，不做任何写入。
 - **Project** 页的 **Files** 标签现在使用共享文件浏览器（`shared/file-browser/`、`t3-project`）。`artifacts/` 按目录层级展示并自动折叠单子目录，`/` 实时筛选，支持 Vim 键位（`j`/`k` 移动、`h`/`l` 折叠与展开、`Enter` 预览或切换目录、`esc` 返回终端），底部操作栏提供 **Preview**（`↵`）、**Annotate**（`a`，后台独立运行 Plannotator 不阻塞面板）、**Neovim**（`e`）、**Default app**（`o`）、**Copy path**（`y`）和 **Edit**（`E`）。预览支持分栏与全屏切换（`f`）、源码视图（`s`）、前后文件切换（`[`/`]`）以及原位编辑（`cmd-s` 保存并刷新 16 KB 上下文预算）。
 - 项目卡片又回到一行（`t3-inbox`）。它的标记带一圈细边框，用来区分项目和普通 Space，取代了皇冠。名字后面紧跟子 agent 小标签（折叠时 `1 ▸`，展开时 `1 ▾`，有浅色描边，悬停变亮，提示为 `Show 1 agent` 或 `Hide 1 agent`）以及邮件和看板标记；右侧角落只放状态，悬停时换成置顶、稍后提醒和 Settle，什么都不会移动。有分支或说明时，仍显示在名字下方。Inbox 卡片不再显示 agent 对话数。悬停子 agent 行现在显示它自己的详情：名字、程序和状态及时长，如 `Working · 12m` 或 `Done · 3m ago`，而不是负责人的。
 - 右侧面板新增 **Project** 页（`t3-project`，`cmd-shift-j`，或面板 `+` 菜单里的 **Project**）。它跟随聚焦终端所在的 `proj` 项目（先看 `project=` 标签，再看 space，再看目录），显示项目名、负责人和 worker，以及 16 KB 上下文预算：一条按 Contract、Inline links、Onboarding、State、Memory 分段的进度条，接近上限变琥珀色，超出变红。**Files** 列出核心文件、`links/` 和 `artifacts/`：点一个就在面板里阅读，**Edit** 在原处修改（`cmd-s` 保存，Escape 返回），也可在外部打开。`project.json` 和 `~/.agents`、`~/.pi` 下的文件只能阅读。**Config** 可把每个链接在 inline 和 reference 间切换，设置 `proj config set` 允许的六个 `project.json` 键（`proj` 报错时显示在该行下方），并只读显示 bootstrap 信任状态：在终端里用 `proj trust <slug>` 批准。标题栏可打开项目的 Plannotator Inbox 和 Board。

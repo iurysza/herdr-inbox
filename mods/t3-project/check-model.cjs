@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, utf8Bytes, kb, editableKey, projectFileRoots };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -104,6 +104,22 @@ const show = {
   eq(m.linkArgs("ai", "tools.md", "reference"), ["link", "ai", "tools.md", "--load", "inline", "--json"]);
   eq(m.linkArgs("ai", "tools.md", "inline"), ["link", "ai", "tools.md", "--load", "reference", "--json"]);
   assert.equal(m.configText(["a", "b"]), "a, b"); assert.equal(m.configText(false), "false"); assert.equal(m.configText(undefined), "");
+}
+
+// Choice and switch rows write only from their picker: opening one writes nothing, the current value is a no-op close.
+{
+  const spec = (key) => m.CONFIG_KEYS.find((k) => k.key === key);
+  eq(m.pickerChoices(spec("herdr.workerMode")), ["subagent", "tab", "space"]);
+  eq(m.pickerChoices(spec("herdr.defaultWorktree")), ["true", "false"]);
+  assert.equal(m.pickerChoices(spec("lead.model")), null, "text rows open an input, not a picker");
+  assert.equal(m.pickChoice("ai", "herdr.workerMode", "subagent", "subagent").write, false, "the current choice writes nothing");
+  assert.equal(m.pickChoice("ai", "herdr.defaultWorktree", false, "false").write, false, "a bool's current value writes nothing");
+  const tab = m.pickChoice("ai", "herdr.workerMode", "subagent", "tab");
+  eq(tab.argv, ["config", "set", "ai", "herdr.workerMode", "tab", "--json"]);
+  assert.equal(tab.note, "Updated Worker mode \u2192 tab");
+  eq(m.pickChoice("ai", "herdr.defaultWorktree", false, "true").argv, ["config", "set", "ai", "herdr.defaultWorktree", "true", "--json"]);
+  const bad = m.pickChoice("ai", "herdr.workerMode", "subagent", "bogus");
+  assert.equal(bad.write, false); assert.match(bad.error, /subagent, tab, space/);
 }
 
 // proj's answers: JSON on success, its error line without the code and the Next hint on failure.

@@ -151,6 +151,22 @@ export function configArgs(slug, key, value) {
   return { argv: ["config", "set", slug, key, text, "--json"] };
 }
 
+/** The values a choice or switch row's picker offers; null for a row that opens an input. */
+export function pickerChoices(spec) {
+  if (spec?.kind === "bool") return ["true", "false"];
+  if (spec?.kind === "choice") return [...spec.choices];
+  return null;
+}
+
+/** A picker choice: the current value closes with no write; any other is the `proj config set` argv plus its status line. */
+export function pickChoice(slug, key, current, chosen) {
+  if (configText(current) === chosen) return { write: false };
+  const { argv, error } = configArgs(slug, key, chosen);
+  if (error) return { write: false, error };
+  const label = CONFIG_KEYS.find((k) => k.key === key)?.label ?? key;
+  return { write: true, argv, note: `Updated ${label} → ${chosen}` };
+}
+
 /** `proj link` argv flipping a link's load: inline <-> reference. */
 export const linkArgs = (slug, label, load) => ["link", slug, label, "--load", load === "inline" ? "reference" : "inline", "--json"];
 export const showArgs = (slug) => ["show", slug, "--json"];
