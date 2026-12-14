@@ -27,6 +27,7 @@ Geometry, constants and edge rules of the Inbox sidebar (`t3-inbox`) and its Sno
 - Titles of the viewed, needs-you and done agents are medium `foreground`; others normal `muted`, brightened on hover. Hover never moves anything.
 - Working cards are 70% until hovered or viewed.
 - A pinned card shows a pin after its space mark.
+- A Project card (a `proj` Lead: `project=<slug>` and `project.role=lead`; `row-model.js` `inboxCardFace`): line 1 is the space mark, the name in medium 14px, a 12px `crown` in `dim`, the sub-agent count and the corner. Its title is dropped when, without a leading crown and a trailing "Lead", it matches or extends the space name; a title named for the project's slug leads and the space becomes the detail. Optional line 2 (16, 22 in, under the name): a branch other than `main`/`master`/`trunk`, else the detail. No program icon. The fold shows its count open or folded. Grouped by Space, the header names the space and the card says crown + title, or "Lead".
 
 ### Attention
 

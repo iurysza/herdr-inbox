@@ -93,6 +93,24 @@ export function inboxSubRows(all, address, { leadsOnly = false, folded = false, 
   return { count: tree.length, rows: stuck.map((s, j) => ({ ...s, depth: 0, lines: [j === stuck.length - 1 ? "└" : "├"] })) };
 }
 
+const words = (s) => String(s ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const TRUNK = new Set(["main", "master", "trunk"]);
+
+// What a card's lines say. A `proj` Lead (project=<slug>, project.role=lead) is a Project: the project's name leads, and a
+// title that only repeats it ("Thoughtbox Lead" in Thoughtbox RS) goes. Anything else is a Space card: space above, title below.
+/** @returns {{ project: boolean, name: string, detail: string, branch: string | null }} */
+export function inboxCardFace({ title = "", spaceName = "", projectSlug = "", lead = false, branch = null } = {}) {
+  if (!lead || !projectSlug) return { project: false, name: spaceName, detail: title, branch };
+  const own = String(title).replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+lead$/iu, "").trim(), w = words(own);
+  const same = (n) => Boolean(n) && (n === w || n.startsWith(`${w} `) || w.startsWith(`${n} `));
+  // A Lead on the trunk says nothing by its branch; a worktree's branch still tells it apart.
+  const face = (name, detail) => ({ project: true, name, detail, branch: branch && !TRUNK.has(branch) ? branch : null });
+  if (!w || same(words(spaceName))) return face(spaceName || own || projectSlug, "");
+  // Named for its project, not its space: the project leads, the space it runs in is the detail.
+  if (same(words(projectSlug))) return face(own, spaceName);
+  return face(spaceName || projectSlug, own);
+}
+
 // All fields read the same snapshot; labels, focus and run records stay live for handlers drawn from it.
 export function inboxFields({ every, all, term, pending, changed, now, inView }) {
   // Read live on the agent itself, so a key or click right after focus moves goes by where it is now.

@@ -4,6 +4,8 @@
 
 ## 2026-12-14
 
+- Inbox 现在能区分 `proj` 项目（Project）和普通 Space（`t3-inbox`）。负责人的卡片就是它的项目：一行里是项目名、一个低调的皇冠、子 agent 数量和状态，下面是它的子 agent。只是重复名字的标题（如 `Thoughtbox RS` 下的 `👑 Thoughtbox Lead`）不再显示；多说了内容的标题保留在低调的第二行。在 `main` 上的负责人不显示分支和程序图标，详情卡里仍然有。其他卡片仍是 space 在上、标题在下。按 Space 分组时，项目卡片在 space 标题下只写 `Lead`。
+
 - Inbox 卡片下方现在显示它的子 agent，和 Agents 列表一样：树状引导线、程序图标、名字和状态标记；点击一个就 Peek 它（`t3-inbox`）。默认展开；标题旁的箭头可把它们折叠成一个数字，折叠时需要你的子 agent 仍然显示。**Leads only** 现在在 Inbox 和 Agents 中只显示负责人本身：没有子 agent 行，也没有折叠按钮。
 - 由 `proj` 启动的子 agent 显示可读的 `project.title` 标签，如 "Fix NSSpellChecker Root Cause"，代替 slug 名字，见于 Inbox、Agents、窗格标题和菜单（`shared/name.js`）。带该标签的顶层 agent 也优先用它而不是含义不明的终端标题；你命名过的标签页仍然称呼其中唯一的负责人。
 - Filter 弹层不再列出无法缩小范围的选项（`shared/lists-filter.js`、`t3-chrome`、`t3-inbox`）。**Updated** 隐藏与前一个时间段包含相同 agent 的更宽时间段，于是 "Last 3 days 4、Last 7 days 4、Last 30 days 4" 只剩一行；你选中的选项始终保留。**Project** 在 All 和 Projects 标签页中隐藏没有匹配 agent 的项目（除非已选中），匹配的项目不再被挤出视野。Projects 标签页的第一行上方和最后一行下方留出了空间。

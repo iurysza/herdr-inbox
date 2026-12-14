@@ -11,7 +11,8 @@ import { statusMark, took } from "./status-mark.js";
 import { stop, within } from "./focus.js";
 import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
-import { ago, inboxSubRows } from "./row-model.js";
+import { ago, inboxCardFace, inboxSubRows } from "./row-model.js";
+import { projectLabels } from "./lists-filter.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { worktreeLabel } from "./worktree.js";
@@ -41,6 +42,10 @@ export function inboxRowView(view, t, model, actions, drag) {
       .child(div().min_w(0).truncate().text_size(14).when(medium, (el) => el.font_medium()).text_color(color).child(p.title))
       .child(div().flex_none().whitespace_nowrap().text_size(12).text_color(t.dim).child(p.tag));
   };
+  // A Project's card or a Space's (row-model.js inboxCardFace).
+  const faceOf = (a, branch) => a.mod ? { project: false, name: a.space_name ?? "", detail: "", branch }
+    : inboxCardFace({ title: title(a), spaceName: a.space_name ?? "", branch, ...projectLabels(model.term?.get(a.address)) });
+  const crown = () => svg("mods/t3-inbox/icons/crown.svg").size(12).flex_none().text_color(t.dim);
   const checkouts = view.worktrees.frame();
   const plannotator = view.plannotator?.frame(model.all);
   const chatsFrame = view.chats?.frame(model.all);
@@ -117,7 +122,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const open = !view.foldedSubs?.[a.address], id = `subs-fold-${a.address}`, color = !ghost && view.hot === id ? t.foreground : t.dim;
     const label = open ? "Collapse sub-agents" : "Expand sub-agents";
     const base = button(t, ghost ? undefined : id, { size: "micro", wide: true, surface: "row", label, hot: !ghost && view.hot === id }).min_w(20)
-      .when(!open, (el) => el.child(String(count)))
+      .child(String(count))
       .child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, color));
     if (ghost) return base;
     return tip(view, t, id, label, stop(view, t, id, base.on_hover(glow(view, id))
@@ -161,13 +166,15 @@ export function inboxRowView(view, t, model, actions, drag) {
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
   const card = (a, ghost, { groupedSpace = false, groupedMachine = false } = {}) => {
     const st = state(a), on = viewing(a);
-    const fact = facts(a), { machine, branch, attention, failed } = fact;
+    const fact = facts(a), { machine, attention, failed } = fact;
+    const face = faceOf(a, fact.branch), branch = face.branch;
     const linked = checkouts.get(fact, !ghost);
     const inboxInfo = plannotator?.forAddress(a.address, !ghost);
     const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
     const chatsInfo = chatsFrame?.forAddress(a);
     const chatsMark = chatsButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: chatsInfo, font: chatsFrame?.font, delay, ghost, justDropped });
-    const pic = programIcon(a.program, 14, t.muted);
+    // A Project's program shows in its details: its card says the project, its state and its sub-agents.
+    const pic = face.project ? null : programIcon(a.program, 14, t.muted);
     // Snooze is offered for anything not needing the person, working too, as T3's. A failed turn counts as needing them
     // here, and a mod pane has no terminal to hold the label.
     const canNap = !ghost && !a.mod && st !== "blocked", menu = canNap && view.napMenu === a.address;
@@ -268,14 +275,38 @@ export function inboxRowView(view, t, model, actions, drag) {
     const subCount = subsOf(a).count;
     const foldEl = subCount ? fold(a, subCount, ghost) : null;
     if (groupedSpace) {
+      const color = leads || over || swept(a) ? t.foreground : t.muted;
+      // The group's header names the space: a Project's card doesn't say it again.
+      const own = face.name !== a.space_name ? face.name : face.detail || "Lead";
       return withSubs(a, ghost, shell
         .child(h_flex().h(20).gap(6).items_center()
-          .child(titleEl(a, leads || over || swept(a) ? t.foreground : t.muted, leads))
+          .when(face.project, (el) => el.child(crown()).child(div().flex_1().min_w(0).truncate().text_size(14).when(leads, (n) => n.font_medium()).text_color(color).child(own)))
+          .when(!face.project, (el) => el.child(titleEl(a, color, leads)))
           .when(Boolean(foldEl), (el) => el.child(foldEl))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
           .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch ?? ""))
+          .when(Boolean(marks), (m) => m.child(marks)))))
+        .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
+    }
+    if (face.project) {
+      // A Project: its mark, name and crown on one line with its state; what else it says on a quiet line under the name.
+      const color = leads || over || swept(a) ? t.foreground : t.muted;
+      const under = branch || face.detail;
+      return withSubs(a, ghost, shell
+        .child(h_flex().h(20).gap(6).items_center()
+          .child(avatar(a.space, a.space_name, 16))
+          .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
+          .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+            .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.name))
+            .child(crown()))
+          .when(Boolean(foldEl), (el) => el.child(foldEl))
+          .when(Boolean(marks) && !under, (el) => el.child(marks))
+          .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
+        .when(Boolean(under), (el) => el.child(h_flex().h(16).mt(2).pl(22).gap(6).items_center().text_size(12).text_color(t.dim)
+          .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
+          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch ?? face.detail))
           .when(Boolean(marks), (m) => m.child(marks)))))
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }

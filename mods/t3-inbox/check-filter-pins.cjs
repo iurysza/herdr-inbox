@@ -11,8 +11,8 @@ const matchesFilters = filterSrc.slice(filterSrc.indexOf("export function matche
 const context = vm.createContext({ Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object, Infinity,
   KEY: {}, shared: () => null, setShared: () => {}, normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d });
 vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), matchesFilters,
-  "globalThis.m = { matchesFilters, inboxSections, projectFacts, inboxSubRows };"].join("\n"), context);
-const { matchesFilters: matches, inboxSections, projectFacts, inboxSubRows } = context.m;
+  "globalThis.m = { matchesFilters, inboxSections, projectFacts, inboxSubRows, inboxCardFace };"].join("\n"), context);
+const { matchesFilters: matches, inboxSections, projectFacts, inboxSubRows, inboxCardFace } = context.m;
 
 // demo-lab's Lead (pinned) in s1 and a worker in s2; a pinned agent in s3 outside the project; another in s1.
 const row = (address, space, projectSlug = "", lead = false) => ({
@@ -57,4 +57,22 @@ assert.deepEqual(sections({ scope: ["s3"] }), { pinned: ["stray"], out: [] }, "a
   assert.deepEqual(addrs(inboxSubRows(all, "w2")), [], "no sub-agents, no rows");
 }
 
-console.log("ok: pins follow the filters; a Project keeps its project's agents across spaces.");
+// A card's face (row-model.js inboxCardFace): a proj Lead is a Project and never says its name twice; the rest are Spaces.
+{
+  const face = (o) => ({ ...inboxCardFace(o) });
+  const lead = { lead: true, projectSlug: "thoughtbox-rs" };
+  assert.deepEqual(face({ ...lead, title: "👑 Thoughtbox Lead", spaceName: "Thoughtbox RS", branch: "main" }),
+    { project: true, name: "Thoughtbox RS", detail: "", branch: null }, "\"<space> Lead\" collapses into the project's name; main says nothing");
+  assert.deepEqual(face({ lead: true, projectSlug: "agent-infra", title: "👑 Agent Infra Lead", spaceName: "Agent Infra" }).detail, "",
+    "the same name exactly");
+  assert.deepEqual(face({ lead: true, projectSlug: "herdr-t3", title: "👑 Project Layer Lead", spaceName: "Personal Assistant" }),
+    { project: true, name: "Personal Assistant", detail: "Project Layer", branch: null }, "a title that says more stays, as the detail");
+  assert.deepEqual(face({ lead: true, projectSlug: "herdling", title: "Herdling Lead", spaceName: "pa1", branch: "feat/x" }),
+    { project: true, name: "Herdling", detail: "pa1", branch: "feat/x" }, "named for its project: the project leads, the space is the detail; a feature branch stays");
+  assert.deepEqual(face({ lead: true, projectSlug: "x", title: "", spaceName: "X Space" }).name, "X Space", "no title: the space names it");
+  assert.deepEqual(face({ title: "Lock Router Architecture", spaceName: "chief", branch: "main" }),
+    { project: false, name: "chief", detail: "Lock Router Architecture", branch: "main" }, "no proj labels: a Space card, unchanged");
+  assert.equal(face({ projectSlug: "herdr-t3", title: "Worker", spaceName: "s" }).project, false, "a proj worker isn't a Project card");
+}
+
+console.log("ok: pins follow the filters; a Project keeps its project's agents across spaces; a Lead's card is its Project's.");
