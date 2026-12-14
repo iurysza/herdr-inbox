@@ -567,9 +567,9 @@ function plannotatorTooltip(info) {
 // A Board card mark: dim at rest as the mail mark, lit on hover; a click opens the card. 16 square, so rows never reflow.
 export function boardCardButton(view, t, { mod, address, card, delay = 150, ghost = false, justDropped = null }) {
   if (!card?.url) return null;
-  const icon = `${mod}/icons/square-kanban.svg`;
+  const icon = `${mod}/icons/columns-3.svg`;
   if (ghost) return h_flex().size(16).flex_none().items_center().justify_center().child(svg(icon).size(12).flex_none().text_color(t.dim));
-  const id = `board-card-${address}`, label = `Open card ${card.id}`;
+  const id = `board-card-${address}`, label = "Open card on the board";
   const el = button(t, id, { size: "tiny", surface: "row", label, icon, hot: view.hot === id || within(view, [id]) })
     .on_hover(glow(view, id))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

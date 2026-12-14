@@ -4,7 +4,7 @@
 
 ## 2026-12-14
 
-- 处理 Plannotator Board 卡片的 agent 现在会显示这张卡片（`t3-inbox`、`shared/plannotator.js`）。终端带有 `card=crd_…` 标签时（`proj spawn --card` 会设置），它的 Inbox 卡片、已处理行和子 agent 行会出现一个低调的灰色看板图标，悬停时变亮。提示是 `Open card crd_…`，点击即在该机器的 Plannotator Board 上打开这张卡片（`<base>/#board&card=<id>`）。它占固定 16px 的位置，不会挪动标题或悬停控件。
+- 处理 Plannotator Board 卡片的 agent 现在会显示这张卡片（`t3-inbox`、`shared/plannotator.js`）。终端带有 `card=crd_…` 标签时（`proj spawn --card` 会设置），它的 Inbox 卡片、已处理行和子 agent 行会出现一个低调的灰色看板图标，悬停时变亮。提示是 `Open card on the board`，点击即在该机器的 Plannotator Board 上打开这张卡片（`<base>/#board&card=<id>`）。它占固定 16px 的位置，不会挪动标题或悬停控件。
 - Inbox 卡片更安静了（`t3-inbox`、`shared/plannotator.js`）。悬停卡片不再移动标题和标记：角落始终为置顶、稍后提醒和 Settle 留出位置，Settle 现在是一个对勾图标（提示仍是 Settle agent 和它的快捷键）。agent 对话数和 Plannotator 邮件标记改为低调的灰色，不再有蓝色底色和蓝点，让名字和状态成为主角。单行的项目卡片更高，皇冠也更贴近名字。
 - Inbox 现在能区分 `proj` 项目（Project）和普通 Space（`t3-inbox`）。负责人的卡片就是它的项目：一行里是项目名、一个低调的皇冠、子 agent 数量和状态，下面是它的子 agent。只是重复名字的标题（如 `Thoughtbox RS` 下的 `👑 Thoughtbox Lead`）不再显示；多说了内容的标题保留在低调的第二行。在 `main` 上的负责人不显示分支和程序图标，详情卡里仍然有。其他卡片仍是 space 在上、标题在下。按 Space 分组时，项目卡片在 space 标题下只写 `Lead`。
 

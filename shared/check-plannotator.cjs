@@ -471,7 +471,7 @@ function load() {
     const el = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card });
     const btn = find(el, "board-card-t1");
     assert.ok(btn, "card mark drawn");
-    assert.equal(btn.style.accessibility_label, "Open card crd_X1", "the label names the card");
+    assert.equal(btn.style.accessibility_label, "Open card on the board", "the label says what a click does");
     assert.equal(btn.style.text_color, env.theme.dim, "dim at rest");
     fire(btn, "on_click", {}, env.cx);
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["http://localhost:61726/#board&card=crd_X1"]], "click opens the card");
