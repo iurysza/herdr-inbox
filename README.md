@@ -34,7 +34,7 @@ flowchart LR
 
 Switch between **Inbox** and **Lists** from the brand bar or with `cmd-shift-l`. **Inbox** orders agents by attention and supports **Settle** (`cmd-shift-s`), **Snooze**, **Pin** and **Mark unread** with 5-second **Undo** (`cmd-shift-z`). **Lists** shows spaces, linked worktrees and agents across local and remote machines.
 
-Press `cmd-k` to open the unified **Filter** popover. A pinned search input focuses on open so typing filters Inbox, Spaces and Agents immediately. Pick **Grouping** (`Space`, `Updated`, `Status` or `Machine`), **Sorting** (`Priority` or `Updated`) and facets (`Not seen`, `Leads only`, `Updated`, `Agent`, `Machine` and `Project`) without closing the popover on each toggle.
+Press `cmd-k` to open the unified **Filter** popover. A pinned search input focuses on open so typing filters Inbox, Spaces and Agents immediately. Pick **Grouping** (`Space`, `Updated`, `Status` or `Machine`), **Sorting** (`Priority` or `Updated`) and facets (`Not seen`, `Leads only`, `Projects only`, `Updated`, `Agent`, `Machine` and `Project`) without closing the popover on each toggle.
 
 Open **Settings** (`cmd-shift-,`) to place the **Working** shelf at the top or bottom of Inbox, set group nesting indentation (`Off` to `28px`), toggle compact grouped cards and pick what **Home** displays.
 

@@ -11,8 +11,8 @@ const matchesFilters = filterSrc.slice(filterSrc.indexOf("export function matche
 const context = vm.createContext({ Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object, Infinity,
   KEY: {}, shared: () => null, setShared: () => {}, normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d });
 vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), matchesFilters,
-  "globalThis.m = { matchesFilters, inboxSections, projectFacts, inboxSubRows, inboxCardFace };"].join("\n"), context);
-const { matchesFilters: matches, inboxSections, projectFacts, inboxSubRows, inboxCardFace } = context.m;
+  "globalThis.m = { matchesFilters, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels };"].join("\n"), context);
+const { matchesFilters: matches, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels } = context.m;
 
 // demo-lab's Lead (pinned) in s1 and a worker in s2; a pinned agent in s3 outside the project; another in s1.
 const row = (address, space, projectSlug = "", lead = false) => ({
@@ -32,6 +32,29 @@ assert.deepEqual(sections({ scope: ["s1"] }), { pinned: ["lead"], out: ["local",
   "Project: the pin outside it goes, its worker in another space comes");
 assert.deepEqual(sections({ leadsOnly: true }), { pinned: ["lead"], out: [] }, "Leads only: a pinned non-Lead goes");
 assert.deepEqual(sections({ scope: ["s3"] }), { pinned: ["stray"], out: [] }, "a matching pin stays pinned");
+assert.deepEqual(sections({ projectsOnly: true }), { pinned: ["lead"], out: ["worker"] }, "Projects only: the project's Lead and worker, nothing loose");
+assert.deepEqual(sections({ projectsOnly: true, leadsOnly: true }), { pinned: ["lead"], out: [] }, "with Leads only: the Lead alone");
+
+// The Chief (project.role=chief, no project) leaves the rows for its own slot, whatever the filters; none, no slot.
+{
+  const term = (labels) => ({ labels });
+  const chiefRow = { ...row("chief", "s9"), chief: chiefLabels(term({ "project.role": "chief" })) };
+  const withChief = [...entries, chiefRow];
+  const { chief, rest } = splitChief(withChief);
+  assert.equal(chief.address, "chief");
+  assert.equal(chief.chief.title, "Chief");
+  assert.deepEqual([...rest.map((x) => x.address)], ["lead", "worker", "stray", "local"], "not among the rows");
+  const restFacts = projectFacts(rest.map((x) => ({ space: x.a.space, projectSlug: x.projectSlug, lead: x.lead })));
+  for (const filters of [{}, { projectsOnly: true }, { leadsOnly: true }, { notSeen: true }, { titleQuery: "chief" }, { scope: ["s9"] }, { updated: "today" }]) {
+    const s = inboxSections(rest, { scope: filters.scope ?? [], pins: ["chief"], open: true, limit: 10, filter: (x) => matches(x, { ...restFacts, ...filters }, 0) });
+    assert.ok(![...s.list].some((a) => a.address === "chief"), `never a card: ${JSON.stringify(filters)}`);
+    assert.equal(splitChief(withChief).chief.address, "chief", `still the slot's: ${JSON.stringify(filters)}`);
+  }
+  assert.equal(splitChief(entries).chief, null, "no Chief, no slot");
+  assert.equal(splitChief(entries).rest, entries);
+  const inProject = { ...row("c2", "s1", "demo-lab"), chief: chiefLabels(term({ "project.role": "chief", project: "demo-lab" })) };
+  assert.equal(splitChief([...entries, inProject]).chief, null, "a chief role inside a project is an ordinary card");
+}
 
 // A card's sub-agents (row-model.js inboxSubRows): the whole tree by default, none under Leads only, folded only the stuck ones.
 {
@@ -55,6 +78,7 @@ assert.deepEqual(sections({ scope: ["s3"] }), { pinned: ["stray"], out: [] }, "a
   assert.deepEqual(addrs(folded), ["w2"], "folded: only the one that needs the person");
   assert.equal(folded.count, 3, "folded still counts the whole tree for its label");
   assert.deepEqual(addrs(inboxSubRows(all, "w2")), [], "no sub-agents, no rows");
+  assert.deepEqual(addrs(inboxSubRows(all, "L", { projectsOnly: true })), ["w1", "g", "w2"], "Projects only keeps the sub-agents, foldable as ever");
 }
 
 // A card's face (row-model.js inboxCardFace): a proj Lead is a Project and never says its name twice; the rest are Spaces.

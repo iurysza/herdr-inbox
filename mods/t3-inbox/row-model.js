@@ -196,6 +196,13 @@ function groupActive(out, { grouping = "none", now = 0, known = [""] }) {
   return [{ id: "all", headless: true, members: out }];
 }
 
+// `proj`'s Chief (an entry with `chief`, lists-filter.js chiefLabels) lives in its own slot above the list, whatever the
+// filters: the first one is taken out of the rows; any other stays a card, so nothing is lost.
+export function splitChief(entries) {
+  const chief = entries.find((x) => x.chief) ?? null;
+  return { chief, rest: chief ? entries.filter((x) => x !== chief) : entries };
+}
+
 // Plain row facts in; ordered sections, visible pages and the next wake out. No storage, commands or timers.
 /** @returns {any} */
 export function inboxSections(every, { scope, machine = [], pins, workOpen, napOpen, open, limit, filter = null, recentSort = false, ordering = null, grouping = "none", now = 0, known = [""] }) {

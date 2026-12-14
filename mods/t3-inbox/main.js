@@ -11,17 +11,18 @@ import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
-import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections } from "./row-model.js";
+import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
 import { normalizeGrouping, normalizeOrdering, effectiveGrouping } from "./view-order.js";
-import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, projectFacts, inScope, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
+import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, chiefLabels, projectFacts, inScope, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
 import { subLeft } from "./submenu.js";
 import { step } from "./list.js";
 import { inboxActions } from "./actions.js";
 import { inboxDrag } from "./drag.js";
 import { inboxRowView } from "./row-view.js";
 import { inboxList, searchList } from "./list-view.js";
+import { chiefSlot } from "./chief-view.js";
 import { sidebarParts } from "./sidebar.js";
 import { initSidebarNav, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus } from "./sidebar-nav.js";
 import { t3Settings } from "./layout-settings.js";
@@ -131,6 +132,7 @@ export default class Inbox extends View {
     this.machine = normalizeMachines(readLocal("machine", []));
     this.notSeen = localStorage.getItem("filter.notSeen") === "true";
     this.leadsOnly = localStorage.getItem("filter.leads") === "true";
+    this.projectsOnly = localStorage.getItem("filter.projects") === "true";
     this.grouping = normalizeGrouping(localStorage.getItem("filter.grouping"), "none");
     this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "priority");
     this.updated = localStorage.getItem("filter.updated") || null;
@@ -508,7 +510,7 @@ export default class Inbox extends View {
       changed: state(a) === ownStatus(a.status, a.address, all) ? tabs.get(a.tab)?.changed_at : null,
     })), all, now, cx);
     const nameOf = namer({ terminals: all, spaces: sp, agents: every, panes: ps });
-    const entries = every.map((a) => {
+    const { chief, rest: entries } = splitChief(every.map((a) => {
       const fact = facts(a);
       const program = entryProgram(a);
       const st = state(a);
@@ -530,8 +532,9 @@ export default class Inbox extends View {
         machine: machineOfEntry(a),
         program, programKey: program.key,
         ...projectLabels(term.get(a.address)),
+        chief: a.mod ? null : chiefLabels(term.get(a.address)),
       };
-    });
+    }));
     const sharedFilter = hasBrand(parts.rail);
     const currentScope = (raw) => raw.filter((id) => id.startsWith(PROJECT_KEY_PREFIX) || sp.some((s) => s.id === id));
     const projectOf = projectFacts(entries.map((x) => ({ space: x.a.space, projectSlug: x.projectSlug, lead: x.lead })));
@@ -544,6 +547,7 @@ export default class Inbox extends View {
           titleQuery: sf.titleQuery,
           notSeen: sf.notSeen,
           leadsOnly: sf.leadsOnly,
+          projectsOnly: sf.projectsOnly,
           ...projectOf,
           updated: sf.updated,
           customRange: sf.customRange,
@@ -558,6 +562,7 @@ export default class Inbox extends View {
         titleQuery: this.titleFilter,
         notSeen: this.notSeen,
         leadsOnly: this.leadsOnly,
+        projectsOnly: this.projectsOnly,
         ...projectOf,
         updated: this.updated,
         customRange: this.customRange,
@@ -600,6 +605,11 @@ export default class Inbox extends View {
           else { this.leadsOnly = false; localStorage.setItem("filter.leads", "false"); }
           this.limit = FIRST;
         }
+        if (cur.projectsOnly && !target.projectSlug) {
+          if (sharedFilter) patch.projectsOnly = false;
+          else { this.projectsOnly = false; localStorage.setItem("filter.projects", "false"); }
+          this.limit = FIRST;
+        }
         if (cur.updated && !matchesUpdated(target.activityAt, cur.updated, cur.customRange, now)) {
           if (sharedFilter) { patch.updated = null; patch.customRange = null; }
           else { this.updated = null; localStorage.setItem("filter.updated", ""); }
@@ -640,7 +650,7 @@ export default class Inbox extends View {
     const orderedCards = workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
     const idle = orderedCards.filter((a) => !working(a) && !a.mod && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, nameOf, entries, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
+    return { now, all, ps, sp, f, every, nameOf, entries, chief: chief?.a ?? null, chiefTitle: chief?.chief.title ?? null, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -680,7 +690,7 @@ export default class Inbox extends View {
         if (revealVisible()) this.requestReveal(at, cx, query);
       }
       const { top, list } = searchList(this, t, model, results);
-      tree.child(top).child(list);
+      tree.child(top).when(Boolean(model.chief), (el) => el.child(chiefSlot(this, t, model))).child(list);
     } else {
       const actions = inboxActions(this, model), drag = inboxDrag(this, t, model, actions);
       this.publishRows(inboxMode, cards, [...napRows, ...drag.rows], inView, model.idle);
@@ -699,7 +709,7 @@ export default class Inbox extends View {
           });
         })
         .child(list);
-      drag.root(tree).child(top).child(navWrap);
+      drag.root(tree).child(top).when(Boolean(model.chief), (el) => el.child(chiefSlot(this, t, model))).child(navWrap);
       const ghost = drag.ghost(rows);
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);

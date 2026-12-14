@@ -200,7 +200,7 @@ export default class Spaces extends View {
   // `sp`, `ps`: the draw's one read of spaces() and panes().
   grouped(t, sp, ps, filters = null) {
     const rawRows = this.order.rows(sp, ps);
-    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery || filters.leadsOnly));
+    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery || filters.leadsOnly || filters.projectsOnly));
     const filterRows = (list) => {
       if (!hasSpaceNarrow) return list;
       const kept = new Set();
@@ -458,8 +458,8 @@ export default class Spaces extends View {
     const withSpaces = [...every, ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
     const known = machineChoices(machines(), withSpaces);
     const raw = effectiveListsFilter(readListsFilter(), known, sp);
-    // Project and Leads only follow proj's labels on the agents in each space.
-    const labelled = raw.scope.length || raw.leadsOnly ? new Map(terminals().map((k) => [k.address, k])) : null;
+    // Project, Leads only and Projects only follow proj's labels on the agents in each space.
+    const labelled = raw.scope.length || raw.leadsOnly || raw.projectsOnly ? new Map(terminals().map((k) => [k.address, k])) : null;
     const filters = labelled ? { ...raw, ...projectFacts(every.map((a) => ({ space: a.space, ...projectLabels(labelled.get(a.address)) }))) } : raw;
     const rows = this.rows = this.grouped(t, sp, ps, filters);
     const hasMachines = rows.some((e) => e.key.startsWith("machine-"));
@@ -514,7 +514,7 @@ export default class Spaces extends View {
         },
       });
     }
-    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery || filters.leadsOnly);
+    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery || filters.leadsOnly || filters.projectsOnly);
     // New space here goes as the space it made arrives, with no leave to say so: it would come back lit.
     if (this.hot?.startsWith("machine-new-") && !rows.some((e) => e.key === this.hot)) this.hot = null;
     // A row that left the list (closed, folded away) can't be dropped.

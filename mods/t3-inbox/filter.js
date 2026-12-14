@@ -23,6 +23,7 @@ import {
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
+const QUICK_ICON = { leadsOnly: "mods/t3-inbox/icons/crown.svg", projectsOnly: "mods/t3-inbox/icons/folder-kanban.svg" };
 const FILTER_MAX_H = 480;
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
@@ -51,6 +52,7 @@ export function matchesFilters(entry, filters, now, omit = null) {
   }
   if (omit !== "notSeen" && notSeen && !entry.notSeen) return false;
   if (omit !== "lead" && filters.leadsOnly && !entry.lead) return false;
+  if (omit !== "project" && filters.projectsOnly && !entry.projectSlug) return false;
   if (omit !== "updated" && updated && !matchesUpdated(entry.activityAt, updated, customRange, now)) return false;
   if (omit !== "agent" && agentFilter.length && !agentFilter.includes(entry.programKey)) return false;
   if (omit !== "scope" && scope.length && !inScope(entry.a.space, entry.projectSlug, scope, filters.spaceSlugs)) return false;
@@ -59,7 +61,7 @@ export function matchesFilters(entry, filters, now, omit = null) {
 
 export function hasActiveFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeFilterCount(filters) {
@@ -67,6 +69,7 @@ export function activeFilterCount(filters) {
   return (filters.titleQuery ? 1 : 0)
     + (filters.notSeen ? 1 : 0)
     + (filters.leadsOnly ? 1 : 0)
+    + (filters.projectsOnly ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
@@ -127,6 +130,10 @@ export function visibleFilterSections(view, model) {
   const leadCount = count("lead", (e) => e.lead);
   if (leadCount > 0 || filters.leadsOnly) {
     quick.push({ id: "leads-only", kind: "leadsOnly", label: "Leads only", rowCount: leadCount, checked: Boolean(filters.leadsOnly) });
+  }
+  const projectCount = count("project", (e) => Boolean(e.projectSlug));
+  if (projectCount > 0 || filters.projectsOnly) {
+    quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
 
   /** @type {any[]} */ const updated = [];
@@ -211,6 +218,13 @@ export function toggleLeadsOnly(view, cx) {
   cx.notify();
 }
 
+export function toggleProjectsOnly(view, cx) {
+  view.projectsOnly = !view.projectsOnly;
+  localStorage.setItem("filter.projects", String(view.projectsOnly));
+  view.limit = FIRST;
+  cx.notify();
+}
+
 export function pickGrouping(view, value, cx) {
   const next = view.grouping === value ? "none" : value;
   view.grouping = next;
@@ -286,6 +300,7 @@ export function clearAllFilters(view, cx) {
   view.search?.set_value("");
   view.notSeen = false;
   view.leadsOnly = false;
+  view.projectsOnly = false;
   view.updated = null;
   view.customRange = null;
   view.customOpen = false;
@@ -296,6 +311,7 @@ export function clearAllFilters(view, cx) {
   view.limit = FIRST;
   localStorage.setItem("filter.notSeen", "false");
   localStorage.setItem("filter.leads", "false");
+  localStorage.setItem("filter.projects", "false");
   localStorage.setItem("filter.updated", "");
   localStorage.setItem("filter.range", "null");
   localStorage.setItem("filter.agents", "[]");
@@ -316,6 +332,7 @@ export function activateFilterItem(view, item, cx) {
   }
   if (item.kind === "notSeen") return toggleNotSeen(view, cx);
   if (item.kind === "leadsOnly") return toggleLeadsOnly(view, cx);
+  if (item.kind === "projectsOnly") return toggleProjectsOnly(view, cx);
   if (item.kind === "updated") return pickUpdated(view, item.value, cx);
   if (item.kind === "agent") return toggleAgentFilter(view, item.value, cx);
   if (item.kind === "machine") return pickInboxMachine(view, item.machine, cx);
@@ -327,6 +344,7 @@ function filterSummary(filters, sp, agents) {
   if (filters.titleQuery) parts.push(`"${filters.titleQuery}"`);
   if (filters.notSeen) parts.push("Not seen");
   if (filters.leadsOnly) parts.push("Leads only");
+  if (filters.projectsOnly) parts.push("Projects only");
   if (filters.updated) {
     if (filters.updated === "custom" && filters.customRange) parts.push(`${filters.customRange.fromText}..${filters.customRange.toText}`);
     else parts.push(UPDATED_OPTIONS.find((o) => o.id === filters.updated)?.label ?? filters.updated);
@@ -507,12 +525,12 @@ export function inboxTop(view, t, model) {
     let firstSection = true;
     const addSection = (draw) => { if (!firstSection) addChild(divider()); firstSection = false; draw(); };
 
-    // Top toggles: Not seen and Leads only (each when count > 0 or active).
+    // Top toggles: Not seen, Leads only and Projects only (each when count > 0 or active).
     if (quick.length > 0) {
       addSection(() => {
         for (const item of quick) {
           addChild(filterRow(item, {
-            iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-inbox/icons/crown.svg" : "mods/t3-inbox/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
+            iconEl: svg(QUICK_ICON[item.kind] ?? "mods/t3-inbox/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
             label: item.label,
             rowCount: item.rowCount,
             checked: item.checked,

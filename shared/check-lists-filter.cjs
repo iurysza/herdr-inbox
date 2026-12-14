@@ -12,7 +12,7 @@ const context = vm.createContext({
   normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d,
 });
 vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "lists-filter.js"), "utf8")) + `
-globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, projectFacts, normalizeListsFilter, effectiveListsFilter,
+globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, chiefLabels, projectFacts, normalizeListsFilter, effectiveListsFilter,
   matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter, visibleUpdatedOptions, visibleProjects, UPDATED_OPTIONS };`, context);
 const f = context.f;
 const { startOfLocalDay, matchesUpdated } = f;
@@ -47,12 +47,26 @@ assert.deepEqual(shown({ scope: ["s1"], leadsOnly: true }, "lead"), ["s1:demo-la
 assert.deepEqual(shown({ scope: ["s1"] }, "scope"), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab", "s5:other", "s4:"]);
 assert.equal(f.matchesAgentFilters(entry("s2", "demo-lab", false), { scope: ["s1"] }, 0), false, "with no facts, a Project is its space alone");
 
+// Projects only keeps every agent in a project, Lead and workers alike; with Leads only, the Leads alone.
+assert.deepEqual(shown({ projectsOnly: true }), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab", "s5:other"], "Projects only drops the agent in no project");
+assert.deepEqual(shown({ projectsOnly: true, leadsOnly: true }), ["s1:demo-lab", "s5:other"], "with Leads only: the Project Leads");
+assert.deepEqual(shown({ projectsOnly: true }, "project"), ["s1:demo-lab", "s2:demo-lab", "s3:demo-lab", "s5:other", "s4:"], "its own count leaves it out");
+
+// proj's Chief: project.role=chief in no project, named by project.title, else Chief.
+assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief" } })), { title: "Chief" });
+assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", "project.title": " Chief of Staff " } })), { title: "Chief of Staff" });
+assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", "project.title": "  " } })), { title: "Chief" }, "a blank title is Chief");
+assert.equal(f.chiefLabels({ labels: { "project.role": "chief", project: "inbox" } }), null, "one in a project isn't the Chief");
+assert.equal(f.chiefLabels({ labels: { "project.role": "lead", project: "inbox" } }), null);
+assert.equal(f.chiefLabels(undefined), null);
+
 // Spaces: a Project keeps the spaces its project's agents are in; Leads only keeps spaces with a Lead.
 const space = (id) => ({ id, name: id, machine: null });
 const spacesShown = (filters) => ["s1", "s2", "s3", "s4", "s5"].filter((id) => f.matchesSpaceFilters(space(id), {}, { ...facts, ...filters }));
 assert.deepEqual(spacesShown({ scope: ["s1"] }), ["s1", "s2", "s3"], "a project's sibling spaces");
 assert.deepEqual(spacesShown({ leadsOnly: true }), ["s1", "s5"], "Leads only keeps spaces with a Lead");
 assert.deepEqual(spacesShown({ scope: ["s1"], leadsOnly: true }), ["s1"]);
+assert.deepEqual(spacesShown({ projectsOnly: true }), ["s1", "s2", "s3", "s5"], "Projects only keeps spaces holding a project's agent");
 assert.deepEqual(spacesShown({}), ["s1", "s2", "s3", "s4", "s5"]);
 
 // Stored, counted, cleared; Project team's old projectSlug is dropped.
@@ -68,6 +82,12 @@ f.writeListsFilter({ leadsOnly: true, grouping: "space" });
 assert.equal(f.readListsFilter().leadsOnly, true);
 const cleared = f.clearListsFilter();
 assert.equal(cleared.leadsOnly, false);
+assert.equal(f.normalizeListsFilter({ projectsOnly: 1 }).projectsOnly, true);
+assert.equal(f.normalizeListsFilter(null).projectsOnly, false);
+assert.equal(f.activeListsFilterCount({ projectsOnly: true, leadsOnly: true }), 2, "the badge counts Projects only");
+f.writeListsFilter({ projectsOnly: true });
+assert.equal(f.readListsFilter().projectsOnly, true);
+assert.equal(f.clearListsFilter().projectsOnly, false, "Clear filters clears Projects only");
 assert.equal(cleared.grouping, "space", "Clear filters keeps Grouping");
 
 // Updated: a wider window counting what the last shown one does is no choice; nor is one counting none; the chosen one stays.

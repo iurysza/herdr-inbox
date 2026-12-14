@@ -39,6 +39,7 @@ export const EMPTY_LISTS_FILTER = Object.freeze({
   machine: [],
   scope: [],
   leadsOnly: false,
+  projectsOnly: false,
   grouping: null,
   ordering: "priority",
 });
@@ -125,6 +126,14 @@ export function projectLabels(term) {
   return { lead: labels["project.role"] === "lead", projectSlug: typeof labels.project === "string" ? labels.project.trim() : "" };
 }
 
+// `proj`'s Chief: `project.role=chief` on a terminal in no project. Its name, `project.title`, else "Chief".
+export function chiefLabels(term) {
+  const labels = term?.labels ?? {};
+  if (labels["project.role"] !== "chief" || projectLabels(term).projectSlug) return null;
+  const title = typeof labels["project.title"] === "string" ? labels["project.title"].trim() : "";
+  return { title: title || "Chief" };
+}
+
 // From live entries ({ space, projectSlug, lead }): each space's `project=<slug>`s, and the spaces holding a Lead.
 export function projectFacts(entries) {
   /** @type {Map<string, Set<string>>} */ const spaceSlugs = new Map();
@@ -159,6 +168,7 @@ export function normalizeListsFilter(raw) {
     machine: normalizeMachines(raw.machine),
     scope: Array.isArray(raw.scope) ? [...new Set(raw.scope.filter((id) => typeof id === "string"))] : [],
     leadsOnly: Boolean(raw.leadsOnly),
+    projectsOnly: Boolean(raw.projectsOnly),
     grouping: raw.grouping == null ? null : normalizeGrouping(raw.grouping, null),
     ordering: normalizeOrdering(raw.ordering, "priority"),
   };
@@ -200,6 +210,7 @@ export function matchesAgentFilters(entry, filters, now, omit = null) {
     if (q && matchQuality(entry.title, q, true) === 0 && matchQuality(entry.branch, q, false) === 0 && matchQuality(entry.spaceName, q, false) === 0) return false;
   }
   if (omit !== "lead" && filters.leadsOnly && !entry.lead) return false;
+  if (omit !== "project" && filters.projectsOnly && !entry.projectSlug) return false;
   if (omit !== "notSeen" && notSeen && !entry.notSeen) return false;
   if (omit !== "updated" && updated && !matchesUpdated(entry.activityAt, updated, customRange, now)) return false;
   if (omit !== "agent" && agentFilter.length && !agentFilter.includes(entry.programKey)) return false;
@@ -209,10 +220,11 @@ export function matchesAgentFilters(entry, filters, now, omit = null) {
 
 // `filters.spaceSlugs` and `filters.leadSpaces`: projectFacts() of the live agents.
 export function matchesSpaceFilters(space, { branch = "", repoName = "" } = {}, filters) {
-  const { machine = [], scope = [], titleQuery = "", leadsOnly = false, spaceSlugs = null, leadSpaces = null } = filters;
+  const { machine = [], scope = [], titleQuery = "", leadsOnly = false, projectsOnly = false, spaceSlugs = null, leadSpaces = null } = filters;
   const machines = normalizeMachines(machine);
   if (machines.length && !machines.includes(space.machine ?? "")) return false;
   if (leadsOnly && !leadSpaces?.has(space.id)) return false;
+  if (projectsOnly && !spaceSlugs?.get(space.id)?.size) return false;
   if (scope.length && !scope.includes(space.id) && ![...(spaceSlugs?.get(space.id) ?? [])].some((slug) => inScope(space.id, slug, scope, spaceSlugs))) return false;
   if (titleQuery) {
     const q = fold(titleQuery);
@@ -223,7 +235,7 @@ export function matchesSpaceFilters(space, { branch = "", repoName = "" } = {}, 
 
 export function hasActiveListsFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeListsFilterCount(filters) {
@@ -231,6 +243,7 @@ export function activeListsFilterCount(filters) {
   return (filters.titleQuery ? 1 : 0)
     + (filters.notSeen ? 1 : 0)
     + (filters.leadsOnly ? 1 : 0)
+    + (filters.projectsOnly ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
