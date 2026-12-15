@@ -7,12 +7,12 @@ const { strip } = require("./check-kit.js");
 
 const read = (f) => strip(fs.readFileSync(`${__dirname}/${f}`, "utf8"));
 const filterSrc = fs.readFileSync(`${__dirname}/filter.js`, "utf8");
-const matchesFilters = filterSrc.slice(filterSrc.indexOf("export function matchesFilters"), filterSrc.indexOf("export function hasActiveFilters")).replace(/^export /, "");
+const filterFns = filterSrc.slice(filterSrc.indexOf("export function matchesFilters"), filterSrc.indexOf("/** @param {any} model")).replaceAll(/^export /gm, "");
 const context = vm.createContext({ Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object, Infinity,
   KEY: {}, shared: () => null, setShared: () => {}, normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d });
-vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), matchesFilters,
-  "globalThis.m = { matchesFilters, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels };"].join("\n"), context);
-const { matchesFilters: matches, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels } = context.m;
+vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), filterFns,
+  "globalThis.m = { matchesFilters, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, chiefFace };"].join("\n"), context);
+const { matchesFilters: matches, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, chiefFace } = context.m;
 
 // demo-lab's Lead (pinned) in s1 and a worker in s2; a pinned agent in s3 outside the project; another in s1.
 const row = (address, space, projectSlug = "", lead = false) => ({
@@ -54,6 +54,28 @@ assert.deepEqual(sections({ projectsOnly: true, leadsOnly: true }), { pinned: ["
   assert.equal(splitChief(entries).rest, entries);
   const inProject = { ...row("c2", "s1", "demo-lab"), chief: chiefLabels(term({ "project.role": "chief", project: "demo-lab" })) };
   assert.equal(splitChief([...entries, inProject]).chief, null, "a chief role inside a project is an ordinary card");
+  // Hide Chief counts as an active filter in Inbox's own filter helpers too.
+  assert.equal(hasActiveFilters({ hideChief: true }), true);
+  assert.equal(activeFilterCount({ hideChief: true, projectsOnly: true }), 2);
+  // Chief's face (alias + icon) and its badge (svg for shepherd/unknown, image for hal) + slot hiding.
+  assert.deepEqual({ ...chiefFace("Chief", { chiefAlias: "Shepherd", chiefIcon: "shepherd" }) }, { title: "Shepherd", icon: "shepherd" });
+  assert.deepEqual({ ...chiefFace("Chief", { chiefAlias: "", chiefIcon: "hal" }) }, { title: "Chief", icon: "hal" });
+  assert.deepEqual({ ...chiefFace("Chief", { chiefAlias: "  ", chiefIcon: "bogus" }) }, { title: "Chief", icon: "shepherd" });
+  const { elements } = require("./check-kit.js");
+  const el = elements();
+  const cvCtx = vm.createContext({
+    div: el, svg: (p) => el("svg", p), image: (p) => el("image", p), h_flex: () => el("h_flex"), v_flex: () => el("v_flex"),
+    statusMark: () => el("mark"), STATUS_WORD: { idle: "Idle" }, focusAgent: () => {}, leaveSidebar: () => {}, SLIM: 36,
+  });
+  vm.runInContext(`${read("chief-view.js")}\nglobalThis.cv = { chiefBadge, chiefSlot };`, cvCtx);
+  assert.equal(cvCtx.cv.chiefBadge({ icon: "shepherd" }, 16, "#fff").kind, "svg");
+  assert.equal(cvCtx.cv.chiefBadge({ icon: "hal" }, 16, "#fff").kind, "image");
+  assert.equal(cvCtx.cv.chiefBadge({ icon: "unknown" }, 16, "#fff").kind, "svg");
+  assert.equal(cvCtx.cv.chiefSlot({}, { border: "#333" }, { chief: null, chiefFace: { title: "Chief", icon: "shepherd" } }), null, "hidden Chief draws neither card nor divider");
+  const cardEl = el("chief-card");
+  const slot = cvCtx.cv.chiefSlot({}, { border: "#333" }, { chief: { address: "chief" }, chiefFace: { title: "Shepherd", icon: "shepherd" }, state: () => "idle", viewing: () => false }, cardEl);
+  assert.equal(slot.items[0], cardEl, "chiefSlot hosts the full card above its divider");
+  assert.equal(slot.items.length, 2, "card + divider");
 }
 
 // A card's sub-agents (row-model.js inboxSubRows): the whole tree by default, none under Leads only, folded only the stuck ones.

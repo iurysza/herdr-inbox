@@ -154,4 +154,20 @@ function loadPane(state) {
   assert.equal(find(pvMod.render(), "ph-t-pMod"), null, "mod pane header hides Move to new tab button");
 }
 
+// 3. Chief agent menu drops Pin and Snooze, while keeping Settle and Copy address.
+{
+  const state = {
+    spaces: [{ id: "sp1", active: true, tabs: [{ id: "tb1", name: "Chief", active: true }] }],
+    panes: [{ pane: "p1", terminal: "t204", tab: "tb1", focused: true, zoomed: false }],
+    terminals: [{ address: "t204", state: "live", labels: { "project.role": "chief" }, turn: 2 }],
+    agents: [{ address: "t204", pane: "p1", tab: "tb1", status: "done", focused: true }],
+  };
+  const { c } = loadMenu(state);
+  const labels = c.items({ tab: "agent", target: { address: "t204" } }, null).map((it) => it[0]);
+  assert.ok(!labels.includes("Pin") && !labels.includes("Unpin"), "Chief cannot be pinned or unpinned");
+  assert.ok(!labels.includes("Snooze") && !labels.includes("Wake"), "Chief cannot be snoozed");
+  assert.ok(labels.includes("Settle"), "Chief still offers Settle");
+  assert.ok(labels.includes("Copy address"), "Chief still offers Copy address");
+}
+
 console.log("ok: t3-menu and t3-pane Move to new tab / Split into tabs");

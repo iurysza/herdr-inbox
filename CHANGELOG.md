@@ -2,6 +2,11 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-15
+
+- The Inbox's pinned Chief slot now matches Project Lead cards (`t3-inbox`, `t3-chrome`, `t3-menu`, `shared/lists-filter.js`, `shared/layout-settings.js`). It renders at the same 48px height with its state and relative time, Plannotator mail and Board card marks, hover details card, hover Settle / Un-settle (no pin or snooze on the card or right-click menu), first-class keyboard navigation, and its nested sub-agents with the fold chip expanding above the divider line (even when **Leads only** is on).
+- Added **Chief name** (`chiefAlias`) and **Chief badge** (`chiefIcon`: `Shepherd` monochrome icon or full-color `HAL`) under **Herdr Inbox Settings → Sidebar**, plus a **Hide Chief** toggle in the Filter popover (default visible, persisted, counted in the filter badge, cleared by **Clear filters**, and widened on an external jump to Chief).
+
 ## 2026-12-14
 
 - Plannotator links open in Zen Browser (`shared/plannotator.js`, `t3-inbox`, `t3-agents`, `t3-project`): the mail and Board card marks, and **Project**'s Inbox and Board buttons. Without Zen they open in the default browser as before. A Board card link and **Project**'s Board button now name their project (`#board&project=<prj_id>&card=<crd_id>`, `#board&project=<prj_id>`), so a tab deduper can keep one Plannotator tab per project; when the project isn't known the link is the old one.

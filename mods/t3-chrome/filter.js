@@ -21,7 +21,7 @@ import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, orderingLabel } from "./view-order.js";
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, formatIsoDate, parseDateRange, matchesUpdated, entryProgram,
-  readListsFilter, writeListsFilter, clearListsFilter, effectiveListsFilter,
+  readListsFilter, writeListsFilter, clearListsFilter, effectiveListsFilter, chiefLabels,
   matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectFacts, inScope, visibleUpdatedOptions, visibleProjects,
 } from "./lists-filter.js";
 
@@ -347,6 +347,10 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
+  // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
+  if (filters.hideChief || terminals().some((k) => k.state === "live" && chiefLabels(k))) {
+    quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
+  }
 
   /** @type {any[]} */ const updated = [];
   const updatedCounts = Object.fromEntries(UPDATED_OPTIONS.filter((o) => o.id !== "custom").map((o) => [o.id, count("updated", (e) => matchesUpdated(e.activityAt, o.id, null, now))]));
@@ -461,6 +465,11 @@ export function activateSidebarFilterItem(view, item, cx) {
     cx.notify();
     return;
   }
+  if (item.kind === "hideChief") {
+    writeListsFilter({ hideChief: !cur.hideChief });
+    cx.notify();
+    return;
+  }
   if (item.kind === "updated") {
     if (item.value === "custom") {
       view.customOpen = !view.customOpen;
@@ -510,6 +519,7 @@ function filterSummary(filters, sp, agentsList) {
   if (filters.notSeen) parts.push("Not seen");
   if (filters.leadsOnly) parts.push("Leads only");
   if (filters.projectsOnly) parts.push("Projects only");
+  if (filters.hideChief) parts.push("Chief hidden");
   if (filters.updated) {
     if (filters.updated === "custom" && filters.customRange) parts.push(`${filters.customRange.fromText}..${filters.customRange.toText}`);
     else parts.push(UPDATED_OPTIONS.find((o) => o.id === filters.updated)?.label ?? filters.updated);
@@ -794,7 +804,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     addSection(() => {
       for (const item of quick) {
         addChild(filterRow(item, {
-          iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-chrome/icons/crown.svg" : item.kind === "projectsOnly" ? "mods/t3-chrome/icons/folder-kanban.svg" : "mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
+          iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-chrome/icons/crown.svg" : item.kind === "projectsOnly" ? "mods/t3-chrome/icons/folder-kanban.svg" : item.kind === "hideChief" ? "mods/t3-chrome/icons/chief-shepherd.svg" : "mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
           label: item.label,
           rowCount: item.rowCount,
           checked: item.checked,

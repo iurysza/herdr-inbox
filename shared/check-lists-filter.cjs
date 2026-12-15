@@ -12,7 +12,7 @@ const context = vm.createContext({
   normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d,
 });
 vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "lists-filter.js"), "utf8")) + `
-globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, chiefLabels, projectFacts, normalizeListsFilter, effectiveListsFilter,
+globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, chiefLabels, chiefFace, projectFacts, normalizeListsFilter, effectiveListsFilter,
   matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter, visibleUpdatedOptions, visibleProjects, UPDATED_OPTIONS };`, context);
 const f = context.f;
 const { startOfLocalDay, matchesUpdated } = f;
@@ -59,6 +59,12 @@ assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", "proje
 assert.equal(f.chiefLabels({ labels: { "project.role": "chief", project: "inbox" } }), null, "one in a project isn't the Chief");
 assert.equal(f.chiefLabels({ labels: { "project.role": "lead", project: "inbox" } }), null);
 assert.equal(f.chiefLabels(undefined), null);
+// Its face (t3.settings chiefAlias, chiefIcon): the alias over the title, Shepherd for a badge it doesn't know.
+assert.deepEqual(plain(f.chiefFace("Chief of Staff")), { title: "Chief of Staff", icon: "shepherd" });
+assert.deepEqual(plain(f.chiefFace("Chief of Staff", { chiefAlias: " Shepherd ", chiefIcon: "hal" })), { title: "Shepherd", icon: "hal" });
+assert.equal(f.chiefFace("Chief of Staff", { chiefAlias: "   " }).title, "Chief of Staff", "a blank alias keeps the title");
+assert.equal(f.chiefFace("", { chiefAlias: null }).title, "Chief");
+assert.equal(f.chiefFace("Chief", { chiefIcon: "robot" }).icon, "shepherd", "an unknown badge is Shepherd's");
 
 // Spaces: a Project keeps the spaces its project's agents are in; Leads only keeps spaces with a Lead.
 const space = (id) => ({ id, name: id, machine: null });
@@ -88,6 +94,14 @@ assert.equal(f.activeListsFilterCount({ projectsOnly: true, leadsOnly: true }), 
 f.writeListsFilter({ projectsOnly: true });
 assert.equal(f.readListsFilter().projectsOnly, true);
 assert.equal(f.clearListsFilter().projectsOnly, false, "Clear filters clears Projects only");
+// Hide Chief: off by default, kept, counted in the badge and cleared with the rest.
+assert.equal(f.normalizeListsFilter(null).hideChief, false, "the Chief shows by default");
+assert.equal(f.normalizeListsFilter({ hideChief: 1 }).hideChief, true);
+assert.equal(f.hasActiveListsFilters(f.normalizeListsFilter({ hideChief: true })), true);
+assert.equal(f.activeListsFilterCount({ hideChief: true, projectsOnly: true }), 2, "the badge counts Hide Chief");
+f.writeListsFilter({ hideChief: true });
+assert.equal(f.readListsFilter().hideChief, true);
+assert.equal(f.clearListsFilter().hideChief, false, "Clear filters shows the Chief again");
 assert.equal(cleared.grouping, "space", "Clear filters keeps Grouping");
 
 // Updated: a wider window counting what the last shown one does is no choice; nor is one counting none; the chosen one stays.

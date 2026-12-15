@@ -15,7 +15,7 @@ import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitCh
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
 import { normalizeGrouping, normalizeOrdering, effectiveGrouping } from "./view-order.js";
-import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, chiefLabels, projectFacts, inScope, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
+import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, chiefLabels, chiefFace, projectFacts, inScope, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
 import { subLeft } from "./submenu.js";
 import { step } from "./list.js";
 import { inboxActions } from "./actions.js";
@@ -24,7 +24,7 @@ import { inboxRowView } from "./row-view.js";
 import { inboxList, searchList } from "./list-view.js";
 import { chiefSlot } from "./chief-view.js";
 import { sidebarParts } from "./sidebar.js";
-import { initSidebarNav, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus } from "./sidebar-nav.js";
+import { initSidebarNav, sidebarKeyDown, syncSidebarFocus, stopSidebarFocus, leaveSidebar } from "./sidebar-nav.js";
 import { t3Settings } from "./layout-settings.js";
 import { KEY, readLocal } from "./store.js";
 import { machineOf, machineChoices } from "./machine.js";
@@ -132,6 +132,7 @@ export default class Inbox extends View {
     this.machine = normalizeMachines(readLocal("machine", []));
     this.notSeen = localStorage.getItem("filter.notSeen") === "true";
     this.leadsOnly = localStorage.getItem("filter.leads") === "true";
+    this.hideChief = localStorage.getItem("filter.chief") === "true";
     this.projectsOnly = localStorage.getItem("filter.projects") === "true";
     this.grouping = normalizeGrouping(localStorage.getItem("filter.grouping"), "none");
     this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "priority");
@@ -548,6 +549,7 @@ export default class Inbox extends View {
           notSeen: sf.notSeen,
           leadsOnly: sf.leadsOnly,
           projectsOnly: sf.projectsOnly,
+          hideChief: sf.hideChief,
           ...projectOf,
           updated: sf.updated,
           customRange: sf.customRange,
@@ -563,6 +565,7 @@ export default class Inbox extends View {
         notSeen: this.notSeen,
         leadsOnly: this.leadsOnly,
         projectsOnly: this.projectsOnly,
+        hideChief: this.hideChief,
         ...projectOf,
         updated: this.updated,
         customRange: this.customRange,
@@ -575,6 +578,10 @@ export default class Inbox extends View {
     if (inboxMode && normalRoute && inView && hasActiveFilters(currentFilters())) {
       const target = entries.find((x) => x.address === inView);
       const cur = currentFilters();
+      if (cur.hideChief && chief && inView === chief.address) {
+        if (sharedFilter) writeListsFilter({ hideChief: false });
+        else { this.hideChief = false; localStorage.setItem("filter.chief", "false"); }
+      }
       if (target && !matchesFilters(target, cur, now)) {
         /** @type {any} */ const patch = {};
         if (cur.scope.length && !inScope(target.a.space, target.projectSlug, cur.scope, cur.spaceSlugs)) {
@@ -636,9 +643,10 @@ export default class Inbox extends View {
       known,
     });
     const { pinned, out, busyRows, napRows, rows, next } = sections;
+    const chiefRow = filters.hideChief ? null : chief?.a ?? null;
     // A menu whose card went (snoozed, gone) or now needs the person closes, as T3's.
     if (this.napMenu && ![...pinned, ...out, ...busyRows].some((a) => a.address === this.napMenu && state(a) !== "blocked")) this.napMenu = null;
-    if (this.plannotatorMenu && ![...pinned, ...out, ...busyRows, ...napRows, ...rows].some((a) => a.address === this.plannotatorMenu)) this.plannotatorMenu = null;
+    if (this.plannotatorMenu && ![...(chiefRow ? [chiefRow] : []), ...pinned, ...out, ...busyRows, ...napRows, ...rows].some((a) => a.address === this.plannotatorMenu)) this.plannotatorMenu = null;
     // Back on time: the next wake redraws (the minute tick would be up to a minute late).
     if (next !== this.nextWake) {
       this.wakeTimer?.cancel();
@@ -647,10 +655,13 @@ export default class Inbox extends View {
     }
     const visibleOut = (sections.outGroups ?? [{ headless: true, members: out }])
       .flatMap((g) => (g.headless || !this.foldedGroups?.[g.id] ? g.members : g.members.filter(viewing)));
-    const orderedCards = workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
-    const idle = orderedCards.filter((a) => !working(a) && !a.mod && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
+    const orderedCards = [
+      ...(chiefRow ? [chiefRow] : []),
+      ...(workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows]),
+    ];
+    const idle = orderedCards.filter((a) => !working(a) && !a.mod && !settledAt(a) && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, nameOf, entries, chief: chief?.a ?? null, chiefTitle: chief?.chief.title ?? null, filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
+    return { now, all, ps, sp, f, every, nameOf, entries, chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -673,8 +684,12 @@ export default class Inbox extends View {
     const model = this.compute(cx, false), { pinned, out, visibleOut = out, busyRows, napRows, inView, inboxMode } = model;
     const tree = v_flex().id("t3-inbox-root").relative().size_full().min_h(0).bg(t.chrome).text_size(14)
       .on_size_change((size) => { this.height = size.height / zoom; this.width = size.width / zoom; });
-    const cards = model.workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows];
+    const cards = [
+      ...(model.chief ? [model.chief] : []),
+      ...(model.workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows]),
+    ];
     let drawn = new Set();
+    let hasSub = (_id) => false;
     const { query } = this.inline;
     const sessionTitles = this.sessionTitles?.frame(model.all, model.sp, model.every);
     if (query) {
@@ -696,7 +711,10 @@ export default class Inbox extends View {
       this.publishRows(inboxMode, cards, [...napRows, ...drag.rows], inView, model.idle);
       drawn = new Set([...cards, ...napRows, ...drag.rows].map((a) => a.address));
       const rows = inboxRowView(this, t, model, actions, drag);
+      hasSub = rows.hasSub;
       const { top, list } = inboxList(this, t, model, drag, rows, cx);
+      // The Chief's card is the first stop, above the list's (list-view.js), as it's drawn above them.
+      if (model.chief) this.navItems = [{ id: `card-${model.chief.address}`, activate: (cx) => { leaveSidebar(this, cx); rows.go?.(model.chief); } }, ...this.navItems];
       this.navInView = inView;
       const navWrap = v_flex().id("inbox-nav-wrap").flex_1().min_h(0)
         .track_focus(this.navHandle).tab_index(0)
@@ -708,8 +726,9 @@ export default class Inbox extends View {
             onSearch: () => { this.inlineInput?.focus(); },
           });
         })
+        .when(Boolean(model.chief), (el) => el.child(chiefSlot(this, t, model, rows.card(model.chief, false))))
         .child(list);
-      drag.root(tree).child(top).when(Boolean(model.chief), (el) => el.child(chiefSlot(this, t, model))).child(navWrap);
+      drag.root(tree).child(top).child(navWrap);
       const ghost = drag.ghost(rows);
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);
@@ -729,7 +748,7 @@ export default class Inbox extends View {
     // A row that left the list under the pointer (to the folded Working shelf, or filtered out) never reports the pointer
     // leaving it: forget it, or its card and Settle come back with it.
     const gone = this.hovered;
-    if (gone && !drawn.has(gone)) {
+    if (gone && !drawn.has(gone) && !hasSub(gone)) {
       this.hovered = null;
       /** @type {any} */ (this).detailsWait?.cancel();
       if (this.details === gone) this.details = null;

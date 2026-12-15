@@ -23,7 +23,7 @@ import {
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
-const QUICK_ICON = { leadsOnly: "mods/t3-inbox/icons/crown.svg", projectsOnly: "mods/t3-inbox/icons/folder-kanban.svg" };
+const QUICK_ICON = { leadsOnly: "mods/t3-inbox/icons/crown.svg", projectsOnly: "mods/t3-inbox/icons/folder-kanban.svg", hideChief: "mods/t3-inbox/icons/chief-shepherd.svg" };
 const FILTER_MAX_H = 480;
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
@@ -61,7 +61,7 @@ export function matchesFilters(entry, filters, now, omit = null) {
 
 export function hasActiveFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.hideChief || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeFilterCount(filters) {
@@ -70,6 +70,7 @@ export function activeFilterCount(filters) {
     + (filters.notSeen ? 1 : 0)
     + (filters.leadsOnly ? 1 : 0)
     + (filters.projectsOnly ? 1 : 0)
+    + (filters.hideChief ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
@@ -134,6 +135,10 @@ export function visibleFilterSections(view, model) {
   const projectCount = count("project", (e) => Boolean(e.projectSlug));
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
+  }
+  // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
+  if (model.chief || filters.hideChief) {
+    quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
   }
 
   /** @type {any[]} */ const updated = [];
@@ -225,6 +230,12 @@ export function toggleProjectsOnly(view, cx) {
   cx.notify();
 }
 
+export function toggleHideChief(view, cx) {
+  view.hideChief = !view.hideChief;
+  localStorage.setItem("filter.chief", String(view.hideChief));
+  cx.notify();
+}
+
 export function pickGrouping(view, value, cx) {
   const next = view.grouping === value ? "none" : value;
   view.grouping = next;
@@ -301,6 +312,7 @@ export function clearAllFilters(view, cx) {
   view.notSeen = false;
   view.leadsOnly = false;
   view.projectsOnly = false;
+  view.hideChief = false;
   view.updated = null;
   view.customRange = null;
   view.customOpen = false;
@@ -312,6 +324,7 @@ export function clearAllFilters(view, cx) {
   localStorage.setItem("filter.notSeen", "false");
   localStorage.setItem("filter.leads", "false");
   localStorage.setItem("filter.projects", "false");
+  localStorage.setItem("filter.chief", "false");
   localStorage.setItem("filter.updated", "");
   localStorage.setItem("filter.range", "null");
   localStorage.setItem("filter.agents", "[]");
@@ -333,6 +346,7 @@ export function activateFilterItem(view, item, cx) {
   if (item.kind === "notSeen") return toggleNotSeen(view, cx);
   if (item.kind === "leadsOnly") return toggleLeadsOnly(view, cx);
   if (item.kind === "projectsOnly") return toggleProjectsOnly(view, cx);
+  if (item.kind === "hideChief") return toggleHideChief(view, cx);
   if (item.kind === "updated") return pickUpdated(view, item.value, cx);
   if (item.kind === "agent") return toggleAgentFilter(view, item.value, cx);
   if (item.kind === "machine") return pickInboxMachine(view, item.machine, cx);
@@ -345,6 +359,7 @@ function filterSummary(filters, sp, agents) {
   if (filters.notSeen) parts.push("Not seen");
   if (filters.leadsOnly) parts.push("Leads only");
   if (filters.projectsOnly) parts.push("Projects only");
+  if (filters.hideChief) parts.push("Chief hidden");
   if (filters.updated) {
     if (filters.updated === "custom" && filters.customRange) parts.push(`${filters.customRange.fromText}..${filters.customRange.toText}`);
     else parts.push(UPDATED_OPTIONS.find((o) => o.id === filters.updated)?.label ?? filters.updated);

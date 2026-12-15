@@ -19,6 +19,7 @@ import { alpha } from "./color.js";
 import { worktreeLabel } from "./worktree.js";
 import { boardCardButton, plannotatorButton } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
+import { chiefBadge } from "./chief-view.js";
 
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
@@ -34,7 +35,10 @@ export function inboxRowView(view, t, model, actions, drag) {
   const { settle, unsettle, away, pick, unpinRow } = actions;
   const { dragging, plan, verb, badge, swept, row, open, sweepFrom, justDropped } = drag;
   const zoom = Number(settings()?.zoom) || 1;
-  const title = model.nameOf ?? namer({ terminals: model.all, spaces: sp, agents: model.every, panes: ps });
+  const named = model.nameOf ?? namer({ terminals: model.all, spaces: sp, agents: model.every, panes: ps });
+  // The Chief goes by its own name (lists-filter.js chiefFace), wherever a row names it.
+  const isChief = (a) => Boolean(model.chief) && a.address === model.chief.address;
+  const title = Object.assign((a) => isChief(a) ? model.chiefFace.title : named(a), { parts: (a) => isChief(a) ? { title: model.chiefFace.title } : named.parts(a) });
   const titleEl = (a, color, medium) => {
     const p = title.parts(a);
     if (!p.tag) return div().flex_1().min_w(0).truncate().text_size(14).when(medium, (el) => el.font_medium()).text_color(color).child(p.title);
@@ -111,8 +115,9 @@ export function inboxRowView(view, t, model, actions, drag) {
 
   // A card's sub-agents, as the Agents list's rows: under the card, a tree guide, its program, name and state. A click peeks.
   const listed = new Map(model.every.map((x) => [x.address, x.status]));
+  const drawnSubs = new Set();
   const subsOf = (a) => a.mod ? { count: 0, rows: [] }
-    : inboxSubRows(model.all, a.address, { leadsOnly: Boolean(model.filters?.leadsOnly), folded: Boolean(view.foldedSubs?.[a.address]), listed });
+    : inboxSubRows(model.all, a.address, { leadsOnly: !isChief(a) && Boolean(model.filters?.leadsOnly), folded: Boolean(view.foldedSubs?.[a.address]), listed });
   const toggleSubs = (a, cx) => {
     view.foldedSubs = { ...(view.foldedSubs ?? {}), [a.address]: !view.foldedSubs?.[a.address] };
     if (!view.foldedSubs[a.address]) delete view.foldedSubs[a.address];
@@ -165,6 +170,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(h_flex().w(12).flex_none().justify_center().child(mark));
     if (ghost) return base;
+    drawnSubs.add(rowId);
     return stop(view, t, rowId, base.id(rowId).role("button").accessibility_label(name)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
@@ -192,6 +198,7 @@ export function inboxRowView(view, t, model, actions, drag) {
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
   const card = (a, ghost, { groupedSpace = false, groupedMachine = false } = {}) => {
+    if (isChief(a)) return chiefCard(a);
     const st = state(a), on = viewing(a);
     const fact = facts(a), { machine, attention, failed } = fact;
     const face = faceOf(a, fact.branch), branch = face.branch;
@@ -363,6 +370,78 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
   };
 
+  // The Chief's card: a Project card's anatomy (48 high, the state in the corner, its marks and sub-agents), its badge in
+  // place of the ringed mark. Fixed in its slot above the list, so it has no pin, no snooze and isn't lifted, but keeps
+  // hover Settle / Un-settle when idle or done.
+  const chiefCard = (a) => {
+    const face = model.chiefFace, st = state(a), on = viewing(a), fact = facts(a), { machine, attention, failed } = fact;
+    const settled = Boolean(settledAt(a));
+    const showDone = st === "done" && !settled;
+    const branch = fact.branch && !["main", "master", "trunk"].includes(fact.branch) ? fact.branch : null;
+    const linked = checkouts.get(fact, true);
+    const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: plannotator?.forAddress(a.address, true), now, delay, ghost: false, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
+    const boardMark = cardMark(a.address, false);
+    const pMenu = view.plannotatorMenu === a.address;
+    const actId = settled ? `unsettle-${a.address}` : `settle-${a.address}`;
+    const actLabel = settled ? "Un-settle" : "Settle agent";
+    const actIcon = settled ? "mods/t3-inbox/icons/undo.svg" : "mods/t3-inbox/icons/check.svg";
+    const over = !dragging && !view.sweep?.moved && (pMenu || view.hovered === a.address || within(view, [`card-${a.address}`, actId, `plannotator-${a.address}`, `board-card-${a.address}`]));
+    const offer = over && !busy(a);
+    const leads = on || st === "blocked" || showDone;
+    const color = leads || over ? t.foreground : t.muted;
+    const marks = inboxMark || boardMark || machine ? h_flex().gap(4).flex_none().items_center()
+      .when(Boolean(inboxMark), (el) => el.child(inboxMark))
+      .when(Boolean(boardMark), (el) => el.child(boardMark))
+      .when(Boolean(machine), (el) => el.child(div().id(`machine-${a.address}`).accessibility_label(`On ${machine}`).flex_none()
+        .child(svg("mods/t3-inbox/icons/server.svg").size(14).text_color(t.dim)))) : null;
+    const pill = (c, mark, label, time) => h_flex().id(`state-${a.address}`).h(20).gap(4).flex_none().items_center().font_medium().text_color(c)
+      .child(mark).child(div().child(label))
+      .when(Boolean(time), (el) => el.children(time.split(" ").map((part) => div().font_family(settings().font_family ?? "JetBrains Mono").child(part))));
+    const word = running(a)
+      ? pill(t.working, svg("mods/t3-inbox/icons/circle-dashed.svg").size(16).flex_none().text_color(t.working), "Working", started(a) > 0 && started(a) < Infinity ? took(started(a), now) : null)
+      : st === "blocked" ? pill(failed ? t.ansi1 : t.blocked, statusMark("mods/t3-inbox", t, failed ? "error" : "blocked", 16), attention ?? "Needs you", null)
+      : showDone ? pill(t.ansi2, svg("mods/t3-inbox/icons/circle-check.svg").size(16).flex_none().text_color(t.ansi2), "Done")
+      : div().id(`state-${a.address}`).flex_none().child(since(a) > 0 ? ago(since(a), now) : "");
+    const corner = h_flex().id(`corner-${a.address}`).relative().h(20).gap(4).flex_none().items_center().justify_end()
+      .when(offer, (el) => el.on_hover((h, cx) => { view.detailsHold = h ? a.address : null; cx.notify(); }))
+      .child(div().flex_none().when(offer, (s) => s.absolute().top(0).right(0).opacity(0)).when(!offer, (s) => s.opacity(1).transition("opacity", MOTION)).child(word))
+      .child(div().when(!offer, (el) => el.absolute().top(0).right(0)).child(tip(view, t, actId, actLabel, h_flex().id(actId).h(20).w(22).mr(-4).flex_none().items_center().justify_center().rounded(6)
+        .text_color(lit(actId, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
+        .when(offer, (el) => el.on_hover(glow(view, actId)).role("button").accessibility_label(settled ? "Un-settle" : "Settle")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            if (justDropped()) return;
+            view.hot = null;
+            if (settled) unsettle(a, cx);
+            else settle([a], cx);
+            cx.notify();
+          }))
+        .child(svg(actIcon).size(14).flex_none().text_color(lit(actId, t.muted)))
+        .when(offer, (el) => stop(view, t, actId, el, 6)), { action: on ? settleKey() : undefined, delay })));
+    const { count } = subsOf(a);
+    const foldEl = count ? fold(a, count, false) : null;
+    const shell = v_flex().id(`card-${a.address}`).relative().px(8).py(branch ? 10 : 14).flex_none().rounded(6)
+      .opacity(running(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION)
+      .when([view.hovered, view.details, view.detailsOut].includes(a.address), (r) => r.child(details(a)))
+      .on_mouse_move((e) => { if (!String(view.hovered ?? "").startsWith("inbox-sub-")) detailsAt(view, a.address, e); })
+      .role("button").accessibility_label(title(a)).aria_selected(on).on_hover(hover(a)).when(Boolean(menuMod), context(a))
+      .on_click(open(a))
+      .when(on, (el) => el.bg(t.selected))
+      .when(!on && !dragging && !view.sweep?.moved, (el) => el.when(pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
+      .child(h_flex().h(20).gap(6).items_center()
+        .child(h_flex().size(16).flex_none().items_center().justify_center().child(chiefBadge(face, 16, color)))
+        .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+          .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.title))
+          .when(Boolean(foldEl), (el) => el.child(foldEl))
+          .when(Boolean(marks), (el) => el.child(marks)))
+        .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
+      .when(Boolean(branch), (el) => el.child(h_flex().h(20).mt(2).pl(22).gap(6).items_center().text_size(12).text_color(t.dim)
+        .when(Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, false)))
+        .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch))));
+    return stop(view, t, `card-${a.address}`, withSubs(a, false, shell));
+  };
+
   // A settled or snoozed row: one dim line; viewing it leaves it so. Hovered it brightens and its time becomes a
   // bare undo arrow, or for a snoozed one, which shows when it comes back, Wake's crossed-out alarm clock, as in T3.
   const slim = (a, ghost) => {
@@ -408,5 +487,5 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
 
 
-  return { card, slim, go: actions.go, flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
+  return { card, slim, go: actions.go, hasSub: (id) => drawnSubs.has(id), flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
 }

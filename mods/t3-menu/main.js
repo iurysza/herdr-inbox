@@ -94,14 +94,16 @@ function agentItems(address) {
   const tabLeads = a ? every.filter((x) => x.tab === a.tab && !isSubAgent(x.address, byAddress)).length : 0;
   const rename = a && !isSubAgent(address, byAddress) && !(a.program?.key === "pi" && k.labels?.["pi.session"]);
   const pinned = pinList().includes(address), napping = Number(k.labels?.snoozed) > Date.now();
+  // `proj`'s Chief (lists-filter.js chiefLabels) is fixed above the Inbox: never pinned or snoozed.
+  const chief = k.labels?.["project.role"] === "chief" && !String(k.labels?.project ?? "").trim();
   // The settle key acts on the agent in view, so its key shows only there.
   const inView = every.find((x) => x.focused)?.address === address;
   return grouped(
     split ? [["Move to new tab", `t3-tabs.move-to-tab:${pane.pane}`, {}, inView ? shortcut("t3-tabs.move-to-tab") : ""]] : [],
     [
-      ...(a && !head ? [[pinned ? "Unpin" : "Pin", `t3-tabs.${pinned ? "unpin" : "pin"}:${address}`, {}]] : []),
+      ...(a && !head && !chief ? [[pinned ? "Unpin" : "Pin", `t3-tabs.${pinned ? "unpin" : "pin"}:${address}`, {}]] : []),
       ...(inbox && a && !busy ? [[stillSettled(k, own, kids) ? "Un-settle" : "Settle", `t3-tabs.settle:${address}`, {}, inView ? shortcut("t3-tabs.settle") : ""]] : []),
-      ...(inbox && a ? napping ? [["Wake", `t3-tabs.wake:${address}`, {}]] : treeStatus(own, kids) !== "blocked" ? [["Snooze", "snooze", { address }]] : [] : []),
+      ...(inbox && a && !chief ? napping ? [["Wake", `t3-tabs.wake:${address}`, {}]] : treeStatus(own, kids) !== "blocked" ? [["Snooze", "snooze", { address }]] : [] : []),
       ...(inbox && a && treeStatus(own, kids) === "idle" && Number(k.turn) > 0 ? [["Mark unread", `t3-tabs.unread:${address}`, {}]] : []),
     ],
     [

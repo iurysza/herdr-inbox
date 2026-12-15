@@ -1,7 +1,7 @@
 // The layout's settings dialog, opened by t3-tabs (`t3-tabs.settings`). Herdr's own Settings copied (frame/settings/main.js):
 // its sizes, type and theme colors as they are there, not T3's, so it reads as Herdr's. What it holds is t3.settings (docs/adr/0009).
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Select, Popup } from "gpui-base";
+import { h_flex, v_flex, Select, Popup, Input, InputState } from "gpui-base";
 import { theme, props, closeOverlay, run, shared, setShared, appHome, readTextFile, exec, layout } from "herdr";
 import { SETTINGS, t3Settings } from "./layout-settings.js";
 import { stopsInit, stop, focusRoot } from "./focus.js";
@@ -29,6 +29,9 @@ const ROWS = [
     options: () => [["center", "Center"], ["sidebar", "Sidebar"]] },
   { section: "sidebar", key: "workingPosition", title: "Working agents", about: "Show the Inbox Working section right below Pinned or at the bottom.",
     options: () => [["top", "Top (below Pinned)"], ["bottom", "Bottom"]] },
+  { section: "sidebar", key: "chiefAlias", title: "Chief name", about: "What the Inbox's Chief row is called. Empty keeps the name proj gives it.", text: "Chief" },
+  { section: "sidebar", key: "chiefIcon", title: "Chief badge", about: "The mark beside the Inbox's Chief row.",
+    options: () => [["shepherd", "Shepherd"], ["hal", "HAL"]] },
 ];
 // Home as a shell, not a mod (homeMod null): an agent started there turns that space into an ordinary one (t3-tabs/navigation.js).
 const TERMINAL = [null, "Terminal"];
@@ -43,6 +46,13 @@ export function initSettings(view, cx) {
   view.picking = null;
   view.pickAt = -1;
   view.pick = Object.fromEntries(ROWS.map((r) => [r.key, { focus: cx.focus_handle(), keys: cx.focus_handle() }]));
+  // A text row saves as it's typed: the Chief's row renames while the dialog is open.
+  view.texts = Object.fromEntries(ROWS.filter((r) => r.text).map((r) => {
+    const input = InputState.new({ placeholder: r.text });
+    input.set_value(String(t3Settings()[r.key] ?? ""));
+    input.on("change", () => setShared(SETTINGS, { ...shared(SETTINGS), [r.key]: input.value().trim() }));
+    return [r.key, input];
+  }));
   findHomeMods(view, cx);
 }
 
@@ -72,8 +82,10 @@ export function settingsView(view) {
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().text_size(14).text_color(t.foreground).child(r.title))
         .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(key ? `${r.about} ${key} switches it too.` : r.about)))
-      .child(menu(r));
+      .child(r.text ? field(r) : menu(r));
   };
+  const field = (r) => h_flex().w(220).h(32).px(11).flex_none().items_center().rounded(8).border_1().border_color(t.border).bg(t.raised)
+    .child(Input.new(view.texts[r.key]).id(`st-${r.key}`).flex_1().min_w(0).h_full().text_size(13.5).text_color(t.foreground).accessibility_label(r.title));
   // The layout's menu, as the agents list's sort menu, on the kit's Select as the Snooze unit's: hung 4px under the button, as
   // wide; nothing lit until a key or the pointer gets there; ↑/↓, Home, End, typeahead, Enter or Space, Esc; the one in use ticked.
   const menu = (r) => {

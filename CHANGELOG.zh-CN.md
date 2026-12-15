@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-15
+
+- Inbox 顶部固定的 Chief 槽位现在与项目负责人（Project Lead）卡片保持一致（`t3-inbox`、`t3-chrome`、`t3-menu`、`shared/lists-filter.js`、`shared/layout-settings.js`）。它采用同样的 48px 卡片高度，显示状态与相对时间、Plannotator 邮件和看板卡片标记、悬停详情卡、悬停 Settle／Un-settle（卡片和右键菜单中均无置顶与稍后提醒）、完整键盘导航，以及位于分割线上方的子 agent 折叠标签和嵌套子 agent 行（即使开启 **Leads only** 仍可见）。
+- 在 **Herdr Inbox 设置 → Sidebar** 中新增 **Chief name**（`chiefAlias`）与 **Chief badge**（`chiefIcon`：单色 `Shepherd` 或彩色 `HAL`），并在筛选弹层中新增 **Hide Chief** 开关（默认显示、持久化保存、计入筛选数字徽标、由 **Clear filters** 重置，且从外部跳转到 Chief 时自动重新显示）。
+
 ## 2026-12-14
 
 - Plannotator 链接改在 Zen Browser 中打开（`shared/plannotator.js`、`t3-inbox`、`t3-agents`、`t3-project`）：邮件标记、看板卡片标记，以及 **Project** 的 Inbox 和 Board 按钮。没有安装 Zen 时仍像以前一样用默认浏览器打开。看板卡片链接和 **Project** 的 Board 按钮现在带上所属项目（`#board&project=<prj_id>&card=<crd_id>`、`#board&project=<prj_id>`），这样标签去重工具能让每个项目只保留一个 Plannotator 标签页；不知道项目时链接与以前相同。

@@ -40,6 +40,7 @@ export const EMPTY_LISTS_FILTER = Object.freeze({
   scope: [],
   leadsOnly: false,
   projectsOnly: false,
+  hideChief: false,
   grouping: null,
   ordering: "priority",
 });
@@ -134,6 +135,13 @@ export function chiefLabels(term) {
   return { title: title || "Chief" };
 }
 
+// What the Chief's row says and wears (t3.settings chiefAlias, chiefIcon): the alias, else its title; an unknown badge is Shepherd's.
+export const CHIEF_ICONS = ["shepherd", "hal"];
+export function chiefFace(labelTitle, { chiefAlias = "", chiefIcon = "shepherd" } = {}) {
+  const alias = typeof chiefAlias === "string" ? chiefAlias.trim() : "";
+  return { title: alias || String(labelTitle ?? "").trim() || "Chief", icon: CHIEF_ICONS.includes(chiefIcon) ? chiefIcon : "shepherd" };
+}
+
 // From live entries ({ space, projectSlug, lead }): each space's `project=<slug>`s, and the spaces holding a Lead.
 export function projectFacts(entries) {
   /** @type {Map<string, Set<string>>} */ const spaceSlugs = new Map();
@@ -169,6 +177,7 @@ export function normalizeListsFilter(raw) {
     scope: Array.isArray(raw.scope) ? [...new Set(raw.scope.filter((id) => typeof id === "string"))] : [],
     leadsOnly: Boolean(raw.leadsOnly),
     projectsOnly: Boolean(raw.projectsOnly),
+    hideChief: Boolean(raw.hideChief),
     grouping: raw.grouping == null ? null : normalizeGrouping(raw.grouping, null),
     ordering: normalizeOrdering(raw.ordering, "priority"),
   };
@@ -235,7 +244,7 @@ export function matchesSpaceFilters(space, { branch = "", repoName = "" } = {}, 
 
 export function hasActiveListsFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.hideChief || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeListsFilterCount(filters) {
@@ -244,6 +253,7 @@ export function activeListsFilterCount(filters) {
     + (filters.notSeen ? 1 : 0)
     + (filters.leadsOnly ? 1 : 0)
     + (filters.projectsOnly ? 1 : 0)
+    + (filters.hideChief ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
