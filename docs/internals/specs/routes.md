@@ -1,0 +1,26 @@
+# Routes
+
+The Routes page (`t3-routes`): the web servers this Mac serves, from `local-web-gateway`. Tabs and their lifecycle are in [space-panel](space-panel.md); shared sizes in [t3-tokens](../t3-tokens.md).
+
+## The `local-web-gateway` seam
+
+- `model.js` is the only place that knows the CLI's verbs and JSON fields; `main.js` runs what it builds and renders what it normalises. A field change is a `model.js` change and a `check-model.cjs` case.
+- Read: `local-web-gateway routes --json [--space NAME --space-folders P1,P2]`, on space change, Refresh, after an action, and every 5 s only while the page is in front (ADR 0003). A remote space runs it on that machine. Each call times out at 15 s; the last good list stays on screen.
+- Writes: `route expose|stop|restore|hide|unhide|pin|unpin|kill … --json`, built by `actionArgs`, which returns null for a card that can't take the action. Undo is the `UNDO` pair, aimed with what the answer reported (`undoRoute`: a new slug or port). Kill has no Undo and asks on the card first.
+- An installed gateway without the `routes` verb answers `Unknown command`: `cliError` turns that into "Apply agents2". Rows without a key or a link drop; a repeated key keeps its first row.
+
+## Names
+
+A route's agent shows by its alias, else its space; a raw hc address (`t29q`) never shows (`agentName`). Annotate's notes go to the route's agent, else the focused terminal, else nowhere (`feedbackTarget`); the bar's chip names that target.
+
+## Preview and Annotate
+
+- Both replace the whole page, never a drawer in the list; `← Routes`, Esc or the panel's close goes back. The panel's wide toggle sits in the bar.
+- The page is drawn by Mentions' `browserd.mjs`, vendored byte-identical, using Mentions' daemon folder (`data/mentions-browser`, engine 7), so one Chromium serves both. Frames are files; two stay stacked so a new one never flashes.
+- Annotate runs `fb/plannotator-session.mjs` detached (`plannotator --browser none annotate <url>`), loads its loopback URL in the same view, and polls its state every 600 ms; on Send it runs `hc send <agent>` and says whether the notes went. Closing stops the session.
+- Hidden, the view stops drawing (`pause`); shown again, it asks for a fresh frame.
+- A remote space's local link isn't this Mac's, so Preview loads its Tailnet link.
+
+## QR
+
+`qr.js`: byte mode, level M, versions 1–40; matches `qrencode -8 -l M` module for module given the same mask (the auto-picked mask may differ; any mask scans). Drawn black on white whatever the theme, with a two-module quiet zone, each dark run an absolute box so rounding can't add up along a row.

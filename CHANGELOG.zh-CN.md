@@ -4,6 +4,7 @@
 
 ## 2026-12-15
 
+- 右侧面板新增 **Routes** 页（`t3-routes`，`cmd-shift-o`，或面板 `+` 菜单里的 **Routes**）：这台 Mac 提供的每个网页服务都是一张卡片，显示所属 agent、端口、状态（Exposed、Local、Down、External）和 Expose 开关，分为 **This space**、**All** 和 **Hidden**。**Preview** 实时显示页面，**Annotate** 在 Plannotator 中打开它，二者都占满整个面板，点 **← Routes** 返回；Annotate 的批注发给该路由的 agent，标题栏的标签写明发给谁（`Plannotator → Feed PT · Lead`）。每张卡片还能在 Zen 中打开、复制链接、显示供手机扫描的二维码、固定到当前 space、隐藏，以及在确认后结束进程。Stop、Expose、Hide 和 Pin 都可撤销。它需要 agents2 提供的 `local-web-gateway routes`；没有时页面会提示应用 agents2。
 - Plannotator 邮件标记改为简洁的分诊方式（`shared/plannotator.js`、`t3-inbox`、`t3-agents`）。没有需要你处理的内容时不显示圆点，单击直接打开该项目的 Plannotator Inbox（`#project=<prj_id>`），提示文字如 `Open agent-infra Inbox (2 done)`。有待处理的线程时显示圆点，弹层只列出有未回答问题、阻塞工作或未读的线程，下方是一条细分隔线和 **Open <项目> Inbox (N done) ↗**。已完成的线程不再堆在弹层里。Project Lead 或 Chief 的项目已在 Plannotator 中时，即使当前会话还没有任何线程，也会显示安静的邮件标记，随时一键打开其 Inbox。
 - Inbox 顶部固定的 Chief 槽位现在与项目负责人（Project Lead）卡片保持一致（`t3-inbox`、`t3-chrome`、`t3-menu`、`shared/lists-filter.js`、`shared/layout-settings.js`）。它采用同样的 48px 卡片高度，显示状态与相对时间、Plannotator 邮件和看板卡片标记、悬停详情卡、悬停 Settle／Un-settle（卡片和右键菜单中均无置顶与稍后提醒）、完整键盘导航，以及位于分割线上方的子 agent 折叠标签和嵌套子 agent 行（即使开启 **Leads only** 仍可见）。
 - 在 **Herdr Inbox 设置 → Sidebar** 中新增 **Chief name**（`chiefAlias`）与 **Chief badge**（`chiefIcon`：单色 `Shepherd` 或彩色 `HAL`），并在筛选弹层中新增 **Hide Chief** 开关（默认显示、持久化保存、计入筛选数字徽标、由 **Clear filters** 重置，且从外部跳转到 Chief 时自动重新显示）。

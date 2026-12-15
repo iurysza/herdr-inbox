@@ -1,0 +1,182 @@
+// The Routes page's pure parts: `local-web-gateway routes --json` read into cards, what a filter keeps, the CLI's argv per
+// action, and the openers. No herdr import, so check-model.cjs runs it in plain Node.
+
+export const GATEWAY = "local-web-gateway";
+export const STATUSES = ["exposed", "local", "down", "external"];
+export const FILTERS = [["space", "This space"], ["all", "All"], ["hidden", "Hidden"]];
+
+const str = (v) => typeof v === "string" ? v.trim() : "";
+const port = (v) => Number.isInteger(v) && v > 0 && v < 65536 ? v : null;
+const ADDRESS = /^t[0-9a-z]{1,6}$/i;
+
+// A raw hc address (`t28c`) is never a name: an alias that is one, or is empty, gives way to the space, then to nothing.
+export function agentName(row) {
+  const alias = str(row?.agentAlias);
+  if (alias && !ADDRESS.test(alias)) return alias;
+  return str(row?.spaceName) || null;
+}
+
+/** One card from one CLI row; null for a row without a key or a link. */
+export function normalizeRoute(row) {
+  const key = str(row?.key);
+  const local = str(row?.localUrl), tailnet = str(row?.tailnetUrl);
+  if (!key || (!local && !tailnet)) return null;
+  const status = STATUSES.includes(row.status) ? row.status : "local";
+  const p = port(row.port) ?? port(row.upstreamPort);
+  return {
+    key, status, port: p, upstreamPort: port(row.upstreamPort) ?? p,
+    title: str(row.title) || (p ? `Port ${p}` : key),
+    localUrl: local || null, tailnetUrl: tailnet || null,
+    owner: str(row.owner) || "local", slug: str(row.slug) || null,
+    pid: Number.isInteger(row.pid) && row.pid > 1 ? row.pid : null, process: str(row.process) || null,
+    cwd: str(row.cwd) || null, branch: str(row.git?.branch) || null, dirty: Boolean(row.git?.dirty),
+    agentAddress: str(row.agentAddress) || null, agent: agentName(row),
+    inSpace: Boolean(row.inSpace), spaceName: str(row.spaceName) || null,
+    hidden: Boolean(row.hidden), pinned: Boolean(row.pinned),
+    canExpose: Boolean(row.canExpose), canStop: Boolean(row.canStop), canKill: Boolean(row.canKill),
+    canAnnotate: Boolean(row.canAnnotate) && Boolean(local || tailnet),
+  };
+}
+
+const RANK = { exposed: 0, local: 1, down: 2, external: 3 };
+
+/** The document `{ ok, machine, routes: [] }`, or a bare array, as cards: pinned first, then live before down, then port. */
+export function normalizeRoutes(raw) {
+  const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.routes) ? raw.routes : [];
+  const seen = new Set();
+  const out = [];
+  for (const r of rows) {
+    const n = normalizeRoute(r);
+    if (n && !seen.has(n.key)) { seen.add(n.key); out.push(n); }
+  }
+  return out.sort((a, b) => Number(b.pinned) - Number(a.pinned) || RANK[a.status] - RANK[b.status] || (a.port ?? 0) - (b.port ?? 0) || a.key.localeCompare(b.key));
+}
+
+/** Header facts from the same document. */
+export function normalizeMeta(raw) {
+  return { machine: str(raw?.machine) || null, dashboardUrl: str(raw?.dashboardUrl) || null, tailnetDns: str(raw?.tailnetDns) || null };
+}
+
+/** The cards a filter keeps: `space` the space's and pinned, `all` every one not hidden, `hidden` only hidden; `q` across title, port, agent and link. */
+export function filterRoutes(routes, filter = "space", q = "") {
+  const needle = str(q).toLowerCase();
+  return routes.filter((r) => {
+    if (filter === "hidden" ? !r.hidden : r.hidden) return false;
+    if (filter === "space" && !r.inSpace && !r.pinned) return false;
+    if (!needle) return true;
+    return [r.title, String(r.port ?? ""), r.agent, r.localUrl, r.tailnetUrl, r.process].some((v) => v && v.toLowerCase().includes(needle));
+  });
+}
+
+export const counts = (routes) => ({
+  space: routes.filter((r) => !r.hidden && (r.inSpace || r.pinned)).length,
+  all: routes.filter((r) => !r.hidden).length,
+  hidden: routes.filter((r) => r.hidden).length,
+});
+
+/** The link a card opens and shares: its Tailnet link when it has one, else the local one. */
+export const shareUrl = (r) => r?.tailnetUrl || r?.localUrl || "";
+/** The link Preview and Annotate load: the local one is faster and needs no Tailnet. */
+export const viewUrl = (r) => r?.localUrl || r?.tailnetUrl || "";
+
+/** `local-web-gateway routes` for the space: its name and folders decide which routes are "in" it. */
+export function listArgs({ spaceName = "", folders = [] } = {}) {
+  const args = ["routes", "--json"];
+  if (str(spaceName)) args.push("--space", str(spaceName));
+  const fs = folders.map(str).filter(Boolean);
+  if (fs.length) args.push("--space-folders", [...new Set(fs)].join(","));
+  return args;
+}
+
+/** argv for a card action, or null when the card can't take it. */
+export function actionArgs(action, r, { spaceName = "", title = "" } = {}) {
+  if (!r) return null;
+  switch (action) {
+    case "expose": return r.port ? ["route", "expose", "--port", String(r.upstreamPort ?? r.port), "--name", str(title) || r.title, "--json"] : null;
+    case "stop": return r.canStop && r.port ? ["route", "stop", "--port", String(r.port), "--json"] : null;
+    case "restore": return r.slug ? ["route", "restore", "--slug", r.slug, "--json"] : null;
+    case "kill": return r.canKill && r.pid ? ["route", "kill", "--port", String(r.upstreamPort ?? r.port), "--pid", String(r.pid), "--json"] : null;
+    case "hide": case "unhide": return ["route", action, "--key", r.key, "--json"];
+    case "pin": case "unpin": return str(spaceName) ? ["route", action, "--key", r.key, "--space", str(spaceName), "--json"] : null;
+    default: return null;
+  }
+}
+
+// Each action's way back, for Undo: hide/unhide and pin/unpin turn round; stop comes back with restore.
+export const UNDO = { hide: "unhide", unhide: "hide", pin: "unpin", unpin: "pin", stop: "restore", expose: "stop" };
+
+/** What the Expose switch does to a card: stop an exposed one it may stop, expose a local one; null when it's locked. */
+export function switchAction(r) {
+  if (!r || r.status === "external" || r.status === "down") return null;
+  if (r.status === "exposed") return r.canStop ? "stop" : null;
+  return r.canExpose && r.port ? "expose" : null;
+}
+
+/** The card Undo acts on: a stop's result names the slug restore needs, an expose's the port stop needs. */
+export function undoRoute(action, r, doc) {
+  if (action === "stop") return { ...r, slug: str(doc?.slug) || r.slug };
+  if (action === "expose") return { ...r, canStop: true, port: port(doc?.port) ?? r.port };
+  return r;
+}
+
+const DONE = { expose: "Exposed", stop: "Stopped", restore: "Restored", hide: "Hidden", unhide: "Shown", pin: "Pinned to this space", unpin: "Unpinned", kill: "Killed" };
+/** The Undo notice's words for a finished action. */
+export const doneLabel = (action, r) => `${DONE[action] ?? "Done"} ${r?.title ?? ""}`.trim();
+
+// Monogram colors, muted to sit on either theme; a card keeps its color across refreshes because it comes from its key.
+const HUES = ["#c58a4f", "#5f9f7c", "#6e87a1", "#a7739b", "#b39a4f", "#4f8fb3", "#7a6bc4", "#b0705f"];
+export function hue(r) {
+  let h = 0;
+  for (const c of str(r?.agent || r?.title || r?.key)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return HUES[h % HUES.length];
+}
+
+/** Where Annotate's feedback goes: the route's agent, else the terminal in front; null when neither. */
+export function feedbackTarget(r, front) {
+  if (r?.agentAddress) return { address: r.agentAddress, name: r.agent || "its agent" };
+  if (front?.address) return { address: front.address, name: front.name || "the focused agent" };
+  return null;
+}
+
+/** An exec result's JSON document, or null. */
+export function parseJson(res) {
+  const out = String(res?.stdout ?? "").trim();
+  if (!out) return null;
+  try { return JSON.parse(out); } catch { return null; }
+}
+
+/** What went wrong, in one line: the CLI's own error, else stderr's last line, else its exit. */
+export function cliError(res) {
+  const doc = parseJson(res);
+  if (doc && doc.ok === false && str(doc.error)) return str(doc.error);
+  const err = String(res?.stderr ?? "").trim().split("\n").filter(Boolean).pop();
+  if (/Unknown command: routes|unknown command: routes/i.test(String(res?.stderr ?? "") + String(res?.stdout ?? ""))) return "This local-web-gateway has no routes command yet. Apply agents2 to update it.";
+  if (/ENOENT|not found/i.test(err ?? "")) return "local-web-gateway isn't installed.";
+  return err || `local-web-gateway exited with ${res?.code ?? "an error"}.`;
+}
+
+/** Openers tried in turn for a link: Zen, then the default browser. */
+/** @returns {[string, string[]][]} */
+export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]];
+
+/** "3m", "2h", "5d" since `ms`. */
+export function ago(ms, now = Date.now()) {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+/** The card's monogram: the title's first letter or digit. */
+export const letter = (r) => (str(r?.title).match(/[\p{L}\p{N}]/u)?.[0] ?? "#").toUpperCase();
+
+/** A link without its scheme and trailing slash, as cards print it. */
+export const bareUrl = (url) => str(url).replace(/^https?:\/\//, "").replace(/\/$/, "");
+
+/** Folders the space's terminals work in, for `--space-folders`. */
+export function spaceFolders(space, panes = []) {
+  if (!space) return [];
+  const tabs = new Set((space.tabs ?? []).map((t) => t.id));
+  return [space.folder, ...panes.filter((p) => tabs.has(p.tab)).map((p) => p.cwd)].map(str).filter(Boolean);
+}

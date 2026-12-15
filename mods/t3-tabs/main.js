@@ -139,6 +139,7 @@ export default class Tabs extends View {
         else if (command === "mentions") { if (!toggleEnter("mentions")) notify({ title: "Mentions unavailable", body: "This layout has no Mentions page.", level: "warning" }); }
         else if (command === "chats") { if (!toggleEnter("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
         else if (command === "project") { if (!toggleEnter("project")) notify({ title: "Project unavailable", body: "This layout has no Project page.", level: "warning" }); }
+        else if (command === "routes") { if (!toggleEnter("routes")) notify({ title: "Routes unavailable", body: "This layout has no Routes page.", level: "warning" }); }
         else if (command === "chats-open") { if (!enterPanel("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
         else if (command === "panel-close") leavePanel();
         else if (command === "panel-close-surface") closeActiveSurface();

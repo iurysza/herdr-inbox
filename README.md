@@ -77,6 +77,7 @@ herdr-inbox/scripts/update.sh
 | `cmd-alt-b` | Show or hide the right panel |
 | `cmd-shift-e` | Toggle Files in the right panel |
 | `cmd-shift-j` | Toggle Project in the right panel |
+| `cmd-shift-o` | Toggle Routes in the right panel |
 | `cmd-shift-g` | Toggle Review in the right panel (Review extra) |
 | `cmd-shift-,` | Open Herdr Inbox settings |
 | `cmd-t` (in panel) | Open right-panel surface menu (`F`, `M`, `C`, `R`) |

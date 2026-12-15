@@ -10,7 +10,7 @@ import { surfaceActivate, surfaceAdd, surfaceOpenFile, surfaceNavigate, surfaceC
 /** Layout `node`'s descendant (or itself) with `id`, else null. */
 export const layoutNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? layoutNode(c, id), null);
 // Pages with a slot of their own in the stack; any other tab is Files'.
-const PAGE_SLOTS = ["review", "mentions", "chats", "project"];
+const PAGE_SLOTS = ["review", "mentions", "chats", "project", "routes"];
 const activeSpaceId = () => spaces().find(p => p.active)?.id;
 const panelSlots = () => (layoutNode(layout(), "panel-body")?.children ?? []).map(c => c.id);
 // A tab's instance name: later than now, any copy's last born, and any tab already kept for this space, so a tab closed and added again in one moment is still another.
@@ -89,7 +89,7 @@ export function activateSurface(id, keepDetails = false) {
   return true;
 }
 
-/** "files", "review", "mentions", "chats" or "project" added, or picked if it's there. In Herdr's own layout, its page shown. */
+/** "files", "review", "mentions", "chats", "project" or "routes" added, or picked if it's there. In Herdr's own layout, its page shown. */
 export function showPage(page, keepDetails = false) {
   const s = panelState();
   if (!s.pages.includes(page)) return false;
