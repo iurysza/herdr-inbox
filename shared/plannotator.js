@@ -5,7 +5,7 @@ import { checking, exec, hc, machines, notify, settings, window } from "herdr";
 import { button, radiusOf } from "./button.js";
 import { stop, within } from "./focus.js";
 import { menuJump, openLit } from "./list.js";
-import { menuRow, menuHint } from "./menu-row.js";
+import { menuRow, menuHint, menuRule } from "./menu-row.js";
 import { MOTION } from "./motion.js";
 import { glow, tip } from "./tip.js";
 
@@ -53,10 +53,11 @@ const getJson = async (url) => {
   } catch { return null; }
 };
 (async () => {
-  const [act, arc, crd] = await Promise.all([
+  const [act, arc, crd, prj] = await Promise.all([
     getJson(base + "/api/inbox/threads"),
     getJson(base + "/api/inbox/threads/archived?limit=100"),
     getJson(base + "/api/inbox/cards"),
+    getJson(base + "/api/inbox/projects"),
   ]);
   if (!act && !arc) { console.log(JSON.stringify({ ok: false })); return; }
   const agents = act && Array.isArray(act.agents)
@@ -72,6 +73,10 @@ const getJson = async (url) => {
   for (const c of crd && Array.isArray(crd.cards) ? crd.cards : []) {
     if (c && typeof c.id === "string" && typeof c.project_id === "string" && c.project_id) cardProjects[c.id] = c.project_id;
   }
+  const slimProject = (p) => ({ id: p.id, name: typeof p.name === "string" ? p.name : "", root: typeof p.root === "string" ? p.root : "" });
+  const projects = (prj && Array.isArray(prj.projects) ? prj.projects : [])
+    .filter((p) => p && typeof p.id === "string" && p.id)
+    .map((p) => ({ ...slimProject(p), combined: Array.isArray(p.combined) ? p.combined.filter((c) => c && typeof c.id === "string" && c.id).map(slimProject) : [] }));
   const presenceDir = path.join(process.env.GEMINI_HOME || path.join(os.homedir(), ".gemini"), "antigravity-cli", "presence");
   let lsof = "";
   let hasLocks = false;
@@ -126,6 +131,7 @@ const getJson = async (url) => {
     active,
     archived,
     cardProjects,
+    projects,
     lsof,
     ps,
     piPids,
@@ -266,9 +272,79 @@ export function threadUrl(base, id, raw) {
   return project ? `${base}/#project=${encodeURIComponent(project)}&${thread}` : `${base}/#${thread}`;
 }
 
+// Actionable: an open question, a section that holds up work, or unread; a Done (archived) thread never is.
+const isActionable = (x) => !x.archived && (x.needsAttention || x.unread);
+
+function commonProject(threads) {
+  const n = new Map();
+  for (const x of threads) if (x.projectId) n.set(x.projectId, (n.get(x.projectId) ?? 0) + 1);
+  let best = null;
+  for (const [id, c] of n) if (!best || c > best[1]) best = [id, c];
+  return best?.[0] ?? null;
+}
+
+// The Plannotator project (or combined one) by id, else the `project=<slug>` label's ~/.projects/<slug> root, else the
+// deepest root holding `cwd`.
+export function resolvePlannotatorProject(projects, { id = null, slug = null, cwd = null } = {}) {
+  const flat = [];
+  for (const p of Array.isArray(projects) ? projects : []) {
+    if (!p || typeof p.id !== "string" || !p.id) continue;
+    flat.push(p);
+    for (const c of Array.isArray(p.combined) ? p.combined : []) if (c && typeof c.id === "string" && c.id) flat.push({ ...c, parent: p });
+  }
+  const pick = (p) => p ? { id: p.id, name: String(p.name || p.parent?.name || "").trim() || null } : null;
+  if (id) return pick(flat.find((p) => p.id === id)) ?? { id, name: null };
+  const root = (p) => typeof p.root === "string" ? p.root.replace(/\/+$/, "") : "";
+  const s = typeof slug === "string" ? slug.trim() : "";
+  if (s) {
+    const hit = flat.find((p) => root(p).endsWith(`/.projects/${s}`));
+    if (hit) return pick(hit);
+  }
+  const dir = typeof cwd === "string" ? cwd.replace(/\/+$/, "") : "";
+  if (!dir) return null;
+  let best = null;
+  for (const p of flat) {
+    const r = root(p);
+    if (r && (dir === r || dir.startsWith(r + "/")) && (!best || r.length > root(best).length)) best = p;
+  }
+  return pick(best);
+}
+
+export function projectInboxUrl(base, id) {
+  const b = typeof base === "string" ? base.trim().replace(/\/+$/, "") : "";
+  if (!b) return null;
+  return id ? `${b}/#project=${encodeURIComponent(id)}` : `${b}/`;
+}
+
+// What a row's mail mark shows: its session's actionable threads, the rest counted as done, and its project's Inbox. A
+// `portal` terminal (a `proj` Lead or Chief) with no threads still gets it when Plannotator knows its project; else null.
+export function inboxInfoFor({ base, sessionInfo = null, projects = [], term = null, portal = false }) {
+  const b = typeof base === "string" ? base.trim().replace(/\/+$/, "") : "";
+  if (!b) return null;
+  const labels = term?.labels && typeof term.labels === "object" ? term.labels : {};
+  const slug = typeof labels.project === "string" ? labels.project : null;
+  const threads = sessionInfo?.threads ?? [];
+  // Waiting threads name the project; else the terminal's own project, so a Chief whose Done threads were filed elsewhere
+  // still opens its own Inbox.
+  const byId = (id) => id ? resolvePlannotatorProject(projects, { id }) : null;
+  const project = byId(sessionInfo?.projectId) ?? resolvePlannotatorProject(projects, { slug, cwd: term?.cwd ?? null }) ?? byId(sessionInfo?.anyProjectId);
+  if (!threads.length && (!portal || !project)) return null;
+  const actionable = sessionInfo?.actionable ?? threads.filter(isActionable);
+  return {
+    threads,
+    actionable,
+    doneCount: sessionInfo?.doneCount ?? threads.length - actionable.length,
+    hasOpen: Boolean(sessionInfo?.hasOpen),
+    openCount: sessionInfo?.openCount ?? 0,
+    projectId: project?.id ?? null,
+    projectName: project?.name ?? null,
+    projectInboxUrl: projectInboxUrl(b, project?.id ?? null),
+  };
+}
+
 export function normalizePlannotatorThreads(activePayload, archivedPayload, baseUrl) {
   const base = typeof baseUrl === "string" ? baseUrl.trim().replace(/\/+$/, "") : "";
-  /** @type {Record<string, { threads: any[], hasOpen: boolean, openCount: number }>} */
+  /** @type {Record<string, { threads: any[], actionable: any[], doneCount: number, hasOpen: boolean, openCount: number, projectId: string | null, anyProjectId: string | null }>} */
   const bySession = {};
   if (!base) return { bySession };
 
@@ -298,6 +374,7 @@ export function normalizePlannotatorThreads(activePayload, archivedPayload, base
     if (!sessions.size) return;
     const section = String(raw.section || sectionFallback || (archived ? "archived" : ""));
     const openCount = Number(raw.questions?.open) || 0;
+    const projectId = String(raw.project_id || raw.project?.id || "").trim() || null;
     const needsAttention = !archived && (openCount > 0 || PLANNOTATOR_ATTENTION.has(section));
     const item = {
       id,
@@ -307,6 +384,7 @@ export function normalizePlannotatorThreads(activePayload, archivedPayload, base
       needsAttention,
       unread: !archived && Boolean(raw.unread),
       archived,
+      projectId,
       lastAt: Date.parse(raw.last_at || raw.created_at || "") || 0,
       url: threadUrl(base, id, raw),
     };
@@ -337,9 +415,10 @@ export function normalizePlannotatorThreads(activePayload, archivedPayload, base
       || (Number(b.unread) - Number(a.unread))
       || (b.lastAt - a.lastAt)
       || a.id.localeCompare(b.id));
+    const actionable = threads.filter(isActionable);
     const hasOpen = threads.some((x) => x.needsAttention);
     const openCount = threads.reduce((n, x) => n + (x.needsAttention ? Math.max(1, x.openCount) : 0), 0);
-    bySession[session] = { threads, hasOpen, openCount };
+    bySession[session] = { threads, actionable, doneCount: threads.length - actionable.length, hasOpen, openCount, projectId: commonProject(actionable), anyProjectId: commonProject(threads) };
   }
   return { bySession };
 }
@@ -433,8 +512,9 @@ export function plannotatorTracker() {
     }
     const pidSessions = propagatePidParents(directPids, payload.ps);
     const cardProjects = payload.cardProjects && typeof payload.cardProjects === "object" ? payload.cardProjects : {};
-    const sig = JSON.stringify({ baseUrl, bySession, pidSessions, cardProjects });
-    return { baseUrl, bySession, pidSessions, cardProjects, sig };
+    const projects = Array.isArray(payload.projects) ? payload.projects : [];
+    const sig = JSON.stringify({ baseUrl, bySession, pidSessions, cardProjects, projects });
+    return { baseUrl, bySession, pidSessions, cardProjects, projects, sig };
   }
 
   async function probePid(address) {
@@ -465,6 +545,7 @@ export function plannotatorTracker() {
             bySession: data?.bySession ?? {},
             pidSessions: data?.pidSessions ?? {},
             cardProjects: data?.cardProjects ?? prev?.cardProjects ?? {},
+            projects: data?.projects ?? prev?.projects ?? [],
             sig: data?.sig ?? "",
           };
           store.machines.set(key, next);
@@ -527,8 +608,10 @@ export function plannotatorTracker() {
               }
             }
           }
-          if (!session || !m?.bySession?.[session]) return null;
-          return { session, ...m.bySession[session] };
+          if (!m) return null;
+          const role = k?.labels?.["project.role"];
+          const info = inboxInfoFor({ base: m.baseUrl, sessionInfo: session ? m.bySession?.[session] : null, projects: m.projects, term: k, portal: role === "lead" || role === "chief" });
+          return info ? { session, ...info } : null;
         },
         // The Board card a terminal's `card=` label names, with its link on that machine's Plannotator; null until it's known.
         cardFor(address, need = true) {
@@ -568,17 +651,23 @@ export function plannotatorTracker() {
   };
 }
 
+export function plannotatorInboxLabel(info) {
+  const name = typeof info?.projectName === "string" && info.projectName.trim() ? info.projectName.trim() : "Plannotator";
+  return `Open ${name} Inbox`;
+}
+
 function plannotatorTooltip(info) {
-  const { threads, hasOpen, openCount } = info;
-  if (threads.length === 1) {
-    const first = threads[0];
+  const { actionable, doneCount } = info;
+  const done = doneCount > 0 ? ` (${doneCount} done)` : "";
+  if (!actionable.length) return `${plannotatorInboxLabel(info)}${done}`;
+  if (actionable.length === 1) {
+    const first = actionable[0];
     if (first.openCount > 0) return `Plannotator: ${first.subject} (${first.openCount} open)`;
     if (first.needsAttention) return `Plannotator: ${first.subject} (needs attention)`;
-    return `Plannotator: ${first.subject}`;
+    return `Plannotator: ${first.subject} (unread)`;
   }
-  return hasOpen
-    ? `Plannotator: ${threads.length} threads (${openCount} open)`
-    : `Plannotator: ${threads.length} threads`;
+  const open = actionable.reduce((n, x) => n + (x.needsAttention ? Math.max(1, x.openCount) : 0), 0);
+  return open ? `Plannotator: ${actionable.length} threads (${open} open)` : `Plannotator: ${actionable.length} threads`;
 }
 
 // A Board card mark: dim at rest as the mail mark, lit on hover; a click opens the card. 16 square, so rows never reflow.
@@ -600,16 +689,19 @@ export function boardCardButton(view, t, { mod, address, card, delay = 150, ghos
   return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
 }
 
+// Clean Triage: nothing actionable, the dim mail opens the project's Inbox in one click; else a popover lists only the
+// actionable threads, then a hairline and the Inbox as its last row.
 export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
-  if (!info?.threads?.length) return null;
-  const { threads, hasOpen } = info;
+  if (!info?.projectInboxUrl) return null;
+  const actionable = info.actionable ?? [];
+  const lit = actionable.length > 0;
   const id = `plannotator-${address}`;
   const dot = () => div().when(!ghost, (d) => d.id(`${id}-dot`)).absolute().top(0).right(0).size(5).flex_none().rounded_full().bg(t.muted);
 
   if (ghost) {
     return h_flex().relative().size(16).flex_none().items_center().justify_center()
       .child(svg(`${mod}/icons/mail.svg`).size(iconSize).flex_none().text_color(t.dim))
-      .when(hasOpen, (el) => el.child(dot()));
+      .when(lit, (el) => el.child(dot()));
   }
 
   const label = plannotatorTooltip(info);
@@ -621,31 +713,42 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
     cx.notify();
   };
 
-  if (threads.length === 1) {
+  if (!lit) {
     const hot = view.hot === id || within(view, [id]);
     const el = button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot })
-      .relative()
-      .when(hasOpen, (b) => b.child(dot()))
       .on_hover(glow(view, id))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        openUrl(threads[0].url, cx);
+        openUrl(info.projectInboxUrl, cx);
       });
     return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
   }
 
+  const inboxLabel = plannotatorInboxLabel(info);
+  const urls = [...actionable.map((x) => x.url), info.projectInboxUrl];
   const menu = view.plannotatorMenu === address;
   const zoom = Number(settings()?.zoom) || 1;
   const hot = menu || view.hot === id || within(view, [id]);
   const trigger = button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot, on: menu })
     .relative()
-    .when(hasOpen, (b) => b.child(dot()))
+    .child(dot())
     .on_hover(glow(view, id))
     .on_mouse_down("left", (e) => {
       view.plannotatorPress = address;
       view.plannotatorRight = e.bounds ? (e.bounds.x + e.bounds.width) / zoom : null;
     });
+
+  const footer = menuRow(view, t, `plannotator-inbox-${address}`, {
+    at: [view, "plannotatorAt", actionable.length],
+    label: h_flex().min_w(0).gap(4).child(div().truncate().child(inboxLabel))
+      .when(info.doneCount > 0, (el) => el.child(div().flex_none().text_color(t.dim).child(`(${info.doneCount} done)`))),
+    color: t.muted,
+    icon: `${mod}/icons/mail.svg`,
+    trail: svg(`${mod}/icons/arrow-up-right.svg`).size(14).flex_none().text_color(t.dim),
+    pick: (cx) => openUrl(info.projectInboxUrl, cx),
+    also: (row) => row.accessibility_label(info.doneCount > 0 ? `${inboxLabel} (${info.doneCount} done)` : inboxLabel),
+  });
 
   return tip(view, t, id, label, Popover.new(`plannotator-menu-${address}`)
     .anchor(view.plannotatorRight != null && view.plannotatorRight - PLANNOTATOR_MENU_W >= PLANNOTATOR_MENU_MARGIN ? "top_right" : "top_left")
@@ -673,29 +776,23 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
         .opacity(view.plannotatorShown === false ? 0 : 1).transition("opacity", MOTION)
         .track_focus(view.plannotatorKeys).key_context(keyContext)
         .on_action(actionName, (_e, cx) => {
-          const picked = threads[view.plannotatorAt];
-          if (picked) openUrl(picked.url, cx);
+          const picked = urls[view.plannotatorAt];
+          if (picked) openUrl(picked, cx);
         })
         .on_key_down((e, cx) => {
-          const to = menuJump(view, e, threads.map((x) => x.subject), view.plannotatorAt);
+          const to = menuJump(view, e, [...actionable.map((x) => x.subject), inboxLabel], view.plannotatorAt);
           if (to < 0) return;
           view.plannotatorAt = to;
           cx.stop_propagation();
           cx.notify();
         })
-        .children(threads.map((thread, i) => {
-          const lead = thread.needsAttention
-            ? div().size(6).flex_none().rounded_full().bg(t.accent)
-            : thread.unread
-              ? div().size(6).flex_none().rounded_full().bg(t.muted)
-              : div().size(6).flex_none().rounded_full().border(1.5).border_color(t.dim);
+        .children(actionable.map((thread, i) => {
+          const lead = div().size(6).flex_none().rounded_full().bg(thread.needsAttention ? t.accent : t.muted);
           const trail = thread.openCount > 0
             ? div().flex_none().text_size(12).font_medium().text_color(t.accent).child(`${thread.openCount} open`)
             : thread.needsAttention
               ? div().flex_none().text_size(12).font_medium().text_color(t.accent).child("open")
-              : thread.archived
-                ? menuHint(t, "archived")
-                : thread.lastAt ? menuHint(t, plannotatorAge(thread.lastAt, now)) : null;
+              : menuHint(t, thread.lastAt ? plannotatorAge(thread.lastAt, now) : "unread");
           return menuRow(view, t, `plannotator-pick-${i}-${address}`, {
             at: [view, "plannotatorAt", i],
             label: thread.subject,
@@ -703,6 +800,8 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
             trail,
             pick: (cx) => openUrl(thread.url, cx),
           });
-        })),
+        }))
+        .child(menuRule(t))
+        .child(footer),
     )), { delay, off: menu });
 }

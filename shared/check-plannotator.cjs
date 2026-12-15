@@ -21,7 +21,7 @@ function load() {
   };
   const files = ["store.js", "color.js", "motion.js", "tip.js", "focus.js", "button.js", "list.js", "menu-row.js", "plannotator.js"];
   const code = files.map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n")
-    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, openPlannotatorUrl, plannotatorTracker, plannotatorButton, cardFromTerm, cardUrl, boardCardButton, stopsInit };";
+    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, cardFromTerm, cardUrl, boardCardButton, stopsInit };";
   const env = {
     checking: () => false,
     exec: async (cmd, args, opts) => { execCalls.push([cmd, args, opts]); return execAnswer(cmd, args, opts); },
@@ -399,52 +399,162 @@ function load() {
     tracker.close();
   }
 
-  // 6. plannotatorButton: hidden when none, direct open on 1 thread, accent dot + Popover picker on 2+ threads
+  // 6. Clean Triage data: actionable vs Done, doneCount, project resolution and the project Inbox portal
+  {
+    const { api } = load();
+    const base = "http://localhost:61726/";
+    const projects = [
+      { id: "prj_INFRA", name: "agent-infra", root: "/Users/me/.projects/agent-infra", combined: [] },
+      { id: "prj_TB", name: "thoughtbox", root: "/Users/me/.projects/thoughtbox", combined: [{ id: "prj_TBRS", name: "thoughtbox-rs", root: "/Users/me/dev/thoughtbox-rs" }] },
+      { id: "prj_CHIEF", name: "chief", root: "/Users/me/.moshi/chief", combined: [] },
+      { id: "prj_TOOLS", name: "tools", root: "/Users/me/dev/tools", combined: [] },
+    ];
+    const active = {
+      sections: [
+        { id: "waiting", threads: [{ thread_id: "msg_q", project_id: "prj_INFRA", subject: "Icon direction", questions: { open: 3 }, author: { session: "lead" } }] },
+        { id: "new", threads: [{ thread_id: "msg_u", project_id: "prj_INFRA", subject: "Fresh report", questions: { open: 0 }, unread: true, last_at: "2026-12-15T10:00:00Z", author: { session: "lead" } }] },
+        { id: "quiet", threads: [{ thread_id: "msg_read", project_id: "prj_INFRA", subject: "Read update", questions: { open: 0 }, unread: false, author: { session: "lead" } }] },
+      ],
+    };
+    const archived = { threads: [
+      { thread_id: "msg_d1", project_id: "prj_INFRA", subject: "Done one", unread: true, questions: { open: 2 }, author: { session: "lead" } },
+      { thread_id: "msg_d2", project_id: "prj_PIW", subject: "Pi Wrapped", author: { session: "chief" } },
+      { thread_id: "msg_d3", project_id: "prj_PIW", subject: "Pi Wrapped 2", author: { session: "chief" } },
+    ] };
+    const { bySession } = plain(api.normalizePlannotatorThreads(active, archived, base));
+    const lead = bySession.lead;
+    assert.deepEqual(lead.actionable.map((x) => x.id), ["msg_q", "msg_u"], "open question and unread are actionable; read and Done threads aren't");
+    assert.equal(lead.doneCount, 2, "a read active thread and an archived one count as done");
+    assert.ok(!lead.actionable.some((x) => x.archived), "an archived thread is never actionable, even unread with open questions");
+    assert.equal(lead.projectId, "prj_INFRA");
+    assert.deepEqual(bySession.chief.actionable, [], "Done only: nothing actionable");
+    assert.equal(bySession.chief.doneCount, 2);
+
+    // Resolution: id (also a combined one's), then ~/.projects/<slug>, then the deepest root holding cwd.
+    assert.deepEqual(plain(api.resolvePlannotatorProject(projects, { id: "prj_TBRS" })), { id: "prj_TBRS", name: "thoughtbox-rs" });
+    assert.deepEqual(plain(api.resolvePlannotatorProject(projects, { id: "prj_GONE" })), { id: "prj_GONE", name: null }, "an unknown id still scopes the link");
+    assert.equal(api.resolvePlannotatorProject(projects, { slug: "thoughtbox", cwd: "/Users/me/dev/tools/x" }).id, "prj_TB", "project label beats cwd");
+    assert.equal(api.resolvePlannotatorProject(projects, { cwd: "/Users/me/dev/thoughtbox-rs/src" }).id, "prj_TBRS", "cwd under a combined root");
+    assert.equal(api.resolvePlannotatorProject(projects, { cwd: "/Users/me/dev/toolsmith" }), null, "a sibling folder with a shared prefix doesn't match");
+    assert.equal(api.resolvePlannotatorProject(projects, {}), null);
+    assert.equal(api.projectInboxUrl(base, "prj_INFRA"), "http://localhost:61726/#project=prj_INFRA");
+    assert.equal(api.projectInboxUrl(base, null), "http://localhost:61726/", "no project: the whole Inbox");
+    assert.equal(api.projectInboxUrl("", "prj_INFRA"), null);
+
+    // Lead with threads: its project from the threads, the portal URL scoped to it.
+    const leadTerm = { labels: { project: "agent-infra", "project.role": "lead" }, cwd: "/Users/me/.projects/agent-infra" };
+    const li = plain(api.inboxInfoFor({ base, sessionInfo: lead, projects, term: leadTerm, portal: true }));
+    assert.equal(li.projectInboxUrl, "http://localhost:61726/#project=prj_INFRA");
+    assert.equal(li.projectName, "agent-infra");
+    assert.equal(li.actionable.length, 2);
+
+    // Chief (Shepherd): Done threads filed elsewhere; its own cwd names its Inbox.
+    const chiefTerm = { labels: { "project.role": "chief", "project.title": "Shepherd" }, cwd: "/Users/me/.moshi/chief" };
+    const ci = plain(api.inboxInfoFor({ base, sessionInfo: bySession.chief, projects, term: chiefTerm, portal: true }));
+    assert.equal(ci.projectInboxUrl, "http://localhost:61726/#project=prj_CHIEF", "the terminal's own project beats a Done thread's");
+    assert.deepEqual(ci.actionable, []);
+    assert.equal(ci.doneCount, 2);
+
+    // A Lead with no threads at all, but its project exists in Plannotator: the quiet portal still shows.
+    const pl = plain(api.inboxInfoFor({ base, sessionInfo: null, projects, term: { labels: { project: "thoughtbox", "project.role": "lead" }, cwd: "/elsewhere" }, portal: true }));
+    assert.deepEqual({ url: pl.projectInboxUrl, name: pl.projectName, n: pl.actionable.length, done: pl.doneCount }, { url: "http://localhost:61726/#project=prj_TB", name: "thoughtbox", n: 0, done: 0 });
+    assert.equal(api.inboxInfoFor({ base, sessionInfo: null, projects, term: { labels: {}, cwd: "/nowhere" }, portal: true }), null, "no threads and no project: no mark");
+    assert.equal(api.inboxInfoFor({ base, sessionInfo: null, projects, term: { labels: {}, cwd: "/Users/me/dev/tools" }, portal: false }), null, "a plain terminal with no threads gets no mark");
+    assert.equal(api.inboxInfoFor({ base: "", sessionInfo: lead, projects, term: leadTerm, portal: true }), null, "no base URL, no mark");
+
+    // Threads with no project and no project match: the unscoped Inbox.
+    const loose = plain(api.normalizePlannotatorThreads({ threads: [{ thread_id: "msg_l", unread: true, author: { session: "w" } }] }, null, base)).bySession.w;
+    const wi = plain(api.inboxInfoFor({ base, sessionInfo: loose, projects, term: { labels: {}, cwd: "/tmp" } }));
+    assert.equal(wi.projectId, null);
+    assert.equal(wi.projectInboxUrl, "http://localhost:61726/", "fallback is the whole Inbox");
+  }
+
+  // 6b. plannotatorButton: hidden when none; 0 actionable opens the project Inbox in one click; else actionable rows + Inbox footer
   {
     const env = load();
     env.setExec(async () => ({ code: 0, stdout: "" }));
     const view = { hot: null, plannotatorMenu: null, plannotatorAt: -1, plannotatorKeys: env.cx.focus_handle() };
     env.api.stopsInit(view, env.cx);
+    const draw = (address, info, mod = "mods/t3-inbox") => env.api.plannotatorButton(view, env.theme, { mod, address, info, now: 10_000 });
 
-    assert.equal(env.api.plannotatorButton(view, env.theme, { mod: "mods/t3-inbox", address: "t0", info: null, now: 10_000 }), null);
+    assert.equal(draw("t0", null), null);
 
-    const quietSingle = {
-      hasOpen: false,
-      openCount: 0,
-      threads: [{ id: "msg_1", subject: "Single quiet", openCount: 0, needsAttention: false, unread: false, archived: false, lastAt: 5000, url: "http://localhost:61726/#thread=msg_1" }],
-    };
-    const singleEl = env.api.plannotatorButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", info: quietSingle, now: 10_000 });
-    assert.ok(find(singleEl, "plannotator-t1"), "renders icon button");
-    assert.equal(find(singleEl, "plannotator-t1-dot"), null, "no accent dot when no open question");
-    fire(find(singleEl, "plannotator-t1"), "on_click", {}, env.cx);
-    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "http://localhost:61726/#thread=msg_1"]], "1-thread click jumps straight to URL, in Zen");
+    const done = { id: "msg_d", subject: "Pi Wrapped", openCount: 0, needsAttention: false, unread: false, archived: true, lastAt: 1000, url: "http://localhost:61726/#project=prj_PIW&thread=msg_d" };
+    const shepherd = { threads: [done, { ...done, id: "msg_d2" }], actionable: [], doneCount: 2, hasOpen: false, openCount: 0, projectId: "prj_CHIEF", projectName: "chief", projectInboxUrl: "http://localhost:61726/#project=prj_CHIEF" };
+    const quietEl = draw("t1", shepherd);
+    const quietBtn = find(quietEl, "plannotator-t1");
+    assert.ok(quietBtn, "quiet mail mark drawn");
+    assert.equal(find(quietEl, "plannotator-t1-dot"), null, "no dot with nothing actionable");
+    assert.equal(find(quietEl, "plannotator-menu-t1"), null, "no popover with nothing actionable");
+    assert.equal(quietBtn.style.accessibility_label, "Open chief Inbox (2 done)");
+    fire(quietBtn, "on_click", {}, env.cx);
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "http://localhost:61726/#project=prj_CHIEF"]], "one click opens the project Inbox, not a Done thread");
 
-    const multiOpen = {
-      hasOpen: true,
-      openCount: 2,
-      threads: [
-        { id: "msg_a", subject: "Open decision", openCount: 2, needsAttention: true, unread: true, archived: false, lastAt: 9000, url: "https://work.ts.net:57348/#thread=msg_a" },
-        { id: "msg_b", subject: "Older summary", openCount: 0, needsAttention: false, unread: false, archived: true, lastAt: 4000, url: "https://work.ts.net:57348/#thread=msg_b" },
-      ],
-    };
-    const drawMulti = () => env.api.plannotatorButton(view, env.theme, { mod: "mods/t3-agents", address: "work/t2", info: multiOpen, now: 10_000 });
-    const closedEl = drawMulti();
-    assert.ok(find(closedEl, "plannotator-work/t2-dot"), "accent dot shown when a thread has an open question");
+    const empty = { threads: [], actionable: [], doneCount: 0, hasOpen: false, openCount: 0, projectId: "prj_TB", projectName: "thoughtbox", projectInboxUrl: "http://localhost:61726/#project=prj_TB" };
+    assert.equal(find(draw("t2", empty), "plannotator-t2").style.accessibility_label, "Open thoughtbox Inbox", "a Lead with no threads still gets the portal");
+    const nameless = { ...empty, projectId: null, projectName: null, projectInboxUrl: "http://localhost:61726/" };
+    assert.equal(find(draw("t3", nameless), "plannotator-t3").style.accessibility_label, "Open Plannotator Inbox", "no project: generic label");
+
+    const q = { id: "msg_a", subject: "Icon direction v3", openCount: 1, needsAttention: true, unread: false, archived: false, lastAt: 9000, url: "https://work.ts.net:57348/#project=prj_TB&thread=msg_a" };
+    const u = { id: "msg_b", subject: "Audio feedback", openCount: 0, needsAttention: false, unread: true, archived: false, lastAt: 0, url: "https://work.ts.net:57348/#project=prj_TB&thread=msg_b" };
+    const busy = { threads: [q, u, done], actionable: [q, u], doneCount: 8, hasOpen: true, openCount: 1, projectId: "prj_TB", projectName: "Thoughtbox", projectInboxUrl: "https://work.ts.net:57348/#project=prj_TB" };
+    const closedEl = draw("work/t2", busy, "mods/t3-agents");
+    assert.ok(find(closedEl, "plannotator-work/t2-dot"), "attention dot with actionable threads");
     assert.equal(find(closedEl, "plannotator-panel-work/t2"), null, "picker closed before click");
 
     fire(find(closedEl, "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
-    assert.equal(view.plannotatorMenu, "work/t2");
-    const openEl = drawMulti();
-    const panel = find(openEl, "plannotator-panel-work/t2");
-    assert.ok(panel, "2+ threads opens Popover picker");
-    assert.ok(strings(panel).includes("Open decision"));
-    assert.ok(strings(panel).includes("2 open"));
-    assert.ok(strings(panel).includes("Older summary"));
-    assert.ok(strings(panel).includes("archived"));
+    const panel = find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-panel-work/t2");
+    assert.ok(panel, "1+ actionable opens the popover");
+    const text = strings(panel);
+    assert.ok(text.includes("Icon direction v3") && text.includes("1 open"));
+    assert.ok(text.includes("Audio feedback") && text.includes("unread"));
+    assert.ok(!text.includes("Pi Wrapped"), "Done threads stay out of the popover");
+    assert.equal(find(panel, "plannotator-pick-2-work/t2"), null, "only actionable rows");
+    const footer = find(panel, "plannotator-inbox-work/t2");
+    assert.ok(footer, "footer portal row");
+    assert.equal(footer.style.accessibility_label, "Open Thoughtbox Inbox (8 done)");
+    assert.ok(text.includes("Open Thoughtbox Inbox") && text.includes("(8 done)"));
+    assert.ok(walk(panel).some((n) => n.source === "mods/t3-agents/icons/arrow-up-right.svg"), "external arrow on the footer");
 
-    fire(find(panel, "plannotator-pick-1-work/t2"), "on_click", {}, env.cx);
-    assert.equal(view.plannotatorMenu, null, "selecting a thread closes picker");
-    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "https://work.ts.net:57348/#thread=msg_b"]], "opens chosen thread URL");
+    fire(find(panel, "plannotator-pick-0-work/t2"), "on_click", {}, env.cx);
+    assert.equal(view.plannotatorMenu, null, "picking closes the popover");
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", q.url]], "a row opens its thread");
+
+    fire(find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
+    const panel2 = find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-panel-work/t2");
+    fire(find(panel2, "plannotator-inbox-work/t2"), "on_click", {}, env.cx);
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "https://work.ts.net:57348/#project=prj_TB"]], "the footer opens the project Inbox");
+
+    // Enter on the footer, reached by keys, opens the Inbox too.
+    fire(find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
+    view.plannotatorAt = 2;
+    fire(find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-panel-work/t2"), "on_action:t3_plannotator_pick", {}, env.cx);
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "https://work.ts.net:57348/#project=prj_TB"]]);
+  }
+
+  // 6c. Tracker: the probe's projects give a Lead with no session the portal; a plain shell with none gets nothing
+  {
+    const env = load();
+    env.setExec(async () => ({ code: 0, stdout: JSON.stringify({
+      ok: true, localUrl: "http://localhost:61726/", active: { sections: [] }, archived: { threads: [] }, lsof: "", ps: "", piPids: {},
+      projects: [{ id: "prj_PL", name: "proj · .projects", root: "/Users/me/.projects/proj", combined: [] }],
+    }) }));
+    const terms = [
+      { address: "t29j", state: "live", cwd: "/Users/me/.projects/proj", labels: { project: "proj", "project.role": "lead" } },
+      { address: "t2bx", state: "live", cwd: "/Users/me/.projects/proj", labels: {} },
+    ];
+    const tracker = env.api.plannotatorTracker();
+    const f1 = tracker.frame(terms);
+    assert.equal(f1.forAddress("t29j"), null);
+    f1.flush(env.cx);
+    await env.drain();
+    const f2 = tracker.frame(terms);
+    const lead = plain(f2.forAddress("t29j"));
+    assert.equal(lead.projectInboxUrl, "http://localhost:61726/#project=prj_PL");
+    assert.equal(lead.projectName, "proj · .projects");
+    assert.deepEqual(lead.actionable, []);
+    assert.equal(f2.forAddress("t2bx"), null, "a shell in the folder isn't a Lead: no mark");
+    tracker.close();
   }
 
   // 7. Board card: `card=<crd_id>` label, its URL, and the dim mark that opens it
