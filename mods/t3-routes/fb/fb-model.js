@@ -80,19 +80,39 @@ export function codeFenceLang(nameOrPath) {
   return CODE_FENCE[extOf(base)] ?? "";
 }
 
-/** Classify a node for preview rendering. */
+// A consumer's `previewMode` (proj's names) as a preview kind; "binary" is refined by extension below.
+const MODE_KIND = { markdown: "markdown", json: "json", image: "image", browser: "html", text: "text" };
+
+/** Kinds read as text: shown, sourced and edited as text. Everything else never goes through readTextFile. */
+export const TEXT_KINDS = new Set(["markdown", "json", "html", "text"]);
+export const isTextKind = (kind) => TEXT_KINDS.has(kind);
+
+/** Classify a node for preview rendering: its `previewMode` when the consumer gives one, else its extension. */
 export function previewKind(node) {
   if (!node) return "text";
   if (node.kind === "url" || (!node.path && node.url)) return "url";
   const ext = extOf(node.path || node.name);
+  const byExt = EXT_AUDIO.has(ext) ? "audio" : EXT_VIDEO.has(ext) ? "video" : ext === "pdf" ? "pdf" : "binary";
+  if (node.previewMode === "binary") return byExt;
+  if (MODE_KIND[node.previewMode]) return MODE_KIND[node.previewMode];
   if (EXT_MD.has(ext)) return "markdown";
   if (EXT_IMG.has(ext)) return "image";
-  if (EXT_AUDIO.has(ext)) return "audio";
-  if (EXT_VIDEO.has(ext)) return "video";
-  if (ext === "pdf") return "pdf";
+  if (EXT_AUDIO.has(ext) || EXT_VIDEO.has(ext) || EXT_BINARY.has(ext)) return byExt;
   if (EXT_HTML.has(ext)) return "html";
   if (EXT_JSON.has(ext)) return "json";
   return "text";
+}
+
+/** The `<title>` of an HTML page, else "". */
+export function htmlTitle(text) {
+  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(String(text ?? ""));
+  return m ? m[1].replace(/\s+/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").trim() : "";
+}
+
+/** "812 B", "4.2 KB", "1.3 MB". */
+export function humanBytes(n) {
+  const b = Number(n) || 0;
+  return b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /** Whether a node can be sent to `plannotator annotate` (markdown, text/code/json, html, or URL). */
@@ -103,8 +123,7 @@ export function canAnnotateNode(node) {
   if (!node.path) return false;
   const ext = extOf(node.path || node.name);
   if (EXT_IMG.has(ext) || EXT_AUDIO.has(ext) || EXT_VIDEO.has(ext) || EXT_BINARY.has(ext)) return false;
-  const kind = previewKind(node);
-  return kind === "markdown" || kind === "text" || kind === "json" || kind === "html";
+  return isTextKind(previewKind(node));
 }
 
 /** Extract loopback Plannotator URL from CLI stderr output. */

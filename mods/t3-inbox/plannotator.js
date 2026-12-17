@@ -69,9 +69,10 @@ const getJson = async (url) => {
     ? { sections: act.sections.map((s) => ({ id: s.id, threads: Array.isArray(s.threads) ? s.threads.map(slim) : [] })), ...(agents ? { agents } : {}) }
     : (act && Array.isArray(act.threads) ? { threads: act.threads.map(slim), ...(agents ? { agents } : {}) } : null);
   const archived = arc && Array.isArray(arc.threads) ? { threads: arc.threads.map(slim) } : null;
-  const cardProjects = {};
+  const cardProjects = {}, cardInfo = {};
   for (const c of crd && Array.isArray(crd.cards) ? crd.cards : []) {
     if (c && typeof c.id === "string" && typeof c.project_id === "string" && c.project_id) cardProjects[c.id] = c.project_id;
+    if (c && typeof c.id === "string") cardInfo[c.id] = { title: typeof c.title === "string" ? c.title : "", column: typeof c.column === "string" ? c.column : "", you: typeof c.you === "string" ? c.you : "" };
   }
   const slimProject = (p) => ({ id: p.id, name: typeof p.name === "string" ? p.name : "", root: typeof p.root === "string" ? p.root : "" });
   const projects = (prj && Array.isArray(prj.projects) ? prj.projects : [])
@@ -131,6 +132,7 @@ const getJson = async (url) => {
     active,
     archived,
     cardProjects,
+    cardInfo,
     projects,
     lsof,
     ps,
@@ -512,9 +514,10 @@ export function plannotatorTracker() {
     }
     const pidSessions = propagatePidParents(directPids, payload.ps);
     const cardProjects = payload.cardProjects && typeof payload.cardProjects === "object" ? payload.cardProjects : {};
+    const cardInfo = payload.cardInfo && typeof payload.cardInfo === "object" ? payload.cardInfo : {};
     const projects = Array.isArray(payload.projects) ? payload.projects : [];
-    const sig = JSON.stringify({ baseUrl, bySession, pidSessions, cardProjects, projects });
-    return { baseUrl, bySession, pidSessions, cardProjects, projects, sig };
+    const sig = JSON.stringify({ baseUrl, bySession, pidSessions, cardProjects, cardInfo, projects });
+    return { baseUrl, bySession, pidSessions, cardProjects, cardInfo, projects, sig };
   }
 
   async function probePid(address) {
@@ -545,6 +548,7 @@ export function plannotatorTracker() {
             bySession: data?.bySession ?? {},
             pidSessions: data?.pidSessions ?? {},
             cardProjects: data?.cardProjects ?? prev?.cardProjects ?? {},
+            cardInfo: data?.cardInfo ?? prev?.cardInfo ?? {},
             projects: data?.projects ?? prev?.projects ?? [],
             sig: data?.sig ?? "",
           };
@@ -624,7 +628,8 @@ export function plannotatorTracker() {
           if (need) requests.add(key);
           const m = store.machines.get(key);
           const url = cardUrl(m?.baseUrl, id, m?.cardProjects?.[id]);
-          return url ? { id, url } : null;
+          const info = m?.cardInfo?.[id];
+          return url ? { id, url, ...(info ? { title: info.title || "", column: info.column || "", you: info.you || "" } : {}) } : null;
         },
         flush(cx) {
           if (closed || checking() || typeof exec !== "function") return;
@@ -670,13 +675,21 @@ function plannotatorTooltip(info) {
   return open ? `Plannotator: ${actionable.length} threads (${open} open)` : `Plannotator: ${actionable.length} threads`;
 }
 
+// The Board card mark's tooltip: `[column] title` once Plannotator named the card, its `you` ask as the hint; else what a click does.
+export function boardCardLabel(card) {
+  const title = typeof card?.title === "string" ? card.title.trim() : "", column = typeof card?.column === "string" ? card.column.trim() : "";
+  const you = typeof card?.you === "string" ? card.you.trim() : "";
+  const label = title ? `${column ? `[${column}] ` : ""}${title}` : "Open card on the board";
+  return { label, hint: you ? `You: ${you}` : undefined };
+}
+
 // A Board card mark: dim at rest as the mail mark, lit on hover; a click opens the card. 16 square, so rows never reflow.
 export function boardCardButton(view, t, { mod, address, card, delay = 150, ghost = false, justDropped = null }) {
   if (!card?.url) return null;
   const icon = `${mod}/icons/columns-3.svg`;
   if (ghost) return h_flex().size(16).flex_none().items_center().justify_center().child(svg(icon).size(12).flex_none().text_color(t.dim));
-  const id = `board-card-${address}`, label = "Open card on the board";
-  const el = button(t, id, { size: "tiny", surface: "row", label, icon, hot: view.hot === id || within(view, [id]) })
+  const id = `board-card-${address}`, { label, hint } = boardCardLabel(card);
+  const el = button(t, id, { size: "tiny", surface: "row", label: "Open card on the board", icon, hot: view.hot === id || within(view, [id]) })
     .on_hover(glow(view, id))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
@@ -686,7 +699,7 @@ export function boardCardButton(view, t, { mod, address, card, delay = 150, ghos
       openPlannotatorUrl(card.url);
       cx.notify();
     });
-  return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
+  return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay, hint });
 }
 
 // Clean Triage: nothing actionable, the dim mail opens the project's Inbox in one click; else a popover lists only the

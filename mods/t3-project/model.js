@@ -5,9 +5,12 @@ export const LIMIT = 16 * 1024;
 // proj's own caps (internal/domain/context.go), for the fallback when `proj show` has no contextBudget.
 const INLINE_MAX = 8 * 1024, CONTRACT_GUESS = 5 * 1024;
 
+// proj's contract order (internal/domain/context.go): what an agent reads first comes first.
 export const SECTIONS = [
-  ["contract", "Contract"], ["inlineLinks", "Inline links"], ["onboarding", "Onboarding"], ["state", "State"], ["memory", "Memory"],
+  ["contract", "Contract"], ["openWork", "Open work"], ["onboarding", "Onboarding"], ["state", "State"], ["memory", "Memory"],
+  ["inlineLinks", "Inline links"], ["artifacts", "Artifacts"],
 ];
+const SECTION_LABEL = Object.fromEntries(SECTIONS);
 
 /** The keys `proj config set` takes from this page; `bootstrap` never (trust is `proj trust`, in a terminal). */
 export const CONFIG_KEYS = [
@@ -42,13 +45,24 @@ export function normalizeList(raw) {
   }));
 }
 
-/** A budget as the page draws it, from proj's `contextBudget`; null when it has none. */
+/** The largest section's key: proj's `topSection` when it names one, else worked out here. */
+export function topSectionOf(sections, named = "") {
+  if (named && SECTION_LABEL[named]) return named;
+  let top = "", most = 0;
+  for (const [k] of SECTIONS) if (num(sections?.[k]) > most) { top = k; most = num(sections[k]); }
+  return top;
+}
+
+/** A budget as the page draws it, from proj's `contextBudget`; null when it has none. An older proj's 5 sections read as 7, the new ones 0. */
 export function normalizeBudget(raw) {
   if (!raw || typeof raw !== "object" || !raw.sections) return null;
   const sections = Object.fromEntries(SECTIONS.map(([k]) => [k, num(raw.sections[k])]));
   const sum = Object.values(sections).reduce((a, b) => a + b, 0);
   const total = raw.totalBytes != null ? num(raw.totalBytes) : sum, limit = num(raw.limitBytes) || LIMIT;
+  const ai = raw.artifactsIndex;
   return { limit, total, sections, truncated: Boolean(raw.truncated) || total > limit, warnings: arr(raw.warnings).map(String), estimated: false,
+    topSection: topSectionOf(sections, str(raw.topSection)),
+    artifactsIndex: ai && typeof ai === "object" ? { shown: num(ai.shown), totalDeliverables: num(ai.totalDeliverables), collapsedMediaDirs: arr(ai.collapsedMediaDirs).map(String) } : null,
     links: arr(raw.links).map((l) => ({ label: str(l?.label), target: str(l?.path) || str(l?.url), url: Boolean(l?.url), load: l?.load === "inline" ? "inline" : "reference",
       bytes: num(l?.bytes), exists: l?.exists !== false, inlined: Boolean(l?.inlined) })) };
 }
@@ -71,13 +85,16 @@ export function fallbackBudget(input) {
   });
   const sections = {
     contract: input.contract ?? CONTRACT_GUESS,
-    inlineLinks: links.reduce((n, l) => n + l.rendered, 0),
+    openWork: 0,
     onboarding: body("Onboarding", input.onboardingFile ?? "ONBOARDING.md", input.onboarding),
     state: body("State", input.stateFile ?? "STATE.md", input.state),
     memory: body("Memory", input.memoryFile ?? "MEMORY.md", input.memory),
+    inlineLinks: links.reduce((n, l) => n + l.rendered, 0),
+    artifacts: 0,
   };
   const total = Object.values(sections).reduce((a, b) => a + b, 0);
-  return { limit: LIMIT, total, sections, truncated: total > LIMIT, warnings: [], estimated: true, links: links.map(({ rendered, ...l }) => l) };
+  return { limit: LIMIT, total, sections, truncated: total > LIMIT, warnings: [], estimated: true, topSection: topSectionOf(sections), artifactsIndex: null,
+    links: links.map(({ rendered, ...l }) => l) };
 }
 
 /** The bar's parts: each section's share of max(limit, total), in order, empty ones left out. */
@@ -89,15 +106,49 @@ export function segments(budget) {
 /** "ok", "warn" (past 90%) or "over" the limit. */
 export const budgetLevel = (b) => b.total > b.limit ? "over" : b.total > b.limit * 0.9 ? "warn" : "ok";
 
+/** The over-budget line: what proj does, and the section to trim first. "" while it fits. */
+export function overBudgetText(b) {
+  if (!b || (budgetLevel(b) !== "over" && !b.truncated)) return "";
+  const top = b.topSection && SECTION_LABEL[b.topSection] ? ` Largest: ${SECTION_LABEL[b.topSection]} (${kb(b.sections[b.topSection])} KB).` : "";
+  return `Over ${kb(b.limit)} KB: proj truncates the agent's context.${top}`;
+}
+
 // What agents2 or another tool generates: shown, never written from here (the person's global rule).
 const GENERATED = [".agents/", ".pi/agent/", ".codex/", ".claude/", ".config/opencode/", ".gemini/config/"];
 const generated = (path, home) => Boolean(home) && GENERATED.some((g) => path.startsWith(`${home.replace(/\/+$/, "")}/${g}`));
 
-/** proj's `files` entry as a row. Editable only where proj says so, it exists, it isn't a URL and nothing generates it. */
+const PREVIEW_MODES = ["markdown", "json", "image", "browser", "text", "binary"];
+const CATEGORIES = ["deliverable", "media", "scratch"];
+/** @type {[RegExp, string][]} */
+const EXT_MODE = [
+  [/\.(md|markdown|mdx)$/i, "markdown"], [/\.(json|jsonc|jsonl)$/i, "json"], [/\.html?$/i, "browser"],
+  [/\.(png|jpe?g|gif|webp|bmp|ico|svg|avif|heic|tiff)$/i, "image"],
+  [/\.(mp4|mov|webm|mkv|avi|m4v|mp3|wav|m4a|ogg|flac|aac|opus|pdf|zip|tar|gz|tgz|bz2|xz|7z|dmg|pkg|exe|bin|wasm|dylib|so|jar|sqlite|db|woff2?|ttf|otf|eot|psd|key|pages|numbers|docx?|xlsx?|pptx?)$/i, "binary"],
+];
+
+/** How a file previews: proj's `previewMode`, else from its extension (an older proj). A studio bundle opens in a browser. */
+export function previewModeOf(f) {
+  const named = str(f?.previewMode);
+  if (PREVIEW_MODES.includes(named)) return named;
+  if (f?.bundle) return "browser";
+  const name = str(f?.name) || str(f?.relPath) || str(f?.absPath);
+  return EXT_MODE.find(([re]) => re.test(name))?.[1] ?? "text";
+}
+
+/** A preview mode the page can read and write as text. */
+export const isTextMode = (mode) => mode === "markdown" || mode === "json" || mode === "text" || mode === "browser";
+
+/** proj's `files` entry as a row. Editable only where proj says so, it exists, it isn't a URL, nothing generates it, and it's text. */
 function fileRow(f, group, home) {
-  const abs = str(f?.absPath), url = str(f?.url);
-  return { name: str(f?.name) || str(f?.label) || abs.split("/").at(-1) || url, rel: str(f?.relPath), abs, url, bytes: num(f?.bytes), exists: f?.exists !== false,
-    editable: Boolean(f?.editable) && f?.exists !== false && !url && Boolean(abs) && !generated(abs, home), group, label: str(f?.label), load: str(f?.load) };
+  const abs = str(f?.absPath), url = str(f?.url), previewMode = url ? "browser" : previewModeOf(f);
+  const broken = Boolean(f?.broken), bundle = Boolean(f?.bundle), exists = f?.exists !== false && !broken;
+  return { name: str(f?.name) || str(f?.label) || abs.split("/").at(-1) || url, rel: str(f?.relPath), abs, url, bytes: num(f?.bytes), exists,
+    editable: Boolean(f?.editable) && exists && !url && Boolean(abs) && !generated(abs, home) && !bundle && isTextMode(previewMode),
+    group, label: str(f?.label), load: str(f?.load),
+    mtimeMs: num(f?.mtimeMs), category: CATEGORIES.includes(str(f?.category)) ? str(f.category) : "deliverable", previewMode,
+    isSymlink: Boolean(f?.isSymlink), linkTarget: str(f?.linkTarget), broken, bundle, childCount: num(f?.childCount),
+    // An older proj says nothing: a file it listed with 0 bytes is empty.
+    empty: f?.empty != null ? Boolean(f.empty) : exists && !url && !bundle && f?.bytes != null && num(f.bytes) === 0 };
 }
 
 export const CORE = ["project.json", "ONBOARDING.md", "STATE.md", "MEMORY.md", "hard-rules.md"];
@@ -124,7 +175,7 @@ export function normalizeShow(raw, home = "") {
   };
   // project.json is proj's to write (proj config set): read-only here whatever an entry says.
   files.core = files.core.map((x) => x.name === "project.json" ? { ...x, editable: false } : x);
-  return { slug: str(m.slug) || str(raw?.slug), name: str(m.name) || str(m.slug), summary: str(m.summary), dir,
+  return { slug: str(m.slug) || str(raw?.slug), name: str(m.name) || str(m.slug), summary: str(m.summary), dir, board: normalizeBoard(raw),
     plannotatorPath: str(raw?.plannotatorProjectPath) || str(m.plannotator?.projectPath) || dir,
     files: { core: files.core, links: files.links, artifacts: files.artifacts },
     onboardingFile: str(m.onboarding) || "ONBOARDING.md", stateFile: str(m.state) || "STATE.md", memoryFile: str(m.memory) || "MEMORY.md",
@@ -230,8 +281,118 @@ export const boardUrl = (base, id) => base ? (id ? `${base}/#board&project=${enc
 /** @returns {[string, string[]][]} */
 export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]];
 
-/** How a file shows: markdown read as prose, everything else as code. */
-export const fileKind = (name) => /\.(md|markdown)$/i.test(name) ? "md" : /\.json$/i.test(name) ? "json" : "text";
+// ---- Board (Cards tab) ----
+
+const COLUMNS = ["backlog", "todo", "in_progress", "in_review", "done", "dropped"];
+const OPEN_COLUMNS = new Set(["backlog", "todo", "in_progress", "in_review"]);
+
+/** A card's worker chip: a terminal address with its name and status, from a string or proj's worker entry. */
+function cardWorker(w) {
+  if (typeof w === "string") return w ? { terminal: w, name: "", status: "" } : null;
+  const terminal = str(w?.terminal) || str(w?.address);
+  return terminal ? { terminal, name: str(w?.name) || str(w?.title), status: str(w?.status) } : null;
+}
+
+/** A card's artifact chip: its path as `open:<relPath>` takes it, from a string or an entry. */
+function cardArtifact(a) {
+  const rel = typeof a === "string" ? a : str(a?.relPath) || str(a?.path) || str(a?.absPath);
+  return rel ? { rel, name: rel.split("/").filter(Boolean).at(-1) ?? rel } : null;
+}
+
+/**
+ * `proj show`'s `board` as the Cards tab reads it. An older proj only has `boardAvailable` and `boardCounts`: no cards, and
+ * `legacy` so the tab says to update proj rather than "nothing open". Workers with no `card` count as uncarded there.
+ */
+export function normalizeBoard(raw) {
+  const b = raw?.board;
+  if (b && typeof b === "object") {
+    const cards = arr(b.cards).filter((c) => str(c?.id)).map((c) => ({
+      id: str(c.id), title: str(c.title) || str(c.id), column: COLUMNS.includes(str(c.column)) ? str(c.column) : "todo", initiative: str(c.initiative),
+      say: str(c.say), you: str(c.you).trim(), threadId: str(c.threadId) || str(c.thread_id), heardAt: str(c.heardAt), stale: Boolean(c.stale),
+      workers: arr(c.workers).map(cardWorker).filter(Boolean), artifacts: arr(c.artifacts).map(cardArtifact).filter(Boolean),
+    }));
+    return { available: b.available !== false, legacy: false, boardUrl: str(b.boardUrl), counts: b.counts && typeof b.counts === "object" ? b.counts : {},
+      staleCount: b.staleCount != null ? num(b.staleCount) : cards.filter((c) => c.stale).length, uncardedWorkers: num(b.uncardedWorkers), cards };
+  }
+  const workers = arr(raw?.workers);
+  return { available: raw?.boardAvailable !== false && raw?.boardAvailable != null, legacy: true, boardUrl: "", counts: raw?.boardCounts && typeof raw.boardCounts === "object" ? raw.boardCounts : {},
+    staleCount: 0, uncardedWorkers: workers.filter((w) => w && typeof w === "object" && !str(w.card)).length, cards: [] };
+}
+
+/** Open cards in three groups, each oldest-heard first: Needs you (in review, a `you` ask, or stale), In progress, Up next (todo, backlog). */
+export function groupCards(board) {
+  const open = arr(board?.cards).filter((c) => OPEN_COLUMNS.has(c.column));
+  const at = (c) => Date.parse(c.heardAt) || 0;
+  const sort = (xs) => xs.slice().sort((a, b) => at(a) - at(b));
+  const needs = (c) => c.column === "in_review" || Boolean(c.you) || c.stale;
+  return [
+    { key: "needs", title: "Needs you", cards: sort(open.filter(needs)) },
+    { key: "progress", title: "In progress", cards: sort(open.filter((c) => !needs(c) && c.column === "in_progress")) },
+    { key: "next", title: "Up next", cards: sort(open.filter((c) => !needs(c) && (c.column === "todo" || c.column === "backlog"))) },
+  ];
+}
+
+/** How many open cards the tab's label counts. */
+export const openCardCount = (board) => arr(board?.cards).filter((c) => OPEN_COLUMNS.has(c.column)).length;
+
+/** The amber dot on Cards: a stale card or one asking for the person. */
+export const cardsNeedAttention = (board) => num(board?.staleCount) > 0 || arr(board?.cards).some((c) => OPEN_COLUMNS.has(c.column) && (c.stale || Boolean(c.you)));
+
+/** "5m", "3h", "2d" since an ISO time; "" without one. */
+export function relAge(iso, now = Date.now()) {
+  const t = Date.parse(str(iso));
+  if (!t) return "";
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+}
+
+/** A card's pill text, as the Board names its columns. */
+export const columnLabel = (col) => ({ backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", dropped: "Dropped" })[col] ?? col;
+
+/** A card or its thread on the Board, filtered to the project when known. */
+export const cardBoardUrl = (base, projectId, cardId) => base ? `${base}/#board${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}&card=${encodeURIComponent(cardId)}` : null;
+export const threadUrl = (base, projectId, threadId) => base && threadId ? `${base}/#${projectId ? `project=${encodeURIComponent(projectId)}&` : ""}thread=${encodeURIComponent(threadId)}` : null;
+
+// ---- Artifacts (Files tab) ----
+
+/** Deliverables, Media and Scratch counts, for the filter pills. */
+export function artifactCounts(artifacts) {
+  const c = { deliverable: 0, media: 0, scratch: 0 };
+  for (const a of arr(artifacts)) c[a.category in c ? a.category : "deliverable"]++;
+  return c;
+}
+
+/**
+ * The artifacts the Files tab lists: Deliverables always, Media and Scratch when their pill is on; newest first (no mtime last,
+ * then by path); a studio bundle's own files hidden under its one row.
+ * @param {any[]} artifacts
+ * @param {{ media?: boolean, scratch?: boolean }} [show]
+ */
+export function visibleArtifacts(artifacts, show = {}) {
+  const list = arr(artifacts);
+  const bundles = list.filter((a) => a.bundle && a.rel).map((a) => a.rel.replace(/\/+$/, "") + "/");
+  const inBundle = (a) => !a.bundle && bundles.some((b) => a.rel.startsWith(b));
+  return list.filter((a) => !inBundle(a) && (a.category === "deliverable" || (a.category === "media" && show.media) || (a.category === "scratch" && show.scratch)))
+    .slice().sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0) || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+}
+
+/** A file row's badges: `empty`, `broken`, `→` for a symlink, `inline` for an inline link. */
+export function fileBadges(f) {
+  const b = [];
+  if (f.load === "inline") b.push({ text: "inline", tone: "inline" });
+  if (f.broken) b.push({ text: "broken", tone: "warn" });
+  else if (f.empty) b.push({ text: "empty", tone: "dim" });
+  if (f.isSymlink) b.push({ text: "→", tone: "dim" });
+  return b;
+}
+
+/** A row's right-hand meta: a bundle's file count, a URL, missing, or its size. */
+export function fileMeta(f) {
+  if (f.url) return "url";
+  if (f.bundle) return `${f.childCount} file${f.childCount === 1 ? "" : "s"}`;
+  if (f.broken) return "broken";
+  return f.exists !== false ? `${kb(f.bytes)}K` : "missing";
+}
 
 /**
  * Map a normalised `proj` project to the three root folders of the shared FileBrowser:
@@ -239,29 +400,33 @@ export const fileKind = (name) => /\.(md|markdown)$/i.test(name) ? "md" : /\.jso
  * @param {any} project
  * @param {(entries: any[], opts: any) => any[]} buildTree
  */
-export function projectFileRoots(project, buildTree) {
+export function projectFileRoots(project, buildTree, show = {}) {
   if (!project?.files) return [];
   const fileNode = (id, name, f) => ({
     id,
     name,
-    path: f.url ? undefined : f.abs,
+    // A bundle opens as its index.html, so the browser card shows and "Open in browser" loads the studio.
+    path: f.url ? undefined : f.bundle ? `${f.abs.replace(/\/+$/, "")}/index.html` : f.abs,
     url: f.url || undefined,
     kind: f.url ? "url" : "file",
     editable: Boolean(f.editable),
     exists: f.exists !== false,
-    badges: f.load === "inline" ? [{ text: "inline", tone: "inline" }] : [],
-    meta: f.url ? "url" : (f.exists !== false ? `${kb(f.bytes)}K` : "missing"),
-    icon: f.url ? "link" : (f.editable ? "file-text" : "lock"),
+    previewMode: f.previewMode,
+    badges: fileBadges(f),
+    meta: fileMeta(f),
+    subtitle: f.isSymlink && f.linkTarget ? `→ ${f.linkTarget}` : undefined,
+    icon: f.url ? "link" : f.bundle ? "app-window" : (f.editable ? "file-text" : "lock"),
     data: f,
   });
 
   const core = (project.files.core ?? []).map((f) => fileNode(`core:${f.abs || f.name}`, f.name, f));
   const links = (project.files.links ?? []).map((f) => fileNode(`link:${f.label || f.abs || f.url || f.name}`, f.label || f.name, f));
-  const artifacts = buildTree(project.files.artifacts ?? [], {
+  const artifacts = buildTree(visibleArtifacts(project.files.artifacts ?? [], show), {
     stripPrefix: "artifacts/",
     idPrefix: "artdir:",
     relOf: (f) => f.rel || f.name,
-    toNode: (f, name) => fileNode(`art:${f.abs || f.rel || name}`, name, f),
+    // Newest first inside each folder, as the list is.
+    toNode: (f, name) => ({ ...fileNode(`art:${f.abs || f.rel || name}`, name, f), sort: -(f.mtimeMs || 0) }),
   });
 
   return [

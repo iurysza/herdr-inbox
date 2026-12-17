@@ -2,6 +2,13 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-17
+
+- **Project** opens on a **Cards** tab (`t3-project`): the project's open Plannotator Board cards in **Needs you**, **In progress** and **Up next**, each with its column, age (amber when stale), your ask, its last word, worker chips that jump to the terminal, and artifact chips that open the file's preview. Board and thread buttons open in Zen. The tab shows a count and an amber dot when a card is stale or waits on you, a footer says how many live workers have no card, and the page says so when the Board is offline. It needs the Wave 2 `proj show --json`; an older `proj` still loads, and the tab says to update it.
+- **Project**'s **Files** shows deliverables by default, newest first, with **+ Media** and **+ Scratch** pills to add the rest. A studio folder with an `index.html` is one row that opens as a page, and files carry `empty`, `broken` and `→` (symlink) badges. The context budget bar now has 7 parts (adds Open work and Artifacts), and over the limit it names the largest part and shows `proj`'s warnings.
+- File previews (`shared/file-browser/`, `t3-project`, `t3-routes`): an HTML file shows a card with its title and size, **Open in browser**, **Annotate** and **View source**; video, audio, PDF and other binary files show a details card and are no longer read as text, with Edit off.
+- A Board card mark's tooltip names the card (`shared/plannotator.js`, `t3-inbox`, `t3-agents`): `[In progress] Title`, plus `You: …` when it waits on you.
+
 ## 2026-12-15
 
 - A **Routes** page in the right panel (`t3-routes`, `cmd-shift-o`, or **Routes** in the panel's `+` menu): every web server this Mac serves, as a card with its agent, port, status (Exposed, Local, Down, External) and an Expose switch, split into **This space**, **All** and **Hidden**. **Preview** shows the page live and **Annotate** opens it in Plannotator, both across the whole panel with **← Routes** to come back; notes from Annotate go to the route's agent, the chip in the bar naming who (`Plannotator → Feed PT · Lead`). Each card also opens in Zen, copies its link, shows a QR code for a phone, pins to the space, hides, and kills its process after asking. Stop, Expose, Hide and Pin offer Undo. It needs `local-web-gateway routes` from agents2; without it the page says to apply agents2.

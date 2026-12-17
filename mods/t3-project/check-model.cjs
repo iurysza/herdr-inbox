@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, artifactCounts, visibleArtifacts, fileBadges, fileMeta };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -198,4 +198,152 @@ const show = {
   eq(roots[2].children[1].children[0].children[0].name, "b.md");
 }
 
-console.log("ok: Project reads proj show/list, works out a budget without one, sets only the six keys, flips links, builds file-browser trees and finds the focused project");
+// Wave 2 budget: 7 parts in proj's contract order; topSection named by proj or worked out; the over line names it.
+{
+  eq(m.SECTIONS.map(([k]) => k), ["contract", "openWork", "onboarding", "state", "memory", "inlineLinks", "artifacts"]);
+  const b = m.normalizeBudget({ limitBytes: 16384, totalBytes: 18000, truncated: true, topSection: "artifacts", warnings: ["artifacts index trimmed"],
+    sections: { contract: 5000, openWork: 1200, onboarding: 4000, state: 300, memory: 900, inlineLinks: 1600, artifacts: 5000 },
+    artifactsIndex: { shown: 20, totalDeliverables: 34, collapsedMediaDirs: ["assets/chief-icons"] } });
+  eq(m.segments(b).map((s) => s.key), ["contract", "openWork", "onboarding", "state", "memory", "inlineLinks", "artifacts"]);
+  assert.equal(b.topSection, "artifacts", "proj's topSection wins a tie");
+  eq(b.artifactsIndex, { shown: 20, totalDeliverables: 34, collapsedMediaDirs: ["assets/chief-icons"] });
+  eq(b.warnings, ["artifacts index trimmed"]);
+  assert.match(m.overBudgetText(b), /^Over 16\.0 KB: proj truncates the agent's context\. Largest: Artifacts \(4\.9 KB\)\.$/);
+  assert.equal(m.overBudgetText(m.normalizeBudget(show.contextBudget)), "", "fits: no over line");
+  // An older proj: 5 sections, no topSection or artifactsIndex. The two new parts read 0 and the top is worked out.
+  const legacy = m.normalizeBudget(show.contextBudget);
+  assert.equal(legacy.sections.openWork, 0); assert.equal(legacy.sections.artifacts, 0);
+  assert.equal(legacy.topSection, "onboarding"); assert.equal(legacy.artifactsIndex, null);
+  assert.equal(m.normalizeBudget({ sections: { contract: 1 }, topSection: "bogus" }).topSection, "contract", "an unknown topSection is ignored");
+  const fb = m.fallbackBudget({ onboarding: "z".repeat(20000) });
+  eq(Object.keys(fb.sections), m.SECTIONS.map(([k]) => k), "the estimate has all 7 parts");
+  assert.equal(fb.topSection, "onboarding");
+  assert.match(m.overBudgetText(fb), /Largest: Onboarding/);
+}
+
+// Preview mode: proj's previewMode, else the extension (older proj); a bundle opens in a browser.
+{
+  assert.equal(m.previewModeOf({ name: "a.bin", previewMode: "markdown" }), "markdown", "proj's mode wins");
+  assert.equal(m.previewModeOf({ name: "a.md", previewMode: "bogus" }), "markdown", "an unknown mode falls back to the extension");
+  eq(["a.md", "b.json", "c.html", "d.png", "e.mp4", "f.pdf", "g.txt", "h"].map((name) => m.previewModeOf({ name })),
+    ["markdown", "json", "browser", "image", "binary", "binary", "text", "text"]);
+  assert.equal(m.previewModeOf({ name: "studio", bundle: true }), "browser");
+}
+
+// Wave 2 files: categories, mtime, symlink/broken/empty/bundle flags; Edit only for existing text; badges and meta.
+const wave2 = {
+  ...show,
+  contextBudget: { ...show.contextBudget, topSection: "onboarding" },
+  files: {
+    core: [{ name: "STATE.md", relPath: "STATE.md", absPath: "/h/.projects/ai/STATE.md", bytes: 0, exists: true, editable: true, empty: true }],
+    links: [{ name: "gone.md", label: "gone.md", absPath: "/h/x/gone.md", exists: false, editable: true, broken: true, load: "inline" }],
+    artifacts: [
+      { name: "old.md", relPath: "artifacts/reports/old.md", absPath: "/p/artifacts/reports/old.md", bytes: 900, editable: true, mtimeMs: 1000, category: "deliverable", previewMode: "markdown" },
+      { name: "new.md", relPath: "artifacts/reports/new.md", absPath: "/p/artifacts/reports/new.md", bytes: 1200, editable: true, mtimeMs: 3000, category: "deliverable", previewMode: "markdown" },
+      { name: "v1", relPath: "artifacts/studios/v1", absPath: "/p/artifacts/studios/v1", bytes: 0, editable: false, mtimeMs: 2000, category: "deliverable", previewMode: "browser", bundle: true, childCount: 7 },
+      { name: "index.html", relPath: "artifacts/studios/v1/index.html", absPath: "/p/artifacts/studios/v1/index.html", bytes: 4000, editable: true, mtimeMs: 2000, category: "deliverable", previewMode: "browser" },
+      { name: "shot.png", relPath: "artifacts/assets/shot.png", absPath: "/p/artifacts/assets/shot.png", bytes: 50000, editable: true, mtimeMs: 4000, category: "media", previewMode: "image" },
+      { name: "demo.mp4", relPath: "artifacts/assets/demo.mp4", absPath: "/p/artifacts/assets/demo.mp4", bytes: 9e6, editable: true, mtimeMs: 5000, category: "media", previewMode: "binary" },
+      { name: "notes.txt", relPath: "artifacts/scratch/notes.txt", absPath: "/p/artifacts/scratch/notes.txt", bytes: 0, editable: true, mtimeMs: 6000, category: "scratch", previewMode: "text", empty: true },
+      { name: "plan.md", relPath: "artifacts/plan.md", absPath: "/p/artifacts/plan.md", bytes: 10, editable: true, mtimeMs: 2500, category: "deliverable", previewMode: "markdown", isSymlink: true, linkTarget: "/elsewhere/plan.md" },
+      { name: "dead.md", relPath: "artifacts/dead.md", absPath: "/p/artifacts/dead.md", bytes: 0, editable: true, category: "deliverable", isSymlink: true, linkTarget: "/nope", broken: true },
+    ],
+  },
+  board: {
+    available: true, boardUrl: "http://localhost:61726/#board&project=prj_A", counts: { todo: 1, in_progress: 1, in_review: 1 }, staleCount: 1, uncardedWorkers: 2,
+    cards: [
+      { id: "crd_1", title: "Review push", column: "in_review", say: "Ready", heardAt: "2026-12-17T10:00:00Z", workers: [{ terminal: "t2qd", name: "wave2", status: "done" }], artifacts: ["artifacts/reports/new.md"] },
+      { id: "crd_2", title: "Build", column: "in_progress", say: "Coding", heardAt: "2026-12-17T09:00:00Z", workers: ["t2q8"], artifacts: [] },
+      { id: "crd_3", title: "Stale one", column: "in_progress", heardAt: "2026-12-15T09:00:00Z", stale: true, workers: [], artifacts: [] },
+      { id: "crd_4", title: "Ask", column: "todo", you: "Pick a name", thread_id: "msg_9", heardAt: "2026-12-16T09:00:00Z" },
+      { id: "crd_5", title: "Later", column: "backlog", heardAt: "2026-12-16T08:00:00Z" },
+      { id: "crd_6", title: "Next", column: "todo", heardAt: "2026-12-16T07:00:00Z" },
+      { id: "crd_7", title: "Shipped", column: "done" },
+      { id: "crd_8", title: "Cut", column: "dropped", you: "ignored, closed" },
+      { title: "no id" },
+    ],
+  },
+};
+{
+  const p = m.normalizeShow(wave2, "/h");
+  const by = Object.fromEntries(p.files.artifacts.map((f) => [f.name, f]));
+  assert.equal(by["old.md"].editable, true, "an existing text deliverable edits");
+  assert.equal(by["demo.mp4"].editable, false, "a video never edits, whatever proj says");
+  assert.equal(by["shot.png"].editable, false, "an image never edits");
+  assert.equal(by["v1"].editable, false, "a studio bundle never edits");
+  assert.equal(by["dead.md"].exists, false, "a broken symlink isn't there");
+  assert.equal(by["dead.md"].editable, false);
+  eq(m.fileBadges(by["dead.md"]), [{ text: "broken", tone: "warn" }, { text: "→", tone: "dim" }]);
+  eq(m.fileBadges(by["plan.md"]), [{ text: "→", tone: "dim" }]);
+  eq(m.fileBadges(by["notes.txt"]), [{ text: "empty", tone: "dim" }]);
+  eq(m.fileBadges(p.files.core[0]), [{ text: "empty", tone: "dim" }], "core gains empty");
+  eq(m.fileBadges(p.files.links[0]), [{ text: "inline", tone: "inline" }, { text: "broken", tone: "warn" }], "links gain broken");
+  assert.equal(m.fileMeta(by["v1"]), "7 files"); assert.equal(m.fileMeta(by["dead.md"]), "broken"); assert.equal(m.fileMeta(by["new.md"]), "1.2K");
+  eq(m.artifactCounts(p.files.artifacts), { deliverable: 6, media: 2, scratch: 1 });
+  // Deliverables only by default, newest first, the bundle's own files folded into its one row; no mtime sorts last.
+  eq(m.visibleArtifacts(p.files.artifacts).map((f) => f.name), ["new.md", "plan.md", "v1", "old.md", "dead.md"]);
+  eq(m.visibleArtifacts(p.files.artifacts, { media: true }).map((f) => f.name), ["demo.mp4", "shot.png", "new.md", "plan.md", "v1", "old.md", "dead.md"]);
+  eq(m.visibleArtifacts(p.files.artifacts, { scratch: true }).map((f) => f.name)[0], "notes.txt");
+
+  const roots = m.projectFileRoots(p, buildTreeFromPaths);
+  const arts = roots[2].children;
+  eq(arts.map((n) => [n.kind, n.name]), [["folder", "reports"], ["folder", "studios"], ["file", "plan.md"], ["file", "dead.md"]], "folders, then files newest first");
+  eq(arts[0].children.map((n) => n.name), ["new.md", "old.md"], "newest first inside a folder too");
+  const bundle = arts[1].children[0];
+  assert.equal(bundle.name, "v1"); assert.equal(bundle.path, "/p/artifacts/studios/v1/index.html", "a bundle opens as its index.html");
+  assert.equal(bundle.previewMode, "browser"); assert.equal(bundle.icon, "app-window"); assert.equal(bundle.meta, "7 files");
+  assert.equal(arts[2].subtitle, "→ /elsewhere/plan.md", "a symlink names its target");
+  assert.equal(m.projectFileRoots(p, buildTreeFromPaths, { media: true })[2].children.some((n) => n.name === "assets"), true, "+ Media adds its folder");
+}
+
+// Board: open cards grouped Needs you / In progress / Up next, oldest-heard first; dot when stale or a you ask; done/dropped left out.
+{
+  const p = m.normalizeShow(wave2, "/h"), b = p.board;
+  assert.equal(b.available, true); assert.equal(b.legacy, false); assert.equal(b.uncardedWorkers, 2); assert.equal(b.cards.length, 8, "a card with no id is dropped");
+  const c4 = b.cards.find((c) => c.id === "crd_4");
+  assert.equal(c4.threadId, "msg_9", "thread_id reads as threadId");
+  eq(b.cards[0].workers, [{ terminal: "t2qd", name: "wave2", status: "done" }]);
+  eq(b.cards[1].workers, [{ terminal: "t2q8", name: "", status: "" }], "a bare terminal string is a worker");
+  eq(b.cards[0].artifacts, [{ rel: "artifacts/reports/new.md", name: "new.md" }]);
+  eq(m.groupCards(b).map((g) => [g.title, g.cards.map((c) => c.id)]), [
+    ["Needs you", ["crd_3", "crd_4", "crd_1"]],
+    ["In progress", ["crd_2"]],
+    ["Up next", ["crd_6", "crd_5"]],
+  ]);
+  assert.equal(m.openCardCount(b), 6);
+  assert.equal(m.cardsNeedAttention(b), true);
+  assert.equal(m.cardsNeedAttention({ staleCount: 0, cards: [{ column: "in_progress" }] }), false);
+  assert.equal(m.cardsNeedAttention({ staleCount: 0, cards: [{ column: "todo", you: "x" }] }), true, "a you ask lights the dot");
+  assert.equal(m.cardsNeedAttention({ staleCount: 0, cards: [{ column: "done", you: "x" }] }), false, "a closed card never does");
+  assert.equal(m.normalizeShow({ ...wave2, board: { available: false, cards: [] } }).board.available, false, "Board offline");
+  assert.equal(m.normalizeShow({ ...wave2, board: { cards: [{ id: "a", column: "in_progress", stale: true }] } }).board.staleCount, 1, "no staleCount: counted here");
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  eq(["2026-12-17T11:59:40Z", "2026-12-17T11:55:00Z", "2026-12-17T09:00:00Z", "2026-12-15T12:00:00Z", "", "nope"].map((x) => m.relAge(x, now)), ["now", "5m", "3h", "2d", "", ""]);
+  assert.equal(m.columnLabel("in_review"), "In review");
+  assert.equal(m.cardBoardUrl("http://x:1", "prj_A", "crd_1"), "http://x:1/#board&project=prj_A&card=crd_1");
+  assert.equal(m.cardBoardUrl("http://x:1", "", "crd_1"), "http://x:1/#board&card=crd_1");
+  assert.equal(m.threadUrl("http://x:1", "prj_A", "msg_9"), "http://x:1/#project=prj_A&thread=msg_9");
+  assert.equal(m.threadUrl("http://x:1", "", "msg_9"), "http://x:1/#thread=msg_9");
+  assert.equal(m.threadUrl(null, "", "msg_9"), null);
+}
+
+// Graceful fallback: today's proj (boardAvailable, boardCounts, workers with card labels; plain artifacts) reads with no errors.
+{
+  const live = { ...show, boardAvailable: true, boardCounts: { todo: 0, in_progress: 0, in_review: 0 },
+    workers: [{ terminal: "t1", card: "crd_X" }, { terminal: "t2", card: "" }, { terminal: "t3" }] };
+  const p = m.normalizeShow(live, "/h");
+  eq({ available: p.board.available, legacy: p.board.legacy, cards: p.board.cards.length, uncarded: p.board.uncardedWorkers, stale: p.board.staleCount },
+    { available: true, legacy: true, cards: 0, uncarded: 2, stale: 0 });
+  assert.equal(m.cardsNeedAttention(p.board), false); assert.equal(m.openCardCount(p.board), 0);
+  assert.equal(m.normalizeShow({ ...live, boardAvailable: false }).board.available, false);
+  assert.equal(m.normalizeShow({ manifest: { slug: "old" } }).board.available, false, "no board fields at all: offline, not an error");
+  const a = p.files.artifacts[0];
+  eq({ category: a.category, previewMode: a.previewMode, mtimeMs: a.mtimeMs, isSymlink: a.isSymlink, broken: a.broken, bundle: a.bundle, empty: a.empty },
+    { category: "deliverable", previewMode: "markdown", mtimeMs: 0, isSymlink: false, broken: false, bundle: false, empty: false });
+  assert.equal(m.normalizeShow({ ...live, files: { ...live.files, artifacts: [{ name: "z.txt", relPath: "artifacts/z.txt", absPath: "/z", bytes: 0, editable: true }] } }).files.artifacts[0].empty, true,
+    "an older proj's 0-byte file reads as empty");
+  assert.equal(m.normalizeShow({ ...live, files: { ...live.files, artifacts: [{ name: "v.mp4", relPath: "artifacts/v.mp4", absPath: "/v.mp4", bytes: 5, editable: true }] } }).files.artifacts[0].editable, false,
+    "an older proj's video isn't editable by its extension");
+}
+
+console.log("ok: Project reads proj show/list (Wave 2 board, artifacts and 7-part budget, or an older proj's), works out a budget without one, sets only the six keys, flips links, builds file-browser trees and finds the focused project");

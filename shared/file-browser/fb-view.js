@@ -13,10 +13,14 @@ import {
   keyIntent,
   reduce,
   previewKind,
+  isTextKind,
+  htmlTitle,
+  humanBytes,
   shortPath,
   codeFenceLang,
+  extOf,
 } from "./fb-model.js";
-import { DEFAULT_ACTIONS, defaultCanAct, runDefaultAction } from "./fb-actions.js";
+import { DEFAULT_ACTIONS, defaultCanAct, runDefaultAction, openInBrowser } from "./fb-actions.js";
 
 const ROW_H = 26;
 const INDENT = 16;
@@ -258,6 +262,12 @@ export class FileBrowser {
             imagePath: local || null,
             error: local ? "" : "Image is not available locally.",
           };
+          cx.notify();
+          return;
+        }
+        // Video, audio, PDF and other binaries show a metadata card: their bytes are never read as text.
+        if (!isTextKind(kind)) {
+          this.previewData = { id: node.id, kind, loading: false, text: null, imagePath: null, error: "" };
           cx.notify();
           return;
         }
@@ -640,6 +650,10 @@ export class FileBrowser {
     } else if (kind === "image" && data.imagePath) {
       body = h_flex().id(`${this.id}-pv-img`).flex_1().min_h(0).p(12).items_center().justify_center()
         .child(image(data.imagePath).max_w_full().max_h_full());
+    } else if (kind === "html" && preview.mode === "preview") {
+      body = this.renderHtmlCard(t, node, data);
+    } else if (!isTextKind(kind)) {
+      body = this.renderMetaCard(t, node, kind, shownPath);
     } else if (kind === "markdown" && preview.mode === "preview") {
       body = div().id(`${this.id}-pv-md`).flex_1().min_h(0).overflow_y_scrollbar().px(12).py(10)
         .child(TextView.markdown(`${this.id}-md-${this.previewSeq}-${node.id}`, data.text ?? "").selectable(true).scrollable(false).text_size(13));
@@ -654,5 +668,49 @@ export class FileBrowser {
       .on_mouse_down("left", (_e, cx) => { this.listFocus?.focus(); cx.stop_propagation(); })
       .child(header)
       .child(body);
+  }
+
+  cardButton(t, id, icon, label, act, primary = false) {
+    return h_flex().id(`${this.id}-pv-card-${id}`).h(26).px(9).gap(5).flex_none().items_center().rounded(6).text_size(11).font_medium()
+      .cursor_pointer().role("button").accessibility_label(label)
+      .when(primary, (el) => el.bg(t.solid).text_color(t.solid_foreground))
+      .when(!primary, (el) => el.bg(t.raised).border_1().border_color(t.input).text_color(t.foreground))
+      .hover((s) => s.opacity(0.9))
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+      .child(svg(`${this.mod}/icons/${icon}.svg`).size(12).flex_none().text_color(primary ? t.solid_foreground : t.muted))
+      .child(div().child(label));
+  }
+
+  // An HTML page as a card, never its minified text: its title and size, Open in browser, Annotate, View source.
+  renderHtmlCard(t, node, data) {
+    const text = data?.text ?? "";
+    const title = htmlTitle(text) || node.name;
+    const bytes = node.data?.bytes || text.length;
+    const extra = node.data?.bundle ? ` · studio, ${node.data.childCount} files` : "";
+    const on = this.adapter.machine?.() ?? null;
+    return v_flex().id(`${this.id}-pv-html`).flex_1().min_h(0).items_center().justify_center().gap(10).px(20).text_center()
+      .child(svg(`${this.mod}/icons/app-window.svg`).size(22).text_color(t.dim))
+      .child(div().id(`${this.id}-pv-html-title`).max_w_full().text_size(14).font_semibold().text_color(t.foreground).child(title))
+      .child(mono(div().text_size(11).text_color(t.dim).child(`HTML · ${humanBytes(bytes)}${extra}`)))
+      .child(h_flex().id(`${this.id}-pv-html-acts`).flex_wrap().justify_center().gap(6)
+        .child(this.cardButton(t, "browser", "external-link", "Open in browser", () => openInBrowser(node.path, { on }), true))
+        .when(this.canAct("annotate", node), (el) => el.child(this.cardButton(t, "annotate", this.annotating ? "loader-circle" : "plannotator", "Annotate", (cx) => this.runAction("annotate", node, cx))))
+        .child(this.cardButton(t, "source", "code-xml", "View source", (cx) => {
+          this.state = reduce(this.state, { type: "source" }, this.rows);
+          cx.notify();
+        })));
+  }
+
+  // Video, audio, PDF or another binary: what it is and where, with Open; nothing read from it.
+  renderMetaCard(t, node, kind, shownPath) {
+    const what = { video: "Video", audio: "Audio", pdf: "PDF" }[kind] ?? (extOf(node.name) ? `${extOf(node.name).toUpperCase()} file` : "Binary file");
+    const bytes = node.data?.bytes;
+    return v_flex().id(`${this.id}-pv-meta`).flex_1().min_h(0).items_center().justify_center().gap(8).px(20).text_center()
+      .child(svg(`${this.mod}/icons/file-text.svg`).size(22).text_color(t.dim))
+      .child(div().text_size(13).font_semibold().text_color(t.foreground).child(node.name))
+      .child(mono(div().text_size(11).text_color(t.dim).child(bytes != null ? `${what} · ${humanBytes(bytes)}` : what)))
+      .when(Boolean(shownPath), (el) => el.child(mono(div().max_w_full().truncate().text_size(10).text_color(t.dim).tooltip(shownPath).child(shownPath))))
+      .child(div().text_size(11).text_color(t.dim).child("No preview here: open it in its app."))
+      .when(this.canAct("open", node), (el) => el.child(this.cardButton(t, "open", "app-window", "Open in default app", (cx) => this.runAction("open", node, cx), true)));
   }
 }

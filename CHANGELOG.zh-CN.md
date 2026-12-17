@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-17
+
+- **Project** 默认打开 **Cards** 标签页（`t3-project`）：列出项目 Plannotator Board 上未关闭的卡片，分为 **Needs you**、**In progress** 和 **Up next**，每张显示所在列、距上次更新的时间（过期时为琥珀色）、等你处理的事项、最新进展、可跳到对应终端的 worker 标签，以及可打开文件预览的 artifact 标签。Board 和线程按钮在 Zen 中打开。有卡片过期或等你处理时，标签页显示数量和琥珀色圆点；底部提示有多少在运行的 worker 没有关联卡片；Board 离线时页面会说明。它需要 Wave 2 版本的 `proj show --json`；旧版 `proj` 仍能加载，标签页会提示升级。
+- **Project** 的 **Files** 默认只显示交付物，最新的在前，可用 **+ Media** 和 **+ Scratch** 按钮加入其余文件。含 `index.html` 的 studio 文件夹显示为一行，作为网页打开；文件带有 `empty`、`broken` 和 `→`（符号链接）标记。上下文预算条现在分为 7 段（新增 Open work 和 Artifacts），超出上限时会指出最大的部分并显示 `proj` 的警告。
+- 文件预览（`shared/file-browser/`、`t3-project`、`t3-routes`）：HTML 文件显示为卡片，含标题、大小、**Open in browser**、**Annotate** 和 **View source**；视频、音频、PDF 等二进制文件显示信息卡片，不再按文本读取，且不可编辑。
+- Board 卡片标记的提示文字会写出卡片名称（`shared/plannotator.js`、`t3-inbox`、`t3-agents`）：`[In progress] 标题`，等你处理时加上 `You: …`。
+
 ## 2026-12-15
 
 - 右侧面板新增 **Routes** 页（`t3-routes`，`cmd-shift-o`，或面板 `+` 菜单里的 **Routes**）：这台 Mac 提供的每个网页服务都是一张卡片，显示所属 agent、端口、状态（Exposed、Local、Down、External）和 Expose 开关，分为 **This space**、**All** 和 **Hidden**。**Preview** 实时显示页面，**Annotate** 在 Plannotator 中打开它，二者都占满整个面板，点 **← Routes** 返回；Annotate 的批注发给该路由的 agent，标题栏的标签写明发给谁（`Plannotator → Feed PT · Lead`）。每张卡片还能在 Zen 中打开、复制链接、显示供手机扫描的二维码、固定到当前 space、隐藏，以及在确认后结束进程。Stop、Expose、Hide 和 Pin 都可撤销。它需要 agents2 提供的 `local-web-gateway routes`；没有时页面会提示应用 agents2。

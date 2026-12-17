@@ -21,7 +21,7 @@ function load() {
   };
   const files = ["store.js", "color.js", "motion.js", "tip.js", "focus.js", "button.js", "list.js", "menu-row.js", "plannotator.js"];
   const code = files.map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n")
-    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, cardFromTerm, cardUrl, boardCardButton, stopsInit };";
+    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, cardFromTerm, cardUrl, boardCardButton, boardCardLabel, stopsInit };";
   const env = {
     checking: () => false,
     exec: async (cmd, args, opts) => { execCalls.push([cmd, args, opts]); return execAnswer(cmd, args, opts); },
@@ -306,6 +306,7 @@ function load() {
             },
             archived: { threads: [] },
             cardProjects: { crd_REMOTE1: "prj_REMOTE" },
+            cardInfo: { crd_REMOTE1: { title: "Remote card", column: "in_review", you: "Approve it" } },
             lsof: "",
             ps: "",
             piPids: {},
@@ -386,7 +387,7 @@ function load() {
     assert.equal(remoteInfo.hasOpen, true);
     assert.equal(remoteInfo.threads[0].url, "https://jetson-nano.example.ts.net:57348/#thread=msg_remote", "remote Pi resolves to Tailnet URL");
     assert.deepEqual(plain(f2.cardFor("t1t5")), { id: "crd_01M9T75WCNCSE4JFHKEG4ZC89T", url: "http://localhost:61726/#board&card=crd_01M9T75WCNCSE4JFHKEG4ZC89T" }, "card label opens the card on the local Board");
-    assert.deepEqual(plain(f2.cardFor("jetson-nano/t101")), { id: "crd_REMOTE1", url: "https://jetson-nano.example.ts.net:57348/#board&project=prj_REMOTE&card=crd_REMOTE1" }, "remote card opens on its Tailnet Board, in its project");
+    assert.deepEqual(plain(f2.cardFor("jetson-nano/t101")), { id: "crd_REMOTE1", url: "https://jetson-nano.example.ts.net:57348/#board&project=prj_REMOTE&card=crd_REMOTE1", title: "Remote card", column: "in_review", you: "Approve it" }, "remote card opens on its Tailnet Board, in its project");
     assert.equal(f2.cardFor("t1fm"), null, "no card label, no card mark");
     assert.equal(f2.cardFor("t1zz"), null, "a blank card label is no card");
     assert.equal(f2.cardFor("pane:p1"), null);
@@ -589,6 +590,11 @@ function load() {
     assert.equal(btn.style.text_color, env.theme.dim, "dim at rest");
     fire(btn, "on_click", {}, env.cx);
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "http://localhost:61726/#board&card=crd_X1"]], "click opens the card");
+    assert.deepEqual(plain(api.boardCardLabel(card)), { label: "Open card on the board" }, "an unnamed card says what a click does");
+    assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "in_review", you: "Approve the push" })), { label: "[in_review] Wave 2", hint: "You: Approve the push" }, "a named card shows [column] title and its you ask");
+    assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "", you: " " })), { label: "Wave 2" }, "no column, no brackets; a blank you adds nothing");
+    const named = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t2", card: { ...card, title: "Wave 2", column: "todo" } });
+    assert.equal(find(named, "board-card-t2").style.accessibility_label, "Open card on the board", "the button's label still says what a click does");
     const ghostEl = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card, ghost: true });
     assert.equal(find(ghostEl, "board-card-t1"), null, "the lifted copy has no ids");
   }

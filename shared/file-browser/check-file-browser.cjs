@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const modelSrc = fs.readFileSync(path.join(__dirname, "fb-model.js"), "utf8").replace(/^export /gm, "");
 const ctx = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map });
 vm.runInContext(
-  modelSrc + "\nglobalThis.fb = { sortKey, naturalCompare, extOf, codeFenceLang, previewKind, canAnnotateNode, extractPlannotatorUrl, parsePlannotatorResult, shortPath, buildTreeFromPaths, buildRows, findNodeById, leafRows, initialState, keyIntent, reduce };",
+  modelSrc + "\nglobalThis.fb = { sortKey, naturalCompare, extOf, codeFenceLang, previewKind, isTextKind, htmlTitle, humanBytes, canAnnotateNode, extractPlannotatorUrl, parsePlannotatorResult, shortPath, buildTreeFromPaths, buildRows, findNodeById, leafRows, initialState, keyIntent, reduce };",
   ctx,
 );
 const fb = ctx.fb;
@@ -228,4 +228,83 @@ const eq = (a, b, msg) => (msg ? assert.deepEqual(plain(a), plain(b), msg) : ass
   assert.ok(!/Herdr Files|t3-files\.open/i.test(viewSrc), "fb-view must never render a Herdr Files button");
 }
 
-console.log("ok: shared/file-browser builds nested trees, folds/flattens/filters rows, reduces Vim/preview intents, and parses Plannotator results");
+// 7. previewMode, HTML titles and sizes: a consumer's mode wins; binaries are never text.
+{
+  const k = (name, previewMode) => fb.previewKind({ name, path: `/a/${name}`, kind: "file", previewMode });
+  eq(["a.md", "a.json", "a.html", "a.png", "a.mp4", "a.mp3", "a.pdf", "a.zip", "a.txt"].map((n) => k(n)), ["markdown", "json", "html", "image", "video", "audio", "pdf", "binary", "text"]);
+  eq([["x", "markdown"], ["x", "browser"], ["x.mov", "binary"], ["x.pdf", "binary"], ["x.dat", "binary"], ["x.md", "text"], ["x.md", "bogus"]].map(([n, m]) => k(n, m)),
+    ["markdown", "html", "video", "pdf", "binary", "text", "markdown"]);
+  eq(["markdown", "json", "html", "text", "image", "video", "pdf", "binary"].map((x) => fb.isTextKind(x)), [true, true, true, true, false, false, false, false]);
+  assert.equal(fb.canAnnotateNode({ kind: "file", name: "a.zip", path: "/a.zip" }), false);
+  assert.equal(fb.htmlTitle("<html><head><title>\n Tailnet &amp; Routes </title>"), "Tailnet & Routes");
+  assert.equal(fb.htmlTitle("<p>no title</p>"), "");
+  eq([812, 4300, 1.5 * 1024 * 1024].map(fb.humanBytes), ["812 B", "4.2 KB", "1.5 MB"]);
+}
+
+const viewCheck = (() => {
+// 8. The view: a video or PDF never goes through readTextFile and shows a metadata card; HTML shows a card, not its text.
+{
+  const kit = require("../check-kit.js");
+  const element = kit.elements();
+  const reads = [], execs = [];
+  const files = { "/a/page.html": "<html><head><title>Studio v1</title></head><body>" + "x".repeat(5000) + "</body></html>" };
+  const herdr = {
+    checking: () => false, settings: () => ({ font_family: "Mono" }), home: () => "/h", appHome: () => "/app", notify: () => {}, run: () => {},
+    readTextFile: async (p) => { reads.push(p); return files[p] ?? null; },
+    exec: async (cmd, args) => { execs.push([cmd, args]); return { code: 0, stdout: "" }; },
+  };
+  const read = (name) => {
+    const local = path.join(__dirname, name);
+    return fs.readFileSync(fs.existsSync(local) ? local : path.join(__dirname, "..", name), "utf8");
+  };
+  const src = kit.bundle(read, "fb-view.js") + "\nglobalThis.FileBrowser = FileBrowser;";
+  const vctx = vm.createContext({
+    Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Promise, Date, console,
+    div: () => element("div"), svg: (s) => element("svg", s), image: (s) => element("image", s),
+    v_flex: () => element("v_flex"), h_flex: () => element("h_flex"), InputState: { new: () => ({ on() {}, value: () => "" }) }, Input: { new: () => element("input") },
+    TextView: { markdown: (_id, text) => element("markdown", text) },
+    ...herdr,
+  });
+  vm.runInContext(src, vctx);
+  const t = new Proxy({}, { get: (_o, key) => key === "then" ? undefined : "#888888" });
+  const spawned = [];
+  const cx = { notify() {}, spawn(fn) { spawned.push(fn(cx)); }, timer: { after() {}, every() {} }, focus_handle: () => ({ focus() {}, is_focused: () => false }), stop_propagation() {} };
+  const node = (name, extra = {}) => ({ id: `n:${name}`, name, path: `/a/${name}`, kind: "file", exists: true, ...extra });
+  const nodes = [node("clip.mp4", { data: { bytes: 2 * 1024 * 1024 } }), node("doc.pdf"), node("raw", { previewMode: "binary" }), node("page.html", { data: { bytes: 5047 } })];
+  const browser = new vctx.FileBrowser({ mod: "mods/x", id: "fbt", adapter: { localPath: async (n) => n.path } }, cx);
+  browser.setRoots([{ id: "grp", name: "g", kind: "folder", children: nodes }], cx);
+  return (async () => {
+    for (const n of nodes.slice(0, 3)) {
+      browser.openPreview(n.id, cx);
+      await Promise.all(spawned.splice(0));
+      assert.equal(browser.previewData.loading, false);
+      const pane = browser.renderPreviewPane(t, n, browser.state.preview, cx);
+      assert.ok(kit.find(pane, "fbt-pv-meta"), `${n.name}: metadata card`);
+      assert.equal(kit.find(pane, "fbt-pv-code"), null, `${n.name}: no text body`);
+    }
+    assert.deepEqual(reads, [], "no binary went through readTextFile");
+    const mp4 = browser.renderPreviewPane(t, nodes[0], browser.state.preview, cx);
+    browser.openPreview(nodes[0].id, cx); await Promise.all(spawned.splice(0));
+    assert.ok(kit.strings(browser.renderPreviewPane(t, nodes[0], browser.state.preview, cx)).includes("Video · 2.0 MB"), "the card says what and how big");
+    assert.ok(mp4);
+
+    const html = nodes[3];
+    browser.openPreview(html.id, cx); await Promise.all(spawned.splice(0));
+    assert.deepEqual(reads, ["/a/page.html"], "HTML is read, for its title");
+    let pane = browser.renderPreviewPane(t, html, browser.state.preview, cx);
+    assert.ok(kit.find(pane, "fbt-pv-html"), "HTML shows a card");
+    assert.equal(kit.find(pane, "fbt-pv-code"), null, "not its raw text");
+    assert.ok(kit.strings(pane).includes("Studio v1"), "titled by <title>");
+    assert.ok(kit.strings(pane).includes("HTML · 4.9 KB"));
+    kit.fire(kit.find(pane, "fbt-pv-card-browser"), "on_click", {}, cx);
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(kit.plain(execs.at(-1)), ["/usr/bin/open", ["-b", "app.zen-browser.zen", "/a/page.html"]], "Open in browser tries Zen first");
+    assert.ok(kit.find(pane, "fbt-pv-card-annotate"), "Annotate offered for HTML");
+    kit.fire(kit.find(pane, "fbt-pv-card-source"), "on_click", {}, cx);
+    assert.equal(browser.state.preview.mode, "source");
+    pane = browser.renderPreviewPane(t, html, browser.state.preview, cx);
+    assert.ok(kit.find(pane, "fbt-pv-code"), "View source shows the text");
+  })();
+}
+})();
+viewCheck.then(() => console.log("ok: shared/file-browser builds nested trees, folds/flattens/filters rows, reduces Vim/preview intents, and parses Plannotator results, classifies previewMode, and previews HTML and binaries as cards")).catch((e) => { console.error(e); process.exit(1); });
