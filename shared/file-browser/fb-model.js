@@ -356,6 +356,39 @@ export function leafRows(rows) {
   return (rows ?? []).filter((r) => !r.isFolder);
 }
 
+const KIND_GROUP = { image: "image", video: "video", audio: "audio", pdf: "pdf", html: "html", markdown: "document", json: "document", text: "document" };
+
+/** A file's preview category for Prev/Next: image, video, audio, pdf, html, document (markdown, text, code) or other. */
+export function previewGroupOf(node) {
+  if (!node || node.kind === "folder") return "other";
+  return KIND_GROUP[previewKind(node)] ?? "other";
+}
+
+/**
+ * The preview's Prev/Next list: visible, existing files in `rows` that share the opened file's preview group, in row order,
+ * each id once. `index` is -1 when the opened file isn't among them; there is no wrap at either end.
+ * @param {Row[]} rows
+ * @param {string | null} currentId
+ */
+export function previewSequence(rows, currentId) {
+  const none = { items: [], index: -1, total: 0, prev: null, next: null };
+  if (!currentId) return none;
+  const cur = (rows ?? []).find((r) => r.id === currentId && !r.isFolder);
+  if (!cur) return none;
+  const group = previewGroupOf(cur.node);
+  const seen = new Set();
+  const items = [];
+  for (const r of rows ?? []) {
+    if (r.isFolder || r.node.kind === "folder" || r.node.exists === false || seen.has(r.id)) continue;
+    if (previewGroupOf(r.node) !== group) continue;
+    seen.add(r.id);
+    items.push(r.node);
+  }
+  const index = items.findIndex((n) => n.id === currentId);
+  if (index < 0) return { ...none, items, total: items.length };
+  return { items, index, total: items.length, prev: items[index - 1] ?? null, next: items[index + 1] ?? null };
+}
+
 /** Initial browser state. */
 export function initialState(openIds = []) {
   return {
@@ -376,8 +409,8 @@ export function keyIntent(key, row, { inPreview = false, extraKeys = null } = {}
   if (!key) return null;
   if (inPreview) {
     if (key === "escape" || key === "backspace") return { type: "close-preview" };
-    if (key === "[") return { type: "step", d: -1 };
-    if (key === "]") return { type: "step", d: 1 };
+    if (key === "[" || key === "left" || key === "ArrowLeft") return { type: "step", d: -1 };
+    if (key === "]" || key === "right" || key === "ArrowRight") return { type: "step", d: 1 };
     if (key === "s") return { type: "source" };
     if (key === "f" || key === "enter") return { type: "expand" };
     if (key === "a") return { type: "action", id: "annotate" };
@@ -496,13 +529,9 @@ export function reduce(state, intent, rows) {
     }
     case "step": {
       if (!state.preview) return state;
-      const files = leafRows(list);
-      if (!files.length) return state;
-      const curFileIdx = files.findIndex((r) => r.id === state.preview.id);
-      const nextFileIdx = curFileIdx < 0
-        ? 0
-        : (curFileIdx + intent.d + files.length) % files.length;
-      const next = files[nextFileIdx];
+      const nav = previewSequence(list, state.preview.id);
+      const next = intent.d < 0 ? nav.prev : nav.next;
+      if (!next) return state;
       return {
         ...state,
         sel: next.id,
