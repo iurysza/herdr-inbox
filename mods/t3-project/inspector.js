@@ -113,6 +113,11 @@ export function openConsolidatorInspector({ slug, machine = null }) {
 }
 
 /** Open (or replace in-place) the draggable floating Memory Decision Dossier window (narrow sidebar mode). */
+// A frameless window clips at its own bounds, so the card sits inset by this much and its shadow has somewhere to fall.
+const MEM_SHADOW_ROOM = 20;
+const MEM_ENTER = /** @type {const} */ ({ duration: 140, easing: "ease-out" });
+const MEM_ENTER_SPRING = /** @type {const} */ ({ response: 220, damping: 0.9 });
+
 export function openMemoryInspector({ slug, entryId, machine = null }) {
   if (!slug || !entryId) return "";
   const id = openOverlay({
@@ -120,8 +125,8 @@ export function openMemoryInspector({ slug, entryId, machine = null }) {
     kind: "window",
     frame: "none",
     key: "t3-project-memory-dossier",
-    width: 580,
-    height: 640,
+    width: 580 + 2 * MEM_SHADOW_ROOM,
+    height: 640 + 2 * MEM_SHADOW_ROOM,
     props: { overlayView: "memory", slug, entryId, machine },
   });
   if (id) OPEN_OVERLAYS.add(id);
@@ -173,6 +178,8 @@ export function initOverlay(view, cx) {
   if (view.overlayKind === "memory") {
     view.memEntryId = p.entryId || "";
     view.dossier = createDossierState();
+    view.memEntered = false;
+    cx.timer.after(16, (c) => { view.memEntered = true; c.notify(); });
     view.handle.focus();
   }
 }
@@ -926,13 +933,19 @@ function renderMemoryOverlay(view, cx) {
     syncDossierEntry(view.dossier, entry, findConflictingEntry(entry, room.memory), cx, false);
   }
 
-  return v_flex().id("t3-project-memory-overlay").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
+  const entered = view.memEntered !== false;
+  const card = v_flex().id("t3-project-memory-overlay").relative().size_full().rounded(12).overflow_hidden()
+    .border(1).border_color(alpha(t.foreground, "1c"))
     .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
     .track_focus(view.handle)
     .on_key_down((e, cx) => {
       if (e.keystroke === "escape" || e.keystroke === "cmd-w") { close(); cx.stop_propagation(); }
-    })
-    .child(renderMemoryDossier({
+    });
+  return div().id("t3-project-memory-overlay-room").size_full().p(MEM_SHADOW_ROOM)
+    .child(div().id("t3-project-memory-overlay-enter").relative().size_full()
+      .opacity(entered ? 1 : 0).top(entered ? 0 : 8)
+      .transition("opacity", MEM_ENTER).spring("top", MEM_ENTER_SPRING)
+      .child(card.child(renderMemoryDossier({
       view,
       t,
       cx,
@@ -955,5 +968,9 @@ function renderMemoryOverlay(view, cx) {
         c.notify();
       },
       onMutated: () => run(encodePanelLink("refresh", view.overlaySlug)),
-    }));
+    }))
+        // Text scrolls out under a fade instead of being cut by the card's edge.
+        // bg() takes a colour only, so the fade is stepped bands.
+        .child(v_flex().id("t3-project-memory-overlay-fade").absolute().left(1).right(1).bottom(1).h(24).rounded_b(11).overflow_hidden()
+          .children(["14", "33", "59", "80", "a6", "cc"].map((a, i) => div().id(`t3-project-memory-overlay-fade-${i}`).h(4).w_full().bg(alpha(t.popover, a)))))));
 }

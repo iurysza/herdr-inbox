@@ -349,6 +349,10 @@ const ROOM_FIXTURE = {
   assert.ok(find(wideMem, "t3-mem-index-pane"), "Quiet Index pane rendered on left");
   assert.ok(find(wideMem, "t3-mem-dossier-pane"), "live Split Dossier pane rendered on right");
   assert.ok(find(wideMem, "t3-dossier-confirm"), "Confirm decision button rendered in Split Dossier");
+  assert.equal(panel.selectedMemId, "mem_3");
+  panel.hoveredMemId = "mem_3";
+  assert.equal(find(panel.render(cx), "t3-mem-mem_3-quick"), null, "the row whose Dossier is open beside it carries no duplicate quick actions");
+  panel.hoveredMemId = "";
 
   // Confirm Keep incoming -> runs real `proj memory ai --approve mem_3 --json`
   fire(find(wideMem, "t3-dossier-confirm"), "on_click", {}, cx);
@@ -367,7 +371,22 @@ const ROOM_FIXTURE = {
   await cx.flush();
   assert.ok(env.execs.some(([cmd, a]) => cmd === "hc" && a[0] === "send" && a[1] === "t28c"), "Ask Lead sends prompt to live Lead terminal via hc send");
   assert.ok(find(panel.render(cx), "t3-dossier-feedback-mem_3-lead"), "Ask Lead shows feedback banner");
+
+  // Wide Agents: the list keeps its place and the picked task reads beside it; narrow still opens the floating inspector.
+  panel.setTab("agents");
+  const wideAgents = panel.render(cx);
+  assert.ok(find(wideAgents, "t3-agents-split"), "wide Agents renders list + preview");
+  assert.ok(find(wideAgents, "t3-agent-preview-tsk_lead_1"), "first shown task previews by default");
+  const overlaysBefore = env.overlays.length;
+  fire(find(wideAgents, "t3-agent-tsk_w2"), "on_click", {}, cx);
+  assert.equal(env.overlays.length, overlaysBefore, "wide row click selects instead of opening an overlay");
+  assert.ok(find(panel.render(cx), "t3-agent-preview-tsk_w2"), "clicked task shows in the preview pane");
+  panel.setTab("cards");
+  assert.ok(find(panel.render(cx), "t3-project-cards-columns"), "wide Cards lays its groups out as columns");
   panel.width = 380;
+  assert.equal(find(panel.render(cx), "t3-project-cards-columns"), null, "narrow Cards stays one list");
+  panel.setTab("agents");
+  assert.equal(find(panel.render(cx), "t3-agents-split"), null, "narrow Agents has no preview pane");
 
   // ---- 2. Floating Agent Inspector: Overview / Report / Learnings / Artifacts / Session / Resume / Follow-up ----
   env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_1" };

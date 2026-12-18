@@ -20,10 +20,10 @@ import {
   MEMORY_CATEGORIES, emptyRoom, classifyRoomError, normalizeRoom, normalizeConsolidateResult, roomArgs, consolidateArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts,
   splitMemory, memoryAttention, agentsForCard, memoryForCard, formatCost, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, parseMemorySources,
+  findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, parseMemorySources, formatDuration,
 } from "./room-model.js";
 import {
-  STATUS_COLOR, MEMORY_STATE_COLOR, CONSOLIDATOR_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
+  STATUS_COLOR, MEMORY_STATE_COLOR, CONSOLIDATOR_COLOR, LEARNING_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
   openConsolidatorInspector, openMemoryInspector, initOverlay, closeOverlayView, renderOverlay,
 } from "./inspector.js";
 import {
@@ -72,6 +72,7 @@ export default class Project extends View {
     this.memFilterOpen = false;
     this.selectedMemId = "";
     this.hoveredMemId = "";
+    /** Wide Agents tab: the task whose preview stands beside the list. */ this.selectedAgentId = "";
     this.dossier = createDossierState();
     /** Files tab's artifact pills: Deliverables always, Media and Scratch on demand. */ this.show = { media: false, scratch: false };
     /** @type {any} */ this.editing = null;
@@ -669,7 +670,6 @@ export default class Project extends View {
   // and on-demand Budget breakdown drawer so >50% of vertical space goes back to content.
   headerChrome(t, p, liveTerms) {
     const wide = this.width >= WIDE_CHROME;
-    const veryNarrow = this.width < 400;
     const lead = resolveLead(p, this.room, liveTerms);
     const leadColor = lead ? (STATUS_COLOR[lead.status] ?? (lead.live ? OK : t.dim)) : t.dim;
     const leadFullLabel = lead ? (lead.agent ? lead.agent.title : `Lead ${lead.terminal}`) : "No active Lead";
@@ -694,14 +694,12 @@ export default class Project extends View {
 
     // Quiet inline Lead pill (click inspects Lead; live peek icon stays 1 click away)
     const leadPill = h_flex().id("t3-project-lead-strip").h(22).px(6).gap(5).flex_none().items_center().rounded(5)
-      .bg(alpha(t.foreground, "06"))
-      .when(Boolean(lead?.agent), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0e")))
+      .when(Boolean(lead?.agent), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0c")))
         .role("button").accessibility_label(`Inspect Lead: ${leadFullLabel}`)
         .on_click(() => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, machine: this.machine })))
       .tooltip(lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel)
-      .child(svg(`${MOD}/icons/crown.svg`).size(11).flex_none().text_color(lead ? WARN : t.dim))
       .child(div().size(5).flex_none().rounded_full().bg(leadColor))
-      .child(div().id("t3-project-lead-title").text_size(11).font_medium().text_color(lead ? t.foreground : t.dim).whitespace_nowrap().child(leadShort))
+      .child(div().id("t3-project-lead-title").text_size(11).font_medium().text_color(lead ? t.muted : t.dim).whitespace_nowrap().child(leadShort))
       .when(Boolean(lead?.live && lead?.terminal), (el) => el.child(
         button(t, "t3-project-lead-peek", { icon: `${MOD}/icons/eye.svg`, size: "tiny", surface: "chrome", label: `Peek Lead (${lead.terminal})`, hot: this.hot === "t3-project-lead-peek" })
           .cursor_pointer().tooltip(`Peek Lead (${lead.terminal})`)
@@ -713,14 +711,14 @@ export default class Project extends View {
     // Quiet inline Consolidator pill (click opens Consolidator inspector)
     const conPill = h_flex().id("t3-project-consolidator-bar").h(22).gap(2).flex_none().items_center()
       .child(h_flex().id("t3-project-consolidator-open").h(22).px(6).gap(5).items_center().rounded(5).cursor_pointer()
-        .bg(alpha(t.foreground, "04")).hover((s) => s.bg(alpha(t.foreground, "0d")))
+        .hover((s) => s.bg(alpha(t.foreground, "0c")))
         .role("button").accessibility_label("Open Memory Consolidator")
         .tooltip(c.summary || `${c.model || "Memory consolidator"}${cost ? ` · ${cost}` : ""}${conAge ? ` · ${conAge} ago` : ""} · click for history`)
         .on_click(() => openConsolidatorInspector({ slug: p.slug, machine: this.machine }))
         .child(div().size(5).flex_none().rounded_full().bg(conColor))
         .child(div().text_size(11).text_color(c.status === "failed" ? OVER : t.muted).whitespace_nowrap().child(conLabel))
         .when(c.pending > 0, (el) => el.child(div().id("t3-project-con-pending").h(15).px(4).flex().flex_none().items_center().rounded(3)
-          .text_size(10).font_family(mono()).bg(alpha(WARN, "22")).text_color(WARN).child(veryNarrow ? String(c.pending) : `${c.pending}`)))
+          .text_size(10).font_family(mono()).bg(alpha(WARN, "18")).text_color(WARN).tooltip(`${c.pending} pending consolidation`).child(String(c.pending))))
         .when(wide && Boolean(conAge) && this.room.available, (el) => el.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(conAge))))
       .when(conLive, (el) => el.child(this.icon(t, "t3-project-con-peek", "eye", `Peek consolidator (${c.terminal})`, () => run("terminal.peek", { terminal: c.terminal }))))
       .when(wide && conCanRun, (el) => el.child(this.icon(t, "t3-project-con-run", this.consolidateBusy ? "loader-circle" : "play",
@@ -728,8 +726,8 @@ export default class Project extends View {
 
     // Compact Budget chip (tiny stacked bar + mono readout; click toggles full 7-segment drawer)
     const budgetChip = h_flex().id("t3-project-budget-head").h(22).px(6).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
-      .bg(this.budgetExpanded ? alpha(t.foreground, "12") : alpha(t.foreground, "04"))
-      .hover((s) => s.bg(alpha(t.foreground, "0e")))
+      .when(this.budgetExpanded, (el) => el.bg(alpha(t.foreground, "10")))
+      .hover((s) => s.bg(alpha(t.foreground, "0c")))
       .role("button").accessibility_label("Toggle 7-part context budget breakdown")
       .tooltip(`Context budget ${kb(b.total)} / ${kb(b.limit || LIMIT)} KB · click for breakdown`)
       .on_click((_e, cx) => { this.budgetExpanded = !this.budgetExpanded; cx.notify(); })
@@ -830,7 +828,7 @@ export default class Project extends View {
         .child(div().flex_1().child(`${b.uncardedWorkers} live worker${b.uncardedWorkers === 1 ? "" : "s"} on no card. Spawn with --card so the Board tracks them.`))
       : null;
     const highlightedTitle = this.highlightCard ? (b.cards.find((c) => c.id === this.highlightCard)?.title || this.highlightCard) : "";
-    const body = v_flex().id("t3-project-cards").pb(10).when(this.width >= SPLIT_WIDTH, (el) => el.max_w(860))
+    const body = v_flex().id("t3-project-cards").pb(10)
       .when(Boolean(this.highlightCard), (el) => el.child(h_flex().id("t3-project-card-focus-bar").mx(12).mt(6).mb(4).px(8).py(5).gap(6).items_center().rounded(6)
         .bg(alpha(t.accent, "18")).text_size(11)
         .child(div().flex_1().min_w(0).truncate().child(`Highlighted card: ${highlightedTitle}`))
@@ -842,11 +840,18 @@ export default class Project extends View {
     const groups = groupCards(b).filter((g) => g.cards.length);
     if (!groups.length) return withFooter(body.child(note("none", "No open cards", "Nothing on this project's Board is open.")));
     const now = Date.now();
-    return withFooter(body
-      .children(groups.map((g) => v_flex().id(`t3-project-cards-${g.key}`).flex_none()
-        .child(h_flex().h(26).px(12).items_center().gap(6).text_size(11).font_medium().text_color(g.key === "needs" ? WARN : t.dim)
-          .child(div().flex_1().child(g.title)).child(div().font_family(mono()).child(String(g.cards.length))))
-        .children(g.cards.map((c) => this.cardRow(t, p, c, now, liveTerms))))));
+    const groupNode = (g) => v_flex().id(`t3-project-cards-${g.key}`).flex_none()
+      .child(h_flex().h(26).px(12).items_center().gap(6).text_size(11).font_medium().text_color(g.key === "needs" ? WARN : t.dim)
+        .child(div().flex_1().child(g.title)).child(div().font_family(mono()).child(String(g.cards.length))))
+      .children(g.cards.map((c) => this.cardRow(t, p, c, now, liveTerms)));
+    // Wide: the groups stand side by side as the Board's columns, so the width carries structure instead of one long row.
+    if (this.width >= SPLIT_WIDTH && groups.length > 1) {
+      return withFooter(body.child(h_flex().id("t3-project-cards-columns").w_full().items_start()
+        .children(groups.map((g, i) => v_flex().id(`t3-project-cards-col-${g.key}`).flex_1().min_w(0)
+          .when(i > 0, (el) => el.border_l(1).border_color(alpha(t.border, "70")))
+          .child(groupNode(g))))));
+    }
+    return withFooter(body.children(groups.map(groupNode)));
   }
 
   chip(t, id, text, tip, act, color = null) {
@@ -963,7 +968,7 @@ export default class Project extends View {
         .child(div().flex_none().cursor_pointer().text_color(t.dim).role("button").accessibility_label("Clear card filter")
           .on_click((_e, cx) => { this.agentFilter.cardId = ""; cx.notify(); }).child("Clear ×"))));
 
-    const listBody = v_flex().id("t3-agents-list").pb(12).when(this.width >= SPLIT_WIDTH, (el) => el.max_w(860))
+    const listBody = v_flex().id("t3-agents-list").pb(12)
       .when(Boolean(this.roomStaleError), (el) => el.child(div().id("t3-agents-stale").mx(12).mt(6).px(8).py(5).rounded(6).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
         .child(`Showing last good snapshot (stale): ${this.roomStaleError}`)));
 
@@ -1006,14 +1011,18 @@ export default class Project extends View {
     }
 
     const now = Date.now();
-    return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
-      .child(searchAndFilters)
-      .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(
+    const isSplit = this.width >= SPLIT_WIDTH;
+    const shown = groups.flatMap((g) => g.agents);
+    const picked = isSplit ? (shown.find((a) => a.taskId === this.selectedAgentId) ?? shown[0]) : null;
+    const list = div().id("t3-agents-scroll").min_h(0).overflow_y_scrollbar()
+      .when(isSplit, (el) => el.w(Math.round(Math.min(520, Math.max(380, this.width * 0.44)))).flex_none().h_full().border_r(1).border_color(t.border))
+      .when(!isSplit, (el) => el.flex_1())
+      .child(
         listBody
           .children(groups.map((g) => v_flex().id(`t3-agents-group-${g.key}`).flex_none()
             .child(h_flex().h(24).px(12).items_center().gap(6).text_size(11).font_medium().text_color(g.key === "active" ? BLUE : t.dim)
               .child(div().flex_1().child(g.title)).child(div().font_family(mono()).child(String(g.agents.length))))
-            .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms)))))
+            .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms, isSplit, picked?.taskId ?? "")))))
           .when(this.roomHasMore, (el) => el.child(h_flex().justify_center().pt(6)
             .child(button(t, "t3-agents-more", {
               text: this.loadingMore ? "Loading…" : "Load more history",
@@ -1022,19 +1031,78 @@ export default class Project extends View {
               disabled: this.loadingMore,
               act: (cx) => this.loadMoreAgents(cx),
             })))),
-      ));
+      );
+    return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
+      .child(searchAndFilters)
+      .when(!isSplit, (el) => el.child(list))
+      .when(isSplit, (el) => el.child(h_flex().id("t3-agents-split").flex_1().min_h(0).w_full().items_stretch().overflow_hidden()
+        .child(list)
+        .child(div().id("t3-agents-preview-pane").flex_1().min_w(0).h_full().min_h(0).overflow_y_scrollbar().bg(alpha(t.foreground, "02"))
+          .child(this.agentPreview(t, p, picked, now, liveTerms)))));
   }
 
-  agentRow(t, p, a, now, liveTerms) {
+  // Wide Agents tab: the picked task read beside the list; the floating inspector stays one click away for session and follow-up.
+  agentPreview(t, p, a, now, liveTerms) {
+    if (!a) return div();
+    const col = STATUS_COLOR[a.status] ?? t.dim;
+    const live = isTerminalLive(a.terminal, liveTerms);
+    const dur = formatDuration(a.startedAt, a.finishedAt, now);
+    const open = (tab, followUp = false) => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab, followUp, machine: this.machine });
+    const meta = [
+      a.terminal ? `${a.terminal} ${live ? "live" : "closed"}` : "",
+      a.model || a.harness,
+      dur,
+    ].filter(Boolean);
+    const section = (label) => div().text_size(11).font_medium().text_color(t.dim).child(label);
+    const prose = (id, text) => div().id(id).text_size(13).line_height("21px").text_color(alpha(t.foreground, "d9")).child(text);
+    const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline") => button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
+      .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
+      .on_hover((over, cx) => { this.hot = over ? id : this.hot === id ? null : this.hot; cx.notify(); });
+
+    return v_flex().id(`t3-agent-preview-${a.taskId}`).w_full().max_w(688).px(24).pt(20).pb(28).gap(16)
+      .child(v_flex().gap(6)
+        .child(h_flex().items_center().gap(6).flex_wrap().text_size(11)
+          .child(div().size(7).flex_none().rounded_full().bg(col))
+          .child(div().font_medium().text_color(col).child(a.status))
+          .child(div().text_color(t.dim).child("·"))
+          .child(div().text_color(t.muted).child(isLeadAgent(a) ? "Lead" : a.role))
+          .children(meta.flatMap((m, i) => [div().id(`t3-ap-sep-${i}`).text_color(t.dim).child("·"), div().id(`t3-ap-meta-${i}`).font_family(mono()).text_size(10).text_color(t.dim).child(m)])))
+        .child(div().id("t3-agent-preview-title").text_size(18).font_semibold().line_height("24px").child(a.title)))
+      .child(h_flex().gap(6).flex_wrap().items_center()
+        .child(act("t3-ap-open", "Open inspector", "arrow-up-right", () => open("overview"), "primary"))
+        .when(live, (el) => el.child(act("t3-ap-peek", "Peek terminal", "eye", () => run("terminal.peek", { terminal: a.terminal }))))
+        .child(act("t3-ap-session", "Session", "message-square", () => open("session")))
+        .child(act("t3-ap-follow", "Follow-up", "git-branch", () => open("overview", true))))
+      .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
+      .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
+      .when(a.learnings.length > 0, (el) => el.child(v_flex().gap(8).child(section(`Learnings (${a.learnings.length})`))
+        .children(a.learnings.map((l, i) => h_flex().id(`t3-ap-learn-${i}`).gap(8).items_start()
+          .child(div().mt(1).h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium()
+            .bg(alpha(LEARNING_COLOR[l.kind] ?? t.dim, "22")).text_color(LEARNING_COLOR[l.kind] ?? t.dim).child(l.kind))
+          .child(div().flex_1().min_w(0).text_size(12).line_height("18px").text_color(t.muted).child(l.text))))))
+      .when(a.artifacts.length > 0, (el) => el.child(v_flex().gap(6).child(section(`Artifacts (${a.artifacts.length})`))
+        .child(h_flex().flex_wrap().gap(4)
+          .children(a.artifacts.map((rel, i) => this.chip(t, `t3-ap-art-${i}`, rel.split("/").at(-1), `Preview ${rel}`, (cx) => this.openFile(rel, cx), SEG.artifacts))))))
+      .when(!a.brief && !a.report && !a.learnings.length && !a.artifacts.length, (el) => el.child(
+        div().text_size(12).text_color(t.dim).child("No brief, report or learnings recorded for this task yet.")));
+  }
+
+  agentRow(t, p, a, now, liveTerms, isSplit = false, pickedId = "") {
     const id = `t3-agent-${a.taskId}`;
     const col = STATUS_COLOR[a.status] ?? t.dim;
     const live = isTerminalLive(a.terminal, liveTerms);
     const lead = isLeadAgent(a);
     const age = relAge(a.finishedAt || a.startedAt, now);
 
-    return v_flex().id(id).px(12).py(9).gap(4).border_b(1).border_color(alpha(t.border, "70"))
-      .cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "05")))
-      .on_click(() => openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: this.machine }))
+    const selected = isSplit && pickedId === a.taskId;
+    return v_flex().id(id).relative().px(12).py(9).gap(4).border_b(1).border_color(alpha(t.border, "70"))
+      .cursor_pointer()
+      .when(selected, (el) => el.bg(alpha(t.foreground, "0b")).child(div().id(`${id}-selbar`).absolute().left(0).top(6).bottom(6).w(2).rounded_r(2).bg(col)))
+      .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "05"))))
+      .on_click((_e, cx) => {
+        if (isSplit) { this.selectedAgentId = a.taskId; cx.notify(); }
+        else openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: this.machine });
+      })
       .child(h_flex().items_center().gap(5)
         .child(div().h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium().bg(alpha(col, "24")).text_color(col).child(a.status))
         .when(lead, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium().bg(alpha(WARN, "22")).text_color(WARN).child("Lead")))
@@ -1273,7 +1341,10 @@ export default class Project extends View {
     const col = MEMORY_STATE_COLOR[e.state] ?? t.dim;
     const selected = selectedId === e.id;
     const hovered = this.hoveredMemId === e.id;
-    const showQuick = (e.state === "conflict" || e.state === "proposed") && (hovered || selected);
+    const actionable = e.state === "conflict" || e.state === "proposed";
+    // In split mode the Dossier beside the selected row already carries its actions.
+    const hasQuick = actionable && !(isSplit && selected);
+    const showQuick = hasQuick && hovered;
     const age = relAge(e.createdAt, now);
     const headline = memoryHeadline(e);
     const preview = memoryPreview(e);
@@ -1324,9 +1395,10 @@ export default class Project extends View {
                 .on_hover((o, c) => { this.hot = o ? `${id}-thread` : this.hot === `${id}-thread` ? null : this.hot; c.notify(); })
                 .on_click((_ev, c) => { c.stop_propagation(); this.openValidatedUrl(e.threadUrl); }),
             )))
-          .when(e.state === "conflict" || e.state === "proposed", (el) => el.child(
+          .when(hasQuick, (el) => el.child(
             h_flex().id(`${id}-quick`).flex_none().items_center().gap(4)
               .opacity(showQuick ? 1 : 0).transition("opacity", FADE)
+              .when(!showQuick, (q) => q.invisible())
               .on_mouse_down("left", (_ev, c) => c.stop_propagation())
               .child(div().id(`${id}-quick-approve`).h(21).w(22).flex().items_center().justify_center().rounded(5)
                 .border(1).border_color(alpha(OK, "55")).bg(alpha(OK, "14")).cursor_pointer()

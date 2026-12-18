@@ -34,7 +34,8 @@ elif command -v herdr-core >/dev/null 2>&1; then
 else
   HC_BIN=$(realpath "$(command -v hc)")
 fi
-NODE_BIN=$(realpath "$(command -v node)")
+# A mise shim resolves to the mise binary itself, so ask node where it really lives.
+NODE_BIN=$(node -e 'process.stdout.write(process.execPath)')
 [ -x "$HERDR_BIN" ] || { echo "Herdr binary not found: $HERDR_BIN" >&2; exit 1; }
 [ -x "$HC_BIN" ] || { echo "hc binary not found: $HC_BIN" >&2; exit 1; }
 
@@ -385,6 +386,8 @@ const state = {
       text: "Worker auth-ttl-check observed that the mobile auth middleware still uses a 300s sliding window TTL, contradicting the accepted 30s strict cache rule in MEMORY.md. Switching to 30s without refresh deduplication doubles auth requests on resume.",
       state: "conflict",
       reason: "Agent evidence cannot supersede human decision in MEMORY.md (mem_current_02); choose whether to keep 300s sliding or enforce 30s strict.",
+      existingSummary: "MEMORY.md keeps every store's cache TTL explicit at 30s strict, a human decision.",
+      incomingSummary: "Auth middleware runs a 300s sliding TTL; 30s strict without refresh deduplication doubles auth requests on resume.",
       taskId: "tsk_w_03",
       cardId: "crd_auth",
       threadUrl: "http://127.0.0.1:61726/#project=prj_beacon&thread=thr_auth_ttl",
@@ -400,6 +403,8 @@ const state = {
       text: "Overlay-first close shortcuts added to repo config in commit a1b2c3d do not propagate automatically to the local runtime config because manual merge is required to preserve user overrides.",
       state: "conflict",
       reason: "flagged as conflict by backfill disposition",
+      existingSummary: "Local runtime config keeps the person's own close shortcuts and has no overlay-first bindings.",
+      incomingSummary: "Repo config at a1b2c3d adds overlay-first close shortcuts that need a manual merge into the runtime config.",
       taskId: "tsk_w_02",
       cardId: "crd_sync",
       createdAt: minsAgo(18),

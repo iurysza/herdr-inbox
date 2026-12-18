@@ -17,6 +17,8 @@ const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1", PURP
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
 const SPRING_SNAPPY = /** @type {const} */ ({ response: 180, damping: 0.88 });
 const SPRING_SETTLE = /** @type {const} */ ({ response: 220, damping: 0.9 });
+// Reading column: about 72 characters of 13px prose, the measure of the Dossier in a wide split.
+const MEASURE = 688, PAD = 24;
 const GENERIC_REASON = /^(flagged as conflict by backfill disposition|historical record|shadow proposal\.?)$/i;
 
 const STATE_COLOR = {
@@ -249,6 +251,21 @@ function shortSummary(text, max = 112) {
   return `${(sp > max * 0.55 ? cut.slice(0, sp) : cut).replace(/[,;:\-–—]+$/, "").trim()}…`;
 }
 
+/**
+ * The two sides of a conflict as distinct one-liners. Curated entries carry both summaries; older ones fall back
+ * to the conflicting entry's text and never repeat the prose already shown above the cards.
+ */
+export function conflictSides(entry, existing) {
+  const prose = shortSummary(entry.text, 160);
+  const incomingRaw = shortSummary(entry.incomingSummary, 160);
+  const incoming = incomingRaw && incomingRaw !== prose ? incomingRaw : "Promote this entry to current memory.";
+  const existingText = entry.existingSummary || (existing ? existing.text : "");
+  return {
+    incoming,
+    existing: existingText ? shortSummary(existingText, 160) : "Reject this entry and keep the current project rule.",
+  };
+}
+
 function formatAgeLabel(iso, now) {
   const age = relAge(iso, now);
   if (!age) return "";
@@ -311,9 +328,8 @@ export function renderMemoryDossier({
   const feedback = state.feedback?.entryId === entry.id ? state.feedback : null;
   const showReasonCallout = Boolean(entry.reason) && !GENERIC_REASON.test(entry.reason);
 
-  const header = h_flex().id("t3-dossier-header").flex_none().px(18).pt(14).pb(12).gap(10).items_start()
-    .border_b(1).border_color(t.border)
-    .child(v_flex().flex_1().min_w(0).gap(4)
+  const header = h_flex().id("t3-dossier-header").flex_none().w_full().max_w(MEASURE).px(PAD).pt(floating ? 16 : 20).pb(2).gap(10).items_start()
+    .child(v_flex().flex_1().min_w(0).gap(6)
       .child(h_flex().items_center().gap(6).flex_wrap().text_size(11)
         .child(div().size(7).flex_none().rounded_full().bg(stColor))
         .child(div().font_medium().text_color(stColor).child(subtype))
@@ -322,7 +338,7 @@ export function renderMemoryDossier({
         .when(Boolean(ageLabel), (el) => el.child(div().text_color(t.dim).child("·")).child(div().font_family(mono()).text_color(t.dim).child(ageLabel)))
         .child(div().text_color(t.dim).child("·"))
         .child(div().font_family(mono()).text_size(10).text_color(t.dim).child(entry.id)))
-      .child(div().id("t3-dossier-title").text_size(15).font_semibold().line_height("20px").text_color(t.foreground).child(headline)))
+      .child(div().id("t3-dossier-title").text_size(floating ? 16 : 18).font_semibold().line_height(floating ? "22px" : "24px").text_color(t.foreground).child(headline)))
     .when(floating && Boolean(onClose), (el) => el.child(dossierBtn(view, t, "t3-dossier-close", {
       icon: "x", label: "Close dossier (Esc)", variant: "ghost", act: () => onClose(),
     })));
@@ -337,11 +353,11 @@ export function renderMemoryDossier({
     .child(div().flex_1().min_w(0).text_size(12).text_color(feedbackColor).child(feedback.text));
 
   // Radio choice card helper (Option 2 Decision Sheet)
-  const radioCard = (choiceId, title, desc, accentColor, extra = null, disabled = false) => {
+  const radioCard = (choiceId, title, desc, accentColor, extra = null, disabled = false, ref = "") => {
     const picked = state.choice === choiceId;
     return v_flex().id(`t3-dossier-choice-${choiceId}`).px(12).py(10).gap(6).rounded(8).border(1)
-      .border_color(picked ? (accentColor ?? BLUE) : t.border)
-      .bg(picked ? alpha(accentColor ?? t.foreground, "10") : alpha(t.foreground, "03"))
+      .border_color(picked ? alpha(accentColor ?? BLUE, "b0") : t.border)
+      .bg(picked ? alpha(accentColor ?? t.foreground, "0d") : alpha(t.foreground, "03"))
       .when(disabled, (el) => el.opacity(0.58))
       .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.border_color(picked ? (accentColor ?? BLUE) : alpha(t.foreground, "28")))
         .on_mouse_down("left", stopDown)
@@ -352,8 +368,10 @@ export function renderMemoryDossier({
           .child(div().id(`t3-dossier-radio-${choiceId}`).size(7).rounded_full().bg(accentColor ?? BLUE)
             .opacity(picked ? 1 : 0).spring("opacity", SPRING_SNAPPY)))
         .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(div().text_size(12).font_semibold().text_color(accentColor && choiceId === "lead" ? PURPLE : t.foreground).child(title))
-          .child(div().text_size(11).font_normal().line_height("16px").text_color(t.muted).child(desc))))
+          .child(h_flex().items_baseline().gap(8)
+            .child(div().flex_none().text_size(12).font_semibold().text_color(choiceId === "lead" ? PURPLE : t.foreground).child(title))
+            .when(Boolean(ref), (el) => el.child(div().min_w(0).truncate().text_size(10).font_family(mono()).text_color(t.dim).child(ref))))
+          .child(div().text_size(12).font_normal().line_height("18px").text_color(t.muted).child(desc))))
       .when(picked && Boolean(extra), (el) => el.child(extra));
   };
 
@@ -367,18 +385,20 @@ export function renderMemoryDossier({
     }
   };
 
+  const confirmHint = state.choice === "incoming" ? "Promotes the incoming entry to current memory."
+    : state.choice === "existing" ? (state.reasonInput.value().trim() ? "Rejects the incoming entry; the existing rule stays." : "Add a reason to reject the incoming entry.")
+    : leadTerm ? `Sends the prompt to ${leadTerm}; nothing changes yet.` : "No live Lead terminal.";
+
   let decisionSection = null;
   if (entry.state === "conflict") {
     const incomingRef = entry.topic || entry.id;
-    const incomingSummary = shortSummary(entry.text, 108);
-    const existingTitle = existing ? `Keep existing — ${memoryHeadline(existing)}` : "Keep existing rule (reject incoming)";
-    const existingDesc = existing ? shortSummary(existing.text, 108) : (entry.reason || "Reject this conflicting entry and preserve the current project rule.");
+    const sides = conflictSides(entry, existing);
     const leadDisabled = !leadTerm;
     decisionSection = v_flex().id("t3-dossier-decision").gap(8)
       .child(div().text_size(11).font_medium().text_color(t.muted).child("Choose resolution"))
       .child(v_flex().gap(6)
-        .child(radioCard("incoming", `Keep incoming — ${incomingRef}`, incomingSummary, OK))
-        .child(radioCard("existing", existingTitle, existingDesc, OVER,
+        .child(radioCard("incoming", "Keep incoming", sides.incoming, OK, null, false, incomingRef))
+        .child(radioCard("existing", "Keep existing", sides.existing, OVER,
           v_flex().pl(25).pt(2).gap(3).on_mouse_down("left", stopDown)
             .child(div().text_size(10).text_color(t.dim).child("Rejection reason"))
             .child(h_flex().h(26).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
@@ -392,14 +412,15 @@ export function renderMemoryDossier({
             .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(alpha(PURPLE, "55")).bg(t.input).items_center()
               .child(Input.new(state.leadInput).flex_1().h_full().text_size(11).text_color(t.foreground))) : null,
           leadDisabled)))
-      .child(h_flex().pt(2).items_center().justify_end().gap(8)
+      .child(h_flex().pt(4).items_center().gap(10)
         .child(dossierBtn(view, t, "t3-dossier-confirm", {
           text: state.busy ? "Applying…" : "Confirm decision",
           size: "sm",
           variant: "primary",
           disabled: Boolean(state.busy) || (state.choice === "lead" && leadDisabled) || (state.choice === "existing" && !state.reasonInput.value().trim()),
           act: (cx) => confirmConflict(cx),
-        })));
+        }))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(confirmHint)));
   } else if (entry.state === "proposed") {
     decisionSection = v_flex().id("t3-dossier-decision").gap(8)
       .child(h_flex().items_center().gap(6).flex_wrap()
@@ -621,10 +642,11 @@ export function renderMemoryDossier({
 
   const body = v_flex().id("t3-dossier-scroll").flex_1().min_h(0).w_full().overflow_y_scrollbar()
     .on_mouse_down("left", stopDown)
-    .child(v_flex().id(`t3-dossier-body-${entry.id}`).w_full().flex_none().px(18).py(14).gap(14)
-      .opacity(state.settled ? 1 : 0.65).top(state.settled ? 0 : 4)
+    .child(header)
+    .child(v_flex().id(`t3-dossier-body-${entry.id}`).relative().w_full().max_w(MEASURE).flex_none().px(PAD).pt(12).pb(floating ? 20 : 28).gap(16)
+      .opacity(state.settled ? 1 : 0).top(state.settled ? 0 : 6)
       .transition("opacity", FADE).spring("top", SPRING_SETTLE)
-      .child(div().id("t3-dossier-prose").text_size(13).font_normal().line_height("20px").text_color(t.foreground).child(entry.text))
+      .child(div().id("t3-dossier-prose").text_size(13).font_normal().line_height("21px").text_color(alpha(t.foreground, "d9")).child(entry.text))
       .when(showReasonCallout, (el) => el.child(h_flex().id("t3-dossier-reason").px(10).py(7).gap(8).items_start().rounded(7)
         .border(1).border_color(alpha(stColor, "36")).bg(alpha(stColor, "0b"))
         .child(div().mt(5).size(5).flex_none().rounded_full().bg(stColor))
@@ -647,11 +669,10 @@ export function renderMemoryDossier({
               act: (cx) => runAskLeadMemory({ machine, entry, leadTerminal: leadTerm, message: state.leadInput.value(), state, cx, onDone: onMutated }),
             }))),
       ))
-      .child(v_flex().gap(10).pt(2)
+      .child(v_flex().gap(10).pt(4)
         .child(subTabs)
         .child(tabContent)));
 
   return v_flex().id("t3-memory-dossier").flex_1().w_full().h_full().min_h(0).overflow_hidden()
-    .child(header)
     .child(body);
 }

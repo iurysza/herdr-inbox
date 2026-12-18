@@ -194,6 +194,12 @@ const fullRoomRaw = {
   const conflict = room.memory.find((m) => m.id === "mem_3");
   assert.equal(conflict.threadUrl, "http://127.0.0.1:61726/#project=prj_ai&thread=msg_2");
   assert.equal(conflict.sourceUrl, "", "javascript: URL rejected fail-closed");
+  assert.equal(conflict.existingSummary, "", "an entry without curated summaries normalizes them to empty");
+  const curated = r.normalizeRoom({ version: 1, agents: [], memory: [
+    { id: "mem_c", category: "decision", state: "conflict", text: "Body.", existingSummary: "  Keep 30s strict. ", incomingSummary: "Use 300s sliding." },
+  ] }, "agent-infra").memory[0];
+  assert.equal(curated.existingSummary, "Keep 30s strict.", "curated existingSummary is read and trimmed");
+  assert.equal(curated.incomingSummary, "Use 300s sliding.", "curated incomingSummary is read");
   assert.equal(room.consolidator.status, "idle");
   assert.equal(room.consolidator.pending, 2);
   assert.equal(r.formatCost(room.consolidator.costUsd), "$0.014");

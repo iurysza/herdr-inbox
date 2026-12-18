@@ -175,6 +175,8 @@ function normalizeMemoryEntry(e, expectedSlug) {
     text,
     state,
     reason: str(e.reason).trim(),
+    existingSummary: str(e.existingSummary).trim(),
+    incomingSummary: str(e.incomingSummary).trim(),
     taskId: str(e.taskId).trim(),
     cardId: str(e.cardId).trim(),
     threadUrl: safeHttpUrl(e.threadUrl),
