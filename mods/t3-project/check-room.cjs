@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult, pageQueryLimit, applyFirstPage, mergeNextPage, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
   context,
 );
 const r = context.r;
@@ -231,6 +231,7 @@ const fullRoomRaw = {
 {
   assert.equal(r.classifyRoomError({ code: 2, stderr: 'Error [USAGE]: unknown command "room"' }).kind, "legacy");
   assert.equal(r.classifyRoomError({ code: -1, stderr: "Error: timed out" }).kind, "offline");
+  assert.equal(r.classifyRoomError({ code: 1, stderr: 'Error [NOT_FOUND]: project "missing" not found' }).kind, "error", "missing project is error, not offline");
   assert.equal(r.classifyRoomError({ code: 1, stderr: "Error [IO]: sqlite busy" }).kind, "error");
 
   const badVer = r.normalizeRoom({ version: 99, agents: [], memory: [] }, "agent-infra");
@@ -238,7 +239,10 @@ const fullRoomRaw = {
   assert.match(badVer.error, /Unsupported room schema version/);
 
   assert.equal(r.classifySessionError({ code: 1, stderr: "Error: session expired or purged" }, { sessionId: "s1" }).kind, "expired");
+  assert.equal(r.classifySessionError({ code: 1, stderr: 'Error [NOT_FOUND]: session "s1" not found for project "alpha"' }, { sessionId: "s1" }).kind, "expired");
   assert.equal(r.classifySessionError({ code: 1, stderr: "Error: project mismatch for session" }, { sessionId: "s1" }).kind, "isolated");
+  assert.equal(r.classifySessionError({ code: 2, stderr: 'Error [POLICY_VIOLATION]: session "s2" rejected for project "alpha": belongs to project "beta"' }, { sessionId: "s2" }).kind, "isolated", "real proj/pilot cross-project rejection classified as isolated");
+  assert.equal(r.classifySessionError({ code: 1, stderr: 'Error [NOT_FOUND]: task "tsk_1" has no recorded session (legacy or sessionless task)' }, { sessionId: "" }).kind, "none", "real proj sessionless error classified as none");
   assert.equal(r.classifySessionError({ code: 1, stderr: "" }, { sessionId: "" }).kind, "none");
   assert.equal(r.classifySessionError({ code: -1, stderr: "timed out" }, { sessionId: "s1" }).kind, "offline");
 
@@ -338,6 +342,97 @@ const fullRoomRaw = {
   assert.equal(r.artifactDisplayName("artifacts/reports/pilot-check.md"), "pilot-check.md");
   assert.equal(r.safeHttpUrl("https://example.com/a?b=1"), "https://example.com/a?b=1");
   assert.equal(r.safeHttpUrl("file:///etc/passwd"), "");
+}
+
+// 7. Real proj response normalizers (follow-up nested spawn, resume, consolidate) & cross-project rejection
+{
+  const fu = r.normalizeFollowUpResult({
+    project: "alpha",
+    parentTaskId: "tsk_w2",
+    cardId: "crd_02",
+    brief: "Context...",
+    spawn: { project: "alpha", terminal: "t31f", taskId: "tsk_fu_1", card: "crd_02", status: "ok" },
+  }, "alpha", "tsk_w2");
+  eq(fu, { ok: true, terminal: "t31f", taskId: "tsk_fu_1", cardId: "crd_02", parentTaskId: "tsk_w2", status: "ok", dryRun: false });
+  assert.equal(r.normalizeFollowUpResult({ project: "beta", spawn: { terminal: "t1" } }, "alpha", "tsk_w2").ok, false, "rejects cross-project follow-up");
+  assert.equal(r.normalizeFollowUpResult({ project: "alpha", parentTaskId: "tsk_other", spawn: { terminal: "t1" } }, "alpha", "tsk_w2").ok, false, "rejects wrong parentTaskId");
+
+  const res = r.normalizeResumeResult({ project: "alpha", taskId: "tsk_w2", terminal: "t30r", title: "Resume W2", mode: "tab", harness: "pi", status: "ok" }, "alpha", "tsk_w2");
+  eq(res, { ok: true, terminal: "t30r", taskId: "tsk_w2", title: "Resume W2", mode: "tab", harness: "pi", status: "ok" });
+  assert.equal(r.normalizeResumeResult({ project: "beta", taskId: "tsk_w2", terminal: "t30r" }, "alpha", "tsk_w2").ok, false, "rejects cross-project resume");
+  assert.equal(r.normalizeResumeResult({ project: "alpha", taskId: "tsk_other", terminal: "t30r" }, "alpha", "tsk_w2").ok, false, "rejects mismatched taskId");
+
+  const con = r.normalizeConsolidateResult({ slug: "alpha", alreadyProcessing: true, status: { status: "processing", terminal: "t32c", pending: 3 } }, "alpha");
+  eq(con, { ok: true, terminal: "t32c", alreadyProcessing: true, dryRun: false, runId: "", pendingCount: 3 });
+  assert.equal(r.normalizeConsolidateResult({ slug: "beta", terminal: "t32c" }, "alpha").ok, false, "rejects cross-project consolidator");
+}
+
+// 8. Pagination (N+1 probe eliminates phantom Load More at exact page boundary, merges pages with dedup, respects MaxRoomLimit)
+{
+  assert.equal(r.pageQueryLimit(40), 41);
+  assert.equal(r.pageQueryLimit(200), 200);
+  const mk = (n) => Array.from({ length: n }, (_, i) => ({ taskId: `tsk_${i + 1}` }));
+
+  // Exact 40 items -> query limit 41 returns 40 -> hasMore is FALSE (no phantom Load more!)
+  const exact40 = r.applyFirstPage([], mk(40), 40);
+  assert.equal(exact40.agents.length, 40);
+  assert.equal(exact40.hasMore, false);
+
+  // 41+ items -> query limit 41 returns 41 -> slice to 40, hasMore is TRUE
+  const page1 = r.applyFirstPage([], mk(41), 40);
+  assert.equal(page1.agents.length, 40);
+  assert.equal(page1.hasMore, true);
+
+  // Page 2 with overlapping boundary item (concurrent spawn shifted offset by 1) + 5 new items
+  const incoming2 = [{ taskId: "tsk_40" }, { taskId: "tsk_41" }, { taskId: "tsk_42" }, { taskId: "tsk_43" }, { taskId: "tsk_44" }, { taskId: "tsk_45" }];
+  const page2 = r.mergeNextPage(page1.agents, incoming2, 40);
+  assert.equal(page2.agents.length, 45);
+  assert.equal(page2.addedCount, 5);
+  assert.equal(page2.hasMore, false);
+  assert.equal(page2.roomLimit, 45);
+
+  // Refresh when user had paged past MAX_ROOM_LIMIT (205 items) preserves tail beyond 200
+  const paged205 = mk(205);
+  const refreshed = r.applyFirstPage(paged205, mk(200), 200);
+  assert.equal(refreshed.agents.length, 205);
+  assert.equal(refreshed.hasMore, true);
+}
+
+// 9. Scoped panel links, delegator resolution, card worker matching, and project file lookup
+{
+  assert.equal(r.encodePanelLink("focus-card", "alpha", "crd_01"), "t3-project.focus-card@alpha:crd_01");
+  eq(r.parsePanelLink("focus-card@alpha:crd_01"), { action: "focus-card", slug: "alpha", target: "crd_01" });
+  eq(r.parsePanelLink("focus-memory-task@alpha:term:t28c"), { action: "focus-memory-task", slug: "alpha", target: "term:t28c" }, "preserves colons in taskId");
+  eq(r.parsePanelLink("refresh@alpha"), { action: "refresh", slug: "alpha", target: "" });
+  eq(r.parsePanelLink("open:artifacts/reports/a.md"), { action: "open", slug: "", target: "artifacts/reports/a.md" }, "legacy unscoped command still works");
+
+  const room = r.normalizeRoom(fullRoomRaw, "agent-infra");
+  eq(r.resolveDelegator({ delegatedBy: "macbook/t28c", parentTaskId: "" }, room.agents, [{ address: "t28c" }]),
+    { kind: "task", taskId: "tsk_lead_1", label: "Agent Infra Lead shift #4" }, "resolves qualified terminal delegator to Lead task");
+  eq(r.resolveDelegator({ delegatedBy: "t99x", parentTaskId: "" }, room.agents, [{ address: "t99x" }]),
+    { kind: "terminal", terminal: "t99x", label: "t99x" }, "resolves unrecorded live terminal to terminal focus");
+  eq(r.resolveDelegator({ delegatedBy: "chief", parentTaskId: "" }, room.agents, []),
+    { kind: "text", label: "chief" }, "non-task plain delegator stays non-clickable text");
+
+  const reusedTermAgents = [
+    { taskId: "tsk_new", terminal: "t29a", status: "running", cardId: "crd_01", startedAt: "2026-12-18T12:00:00Z" },
+    { taskId: "tsk_old", terminal: "t29a", status: "done", cardId: "crd_01", startedAt: "2026-12-17T12:00:00Z" },
+  ];
+  assert.equal(r.matchCardWorkerAgent(reusedTermAgents, reusedTermAgents, "t29a", [{ address: "t29a" }]).taskId, "tsk_new", "prefers live/newest agent on reused terminal");
+
+  const projFiles = {
+    files: {
+      core: [{ name: "STATE.md", rel: "STATE.md", abs: "/p/STATE.md" }],
+      links: [],
+      artifacts: [
+        { name: "audit.md", rel: "artifacts/reports/audit.md", abs: "/p/artifacts/reports/audit.md" },
+        { name: "demo", rel: "artifacts/studios/demo", abs: "/p/artifacts/studios/demo", bundle: true },
+      ],
+    },
+  };
+  assert.equal(r.findProjectFile(projFiles, "./artifacts/reports/audit.md").rel, "artifacts/reports/audit.md");
+  assert.equal(r.findProjectFile(projFiles, "reports/audit.md").rel, "artifacts/reports/audit.md", "matches relative path without artifacts/ prefix");
+  assert.equal(r.findProjectFile(projFiles, "artifacts/studios/demo/index.html").rel, "artifacts/studios/demo", "matches inner file to studio bundle");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives Agents/Memory/Consolidator views");

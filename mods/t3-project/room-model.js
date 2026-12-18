@@ -2,6 +2,7 @@
 // Pure with zero imports so check-room.cjs loads it standalone via vm.runInContext.
 
 export const ROOM_VERSION = 1;
+export const MAX_ROOM_LIMIT = 200;
 export const AGENT_STATUSES = ["running", "done", "blocked", "failed", "unknown"];
 export const LEARNING_KINDS = ["learned", "failed", "decision", "conflict", "risk", "followup"];
 export const CONSOLIDATION_STATES = ["pending", "processed", "none"];
@@ -76,7 +77,7 @@ export function classifyRoomError(res) {
   if (/unknown (command|subcommand)|unrecognized subcommand|no such command|unknown flag/i.test(text)) {
     return { kind: "legacy", message: clean || "This proj version does not support proj room yet." };
   }
-  if (/timed? ?out|enoent|not found|connection refused|offline|unavailable/i.test(text) || res?.code === -1) {
+  if (/timed? ?out|enoent|command not found|no such file|connection refused|offline|unavailable/i.test(text) || res?.code === -1) {
     return { kind: "offline", message: clean || "proj room did not respond." };
   }
   return { kind: "error", message: clean || `proj room exited with code ${res?.code ?? "?"}` };
@@ -87,16 +88,16 @@ export function classifySessionError(res, agent) {
   const text = `${str(res?.stderr)}\n${str(res?.stdout)}`.trim();
   const first = text.split("\n").find((l) => /^Error\b/.test(l)) ?? text.split("\n")[0] ?? "";
   const clean = first.replace(/^Error \[[A-Z_]+\]:\s*/, "").replace(/\s*Next:.*$/, "").trim();
+  if (/no recorded session|sessionless|no session|missing session|without session/i.test(text) || (!str(agent?.sessionId) && !clean)) {
+    return { kind: "none", message: clean || "No session was recorded for this task." };
+  }
+  if (/cross[- ]?project|wrong project|project mismatch|rejected for project|belongs to project|does not belong to project|policy_violation|unverified|ambiguous/i.test(text)) {
+    return { kind: "isolated", message: clean || "Session could not be verified for this project." };
+  }
   if (/expired|purged|deleted|gone|not found|no such session/i.test(text)) {
     return { kind: "expired", message: clean || "This session has expired or is no longer available." };
   }
-  if (/cross[- ]?project|wrong project|project mismatch|unverified|ambiguous/i.test(text)) {
-    return { kind: "isolated", message: clean || "Session could not be verified for this project." };
-  }
-  if (/no session|missing session|without session/i.test(text) || (!str(agent?.sessionId) && !clean)) {
-    return { kind: "none", message: clean || "No session was recorded for this task." };
-  }
-  if (/timed? ?out|offline|unavailable/i.test(text) || res?.code === -1) {
+  if (/timed? ?out|offline|unavailable|enoent|command not found/i.test(text) || res?.code === -1) {
     return { kind: "offline", message: clean || "Session history is temporarily unavailable." };
   }
   return { kind: "error", message: clean || `Couldn't read session (exit ${res?.code ?? "?"}).` };
@@ -223,6 +224,130 @@ export function normalizeSession(raw) {
     .filter((m) => m && typeof m === "object" && typeof m.text === "string" && m.text.length > 0)
     .map((m) => ({ role: str(m.role).trim() || "unknown", text: m.text }));
   return { messages, truncated: Boolean(raw.truncated) };
+}
+
+/**
+ * Normalize `proj follow-up <slug> --from <taskId> ... --json`.
+ * Real proj nests spawn details under `raw.spawn` (`{ project, parentTaskId, cardId, spawn: { terminal, taskId, card, status, dryRun } }`);
+ * also accepts flat fields as fallback. Fails closed on cross-project or parentTaskId mismatch.
+ */
+export function normalizeFollowUpResult(raw, expectedSlug = "", expectedParentId = "") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Invalid follow-up response." };
+  }
+  const spawn = raw.spawn && typeof raw.spawn === "object" && !Array.isArray(raw.spawn) ? raw.spawn : null;
+  if (projectMismatch(raw, expectedSlug) || projectMismatch(spawn, expectedSlug)) {
+    return { ok: false, error: `Cross-project follow-up response: expected ${expectedSlug}.` };
+  }
+  const parentTaskId = str(raw.parentTaskId).trim() || str(spawn?.parentTaskId).trim();
+  if (expectedParentId && parentTaskId && parentTaskId !== expectedParentId) {
+    return { ok: false, error: `Follow-up parent mismatch (${parentTaskId}).` };
+  }
+  const terminal = str(spawn?.terminal).trim() || str(raw.terminal).trim();
+  const taskId = safeId(spawn?.taskId) || safeId(raw.taskId);
+  const cardId = str(raw.cardId).trim() || str(spawn?.card).trim();
+  const status = str(spawn?.status).trim() || str(raw.status).trim();
+  const dryRun = Boolean(spawn?.dryRun || raw.dryRun);
+  return { ok: true, terminal, taskId, cardId, parentTaskId, status, dryRun };
+}
+
+/**
+ * Normalize `proj room <slug> --resume <taskId> --json`.
+ * Fails closed on cross-project or taskId mismatch.
+ */
+export function normalizeResumeResult(raw, expectedSlug = "", expectedTaskId = "") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Invalid resume response." };
+  }
+  if (projectMismatch(raw, expectedSlug)) {
+    return { ok: false, error: `Cross-project resume response: expected ${expectedSlug}.` };
+  }
+  const taskId = safeId(raw.taskId);
+  if (expectedTaskId && taskId && taskId !== expectedTaskId) {
+    return { ok: false, error: `Resumed task mismatch (${taskId}).` };
+  }
+  const terminal = str(raw.terminal).trim();
+  const title = str(raw.title).trim();
+  const mode = str(raw.mode).trim();
+  const harness = str(raw.harness).trim();
+  const status = str(raw.status).trim();
+  if (status === "error") {
+    return { ok: false, error: str(raw.error).trim() || "Resume failed." };
+  }
+  return { ok: true, terminal, taskId: taskId || safeId(expectedTaskId), title, mode, harness, status };
+}
+
+/**
+ * Normalize `proj memory <slug> --consolidate --json`.
+ * Handles `alreadyProcessing` and reads terminal from top-level or nested `status.terminal`.
+ */
+export function normalizeConsolidateResult(raw, expectedSlug = "") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Invalid consolidator response." };
+  }
+  if (projectMismatch(raw, expectedSlug)) {
+    return { ok: false, error: `Cross-project consolidator response: expected ${expectedSlug}.` };
+  }
+  const terminal = str(raw.terminal).trim() || str(raw.status?.terminal).trim();
+  const alreadyProcessing = Boolean(raw.alreadyProcessing);
+  const dryRun = Boolean(raw.dryRun);
+  const runId = str(raw.runId).trim();
+  const pendingCount = Array.isArray(raw.pendingTasks) ? raw.pendingTasks.length : Math.max(0, Math.floor(num(raw.status?.pending)));
+  return { ok: true, terminal, alreadyProcessing, dryRun, runId, pendingCount };
+}
+
+// ---- Pagination helpers (N+1 probe capped at proj's MaxRoomLimit = 200) ----
+
+/** Limit to send to `proj room --limit` so N+1 detects whether another page exists without phantom Load More. */
+export function pageQueryLimit(desired) {
+  const n = Math.max(1, Math.floor(num(desired)));
+  return n < MAX_ROOM_LIMIT ? n + 1 : MAX_ROOM_LIMIT;
+}
+
+/**
+ * Apply a refreshed page-0 agent list against `desiredLimit`.
+ * Uses N+1 probe when `desiredLimit < MAX_ROOM_LIMIT`; preserves already-loaded tail items past `MAX_ROOM_LIMIT`.
+ */
+export function applyFirstPage(existingAgents, incomingAgents, desiredLimit) {
+  const desired = Math.max(1, Math.floor(num(desiredLimit)));
+  const incoming = arr(incomingAgents);
+  let page, hasMore;
+  if (desired < MAX_ROOM_LIMIT) {
+    hasMore = incoming.length > desired;
+    page = hasMore ? incoming.slice(0, desired) : incoming;
+  } else {
+    hasMore = incoming.length >= MAX_ROOM_LIMIT;
+    page = incoming;
+    // Preserve older already-paged agents beyond proj's single-request cap.
+    const existing = arr(existingAgents);
+    if (existing.length > MAX_ROOM_LIMIT) {
+      const seen = new Set(page.map((a) => a.taskId));
+      const tail = existing.filter((a) => !seen.has(a.taskId));
+      if (tail.length > 0) page = [...page, ...tail];
+    }
+  }
+  return { agents: page, hasMore };
+}
+
+/**
+ * Merge an offset page (requested with `limit = pageQueryLimit(pageSize)`) onto existing agents.
+ * Deduplicates by taskId so concurrent insertions don't produce duplicate rows.
+ */
+export function mergeNextPage(existingAgents, incomingAgents, pageSize) {
+  const size = Math.max(1, Math.floor(num(pageSize)));
+  const existing = arr(existingAgents);
+  const incoming = arr(incomingAgents);
+  const probeHit = size < MAX_ROOM_LIMIT ? incoming.length > size : incoming.length >= MAX_ROOM_LIMIT;
+  const slice = probeHit && size < MAX_ROOM_LIMIT ? incoming.slice(0, size) : incoming;
+  const seen = new Set(existing.map((a) => a.taskId));
+  const added = slice.filter((a) => !seen.has(a.taskId));
+  const agents = [...existing, ...added];
+  return {
+    agents,
+    addedCount: added.length,
+    hasMore: probeHit && added.length > 0,
+    roomLimit: Math.min(MAX_ROOM_LIMIT, Math.max(size, agents.length)),
+  };
 }
 
 // ---- Safe CLI argv builders (fail closed) ----
@@ -466,4 +591,105 @@ export function formatCost(costUsd) {
 export function defaultFollowUpCard(agent) {
   if (agent?.cardId) return { mode: "same", cardId: agent.cardId, cardTitle: agent.cardTitle || agent.cardId };
   return { mode: "none", cardId: "", cardTitle: "" };
+}
+
+// ---- Scoped overlay <-> panel link commands & resolution helpers ----
+
+const PANEL_LINK_ACTIONS = new Set(["open", "focus-card", "focus-agents-card", "focus-memory-card", "focus-memory-task", "inspect", "refresh"]);
+
+/** Encode an overlay -> panel link command scoped to `slug` so switching projects never mutates the wrong project. */
+export function encodePanelLink(action, slug, target = "") {
+  const act = str(action).trim();
+  const s = safeId(slug);
+  if (!PANEL_LINK_ACTIONS.has(act)) return "";
+  if (act === "refresh") return s ? `t3-project.refresh@${s}` : "t3-project.refresh";
+  const t = str(target);
+  if (!t) return "";
+  return s ? `t3-project.${act}@${s}:${t}` : `t3-project.${act}:${t}`;
+}
+
+/**
+ * Parse a `t3-project` command received by `nextCommand()`.
+ * Accepts both scoped `<action>@<slug>:<target>` (or `refresh@<slug>`) and legacy `<action>:<target>`.
+ */
+export function parsePanelLink(cmd) {
+  const raw = str(cmd);
+  if (!raw) return null;
+  if (raw === "refresh") return { action: "refresh", slug: "", target: "" };
+  if (raw.startsWith("refresh@")) return { action: "refresh", slug: raw.slice("refresh@".length), target: "" };
+  const colon = raw.indexOf(":");
+  if (colon <= 0) return null;
+  const head = raw.slice(0, colon);
+  const target = raw.slice(colon + 1);
+  const at = head.indexOf("@");
+  const action = at > 0 ? head.slice(0, at) : head;
+  const slug = at > 0 ? head.slice(at + 1) : "";
+  if (!PANEL_LINK_ACTIONS.has(action) || !target) return null;
+  return { action, slug, target };
+}
+
+/**
+ * Resolve `agent.delegatedBy` cleanly whether `proj` stored a `taskId`, a `<machine>/<terminal>` / `<terminal>` address,
+ * or a plain label, avoiding broken `--task <terminal>` inspector jumps.
+ */
+export function resolveDelegator(agent, agents = [], liveTerms = []) {
+  const raw = str(agent?.delegatedBy).trim();
+  if (!raw || raw === str(agent?.parentTaskId).trim()) return null;
+  const list = arr(agents);
+  const byTask = list.find((a) => a.taskId === raw);
+  if (byTask) return { kind: "task", taskId: byTask.taskId, label: byTask.title || byTask.taskId };
+  const bare = raw.includes("/") ? raw.split("/").filter(Boolean).at(-1) ?? raw : raw;
+  const byTerm = list
+    .filter((a) => a.terminal && (a.terminal === raw || a.terminal === bare))
+    .sort((a, b) => Number(isLeadAgent(b)) - Number(isLeadAgent(a)) || Number(isActiveAgent(b, liveTerms)) - Number(isActiveAgent(a, liveTerms)) || (ts(b.startedAt) - ts(a.startedAt)))[0];
+  if (byTerm) return { kind: "task", taskId: byTerm.taskId, label: byTerm.title || byTerm.taskId };
+  if (isTerminalLive(bare, liveTerms)) return { kind: "terminal", terminal: bare, label: raw };
+  if (/^(tsk_|task_|lead_|term:|session:)/.test(raw)) return { kind: "task", taskId: raw, label: raw };
+  return { kind: "text", label: raw };
+}
+
+/**
+ * Match a Board card's worker terminal to the best room agent without letting an older closed task overwrite a newer live one.
+ */
+export function matchCardWorkerAgent(cardAgents, allAgents, terminal, liveTerms = []) {
+  const term = str(terminal).trim();
+  if (!term) return null;
+  const rank = (list) => list
+    .filter((a) => a.terminal === term)
+    .sort((a, b) => Number(isActiveAgent(b, liveTerms)) - Number(isActiveAgent(a, liveTerms)) || (ts(b.startedAt) || ts(b.finishedAt)) - (ts(a.startedAt) || ts(a.finishedAt)))[0] ?? null;
+  const onCard = rank(arr(cardAgents));
+  if (onCard) return onCard;
+  return rank(arr(allAgents).filter((a) => !a.cardId));
+}
+
+/**
+ * Find a project file for `openFile(want)`: matches exact rel/abs/name, leading `./`, artifact paths with or without
+ * the `artifacts/` prefix, inner files of a studio bundle, and unambiguous artifact basenames.
+ */
+export function findProjectFile(project, want) {
+  if (!project?.files) return null;
+  const clean = str(want).trim().replace(/^\.\//, "");
+  if (!clean) return null;
+  const core = arr(project.files.core);
+  const links = arr(project.files.links);
+  const artifacts = arr(project.files.artifacts);
+  const all = [...core, ...links, ...artifacts];
+  const exact = all.find((x) => x.rel === clean || x.abs === clean || x.name === clean);
+  if (exact) return exact;
+  const noArtPrefix = clean.replace(/^artifacts\//, "");
+  const artRel = artifacts.find((x) => {
+    const r = str(x.rel).replace(/^\.\//, "");
+    if (!r) return false;
+    const stripped = r.replace(/^artifacts\//, "");
+    return r === `artifacts/${noArtPrefix}` || stripped === noArtPrefix || clean.endsWith("/" + stripped);
+  });
+  if (artRel) return artRel;
+  const bundleHit = artifacts.find((x) => x.bundle && x.rel && (clean.startsWith(x.rel.replace(/\/+$/, "") + "/") || `artifacts/${noArtPrefix}`.startsWith(x.rel.replace(/\/+$/, "") + "/")));
+  if (bundleHit) return bundleHit;
+  const base = artifactDisplayName(clean);
+  if (base) {
+    const byBase = artifacts.filter((x) => x.name === base || artifactDisplayName(x.rel) === base);
+    if (byBase.length === 1) return byBase[0];
+  }
+  return null;
 }

@@ -233,10 +233,10 @@ const ROOM_FIXTURE = {
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
       if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
-      if (args[0] === "room" && args.includes("--resume")) return { code: 0, stdout: JSON.stringify({ terminal: "t30r" }), stderr: "" };
+      if (args[0] === "room" && args.includes("--resume")) return env.resumeResponse ? env.resumeResponse(args) : { code: 0, stdout: JSON.stringify({ project: "ai", taskId: args[args.indexOf("--resume") + 1], terminal: "t30r", status: "ok" }), stderr: "" };
       if (args[0] === "room") return env.roomResponse(args);
-      if (args[0] === "follow-up") return { code: 0, stdout: JSON.stringify({ taskId: "tsk_fu_1", terminal: "t31f" }), stderr: "" };
-      if (args[0] === "memory" && args.includes("--consolidate")) return { code: 0, stdout: JSON.stringify({ terminal: "t32c", status: "processing" }), stderr: "" };
+      if (args[0] === "follow-up") return { code: 0, stdout: JSON.stringify({ project: "ai", parentTaskId: args[args.indexOf("--from") + 1], cardId: "crd_02", brief: "ctx", spawn: { project: "ai", taskId: "tsk_fu_1", terminal: "t31f", card: "crd_02", status: "ok" } }), stderr: "" };
+      if (args[0] === "memory" && args.includes("--consolidate")) return { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t32c", alreadyProcessing: false, pendingTasks: ["tsk_lead_1"], status: { status: "processing", terminal: "t32c", pending: 1 } }), stderr: "" };
       return { code: 1, stdout: "", stderr: "Error: unexpected command" };
     },
     run: (name, args) => { env.runs.push([name, args]); return null; },
@@ -336,15 +336,39 @@ const ROOM_FIXTURE = {
   assert.ok(find(sesTree, "t3-ins-session"), "bounded session dialogue rendered");
   assert.ok(find(sesTree, "t3-ins-session-trunc"), "truncated warning banner rendered");
 
-  // Switch to Follow-up drawer -> defaults to same card crd_02, submits proj follow-up
+  // Switch to Follow-up drawer -> defaults to same card crd_02, hides misleading "No card", submits proj follow-up, parses nested spawn result
   fire(find(sesTree, "t3-ins-followup"), "on_click", {}, icx);
+  const fuOpenTree = ins.render(icx);
+  assert.equal(find(fuOpenTree, "t3-fu-mode-none"), null, "No card mode hidden when parent has a card (proj follow-up inherits parent card)");
+  // Switching to New card title with empty title keeps submit blocked
+  fire(find(fuOpenTree, "t3-fu-mode-new"), "on_click", {}, icx);
   ins.insFollowUp.taskInput.set_value("Re-verify tag edge case");
+  assert.equal(find(ins.render(icx), "t3-fu-submit").handlers?.on_click, undefined, "new card mode without title disables submit");
+  fire(find(ins.render(icx), "t3-fu-mode-same"), "on_click", {}, icx);
   fire(find(ins.render(icx), "t3-fu-submit"), "on_click", {}, icx);
   await icx.flush();
   assert.deepEqual(plain(env.execs.at(-1)), [
     "proj",
     ["follow-up", "ai", "--from", "tsk_w2", "--task", "Re-verify tag edge case", "--card", "crd_02", "--json"],
   ]);
+  const fuDoneTree = ins.render(icx);
+  assert.ok(find(fuDoneTree, "t3-fu-peek"), "nested spawn.terminal renders Peek button");
+  assert.ok(find(fuDoneTree, "t3-fu-inspect"), "nested spawn.taskId renders Inspect button");
+
+  // Stale-task guard during in-flight Resume: switching task discards late Resume response
+  let releaseResume;
+  env.resumeResponse = () => new Promise((resolve) => { releaseResume = resolve; });
+  fire(find(ins.render(icx), "t3-ins-resume"), "on_click", {}, icx);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(ins.insResume.busy, true);
+  // Switch inspector to parent task tsk_lead_1 before resume resolves
+  fire(find(ins.render(icx), "t3-ins-tab-overview"), "on_click", {}, icx);
+  fire(find(ins.render(icx), "t3-ins-parent"), "on_click", {}, icx);
+  assert.equal(ins.insTaskId, "tsk_lead_1");
+  releaseResume({ code: 0, stdout: JSON.stringify({ project: "ai", taskId: "tsk_w2", terminal: "t_stale", status: "ok" }), stderr: "" });
+  await icx.flush();
+  assert.equal(ins.insResume.terminal, "", "stale resume response from prior task never leaks onto switched task");
+  env.resumeResponse = null;
 
   // Lead CLI inspector: expired session error + same Resume & Follow-up affordances + live Peek
   env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_lead_1", tab: "session", followUp: false, machine: null, overlay: "ov_ins_lead" };
@@ -410,6 +434,27 @@ const ROOM_FIXTURE = {
   await icx2.flush();
   assert.equal(isoPanel.room.available, false, "cross-project room payload rejected fail-closed");
   assert.equal(isoPanel.room.agents.length, 0);
+
+  // ---- 5. Click propagation stop on nested icon buttons & scoped overlay links on project switch ----
+  env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" });
+  const propPanel = new Project();
+  const pcx = makeCx();
+  let stopped = 0;
+  pcx.stop_propagation = () => { stopped++; };
+  propPanel.init({}, pcx);
+  propPanel.look(pcx);
+  await pcx.flush();
+  const leadTree2 = propPanel.render(pcx);
+  fire(find(leadTree2, "t3-project-lead-peek"), "on_click", {}, pcx);
+  assert.ok(stopped >= 1, "Lead strip icon button stops click propagation so it does not also trigger row open");
+
+  // Scoped overlay link from another project refuses to mutate the active project
+  propPanel.agentQueryInput.set_value("stale-query");
+  propPanel.handlePanelLink({ action: "focus-card", slug: "other-proj", target: "crd_99" }, pcx);
+  assert.equal(propPanel.highlightCard, "", "overlay link from another project does not mutate active project");
+  propPanel.handlePanelLink({ action: "focus-agents-card", slug: "ai", target: "crd_01" }, pcx);
+  assert.equal(propPanel.tab, "agents");
+  assert.equal(propPanel.agentQueryInput.value(), "", "cross-link clears stale search query");
 
   console.log("ok: t3-project Control Room UI, floating Agent & Consolidator inspectors, session states, follow-up/resume/consolidate actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {

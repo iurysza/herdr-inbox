@@ -17,8 +17,10 @@ import {
   threadUrl, artifactCounts,
 } from "./model.js";
 import {
-  MEMORY_CATEGORIES, emptyRoom, classifyRoomError, normalizeRoom, roomArgs, consolidateArgs, resolveLead, isLeadAgent, isTerminalLive,
-  filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, formatCost, safeHttpUrl,
+  MEMORY_CATEGORIES, emptyRoom, classifyRoomError, normalizeRoom, normalizeConsolidateResult, roomArgs, consolidateArgs,
+  pageQueryLimit, applyFirstPage, mergeNextPage, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts,
+  splitMemory, memoryAttention, agentsForCard, memoryForCard, formatCost, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
+  findProjectFile,
 } from "./room-model.js";
 import {
   STATUS_COLOR, MEMORY_STATE_COLOR, CONSOLIDATOR_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
@@ -50,6 +52,7 @@ export default class Project extends View {
     this.roomLoaded = false; this.roomLoading = false; this.roomStaleError = "";
     this.roomLimit = PAGE_SIZE; this.roomHasMore = false; this.loadingMore = false;
     this.consolidateBusy = false; this.consolidateError = "";
+    this.projectSeq = 0; this.loadSeq = 0; this.listSeq = 0;
     this.projects = []; this.listAt = 0; this.shownAt = 0; this.machine = null;
     this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "cards";
@@ -131,30 +134,13 @@ export default class Project extends View {
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
-        } else if (c === "refresh") {
-          this.load(cx, true);
         } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:memory" || c === "tab:files" || c === "tab:config") {
           this.setTab(c.slice(4));
-        } else if (c.startsWith("open:") && this.project) {
-          this.openFile(c.slice(5), cx);
-        } else if (c.startsWith("focus-card:")) {
-          this.highlightCard = c.slice("focus-card:".length);
-          this.setTab("cards");
-        } else if (c.startsWith("focus-agents-card:")) {
-          this.agentFilter = { ...this.agentFilter, cardId: c.slice("focus-agents-card:".length) };
-          this.setTab("agents");
-        } else if (c.startsWith("focus-memory-card:")) {
-          this.memFilter = { ...this.memFilter, cardId: c.slice("focus-memory-card:".length), taskId: "" };
-          this.memSubTab = "knowledge";
-          this.setTab("memory");
-        } else if (c.startsWith("focus-memory-task:")) {
-          this.memFilter = { ...this.memFilter, taskId: c.slice("focus-memory-task:".length), cardId: "" };
-          this.memSubTab = "activity";
-          this.setTab("memory");
-        } else if (c.startsWith("inspect:") && this.project) {
-          openAgentInspector({ slug: this.project.slug, taskId: c.slice("inspect:".length), machine: this.machine });
         } else if (c === "consolidator" && this.project) {
           openConsolidatorInspector({ slug: this.project.slug, machine: this.machine });
+        } else {
+          const link = parsePanelLink(c);
+          if (link) this.handlePanelLink(link, cx);
         }
         cx.notify();
       }
@@ -180,13 +166,45 @@ export default class Project extends View {
     if (id === "files") this.browser.focusList();
   }
 
+  handlePanelLink(link, cx) {
+    if (link.action === "refresh") {
+      if (!link.slug || this.at?.slug === link.slug) this.load(cx, true);
+      return;
+    }
+    if (link.slug && this.project?.slug !== link.slug) {
+      notify({ title: "Different project active", body: `Switch to project ${link.slug} to jump to this item.`, level: "info" });
+      return;
+    }
+    if (!this.project) return;
+    if (link.action === "open") {
+      this.openFile(link.target, cx);
+    } else if (link.action === "focus-card") {
+      this.highlightCard = link.target;
+      this.setTab("cards");
+    } else if (link.action === "focus-agents-card") {
+      this.agentQueryInput.set_value("");
+      this.agentFilter = { status: "all", role: "all", cardId: link.target };
+      this.setTab("agents");
+    } else if (link.action === "focus-memory-card") {
+      this.memQueryInput.set_value("");
+      this.memFilter = { category: "all", knowledgeState: "all", cardId: link.target, taskId: "" };
+      this.memSubTab = "knowledge";
+      this.setTab("memory");
+    } else if (link.action === "focus-memory-task") {
+      this.memQueryInput.set_value("");
+      this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: link.target };
+      this.memSubTab = "activity";
+      this.setTab("memory");
+    } else if (link.action === "inspect") {
+      openAgentInspector({ slug: this.project.slug, taskId: link.target, machine: this.machine });
+    }
+  }
+
   // A file by name, relPath or absPath, previewed in Files; an artifact behind an off pill turns its pill on first.
   openFile(want, cx) {
     const p = this.project;
     if (!p) return;
-    const all = [...p.files.core, ...p.files.links, ...p.files.artifacts];
-    const f = all.find((x) => x.name === want || x.rel === want || x.abs === want)
-      ?? p.files.artifacts.find((x) => x.rel && want.endsWith("/" + x.rel.replace(/^artifacts\//, "")));
+    const f = findProjectFile(p, want);
     if (!f) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
     this.setTab("files");
     if (f.group === "artifacts" && f.category !== "deliverable" && !this.show[f.category]) { this.show = { ...this.show, [f.category]: true }; this.refreshRoots(cx); }
@@ -208,7 +226,10 @@ export default class Project extends View {
     const f = focused(), sp = spaces().find((s) => s.active);
     if (!sp) return;
     const machine = sp.machine ?? null;
-    if (machine !== this.machine) { this.machine = machine; this.projects = []; this.listAt = 0; this.inbox = { base: null, ids: null }; }
+    if (machine !== this.machine) {
+      this.machine = machine; this.projects = []; this.listAt = 0; this.listing = false; this.listSeq++;
+      this.inbox = { base: null, ids: null };
+    }
     const term = f?.terminal ? terminals().find((k) => k.address === f.terminal || k.id === f.terminal) : null;
     const cwd = f?.cwd || panes().find((p) => sp.tabs.some((tb) => tb.id === p.tab) && p.cwd)?.cwd || sp.folder || "";
     this.focusedTerminal = f?.terminal || term?.address || "";
@@ -219,10 +240,16 @@ export default class Project extends View {
     const at = detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     if ((at?.slug ?? null) !== (this.at?.slug ?? null)) {
+      this.projectSeq++;
+      this.loadSeq++;
       this.at = at; this.project = null; this.problem = "";
+      this.loading = false; this.roomLoading = false; this.loadingMore = false; this.consolidateBusy = false;
+      this.busy.clear();
       this.room = emptyRoom({ available: false }); this.roomLoaded = false; this.roomStaleError = "";
       this.roomLimit = PAGE_SIZE; this.roomHasMore = false; this.consolidateError = "";
       this.highlightCard = "";
+      this.agentQueryInput.set_value("");
+      this.memQueryInput.set_value("");
       this.agentFilter = { status: "all", role: "all", cardId: "" };
       this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: "" };
       this.stopFileEdit(); this.stopEdit(); this.picking = null; this.saved = null; this.rowError = {};
@@ -235,9 +262,12 @@ export default class Project extends View {
   }
 
   list(cx) {
+    const machine = this.machine;
+    const seq = ++this.listSeq;
     this.listing = true;
     cx.spawn(async (cx) => {
-      const raw = parseJson(await proj(LIST_ARGS, this.machine));
+      const raw = parseJson(await proj(LIST_ARGS, machine));
+      if (this.listSeq !== seq || this.machine !== machine) return;
       this.listing = false; this.listAt = Date.now();
       if (raw) { this.projects = normalizeList(raw); cx.notify(); }
     });
@@ -246,24 +276,39 @@ export default class Project extends View {
   load(cx, fresh = false) {
     const slug = this.at?.slug;
     if (!slug) return;
+    const machine = this.machine;
+    const pSeq = this.projectSeq;
+    const seq = ++this.loadSeq;
+    const desiredLimit = this.roomLimit;
     this.loading = true; this.roomLoading = true; this.shownAt = Date.now();
     if (fresh) cx.notify();
     cx.spawn(async (cx) => {
-      const rArgs = roomArgs(slug, { limit: this.roomLimit, offset: 0 });
+      const rArgs = roomArgs(slug, { limit: pageQueryLimit(desiredLimit), offset: 0 });
       const [showRes, roomRes] = await Promise.all([
-        proj(showArgs(slug), this.machine),
-        rArgs.argv ? proj(rArgs.argv, this.machine) : Promise.resolve({ code: 1, stdout: "", stderr: rArgs.error }),
+        proj(showArgs(slug), machine),
+        rArgs.argv ? proj(rArgs.argv, machine) : Promise.resolve({ code: 1, stdout: "", stderr: rArgs.error }),
       ]);
-      if (this.at?.slug !== slug) return;
-      this.loading = false;
-      this.roomLoading = false;
+      const stale = () => this.loadSeq !== seq || this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine;
+      if (stale()) return;
 
       const rawShow = parseJson(showRes);
+      let nextProject = this.project;
+      let showProblem = "";
       if (!rawShow) {
-        this.problem = cliError(showRes);
+        showProblem = cliError(showRes);
       } else {
         const p = normalizeShow(rawShow, home());
-        this.project = { ...p, budget: p.budget ?? await this.estimate(p) };
+        const budget = p.budget ?? await this.estimate(p);
+        if (stale()) return;
+        nextProject = { ...p, budget };
+      }
+
+      this.loading = false;
+      this.roomLoading = false;
+      if (!rawShow) {
+        this.problem = showProblem;
+      } else {
+        this.project = nextProject;
         this.problem = "";
         this.refreshRoots(cx);
       }
@@ -283,15 +328,16 @@ export default class Project extends View {
           if (this.roomLoaded && this.room.available) this.roomStaleError = norm.error;
           else this.room = norm;
         } else {
-          this.room = norm;
+          const paged = applyFirstPage(this.room.agents, norm.agents, desiredLimit);
+          this.room = { ...norm, agents: paged.agents };
           this.roomLoaded = true;
           this.roomStaleError = "";
-          this.roomHasMore = norm.agents.length >= this.roomLimit;
+          this.roomHasMore = paged.hasMore;
         }
       }
 
       if (this.project) {
-        registerRoomSnapshot(slug, { project: this.project, room: this.room, machine: this.machine });
+        registerRoomSnapshot(slug, { project: this.project, room: this.room, machine });
       }
       cx.notify();
     });
@@ -300,15 +346,19 @@ export default class Project extends View {
   loadMoreAgents(cx) {
     const slug = this.project?.slug;
     if (!slug || this.loadingMore) return;
+    const machine = this.machine;
+    const pSeq = this.projectSeq;
+    const seq = this.loadSeq;
     const offset = this.room.agents.length;
-    const { argv, error } = roomArgs(slug, { limit: PAGE_SIZE, offset });
+    const { argv, error } = roomArgs(slug, { limit: pageQueryLimit(PAGE_SIZE), offset });
     if (error) { this.roomStaleError = error; cx.notify(); return; }
     this.loadingMore = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, this.machine);
-      if (this.at?.slug !== slug) return;
+      const res = await proj(argv, machine);
+      if (this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine) return;
       this.loadingMore = false;
+      if (this.loadSeq !== seq) { cx.notify(); return; }
       const raw = parseJson(res);
       if (!raw) {
         this.roomStaleError = classifyRoomError(res).message;
@@ -316,14 +366,17 @@ export default class Project extends View {
         return;
       }
       const norm = normalizeRoom(raw, slug);
-      if (norm.available) {
-        const seen = new Set(this.room.agents.map((a) => a.taskId));
-        const added = norm.agents.filter((a) => !seen.has(a.taskId));
-        this.room = { ...this.room, agents: [...this.room.agents, ...added] };
-        this.roomLimit = this.room.agents.length;
-        this.roomHasMore = norm.agents.length >= PAGE_SIZE && added.length > 0;
-        registerRoomSnapshot(slug, { project: this.project, room: this.room, machine: this.machine });
+      if (!norm.available) {
+        this.roomStaleError = norm.error;
+        cx.notify();
+        return;
       }
+      const merged = mergeNextPage(this.room.agents, norm.agents, PAGE_SIZE);
+      this.room = { ...this.room, agents: merged.agents, consolidator: norm.consolidator };
+      this.roomLimit = merged.roomLimit;
+      this.roomHasMore = merged.hasMore;
+      this.roomStaleError = "";
+      registerRoomSnapshot(slug, { project: this.project, room: this.room, machine });
       cx.notify();
     });
   }
@@ -333,12 +386,14 @@ export default class Project extends View {
     if (!slug || this.consolidateBusy) return;
     const { argv, error } = consolidateArgs(slug, this.room.consolidator.status);
     if (error) { this.consolidateError = error; cx.notify(); return; }
+    const machine = this.machine;
+    const pSeq = this.projectSeq;
     this.consolidateBusy = true;
     this.consolidateError = "";
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, this.machine);
-      if (this.at?.slug !== slug) return;
+      const res = await proj(argv, machine);
+      if (this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine) return;
       this.consolidateBusy = false;
       const raw = parseJson(res);
       if (!raw) {
@@ -346,8 +401,19 @@ export default class Project extends View {
         cx.notify();
         return;
       }
-      const term = typeof raw.terminal === "string" ? raw.terminal.trim() : "";
-      notify({ title: "Memory consolidation started", body: term ? `Running visible Neon batch in ${term}.` : "Neon shadow batch queued.", level: "info" });
+      const parsed = normalizeConsolidateResult(raw, slug);
+      if (!parsed.ok) {
+        this.consolidateError = parsed.error;
+        cx.notify();
+        return;
+      }
+      notify({
+        title: parsed.alreadyProcessing ? "Consolidation already running" : "Memory consolidation started",
+        body: parsed.alreadyProcessing
+          ? (parsed.terminal ? `Already running in ${parsed.terminal}.` : "A Neon consolidation batch is already running.")
+          : (parsed.terminal ? `Running visible Neon batch in ${parsed.terminal}.` : "Neon shadow batch queued."),
+        level: "info",
+      });
       this.load(cx);
       cx.notify();
     });
@@ -363,8 +429,12 @@ export default class Project extends View {
 
   async run(cx, key, argv, done) {
     if (this.busy.has(key)) return;
+    const slug = this.project?.slug;
+    const pSeq = this.projectSeq;
+    const machine = this.machine;
     this.busy.add(key); delete this.rowError[key]; cx.notify();
-    const res = await proj(argv, this.machine);
+    const res = await proj(argv, machine);
+    if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
     this.busy.delete(key);
     const raw = parseJson(res);
     if (!raw) this.rowError[key] = cliError(res);
@@ -485,21 +555,24 @@ export default class Project extends View {
     cx_open(clean, null, urlOpeners(clean));
   }
 
-  async inboxLinks() {
+  async inboxLinks(projectPath = this.project?.plannotatorPath ?? "", machine = this.machine) {
     if (!this.inbox.base) {
-      const raw = await readTextFile(`${home()}/.plannotator/inbox/inbox.json`, { on: this.machine }).catch(() => null);
+      const raw = await readTextFile(`${home()}/.plannotator/inbox/inbox.json`, { on: machine }).catch(() => null);
       let cfg = null; try { cfg = JSON.parse(raw ?? ""); } catch { cfg = null; }
       const local = typeof cfg?.url === "string" ? cfg.url.replace(/\/+$/, "") : "", tail = typeof cfg?.tailscale?.url === "string" ? cfg.tailscale.url.replace(/\/+$/, "") : "";
-      this.inbox.base = (this.machine ? tail || local : local || tail) || null;
+      this.inbox.base = (machine ? tail || local : local || tail) || null;
     }
-    if (!this.inbox.ids) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: this.machine, timeout: PROJ_WAIT }).catch(() => null));
-    return { base: this.inbox.base, id: plannotatorProjectId(this.inbox.ids, this.project?.plannotatorPath ?? "") };
+    if (!this.inbox.ids) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: PROJ_WAIT }).catch(() => null));
+    return { base: this.inbox.base, id: plannotatorProjectId(this.inbox.ids, projectPath) };
   }
 
   openPlannotator(cx, where) {
+    const projectPath = this.project?.plannotatorPath ?? "";
+    const fallbackBoard = (this.project?.board?.boardUrl ?? "").replace(/\/?#.*$/, "").replace(/\/+$/, "") || null;
+    const machine = this.machine;
     cx.spawn(async () => {
-      const links = await this.inboxLinks();
-      const base = links.base || (this.project?.board?.boardUrl ?? "").replace(/\/?#.*$/, "").replace(/\/+$/, "") || null, id = links.id;
+      const links = await this.inboxLinks(projectPath, machine);
+      const base = links.base || fallbackBoard, id = links.id;
       const url = where === "board" ? boardUrl(base, id) : where === "inbox" ? inboxUrl(base, id)
         : where?.thread ? threadUrl(base, id, where.thread) : where?.card ? cardBoardUrl(base, id, where.card) : null;
       if (url) cx_open(url, null, urlOpeners(url)); else notify({ title: "Plannotator unavailable", body: "The Plannotator Inbox isn't running here.", level: "warning" });
@@ -544,7 +617,10 @@ export default class Project extends View {
   }
 
   icon(t, id, icon, label, act, on = false) {
-    return button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id, act })
+    return button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id })
+      .cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
       .tooltip(label).on_hover((over, cx) => { this.hot = over ? id : this.hot === id ? null : this.hot; cx.notify(); });
   }
 
@@ -605,7 +681,7 @@ export default class Project extends View {
           .tooltip(c.summary || `${c.model || "Memory consolidator"} · click for history & manual control`)
           .on_click(() => openConsolidatorInspector({ slug: p.slug, machine: this.machine }))
           .child(div().size(6).flex_none().rounded_full().bg(col))
-          .child(div().truncate().text_size(11).font_medium().text_color(c.status === "failed" ? OVER : t.foreground).child(label))
+          .child(div().min_w(0).truncate().text_size(11).font_medium().text_color(c.status === "failed" ? OVER : t.foreground).child(label))
           .when(c.pending > 0, (el) => el.child(div().id("t3-project-con-pending").h(16).px(5).flex().flex_none().items_center().rounded(3)
             .text_size(10).font_family(mono()).bg(alpha(WARN, "22")).text_color(WARN).child(`${c.pending} pending`)))
           .when(this.room.available, (el) => el.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim)
@@ -651,7 +727,7 @@ export default class Project extends View {
 
     const seg = (id, label, dotColor = null, dotTip = "") => {
       const on = this.tab === id;
-      return div().id(`t3-project-tab-${id}`).flex_1().h(24).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
+      return div().id(`t3-project-tab-${id}`).flex_1().min_w(0).h(24).px(4).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
         .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14"))).when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .role("tab").accessibility_label(label)
         .on_click((_e, cx) => { this.setTab(id); cx.notify(); })
@@ -677,10 +753,11 @@ export default class Project extends View {
       ? h_flex().id("t3-project-uncarded").mx(12).mt(8).mb(12).px(10).py(6).gap(6).items_center().rounded(6).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
         .child(div().flex_1().child(`${b.uncardedWorkers} live worker${b.uncardedWorkers === 1 ? "" : "s"} on no card. Spawn with --card so the Board tracks them.`))
       : null;
+    const highlightedTitle = this.highlightCard ? (b.cards.find((c) => c.id === this.highlightCard)?.title || this.highlightCard) : "";
     const body = v_flex().id("t3-project-cards").pb(8)
       .when(Boolean(this.highlightCard), (el) => el.child(h_flex().id("t3-project-card-focus-bar").mx(12).mb(6).px(8).py(4).gap(6).items_center().rounded(6)
         .bg(alpha(t.accent, "18")).text_size(11)
-        .child(div().flex_1().truncate().child(`Highlighted card: ${this.highlightCard}`))
+        .child(div().flex_1().min_w(0).truncate().child(`Highlighted card: ${highlightedTitle}`))
         .child(div().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground))
           .on_click((_e, cx) => { this.highlightCard = ""; cx.notify(); }).child("Clear ×"))));
     const withFooter = (el) => footer ? el.child(footer) : el;
@@ -699,6 +776,7 @@ export default class Project extends View {
   chip(t, id, text, tip, act, color = null) {
     return div().id(id).h(18).px(6).flex().flex_none().items_center().rounded(4).text_size(10).font_family(mono()).cursor_pointer()
       .bg(alpha(color ?? t.foreground, "14")).text_color(color ?? t.muted).hover((s) => s.bg(alpha(color ?? t.foreground, "26")).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .tooltip(tip).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(text);
   }
 
@@ -708,7 +786,6 @@ export default class Project extends View {
     const roomAgents = agentsForCard(this.room.agents, c.id);
     const cardMem = memoryForCard(this.room.memory, c.id);
     const memConflicts = cardMem.filter((m) => m.state === "conflict").length;
-    const byTerm = new Map(roomAgents.filter((a) => a.terminal).map((a) => [a.terminal, a]));
 
     return v_flex().id(id).mx(8).mb(4).px(8).py(6).gap(4).rounded(6).border(1)
       .border_color(highlighted ? t.accent : c.stale ? alpha(WARN, "66") : t.border)
@@ -723,7 +800,7 @@ export default class Project extends View {
       .when(Boolean(c.say), (el) => el.child(div().id(`${id}-say`).text_size(11).text_color(t.dim).child(c.say)))
       .when(c.workers.length > 0 || c.artifacts.length > 0 || roomAgents.length > 0 || cardMem.length > 0, (el) => el.child(h_flex().id(`${id}-chips`).flex_wrap().gap(4)
         .children(c.workers.map((w, i) => {
-          const matched = byTerm.get(w.terminal);
+          const matched = matchCardWorkerAgent(roomAgents, this.room.agents, w.terminal, liveTerms);
           const live = isTerminalLive(w.terminal, liveTerms);
           return this.chip(t, `${id}-w-${i}`, w.name ? `${w.terminal} · ${w.name}` : w.terminal,
             matched ? `Inspect ${matched.title} (${matched.status})` : `Focus ${w.terminal}${w.status ? ` (${w.status})` : ""}`,
@@ -734,11 +811,17 @@ export default class Project extends View {
             }, live ? OK : null);
         }))
         .when(roomAgents.length > 0, (e) => e.child(this.chip(t, `${id}-agents`, `${roomAgents.length} task${roomAgents.length === 1 ? "" : "s"}`,
-          "Filter Agents tab to this card", (cx) => { this.agentFilter = { ...this.agentFilter, cardId: c.id }; this.setTab("agents"); cx.notify(); }, BLUE)))
+          "Filter Agents tab to this card", (cx) => {
+            this.agentQueryInput.set_value("");
+            this.agentFilter = { status: "all", role: "all", cardId: c.id };
+            this.setTab("agents");
+            cx.notify();
+          }, BLUE)))
         .when(cardMem.length > 0, (e) => e.child(this.chip(t, `${id}-mem`,
           memConflicts > 0 ? `${memConflicts} conflict${memConflicts === 1 ? "" : "s"}` : `${cardMem.length} memor${cardMem.length === 1 ? "y" : "ies"}`,
           "Filter Memory tab to this card", (cx) => {
-            this.memFilter = { ...this.memFilter, cardId: c.id, taskId: "" };
+            this.memQueryInput.set_value("");
+            this.memFilter = { category: "all", knowledgeState: "all", cardId: c.id, taskId: "" };
             this.memSubTab = memConflicts > 0 ? "needs" : "knowledge";
             this.setTab("memory");
             cx.notify();
