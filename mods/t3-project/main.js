@@ -18,7 +18,7 @@ import {
 } from "./model.js";
 import {
   MEMORY_CATEGORIES, emptyRoom, classifyRoomError, normalizeRoom, roomArgs,
-  pageQueryLimit, applyFirstPage, mergeNextPage, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts,
+  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts,
   splitMemory, memoryAttention, agentsForCard, memoryForCard, formatCost, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
   findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, formatDuration,
 } from "./room-model.js";
@@ -57,7 +57,8 @@ export default class Project extends View {
     this.room = emptyRoom({ available: false });
     this.roomLoaded = false; this.roomLoading = false; this.roomStaleError = "";
     this.roomLimit = PAGE_SIZE; this.roomHasMore = false; this.loadingMore = false;
-    this.projectSeq = 0; this.loadSeq = 0; this.listSeq = 0;
+    /** Set once an offset page comes back short: a page-0 refresh then never offers Load more again. */ this.roomExhausted = false;
+    this.projectSeq = 0; this.loadSeq = 0; this.listSeq = 0; this.pageSeq = 0;
     this.projects = []; this.listAt = 0; this.shownAt = 0; this.machine = null;
     this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "cards";
@@ -65,6 +66,7 @@ export default class Project extends View {
     this.budgetExpanded = false;
     /** @type {string} */ this.highlightCard = "";
     this.agentFilter = { status: "all", role: "all", cardId: "" };
+    this.agentFilterOpen = false;
     this.memSubTab = "knowledge";
     this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: "" };
     this.memFilterOpen = false;
@@ -284,11 +286,12 @@ export default class Project extends View {
       this.loading = false; this.roomLoading = false; this.loadingMore = false;
       this.busy.clear();
       this.room = emptyRoom({ available: false }); this.roomLoaded = false; this.roomStaleError = "";
-      this.roomLimit = PAGE_SIZE; this.roomHasMore = false;
+      this.roomLimit = PAGE_SIZE; this.roomHasMore = false; this.roomExhausted = false;
       this.highlightCard = "";
       this.agentQueryInput.set_value("");
       this.memQueryInput.set_value("");
       this.agentFilter = { status: "all", role: "all", cardId: "" };
+      this.agentFilterOpen = false;
       this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: "" };
       this.memFilterOpen = false;
       this.selectedMemId = "";
@@ -322,6 +325,7 @@ export default class Project extends View {
     const pSeq = this.projectSeq;
     const seq = ++this.loadSeq;
     const desiredLimit = this.roomLimit;
+    const pageSeq = this.pageSeq;
     this.loading = true; this.roomLoading = true; this.shownAt = Date.now();
     if (fresh) cx.notify();
     cx.spawn(async (cx) => {
@@ -356,7 +360,10 @@ export default class Project extends View {
       }
 
       const rawRoom = parseJson(roomRes);
-      if (!rawRoom) {
+      // A Load more that landed meanwhile holds a longer list than this page-0 request asked for: keep it.
+      if (this.pageSeq !== pageSeq) {
+        cx.notify();
+      } else if (!rawRoom) {
         const info = classifyRoomError(roomRes);
         if (this.roomLoaded && this.room.available) {
           this.roomStaleError = info.message;
@@ -374,7 +381,7 @@ export default class Project extends View {
           this.room = { ...norm, agents: paged.agents };
           this.roomLoaded = true;
           this.roomStaleError = "";
-          this.roomHasMore = paged.hasMore;
+          this.roomHasMore = paged.hasMore && !this.roomExhausted;
         }
       }
 
@@ -390,7 +397,6 @@ export default class Project extends View {
     if (!slug || this.loadingMore) return;
     const machine = this.machine;
     const pSeq = this.projectSeq;
-    const seq = this.loadSeq;
     const offset = this.room.agents.length;
     const { argv, error } = roomArgs(slug, { limit: pageQueryLimit(PAGE_SIZE), offset });
     if (error) { this.roomStaleError = error; cx.notify(); return; }
@@ -400,7 +406,6 @@ export default class Project extends View {
       const res = await proj(argv, machine);
       if (this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine) return;
       this.loadingMore = false;
-      if (this.loadSeq !== seq) { cx.notify(); return; }
       const raw = parseJson(res);
       if (!raw) {
         this.roomStaleError = classifyRoomError(res).message;
@@ -414,9 +419,11 @@ export default class Project extends View {
         return;
       }
       const merged = mergeNextPage(this.room.agents, norm.agents, PAGE_SIZE);
+      this.pageSeq++;
       this.room = { ...this.room, agents: merged.agents, consolidator: norm.consolidator };
       this.roomLimit = merged.roomLimit;
       this.roomHasMore = merged.hasMore;
+      this.roomExhausted = !merged.hasMore;
       this.roomStaleError = "";
       registerRoomSnapshot(slug, { project: this.project, room: this.room, machine });
       cx.notify();
@@ -741,7 +748,7 @@ export default class Project extends View {
       .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir)))
       .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
         (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config"); cx.notify(); }, this.tab === "config"))
-      .child(this.icon(t, "t3-project-refresh", this.loading ? "loader-circle" : "refresh-cw", "Refresh", (cx) => this.load(cx, true)));
+      .child(this.icon(t, "t3-project-refresh", this.loading ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }));
 
     return v_flex().id("t3-project-card").flex_none()
       .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
@@ -836,12 +843,20 @@ export default class Project extends View {
     return withFooter(body.children(groups.map(groupNode)));
   }
 
-  chip(t, id, text, tip, act, color = null) {
-    return div().id(id).h(18).px(6).max_w_full().overflow_hidden().flex().flex_none().items_center().rounded(5).text_size(10).font_family(mono()).cursor_pointer()
+  chip(t, id, text, tip, act, color = null, icon = null) {
+    return div().id(id).h(18).px(6).gap(4).max_w_full().overflow_hidden().flex().flex_none().items_center().rounded(5).text_size(10).font_family(mono()).cursor_pointer()
       .bg(alpha(color ?? t.foreground, "12")).text_color(color ?? t.muted).hover((s) => s.bg(alpha(color ?? t.foreground, "26")).text_color(t.foreground))
       .role("button").accessibility_label(text)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .tooltip(tip).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(div().min_w(0).truncate().child(text));
+      .tooltip(tip).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+      .when(Boolean(icon), (el) => el.child(svg(`${MOD}/icons/${icon}.svg`).size(10).flex_none().text_color(color ?? t.muted)))
+      .child(div().min_w(0).truncate().child(text));
+  }
+
+  cardChip(t, id, a) {
+    const title = a.cardTitle || a.cardId;
+    return this.chip(t, id, title, `Board card: ${title} — jump to Cards tab`,
+      (cx) => { this.highlightCard = a.cardId; this.setTab("cards"); cx.notify(); }, BLUE, "kanban");
   }
 
   cardRow(t, p, c, now, liveTerms) {
@@ -901,27 +916,57 @@ export default class Project extends View {
     const groups = groupAgents(filtered, liveTerms).filter((g) => g.agents.length > 0);
     const hasFilter = Boolean(query.trim() || this.agentFilter.status !== "all" || this.agentFilter.role !== "all" || this.agentFilter.cardId);
 
-    const pill = (id, label, count, on, act) => this.pill(t, id, label, count, on, act);
-    const statusPills = [
-      pill("t3-af-all", "All", counts.total, this.agentFilter.status === "all", () => { this.agentFilter.status = "all"; }),
-      pill("t3-af-active", "Active", counts.active, this.agentFilter.status === "active", () => { this.agentFilter.status = "active"; }),
-      ...(counts.blocked > 0 ? [pill("t3-af-blocked", "Blocked", counts.blocked, this.agentFilter.status === "blocked", () => { this.agentFilter.status = "blocked"; })] : []),
-      ...(counts.failed > 0 ? [pill("t3-af-failed", "Failed", counts.failed, this.agentFilter.status === "failed", () => { this.agentFilter.status = "failed"; })] : []),
-      pill("t3-af-done", "Done", counts.done, this.agentFilter.status === "done", () => { this.agentFilter.status = "done"; }),
-    ];
-    const rolePills = [
-      pill("t3-ar-all", "All roles", null, this.agentFilter.role === "all", () => { this.agentFilter.role = "all"; }),
-      pill("t3-ar-lead", "Lead", null, this.agentFilter.role === "lead", () => { this.agentFilter.role = "lead"; }),
-      pill("t3-ar-worker", "Workers", null, this.agentFilter.role === "worker", () => { this.agentFilter.role = "worker"; }),
-    ];
+    const f = this.agentFilter;
+    const activeFilters = (f.status !== "all" ? 1 : 0) + (f.role !== "all" ? 1 : 0);
+    const filterRow = (id, label, active, act) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer()
+      .text_size(12).text_color(active ? t.foreground : t.muted)
+      .when(active, (el) => el.bg(alpha(t.foreground, "0f")))
+      .when(!active, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08")).text_color(t.foreground)))
+      .role("button").accessibility_label(label)
+      .on_click((_e, c) => { act(); this.agentFilterOpen = false; c.notify(); })
+      .child(div().flex_1().truncate().child(label))
+      .when(active, (el) => el.child(svg(`${MOD}/icons/check.svg`).size(12).flex_none().text_color(t.accent)));
+    const statusRow = (key, label, count) => filterRow(`t3-af-${key}`, `${label} (${count})`, f.status === key, () => { f.status = key; });
+    const roleRow = (key, label) => filterRow(`t3-ar-${key}`, label, f.role === key, () => { f.role = key; });
+    const summary = [f.status !== "all" ? f.status : "", f.role === "lead" ? "Lead" : f.role === "worker" ? "Workers" : ""].filter(Boolean).join(" · ");
+
+    const filterOn = activeFilters > 0 || this.agentFilterOpen;
+    const filterTrigger = h_flex().id("t3-agent-filter-btn").h(30).min_w(30).px(9).gap(5).flex_none().items_center().justify_center().rounded(8).cursor_pointer()
+      .bg(alpha(t.foreground, filterOn ? "14" : "0a"))
+      .hover((s) => s.bg(alpha(t.foreground, "14")))
+      .text_size(11).text_color(filterOn ? t.foreground : t.dim)
+      .role("button").accessibility_label("Filter agents by status or role")
+      .tooltip("Filter by status or role")
+      .child(svg(`${MOD}/icons/list-filter.svg`).size(13).flex_none().text_color(activeFilters > 0 ? t.accent : t.dim))
+      .when(activeFilters > 0, (el) => el.child(div().font_medium().text_color(t.foreground).child(summary)));
+
+    const filterPopover = Popover.new("t3-agent-filter-popover").anchor("top_right").open(this.agentFilterOpen)
+      .on_open_change((open, c) => { this.agentFilterOpen = open; c.notify(); })
+      .trigger(filterTrigger)
+      .content(v_flex().id("t3-agent-filter-menu").w(208).p(4).gap(2).rounded(10).border(1).border_color(t.border).bg(t.popover).shadow_xl()
+        .child(div().px(8).pt(4).pb(2).text_size(10).font_medium().text_color(t.dim).child("Status"))
+        .child(statusRow("all", "All", counts.total))
+        .child(statusRow("active", "Active", counts.active))
+        .when(counts.blocked > 0, (el) => el.child(statusRow("blocked", "Blocked", counts.blocked)))
+        .when(counts.failed > 0, (el) => el.child(statusRow("failed", "Failed", counts.failed)))
+        .child(statusRow("done", "Done", counts.done))
+        .child(div().h(1).my(2).mx(4).bg(t.border))
+        .child(div().px(8).pt(2).pb(2).text_size(10).font_medium().text_color(t.dim).child("Role"))
+        .child(roleRow("all", "All roles"))
+        .child(roleRow("lead", "Lead"))
+        .child(roleRow("worker", "Workers"))
+        .when(activeFilters > 0, (el) => el
+          .child(div().h(1).my(2).mx(4).bg(t.border))
+          .child(filterRow("t3-af-reset", "Reset filters", false, () => { f.status = "all"; f.role = "all"; }))));
+
     const searchAndFilters = v_flex().id("t3-agents-controls").flex_none().px(12).pt(10).pb(6).gap(8)
-      .child(this.searchField(t, "t3-agents-search", this.agentQueryInput))
-      .child(h_flex().gap(2).flex_wrap().items_center().children(statusPills))
-      .child(h_flex().gap(2).flex_wrap().items_center().children(rolePills))
-      .when(Boolean(this.agentFilter.cardId), (el) => el.child(h_flex().px(2).items_center().gap(6).text_size(11).text_color(BLUE)
-        .child(div().flex_1().min_w(0).truncate().child(`Filtered to card: ${this.agentFilter.cardId}`))
+      .child(h_flex().items_center().gap(6)
+        .child(div().flex_1().min_w(0).child(this.searchField(t, "t3-agents-search", this.agentQueryInput)))
+        .child(filterPopover))
+      .when(Boolean(f.cardId), (el) => el.child(h_flex().id("t3-agents-card-filter").px(2).items_center().gap(6).text_size(11).text_color(BLUE)
+        .child(div().flex_1().min_w(0).truncate().child(`Filtered to card: ${f.cardId}`))
         .child(div().flex_none().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).role("button").accessibility_label("Clear card filter")
-          .on_click((_e, cx) => { this.agentFilter.cardId = ""; cx.notify(); }).child("Clear ×"))));
+          .on_click((_e, cx) => { f.cardId = ""; cx.notify(); }).child("Clear ×"))));
 
     const listBody = v_flex().id("t3-agents-list").pt(2).pb(12).gap(2)
       .when(Boolean(this.roomStaleError), (el) => el.child(div().id("t3-agents-stale").mx(8).mb(4).px(10).py(6).rounded(8).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
@@ -975,7 +1020,7 @@ export default class Project extends View {
           .children(groups.map((g, gi) => v_flex().id(`t3-agents-group-${g.key}`).flex_none().gap(2).when(gi > 0, (el) => el.mt(8))
             .child(this.groupHead(t, g.title, g.agents.length, g.key === "active" ? BLUE : null))
             .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms, isSplit, picked?.taskId ?? "")))))
-          .when(this.roomHasMore, (el) => el.child(h_flex().justify_center().pt(6)
+          .when(this.roomHasMore && f.status !== "active", (el) => el.child(h_flex().justify_center().pt(6)
             .child(button(t, "t3-agents-more", {
               text: this.loadingMore ? "Loading…" : "Load more history",
               size: "xs",
@@ -1007,6 +1052,7 @@ export default class Project extends View {
       dur,
     ].filter(Boolean);
     const section = (label) => div().text_size(11).font_medium().text_color(t.dim).child(label);
+    const badge = (id, text, color) => div().id(id).h(18).px(6).flex().items_center().rounded(5).text_size(10).bg(alpha(color, "14")).text_color(color).child(text);
     const prose = (id, text) => div().id(id).text_size(13).line_height("21px").text_color(alpha(t.foreground, "d9")).child(text);
     const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline") => button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
       .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
@@ -1020,7 +1066,10 @@ export default class Project extends View {
             .child(div().size(6).flex_none().rounded_full().bg(col))
             .child(div().font_medium().text_color(col).child(a.status)))
           .child(div().text_color(t.muted).child(isLeadAgent(a) ? "Lead" : a.role))
-          .children(meta.map((m, i) => div().id(`t3-ap-meta-${i}`).font_family(mono()).text_size(11).text_color(t.dim).child(m)))))
+          .children(meta.map((m, i) => div().id(`t3-ap-meta-${i}`).font_family(mono()).text_size(11).text_color(t.dim).child(m)))
+          .when(a.consolidation === "pending", (el) => el.child(badge("t3-ap-pending", "pending consolidation", WARN)))
+          .when(a.canResume, (el) => el.child(badge("t3-ap-resumable", "resumable", OK))))
+        .when(Boolean(a.cardId), (el) => el.child(h_flex().child(this.cardChip(t, "t3-ap-card", a)))))
       .child(h_flex().gap(6).flex_wrap().items_center()
         .child(act("t3-ap-open", "Open inspector", "arrow-up-right", () => open("overview"), "primary"))
         .when(live, (el) => el.child(act("t3-ap-peek", "Peek terminal", "eye", () => run("terminal.peek", { terminal: a.terminal }))))
@@ -1048,7 +1097,7 @@ export default class Project extends View {
 
     const selected = isSplit && pickedId === a.taskId;
     const hovered = this.hoveredAgentId === a.taskId;
-    const meta = [lead ? "Lead" : "", a.terminal ? `${a.terminal}${live ? " live" : ""}` : "", a.model || a.harness].filter(Boolean).join("  ·  ");
+    const meta = agentRowMeta(a, lead, live);
     return this.rowShell(t, id, selected).gap(3).cursor_pointer()
       .on_hover((over, cx) => {
         const next = over ? a.taskId : (this.hoveredAgentId === a.taskId ? "" : this.hoveredAgentId);
@@ -1070,17 +1119,8 @@ export default class Project extends View {
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "session", machine: this.machine })))
           .child(this.icon(t, `${id}-fu`, "git-branch", "Spawn follow-up",
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, followUp: true, machine: this.machine }))))))
-      .child(h_flex().pl(14).items_center().gap(8).text_size(11).text_color(t.dim)
-        .child(div().min_w(0).truncate().font_family(mono()).child(meta))
-        .when(a.consolidation === "pending", (el) => el.child(div().flex_none().text_color(WARN).child("pending consolidation")))
-        .when(a.canResume, (el) => el.child(div().flex_none().text_color(OK).child("resumable"))))
-      .when(Boolean(a.cardId) || a.learnings.length > 0 || a.artifacts.length > 0, (el) => el.child(h_flex().pl(14).pt(2).flex_wrap().gap(4)
-        .when(Boolean(a.cardId), (e) => e.child(this.chip(t, `${id}-card`, a.cardTitle || a.cardId, "Jump to card in Cards tab",
-          (cx) => { this.highlightCard = a.cardId; this.setTab("cards"); cx.notify(); }, BLUE)))
-        .when(a.learnings.length > 0, (e) => e.child(this.chip(t, `${id}-learn`, `${a.learnings.length} learning${a.learnings.length === 1 ? "" : "s"}`,
-          "Inspect learnings", () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "learnings", machine: this.machine }), PURPLE)))
-        .when(a.artifacts.length > 0, (e) => e.child(this.chip(t, `${id}-arts`, `${a.artifacts.length} artifact${a.artifacts.length === 1 ? "" : "s"}`,
-          "Inspect artifacts", () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "artifacts", machine: this.machine }), SEG.artifacts)))));
+      .when(Boolean(meta), (el) => el.child(div().id(`${id}-meta`).pl(14).min_w(0).truncate().text_size(11).text_color(t.dim).child(meta)))
+      .when(Boolean(a.cardId), (el) => el.child(h_flex().pl(14).pt(2).child(this.cardChip(t, `${id}-card`, a))));
   }
 
   // ---- Memory Tab: search and index in the left rail, the Decision Dossier on the canvas beside it ----

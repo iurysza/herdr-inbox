@@ -305,6 +305,15 @@ export function normalizeConsolidateResult(raw, expectedSlug = "") {
 // ---- Pagination helpers (N+1 probe capped at proj's MaxRoomLimit = 200) ----
 
 /** Limit to send to `proj room --limit` so N+1 detects whether another page exists without phantom Load More. */
+/** An Agents list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
+export function agentRowMeta(a, lead, live) {
+  const title = String(a?.title ?? "");
+  const term = String(a?.terminal ?? "");
+  const where = !term ? "" : title.includes(term) ? (live ? "live" : "") : `${term}${live ? " live" : ""}`;
+  const model = String(a?.model ?? "").split("/").at(-1);
+  return [lead ? "Lead" : "", where, model].filter(Boolean).join(" · ");
+}
+
 export function pageQueryLimit(desired) {
   const n = Math.max(1, Math.floor(num(desired)));
   return n < MAX_ROOM_LIMIT ? n + 1 : MAX_ROOM_LIMIT;

@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult, pageQueryLimit, applyFirstPage, mergeNextPage, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, memoryApproveArgs, memoryRejectArgs, askLeadArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, defaultLeadPrompt, parseMemorySources, memoryProvenance };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, memoryApproveArgs, memoryRejectArgs, askLeadArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, defaultLeadPrompt, parseMemorySources, memoryProvenance };",
   context,
 );
 const r = context.r;
@@ -402,6 +402,11 @@ const fullRoomRaw = {
   const refreshed = r.applyFirstPage(paged205, mk(200), 200);
   assert.equal(refreshed.agents.length, 205);
   assert.equal(refreshed.hasMore, true);
+
+  // Agents row subtitle: no repeated terminal, no raw harness, short model.
+  assert.equal(r.agentRowMeta({ title: "t28c", terminal: "t28c", harness: "pi" }, true, true), "Lead · live");
+  assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "t29a", harness: "pi", model: "agy/gemini-4-neon" }, false, false), "t29a · gemini-4-neon");
+  assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "", harness: "pi" }, false, false), "");
 }
 
 // 9. Scoped panel links, delegator resolution, card worker matching, and project file lookup

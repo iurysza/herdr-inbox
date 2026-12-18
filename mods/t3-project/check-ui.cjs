@@ -381,6 +381,66 @@ const ROOM_FIXTURE = {
   fire(find(wideAgents, "t3-agent-tsk_w2"), "on_click", {}, cx);
   assert.equal(env.overlays.length, overlaysBefore, "wide row click selects instead of opening an overlay");
   assert.ok(find(panel.render(cx), "t3-agent-preview-tsk_w2"), "clicked task shows in the preview pane");
+
+  // Agents controls: one search row with a filter popover; rows stay calm and the preview carries the tucked metadata.
+  {
+    const svgs = (node, out = []) => { if (node && typeof node === "object") { if (node.kind === "svg") out.push(node.source); (node.items ?? []).forEach((c) => svgs(c, out)); } return out; };
+    let tree = panel.render(cx);
+    assert.ok(find(tree, "t3-agent-filter-popover") && find(tree, "t3-agent-filter-btn"), "Agents filter is one popover trigger");
+    assert.ok(svgs(find(tree, "t3-agent-filter-btn")).some((s) => s.endsWith("list-filter.svg")), "trigger shows list-filter icon");
+    for (const id of ["t3-af-all", "t3-af-active", "t3-af-failed", "t3-af-done", "t3-ar-all", "t3-ar-lead", "t3-ar-worker"]) assert.ok(find(tree, id), `filter menu offers ${id}`);
+    assert.equal(find(tree, "t3-af-blocked"), null, "Blocked row hidden when no task is blocked");
+    assert.equal(find(tree, "t3-af-reset"), null, "no Reset while filters are default");
+    panel.agentFilterOpen = true;
+    fire(find(tree, "t3-ar-lead"), "on_click", {}, cx);
+    assert.equal(panel.agentFilter.role, "lead");
+    assert.equal(panel.agentFilterOpen, false, "picking a filter closes the popover");
+    tree = panel.render(cx);
+    assert.ok(strings(find(tree, "t3-agent-filter-btn")).includes("Lead"), "trigger names the active filter");
+    assert.equal(find(tree, "t3-agent-tsk_w1"), null, "role filter applied");
+    fire(find(tree, "t3-af-reset"), "on_click", {}, cx);
+    assert.deepEqual([panel.agentFilter.status, panel.agentFilter.role], ["all", "all"], "Reset filters restores defaults");
+
+    // Load more never shows under Active: older history is all finished work.
+    panel.roomHasMore = true;
+    assert.ok(find(panel.render(cx), "t3-agents-more"), "Load more under All when more history exists");
+    panel.agentFilter.status = "active";
+    assert.equal(find(panel.render(cx), "t3-agents-more"), null, "Load more hidden under Active");
+    panel.agentFilter.status = "all"; panel.roomHasMore = false;
+
+    // Once Load more ran dry, a page-0 refresh that probes "more" (here: limit 2 of 4) keeps the button gone; Refresh rearms it.
+    const limitWas = panel.roomLimit;
+    panel.roomExhausted = true; panel.roomLimit = 2;
+    panel.load(cx, true);
+    await cx.flush();
+    assert.equal(panel.roomHasMore, false, "exhausted history stays exhausted across periodic refresh");
+    assert.equal(find(panel.render(cx), "t3-agents-more"), null, "Load more stays hidden after refresh");
+    fire(find(panel.render(cx), "t3-project-refresh"), "on_click", {}, cx);
+    await cx.flush();
+    assert.equal(panel.roomExhausted, false, "manual Refresh clears exhaustion");
+    assert.equal(panel.roomHasMore, true, "manual Refresh can offer Load more again");
+    panel.roomLimit = limitWas;
+    panel.load(cx, true);
+    await cx.flush();
+
+    // Row: card chip with kanban icon only; no harness, consolidation, resumable, learnings or artifacts.
+    tree = panel.render(cx);
+    const row = find(tree, "t3-agent-tsk_lead_1");
+    const rowText = strings(row).join(" ");
+    for (const gone of ["pending consolidation", "resumable", "learning", "artifact", " pi"]) assert.ok(!rowText.includes(gone), `row omits "${gone}"`);
+    assert.equal(find(row, "t3-agent-tsk_lead_1-learn"), null);
+    assert.equal(find(row, "t3-agent-tsk_lead_1-arts"), null);
+    assert.ok(strings(find(row, "t3-agent-tsk_lead_1-meta")).includes("Lead · t28c live · gemini-4-neon"), "row subtitle is role, terminal, short model");
+    const chip = find(row, "t3-agent-tsk_lead_1-card");
+    assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "card chip carries a kanban icon");
+    assert.equal(chip.style.tooltip, "Board card: Control Room UI — jump to Cards tab");
+    // Preview: card chip plus pending consolidation and resumable badges.
+    panel.selectedAgentId = "tsk_lead_1";
+    tree = panel.render(cx);
+    assert.ok(svgs(find(tree, "t3-ap-card")).some((s) => s.endsWith("/kanban.svg")), "preview shows the card chip");
+    assert.ok(find(tree, "t3-ap-pending") && find(tree, "t3-ap-resumable"), "preview surfaces consolidation and resumable badges");
+    panel.selectedAgentId = "tsk_w2";
+  }
   panel.setTab("cards");
   assert.ok(find(panel.render(cx), "t3-project-cards-columns"), "wide Cards lays its groups out as columns");
   panel.width = 380;
@@ -567,7 +627,7 @@ const ROOM_FIXTURE = {
   assert.ok(!strings(find(narrowCards, "t3-project-consolidator-bar")).join(" ").includes("$0.012"), "narrow Consolidator strip omits inline cost suffix");
   propPanel.setTab("agents");
   const narrowAgents = propPanel.render(pcx);
-  assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab renders stacked status and role pills");
+  assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab offers status and role filters in its popover");
 
   // ---- Commit evidence: the repo is found among proj's folders, and Review opens the commit in Plannotator for the Lead ----
   {

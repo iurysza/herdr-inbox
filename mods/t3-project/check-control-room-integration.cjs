@@ -646,6 +646,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     await cx.drain();
     assert.equal(panel.room.agents.length, 45, "Load more fetches remaining 5 historical tasks");
     assert.equal(panel.roomHasMore, false, "roomHasMore clears once all 45 tasks are loaded");
+    assert.equal(panel.roomExhausted, true, "final short page marks history exhausted");
     assert.equal(find(panel.render(cx), "t3-agents-more"), null, "Load more button hidden after final page");
 
     // Refresh preserves all 45 loaded tasks and keeps roomHasMore=false.
