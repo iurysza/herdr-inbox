@@ -10,7 +10,7 @@ const { elements, find, strings, fire, plain } = require("../../shared/check-kit
 const dir = __dirname;
 
 // Minimal ESM-to-CJS module loader so each mod file runs in its own isolated scope with fake `herdr`/`gpui-*`.
-function loadMod(env) {
+function loadMod(env, file = "") {
   const cache = new Map();
   const el = elements();
   const makeInput = (opts = {}) => {
@@ -90,7 +90,7 @@ function loadMod(env) {
         return `const { ${mapped} } = __req("${mod}");`;
       })
       .replace(/export\s+default\s+class\s+(\w+)/g, "class $1")
-      .replace(/export\s+function\s+(\w+)/g, (_, name) => { exportedFns.push(name); return `function ${name}`; })
+      .replace(/export\s+(async\s+)?function\s+(\w+)/g, (_, a, name) => { exportedFns.push(name); return `${a || ""}function ${name}`; })
       .replace(/export\s+const\s+(\w+)/g, "const $1 = exports.$1")
       .replace(/export\s+\{([^}]+)\};?/g, (_, names) =>
         names
@@ -117,7 +117,7 @@ function loadMod(env) {
     return exports;
   }
 
-  return resolve("./main.js").default;
+  return file ? resolve(file) : resolve("./main.js").default;
 }
 
 const THEME = {
@@ -568,6 +568,69 @@ const ROOM_FIXTURE = {
   propPanel.setTab("agents");
   const narrowAgents = propPanel.render(pcx);
   assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab renders stacked status and role pills");
+
+  // ---- Commit evidence: the repo is found among proj's folders, and Review opens the commit in Plannotator for the Lead ----
+  {
+    const denv = { runs: [], execs: [], notes: [], herdr: null };
+    denv.herdr = {
+      ...env.herdr,
+      appHome: () => "/app",
+      notify: (n) => denv.notes.push(n),
+      exec: async (cmd, args, opts = {}) => {
+        denv.execs.push([cmd, args, opts.cwd ?? ""]);
+        if (cmd === "git") return opts.cwd === "/t/herdr/inbox" && args.at(-1) === "200457a"
+          ? { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)\n", stderr: "" }
+          : { code: 128, stdout: "", stderr: "fatal: bad object" };
+        if (cmd === "node") return { code: 0, stdout: JSON.stringify({ ok: true, id: "s1", url: "http://127.0.0.1:5151/", stateFile: "/app/s1.json" }), stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    };
+    const D = loadMod(denv, "./dossier.js");
+    const R = loadMod(denv, "./room-model.js");
+    const entry = { id: "mem_c", category: "decision", text: "Overlay closes on cmd-w.", state: "current", createdAt: "2026-12-18T10:00:00Z",
+      sourceIds: ["commit:herdr-inbox@200457a", "commit:nowhere@abcdef1"] };
+    const project = { slug: "ai", name: "Agent Infra", dir: "/h/.projects/ai", folders: ["/t/agents2", "/t/herdr"], board: { cards: [] }, lead: { terminal: "t28c", status: "running" } };
+    const room = { agents: [{ taskId: "tsk_l", role: "lead", status: "running", terminal: "t28c", startedAt: "2026-12-18T09:00:00Z" }], memory: [entry] };
+    const [hit, miss] = R.parseMemorySources(entry, room, project).filter((s) => s.kind === "commit");
+    const state = D.createDossierState(), view = { hot: null }, dcx = makeCx();
+    const draw = () => D.renderMemoryDossier({ view, t: THEME, cx: dcx, slug: "ai", machine: null, project, room, liveTerms: [{ address: "t28c" }], entry, state });
+
+    assert.ok(find(draw(), `t3-dossier-src-review-${hit.id}`), "a commit row offers Review in Plannotator before its chevron");
+    fire(find(draw(), `t3-dossier-src-${hit.id}`), "on_click", {}, dcx);
+    await dcx.flush();
+    assert.equal(denv.execs.find(([c]) => c === "git")[2], "/t/herdr/inbox", "herdr-inbox is looked up in herdr/inbox first, not the project folder");
+    const info = state.commitCache.get(hit.target);
+    assert.equal(info.found, true); assert.equal(info.cwd, "/t/herdr/inbox"); assert.equal(info.subject, "feat(keys): overlay close");
+    assert.ok(strings(find(draw(), `t3-dossier-src-detail-${hit.id}`)).join(" ").includes("Author: Avery"), "summary shows the commit");
+
+    fire(find(draw(), `t3-dossier-src-review-btn-${hit.id}`), "on_click", {}, dcx);
+    assert.equal(state.reviewBusy, hit.id);
+    assert.ok(strings(find(draw(), `t3-dossier-src-review-btn-${hit.id}`)).includes("Opening…"), "busy while Plannotator starts");
+    await dcx.flush();
+    const start = denv.execs.find(([c]) => c === "node")[1];
+    assert.ok(start[0].endsWith("/app/mods/t3-project/fb/plannotator-session.mjs") && start[1] === "start");
+    const arg = (k) => start[start.indexOf(k) + 1];
+    assert.equal(arg("--mode"), "review"); assert.equal(arg("--commit"), "200457a"); assert.equal(arg("--cwd"), "/t/herdr/inbox");
+    assert.equal(arg("--terminal"), "t28c", "review comments go to the Lead");
+    assert.equal(arg("--title"), "herdr-inbox@200457a · feat(keys): overlay close");
+    assert.ok(!start.includes("--target") && !start.includes("--machine"), "a local review names no target or machine");
+    assert.ok(denv.execs.some(([c, a]) => c === "/usr/bin/open" && a.includes("http://127.0.0.1:5151/")), "the review opens in the browser");
+    assert.equal(state.reviewBusy, "");
+
+    // A commit in none of the project's repos: every candidate probed, said plainly, and Review is off.
+    state.selectedSourceId = "";
+    fire(find(draw(), `t3-dossier-src-${miss.id}`), "on_click", {}, dcx);
+    await dcx.flush();
+    const missInfo = state.commitCache.get(miss.target);
+    assert.equal(missInfo.found, false);
+    assert.ok(missInfo.text.endsWith("Local git object not found in Agent Infra repos."));
+    assert.equal(find(draw(), `t3-dossier-src-review-btn-${miss.id}`).handlers?.on_click, undefined, "Review is off for a commit not found");
+    const nodeCalls = denv.execs.filter(([c]) => c === "node").length;
+    fire(find(draw(), `t3-dossier-src-review-${miss.id}`), "on_click", {}, dcx);
+    await dcx.flush();
+    assert.equal(denv.execs.filter(([c]) => c === "node").length, nodeCalls, "no session for a missing commit");
+    assert.equal(denv.notes.at(-1)?.title, "Commit not found");
+  }
 
   console.log("ok: t3-project Control Room UI, floating Agent & Consolidator inspectors, session states, follow-up/resume/consolidate actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {

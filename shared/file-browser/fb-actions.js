@@ -84,10 +84,19 @@ export async function openInBrowser(target, { on = null } = {}) {
   return false;
 }
 
-/** Start a detached Plannotator annotate session via `plannotator-session.mjs`. Never blocks the mod. */
-export async function startPlannotatorSession({ scriptPath, target, title, terminal = "", cwd = "", appHomeDir = appHome(), stateDir = "" }) {
+/**
+ * Start a detached Plannotator session via `plannotator-session.mjs`: annotate `target`, or with mode "review"
+ * a code review of `commit` read in `cwd` (on `machine` when set). Never blocks the mod.
+ */
+export async function startPlannotatorSession({ scriptPath, target = "", title, terminal = "", cwd = "", appHomeDir = appHome(), stateDir = "", mode = "annotate", commit = "", machine = "" }) {
   const node = await resolveNodeBin();
-  const cliArgs = [scriptPath, "start", "--app-home", appHomeDir, "--target", target];
+  const cliArgs = [scriptPath, "start", "--app-home", appHomeDir];
+  if (mode === "review") {
+    cliArgs.push("--mode", "review", "--commit", commit);
+    if (machine) cliArgs.push("--machine", machine);
+  } else {
+    cliArgs.push("--target", target);
+  }
   if (title) cliArgs.push("--title", title);
   if (terminal) cliArgs.push("--terminal", terminal);
   if (cwd) cliArgs.push("--cwd", cwd);

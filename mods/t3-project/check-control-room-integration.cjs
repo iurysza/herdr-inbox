@@ -96,7 +96,7 @@ function loadMod(env) {
         return `const { ${mapped} } = __req("${mod}");`;
       })
       .replace(/export\s+default\s+class\s+(\w+)/g, "class $1")
-      .replace(/export\s+function\s+(\w+)/g, (_, name) => { exportedFns.push(name); return `function ${name}`; })
+      .replace(/export\s+(async\s+)?function\s+(\w+)/g, (_, a, name) => { exportedFns.push(name); return `${a || ""}function ${name}`; })
       .replace(/export\s+const\s+(\w+)/g, "const $1 = exports.$1")
       .replace(/export\s+\{([^}]+)\};?/g, (_, names) =>
         names.split(",").map((s) => s.trim()).filter(Boolean).map((n) => `exports.${n} = ${n};`).join("\n"),

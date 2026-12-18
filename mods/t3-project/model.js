@@ -176,12 +176,40 @@ export function normalizeShow(raw, home = "") {
   // project.json is proj's to write (proj config set): read-only here whatever an entry says.
   files.core = files.core.map((x) => x.name === "project.json" ? { ...x, editable: false } : x);
   return { slug: str(m.slug) || str(raw?.slug), name: str(m.name) || str(m.slug), summary: str(m.summary), dir, board: normalizeBoard(raw),
+    folders: arr(m.folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean),
     plannotatorPath: str(raw?.plannotatorProjectPath) || str(m.plannotator?.projectPath) || dir,
     files: { core: files.core, links: files.links, artifacts: files.artifacts },
     onboardingFile: str(m.onboarding) || "ONBOARDING.md", stateFile: str(m.state) || "STATE.md", memoryFile: str(m.memory) || "MEMORY.md",
     knowledge: arr(m.knowledge).map((k) => ({ label: str(k.label), target: str(k.path) || str(k.url), url: Boolean(k.url), load: k.load === "inline" ? "inline" : "reference" })),
     config: Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]])), trust, budget: normalizeBudget(raw?.contextBudget),
     lead: raw?.lead ? { terminal: str(raw.lead.terminal), status: str(raw.lead.status) } : null, workers: arr(raw?.workers).length };
+}
+
+const SEGMENT = /^[a-z0-9._-]+$/i;
+
+/**
+ * Where a `commit:<repo>@<sha>` may live, most likely first: a folder named <repo>; <folder>/<rest> for
+ * `<folderBase>-<rest>` (herdr-inbox -> herdr/inbox); a folder whose name shares a hyphen suffix; a sibling
+ * <parent>/<repo> of any folder; then every other folder, and fallbackDir last.
+ */
+export function commitRepoCandidates(repo, folders = [], fallbackDir = "") {
+  const dirs = arr(folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean).map((f) => f.replace(/\/+$/, "") || "/");
+  const base = (f) => (f.split("/").filter(Boolean).at(-1) ?? "").toLowerCase();
+  const repoLow = str(repo).toLowerCase(), safe = SEGMENT.test(repoLow) && repoLow !== "." && repoLow !== "..";
+  const out = [];
+  const add = (d) => { if (d && !out.includes(d)) out.push(d); };
+  if (repoLow) {
+    for (const f of dirs) if (base(f) === repoLow) add(f);
+    for (const f of dirs) {
+      const b = base(f), rest = repoLow.startsWith(`${b}-`) ? str(repo).slice(b.length + 1) : "";
+      if (b && rest && SEGMENT.test(rest) && rest !== "." && rest !== "..") add(`${f}/${rest}`);
+    }
+    for (const f of dirs) { const b = base(f); if (b && (repoLow.endsWith(`-${b}`) || b.endsWith(`-${repoLow}`))) add(f); }
+    if (safe) for (const parent of new Set(dirs.map((f) => f.slice(0, f.lastIndexOf("/"))).filter(Boolean))) add(`${parent}/${str(repo)}`);
+  }
+  for (const f of dirs) add(f);
+  add(str(fallbackDir));
+  return out;
 }
 
 /** A config value as its row shows it and as `proj config set` takes it back ("a, b" lists, "true"/"false"). */

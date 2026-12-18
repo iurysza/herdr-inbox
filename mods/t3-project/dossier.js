@@ -2,10 +2,11 @@
 // and the narrow floating Memory Decision Dossier overlay (`inspector.js`).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, run, settings, notify } from "herdr";
+import { exec, run, settings, notify, appHome } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { cliError, parseJson, relAge, urlOpeners } from "./model.js";
+import { cliError, parseJson, relAge, urlOpeners, commitRepoCandidates } from "./model.js";
+import { startPlannotatorSession, openInBrowser } from "./fb/fb-actions.js";
 import {
   memoryHeadline, memorySubtype, findConflictingEntry, parseMemorySources, memoryProvenance,
   defaultLeadPrompt, memoryApproveArgs, memoryRejectArgs, askLeadArgs, safeHttpUrl, resolveLead,
@@ -195,40 +196,74 @@ export function runAskLeadMemory({ machine, entry, leadTerminal, message, state,
   });
 }
 
-function loadCommitSummary(source, { project, machine, state, cx }) {
-  if (!source?.sha || !/^[0-9a-f]{7,40}$/i.test(source.sha)) return;
+const SHA = /^[0-9a-f]{7,40}$/i;
+
+/** Find the repo holding `source.sha` among the project's folders; cache and return { found, cwd, subject, text }. */
+export async function resolveCommitInfo(source, { project, machine, state, cx }) {
   const key = source.target;
-  if (state.commitCache.has(key)) return;
-  const folders = Array.isArray(project?.folders) ? project.folders : [];
-  const repoLow = (source.repo || "").toLowerCase();
-  const matched = folders.find((f) => {
-    const p = typeof f === "string" ? f : f?.path || "";
-    const base = p.split("/").filter(Boolean).at(-1)?.toLowerCase() || "";
-    return repoLow && (base === repoLow || repoLow.endsWith(`-${base}`) || base.endsWith(`-${repoLow}`));
-  }) ?? folders[0];
-  const cwd = typeof matched === "string" ? matched : matched?.path || project?.dir || "";
-  if (!cwd) {
-    state.commitCache.set(key, { loading: false, text: source.detail, error: "" });
-    return;
-  }
-  state.commitCache.set(key, { loading: true, text: "", error: "" });
-  cx.notify();
-  cx.spawn(async (cx) => {
+  const cached = state.commitCache.get(key);
+  if (cached && !cached.loading) return cached;
+  if (!cached) { state.commitCache.set(key, { loading: true, found: false, cwd: "", subject: "", text: "", error: "" }); cx?.notify(); }
+  for (const cwd of commitRepoCandidates(source.repo, project?.folders, project?.dir)) {
     const res = await exec(
       "git",
       ["--no-optional-locks", "show", "--no-patch", "--stat", "--format=%h %s%nAuthor: %an (%ar)%n%b", source.sha],
       { cwd, on: machine, timeout: 5000 },
     ).catch(() => null);
     if (res?.code === 0 && res.stdout?.trim()) {
-      state.commitCache.set(key, { loading: false, text: res.stdout.trim(), error: "" });
-    } else {
-      state.commitCache.set(key, {
-        loading: false,
-        text: `${source.detail}\nLocal git object not found in ${cwd.split("/").filter(Boolean).at(-1) || cwd}.`,
-        error: "",
-      });
+      const text = res.stdout.trim();
+      const info = { loading: false, found: true, cwd, subject: (text.split("\n")[0] ?? "").replace(/^\S+\s*/, ""), text, error: "" };
+      state.commitCache.set(key, info);
+      return info;
     }
+  }
+  const info = { loading: false, found: false, cwd: "", subject: "", error: "",
+    text: `${source.detail}\nLocal git object not found in ${project?.name || project?.slug || "project"} repos.` };
+  state.commitCache.set(key, info);
+  return info;
+}
+
+function loadCommitSummary(source, { project, machine, state, cx }) {
+  if (!source?.sha || !SHA.test(source.sha) || state.commitCache.has(source.target)) return;
+  state.commitCache.set(source.target, { loading: true, found: false, cwd: "", subject: "", text: "", error: "" });
+  cx.notify();
+  cx.spawn(async (cx) => {
+    await resolveCommitInfo(source, { project, machine, state, cx });
     cx.notify();
+  });
+}
+
+/** Open one commit's diff as a Plannotator code review; its comments go to the Lead's terminal. */
+export function openCommitInPlannotator({ source, project, machine, leadTerminal, state, cx }) {
+  if (!source?.sha || !SHA.test(source.sha) || state.reviewBusy) return;
+  state.reviewBusy = source.id;
+  cx.notify();
+  cx.spawn(async (cx) => {
+    try {
+      const cached = state.commitCache.get(source.target);
+      const info = cached?.found ? cached : await resolveCommitInfo(source, { project, machine, state, cx });
+      if (!info.found) {
+        notify({ title: "Commit not found", body: `${source.label} isn't in ${project?.name || project?.slug || "the project"}'s repos.`, level: "warning" });
+        return;
+      }
+      const session = await startPlannotatorSession({
+        scriptPath: `${appHome()}/${MOD}/fb/plannotator-session.mjs`,
+        mode: "review",
+        commit: source.sha,
+        cwd: info.cwd,
+        machine: machine || "",
+        terminal: leadTerminal || "",
+        title: `${source.repo ? `${source.repo}@` : ""}${source.sha.slice(0, 7)}${info.subject ? ` · ${info.subject}` : ""}`.slice(0, 120),
+      });
+      if (!session.ok) {
+        notify({ title: "Couldn't open Plannotator", body: session.error, level: "warning" });
+        return;
+      }
+      await openInBrowser(session.url);
+    } finally {
+      state.reviewBusy = "";
+      cx.notify();
+    }
   });
 }
 
@@ -496,6 +531,8 @@ export function renderMemoryDossier({
       }));
   }
 
+  const reviewCommit = (src, cx) => openCommitInPlannotator({ source: src, project, machine, leadTerminal: leadTerm, state, cx });
+
   // Click handler for typed evidence source rows
   const activateSource = (src, cx) => {
     const toggled = state.selectedSourceId === src.id ? "" : src.id;
@@ -564,6 +601,15 @@ export function renderMemoryDossier({
         .child(h_flex().flex_1().min_w(0).items_baseline().gap(8)
           .child(div().flex_shrink_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(src.title || src.label))
           .when(Boolean(src.hint), (el) => el.child(div().flex_none().max_w(200).truncate().text_size(11).font_family(mono()).text_color(t.dim).child(src.hint))))
+        .when(src.actionKind === "commit", (el) => el.child(dossierBtn(view, t, `t3-dossier-src-review-${src.id}`, {
+          icon: "plannotator",
+          label: "Review commit in Plannotator",
+          tooltip: "Review commit in Plannotator",
+          size: "micro",
+          variant: "ghost",
+          disabled: state.reviewBusy === src.id,
+          act: (cx) => reviewCommit(src, cx),
+        })))
         .child(h_flex().flex_none().items_center().gap(4).text_size(11).text_color(t.dim)
           .child(openLabel)
           .child(svg(`${MOD}/icons/${expands ? (expanded ? "chevron-down" : "chevron-right") : "arrow-up-right"}.svg`).size(11).text_color(t.dim))))
@@ -574,6 +620,14 @@ export function renderMemoryDossier({
             .child(commitInfo?.loading ? "Loading commit summary…" : (commitInfo?.text || src.detail)))
           .child(h_flex().items_center().gap(8)
             .child(div().flex_1().min_w(0).truncate().text_size(10).font_family(mono()).text_color(t.dim).child(src.raw))
+            .when(src.actionKind === "commit", (el) => el.child(dossierBtn(view, t, `t3-dossier-src-review-btn-${src.id}`, {
+              text: state.reviewBusy === src.id ? "Opening…" : "Review in Plannotator",
+              icon: "plannotator",
+              size: "micro",
+              variant: "ghost",
+              disabled: Boolean(commitInfo?.loading) || commitInfo?.found === false || state.reviewBusy === src.id,
+              act: (cx) => reviewCommit(src, cx),
+            })))
             .child(dossierBtn(view, t, `t3-dossier-src-copy-${src.id}`, {
               text: state.copied === src.raw ? "Copied" : "Copy",
               size: "micro",

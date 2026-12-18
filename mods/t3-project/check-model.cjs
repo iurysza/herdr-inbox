@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, artifactCounts, visibleArtifacts, fileBadges, fileMeta };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, artifactCounts, visibleArtifacts, fileBadges, fileMeta };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -47,6 +47,23 @@ const show = {
   assert.equal(p.files.links[1].editable, false, "a URL link opens, never edits");
   assert.equal(p.files.artifacts[0].editable, true);
   eq(p.trust, { state: "mismatch", configured: true, trusted: false, mismatch: true, sha: "abc123", path: "/h/.projects/ai/bootstrap", reason: "hash changed", approvedAt: "" });
+}
+
+// A commit's repo is found among the project's folders: a commit check runs in a git repo, never the project folder.
+{
+  const p = m.normalizeShow({ dir: "/h/.projects/ai", manifest: { slug: "ai", folders: ["/t/agents2", { path: "/t/herdr" }, { label: "x" }, ""] } });
+  eq(p.folders, ["/t/agents2", "/t/herdr"], "folders kept, string or { path }");
+  eq(m.normalizeShow({ manifest: { slug: "x" } }).folders, [], "no folders: none");
+  const F = ["/t/agents2", "/t/herdr", "/t/agent-skills/"];
+  eq(m.commitRepoCandidates("Agents2", F, "/p")[0], "/t/agents2", "exact name, any case, first");
+  eq(m.commitRepoCandidates("agent-skills", F, "/p")[0], "/t/agent-skills", "a trailing slash doesn't hide a match");
+  eq(m.commitRepoCandidates("herdr-inbox", F, "/p").slice(0, 2), ["/t/herdr/inbox", "/t/herdr-inbox"], "<folder>-<rest> is <folder>/<rest>, then a sibling");
+  eq(m.commitRepoCandidates("skills", F, "/p")[0], "/t/agent-skills", "a hyphen suffix matches before a sibling");
+  eq(m.commitRepoCandidates("herdr-../x", F, "/p").filter((d) => d.includes("..")), [], "an unsafe rest or sibling is never a path");
+  eq(m.commitRepoCandidates("proj", F, "/p"), ["/t/proj", "/t/agents2", "/t/herdr", "/t/agent-skills", "/p"], "a sibling of a folder, then the rest, the project last");
+  eq(m.commitRepoCandidates("", ["/t/a", "/t/a"], "/t/a"), ["/t/a"], "no repo: every folder once, deduplicated");
+  eq(m.commitRepoCandidates("agents2", [], "/p"), ["/p"], "no folders: the project folder");
+  eq(m.commitRepoCandidates("agents2", [], ""), [], "nothing to probe");
 }
 
 // An older proj (manifest, projectDir, links; no budget, files or config): still a project, its rows from the manifest.
