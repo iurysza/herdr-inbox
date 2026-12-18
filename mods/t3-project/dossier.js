@@ -324,30 +324,77 @@ export function renderMemoryDossier({
   const ageLabel = formatAgeLabel(entry.createdAt, now);
   const sources = parseMemorySources(entry, room, project);
   const provenance = memoryProvenance(entry, room, project);
-  const activeSource = sources.find((s) => s.id === state.selectedSourceId) ?? null;
   const feedback = state.feedback?.entryId === entry.id ? state.feedback : null;
   const showReasonCallout = Boolean(entry.reason) && !GENERIC_REASON.test(entry.reason);
 
-  const header = h_flex().id("t3-dossier-header").flex_none().w_full().max_w(MEASURE).px(PAD).pt(floating ? 16 : 20).pb(2).gap(10).items_start()
-    .child(v_flex().flex_1().min_w(0).gap(6)
-      .child(h_flex().items_center().gap(6).flex_wrap().text_size(11)
-        .child(div().size(7).flex_none().rounded_full().bg(stColor))
-        .child(div().font_medium().text_color(stColor).child(subtype))
-        .child(div().text_color(t.dim).child("·"))
-        .child(div().text_color(t.muted).child(entry.category))
-        .when(Boolean(ageLabel), (el) => el.child(div().text_color(t.dim).child("·")).child(div().font_family(mono()).text_color(t.dim).child(ageLabel)))
-        .child(div().text_color(t.dim).child("·"))
-        .child(div().font_family(mono()).text_size(10).text_color(t.dim).child(entry.id)))
-      .child(div().id("t3-dossier-title").text_size(floating ? 16 : 18).font_semibold().line_height(floating ? "22px" : "24px").text_color(t.foreground).child(headline)))
+  const settledState = entry.state !== "conflict" && entry.state !== "proposed";
+  const noteTinted = entry.state === "conflict";
+  const note = showReasonCallout ? entry.reason
+    : entry.state === "superseded" ? "Replaced by a newer entry"
+    : entry.state === "rejected" ? "Rejected, kept for the record"
+    : entry.state === "proposed" ? "Waiting for your approval"
+    : "";
+  const metaItem = (id, label, value) => h_flex().id(id).flex_none().items_center().gap(6)
+    .child(div().text_color(t.dim).child(label))
+    .child(value);
+  const metaStrip = h_flex().id("t3-dossier-meta").items_center().gap_x(16).gap_y(4).flex_wrap().text_size(12)
+    .child(metaItem("t3-dossier-meta-status", "Status", h_flex().items_center().gap(6)
+      .child(div().size(6).flex_none().rounded_full().bg(stColor))
+      .child(div().font_medium().text_color(stColor).child(subtype))))
+    .child(metaItem("t3-dossier-meta-category", "Category", div().text_color(t.muted).child(entry.category)))
+    .when(Boolean(ageLabel), (el) => el.child(metaItem("t3-dossier-meta-age", "Age", div().text_color(t.muted).child(ageLabel))))
+    .child(div().id("t3-dossier-meta-id").flex_none().font_family(mono()).text_size(10).text_color(t.dim).tooltip(entry.id)
+      .child(entry.id.length > 16 ? `…${entry.id.slice(-8)}` : entry.id));
+
+  const headerActions = h_flex().id("t3-dossier-actions").flex_none().items_center().gap(4)
+    .when(settledState && Boolean(leadTerm), (el) => el.child(dossierBtn(view, t, "t3-dossier-ask-lead-quiet", {
+      text: "Ask Lead", icon: "crown", variant: state.leadOpen ? "outline" : "ghost",
+      tooltip: `Send a prompt about this entry to ${leadTerm}`,
+      act: (cx) => { state.leadOpen = !state.leadOpen; cx.notify(); },
+    })))
+    .when(entry.state === "proposed", (el) => el
+      .child(dossierBtn(view, t, "t3-dossier-lead-toggle", {
+        text: "Ask Lead", icon: "crown", variant: state.leadOpen ? "outline" : "ghost",
+        disabled: Boolean(state.busy) || !leadTerm,
+        tooltip: leadTerm ? `Send review prompt to ${leadTerm}` : "No live Lead terminal",
+        act: (cx) => { state.leadOpen = !state.leadOpen; state.rejectOpen = false; cx.notify(); },
+      }))
+      .child(dossierBtn(view, t, "t3-dossier-reject-toggle", {
+        text: "Reject", variant: state.rejectOpen ? "danger" : "outline",
+        disabled: Boolean(state.busy),
+        act: (cx) => { state.rejectOpen = !state.rejectOpen; state.leadOpen = false; cx.notify(); },
+      }))
+      .child(dossierBtn(view, t, "t3-dossier-approve", {
+        text: state.busy === "approve" ? "Approving…" : "Approve", icon: "check", variant: "primary",
+        disabled: Boolean(state.busy),
+        tooltip: "Approve to current memory",
+        act: (cx) => runApproveMemory({ slug, machine, entry, state, cx, onDone: onMutated }),
+      })))
     .when(floating && Boolean(onClose), (el) => el.child(dossierBtn(view, t, "t3-dossier-close", {
       icon: "x", label: "Close dossier (Esc)", variant: "ghost", act: () => onClose(),
     })));
 
+  const header = v_flex().id("t3-dossier-header").flex_none().w_full().max_w(MEASURE).px(PAD).pt(floating ? 18 : 24).gap(10)
+    .child(h_flex().items_start().gap(12)
+      .child(div().id("t3-dossier-title").flex_1().min_w(0).text_size(floating ? 16 : 18).font_semibold().line_height(floating ? "22px" : "24px").text_color(t.foreground).child(headline))
+      .child(headerActions))
+    .child(metaStrip)
+    .when(Boolean(note), (el) => el.child(div().id("t3-dossier-reason").text_size(12).line_height("18px")
+      .text_color(noteTinted ? OVER : t.dim).child(note)));
+
+  // A reply field that opens under the header: one tinted surface, no frame around the frame.
+  const replyBox = (id, color, label, input, cancel, confirm) => v_flex().id(id).p(12).gap(8).rounded(8).bg(alpha(color, "12"))
+    .opacity(1).transition("opacity", FADE)
+    .on_mouse_down("left", stopDown)
+    .child(div().text_size(11).font_medium().text_color(color).child(label))
+    .child(h_flex().h(30).px(10).rounded(6).bg(t.input).items_center()
+      .child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)))
+    .child(h_flex().justify_end().gap(4).child(cancel).child(confirm));
+
   // Feedback banner (animated opacity + micro top spring)
   const feedbackColor = feedback?.kind === "approved" ? OK : feedback?.kind === "lead" ? PURPLE : OVER;
   const feedbackBanner = feedback && h_flex().id(`t3-dossier-feedback-${entry.id}-${feedback.kind}`)
-    .px(10).py(7).gap(8).items_center().rounded(7).border(1)
-    .border_color(alpha(feedbackColor, "55")).bg(alpha(feedbackColor, "14"))
+    .px(12).py(8).gap(8).items_center().rounded(8).bg(alpha(feedbackColor, "16"))
     .opacity(1).top(0).transition("opacity", FADE).spring("top", SPRING_SETTLE)
     .child(div().size(6).flex_none().rounded_full().bg(feedbackColor))
     .child(div().flex_1().min_w(0).text_size(12).text_color(feedbackColor).child(feedback.text));
@@ -355,11 +402,10 @@ export function renderMemoryDossier({
   // Radio choice card helper (Option 2 Decision Sheet)
   const radioCard = (choiceId, title, desc, accentColor, extra = null, disabled = false, ref = "") => {
     const picked = state.choice === choiceId;
-    return v_flex().id(`t3-dossier-choice-${choiceId}`).px(12).py(10).gap(6).rounded(8).border(1)
-      .border_color(picked ? alpha(accentColor ?? BLUE, "b0") : t.border)
-      .bg(picked ? alpha(accentColor ?? t.foreground, "0d") : alpha(t.foreground, "03"))
+    return v_flex().id(`t3-dossier-choice-${choiceId}`).px(12).py(10).gap(8).rounded(8)
+      .when(picked, (el) => el.bg(alpha(t.foreground, "12")))
       .when(disabled, (el) => el.opacity(0.58))
-      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.border_color(picked ? (accentColor ?? BLUE) : alpha(t.foreground, "28")))
+      .when(!disabled, (el) => el.cursor_pointer().when(!picked, (e) => e.hover((s) => s.bg(alpha(t.foreground, "08"))))
         .on_mouse_down("left", stopDown)
         .on_click((_e, cx) => { state.choice = choiceId; cx.notify(); }))
       .child(h_flex().items_start().gap(10)
@@ -395,22 +441,22 @@ export function renderMemoryDossier({
     const sides = conflictSides(entry, existing);
     const leadDisabled = !leadTerm;
     decisionSection = v_flex().id("t3-dossier-decision").gap(8)
-      .child(div().text_size(11).font_medium().text_color(t.muted).child("Choose resolution"))
-      .child(v_flex().gap(6)
+      .child(div().text_size(11).font_medium().text_color(t.dim).child("Choose resolution"))
+      .child(v_flex().gap(2)
         .child(radioCard("incoming", "Keep incoming", sides.incoming, OK, null, false, incomingRef))
         .child(radioCard("existing", "Keep existing", sides.existing, OVER,
           v_flex().pl(25).pt(2).gap(3).on_mouse_down("left", stopDown)
             .child(div().text_size(10).text_color(t.dim).child("Rejection reason"))
-            .child(h_flex().h(26).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
-              .child(Input.new(state.reasonInput).flex_1().h_full().text_size(11).text_color(t.foreground)))))
+            .child(h_flex().h(30).px(10).rounded(6).bg(t.input).items_center()
+              .child(Input.new(state.reasonInput).flex_1().h_full().text_size(12).text_color(t.foreground)))))
         .child(radioCard("lead",
           leadDisabled ? "Ask Lead to resolve (no live Lead terminal)" : `Ask ${leadLabel} to resolve`,
           leadDisabled ? "Start or focus a live Lead terminal to send a reconciliation instruction." : "Send a focused prompt to the live Lead terminal to inspect evidence and reconcile.",
           PURPLE,
           !leadDisabled ? v_flex().pl(25).pt(2).gap(3).on_mouse_down("left", stopDown)
             .child(div().text_size(10).text_color(t.dim).child(`Message to ${leadTerm}`))
-            .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(alpha(PURPLE, "55")).bg(t.input).items_center()
-              .child(Input.new(state.leadInput).flex_1().h_full().text_size(11).text_color(t.foreground))) : null,
+            .child(h_flex().h(30).px(10).rounded(6).bg(t.input).items_center()
+              .child(Input.new(state.leadInput).flex_1().h_full().text_size(12).text_color(t.foreground))) : null,
           leadDisabled)))
       .child(h_flex().pt(4).items_center().gap(10)
         .child(dossierBtn(view, t, "t3-dossier-confirm", {
@@ -421,80 +467,33 @@ export function renderMemoryDossier({
           act: (cx) => confirmConflict(cx),
         }))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(confirmHint)));
-  } else if (entry.state === "proposed") {
+  } else if (entry.state === "proposed" && (state.rejectOpen || (state.leadOpen && leadTerm))) {
     decisionSection = v_flex().id("t3-dossier-decision").gap(8)
-      .child(h_flex().items_center().gap(6).flex_wrap()
-        .child(dossierBtn(view, t, "t3-dossier-approve", {
-          text: state.busy === "approve" ? "Promoting…" : "Approve to Current",
-          icon: "check",
-          size: "sm",
+      .when(state.rejectOpen, (el) => el.child(replyBox("t3-dossier-reject-box", OVER, "Reason for rejecting this proposal", state.reasonInput,
+        dossierBtn(view, t, "t3-dossier-reject-cancel", { text: "Cancel", variant: "ghost", act: (cx) => { state.rejectOpen = false; cx.notify(); } }),
+        dossierBtn(view, t, "t3-dossier-reject-confirm", {
+          text: state.busy === "reject" ? "Rejecting…" : "Reject entry",
+          variant: "danger",
+          disabled: Boolean(state.busy) || !state.reasonInput.value().trim(),
+          act: (cx) => runRejectMemory({ slug, machine, entry, reason: state.reasonInput.value(), state, cx, onDone: onMutated }),
+        }))))
+      .when(state.leadOpen && Boolean(leadTerm), (el) => el.child(replyBox("t3-dossier-lead-box", PURPLE, `Instruction for ${leadLabel}`, state.leadInput,
+        dossierBtn(view, t, "t3-dossier-lead-cancel", { text: "Cancel", variant: "ghost", act: (cx) => { state.leadOpen = false; cx.notify(); } }),
+        dossierBtn(view, t, "t3-dossier-lead-send", {
+          text: state.busy === "lead" ? "Sending…" : "Send to Lead",
           variant: "primary",
-          disabled: Boolean(state.busy),
-          act: (cx) => runApproveMemory({ slug, machine, entry, state, cx, onDone: onMutated }),
-        }))
-        .child(dossierBtn(view, t, "t3-dossier-reject-toggle", {
-          text: "Reject",
-          icon: "x",
-          size: "sm",
-          variant: state.rejectOpen ? "danger" : "outline",
-          disabled: Boolean(state.busy),
-          act: (cx) => { state.rejectOpen = !state.rejectOpen; state.leadOpen = false; cx.notify(); },
-        }))
-        .child(dossierBtn(view, t, "t3-dossier-lead-toggle", {
-          text: leadTerm ? `Ask ${leadLabel}` : "Ask Lead",
-          icon: "crown",
-          size: "sm",
-          variant: "outline",
-          disabled: Boolean(state.busy) || !leadTerm,
-          tooltip: leadTerm ? `Send review prompt to ${leadTerm}` : "No live Lead terminal",
-          act: (cx) => { state.leadOpen = !state.leadOpen; state.rejectOpen = false; cx.notify(); },
-        })))
-      .when(state.rejectOpen, (el) => el.child(v_flex().id("t3-dossier-reject-box").p(10).gap(6).rounded(8)
-        .border(1).border_color(alpha(OVER, "44")).bg(alpha(OVER, "08"))
-        .opacity(1).transition("opacity", FADE)
-        .on_mouse_down("left", stopDown)
-        .child(div().text_size(11).text_color(t.muted).child("Reason for rejecting this proposal"))
-        .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
-          .child(Input.new(state.reasonInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
-        .child(h_flex().justify_end().gap(6)
-          .child(dossierBtn(view, t, "t3-dossier-reject-cancel", { text: "Cancel", variant: "ghost", act: (cx) => { state.rejectOpen = false; cx.notify(); } }))
-          .child(dossierBtn(view, t, "t3-dossier-reject-confirm", {
-            text: state.busy === "reject" ? "Rejecting…" : "Reject entry",
-            variant: "danger",
-            disabled: Boolean(state.busy) || !state.reasonInput.value().trim(),
-            act: (cx) => runRejectMemory({ slug, machine, entry, reason: state.reasonInput.value(), state, cx, onDone: onMutated }),
-          })))))
-      .when(state.leadOpen && Boolean(leadTerm), (el) => el.child(v_flex().id("t3-dossier-lead-box").p(10).gap(6).rounded(8)
-        .border(1).border_color(alpha(PURPLE, "44")).bg(alpha(PURPLE, "08"))
-        .opacity(1).transition("opacity", FADE)
-        .on_mouse_down("left", stopDown)
-        .child(div().text_size(11).text_color(PURPLE).child(`Instruction for ${leadLabel}`))
-        .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
-          .child(Input.new(state.leadInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
-        .child(h_flex().justify_end().gap(6)
-          .child(dossierBtn(view, t, "t3-dossier-lead-cancel", { text: "Cancel", variant: "ghost", act: (cx) => { state.leadOpen = false; cx.notify(); } }))
-          .child(dossierBtn(view, t, "t3-dossier-lead-send", {
-            text: state.busy === "lead" ? "Sending…" : "Send to Lead",
-            variant: "primary",
-            disabled: Boolean(state.busy) || !state.leadInput.value().trim(),
-            act: (cx) => runAskLeadMemory({ machine, entry, leadTerminal: leadTerm, message: state.leadInput.value(), state, cx, onDone: onMutated }),
-          })))));
-  } else {
-    const statusBannerColor = entry.state === "current" ? OK : t.dim;
-    const statusText = entry.state === "current"
-      ? "Accepted rule active in project memory"
-      : entry.state === "superseded"
-        ? "Superseded historical memory entry"
-        : "Rejected memory entry";
-    decisionSection = h_flex().id("t3-dossier-status-banner").px(10).py(7).gap(8).items_center().justify_between().rounded(7)
-      .border(1).border_color(alpha(statusBannerColor, "38")).bg(alpha(statusBannerColor, "10"))
-      .child(h_flex().items_center().gap(6).min_w(0)
-        .child(div().size(6).flex_none().rounded_full().bg(statusBannerColor))
-        .child(div().truncate().text_size(11).font_medium().text_color(statusBannerColor).child(statusText)))
-      .when(Boolean(leadTerm), (el) => el.child(dossierBtn(view, t, "t3-dossier-ask-lead-quiet", {
-        text: "Ask Lead", variant: "ghost", size: "micro",
-        act: (cx) => { state.leadOpen = !state.leadOpen; cx.notify(); },
-      })));
+          disabled: Boolean(state.busy) || !state.leadInput.value().trim(),
+          act: (cx) => runAskLeadMemory({ machine, entry, leadTerminal: leadTerm, message: state.leadInput.value(), state, cx, onDone: onMutated }),
+        }))));
+  } else if (settledState && state.leadOpen && leadTerm) {
+    decisionSection = replyBox("t3-dossier-lead-quiet-box", PURPLE, `Message to ${leadLabel}`, state.leadInput,
+      dossierBtn(view, t, "t3-dossier-lq-cancel", { text: "Cancel", variant: "ghost", act: (cx) => { state.leadOpen = false; cx.notify(); } }),
+      dossierBtn(view, t, "t3-dossier-lq-send", {
+        text: state.busy === "lead" ? "Sending…" : "Send to Lead",
+        variant: "primary",
+        disabled: Boolean(state.busy) || !state.leadInput.value().trim(),
+        act: (cx) => runAskLeadMemory({ machine, entry, leadTerminal: leadTerm, message: state.leadInput.value(), state, cx, onDone: onMutated }),
+      }));
   }
 
   // Click handler for typed evidence source rows
@@ -523,92 +522,83 @@ export function renderMemoryDossier({
 
   // Bottom tabs: Evidence | Provenance | Raw
   const tabDefs = [
-    ["evidence", `Evidence (${sources.length})`],
-    ["provenance", `Provenance (${provenance.length})`],
-    ["raw", "Raw record"],
+    ["evidence", "Evidence", sources.length],
+    ["provenance", "Provenance", provenance.length],
+    ["raw", "Raw record", null],
   ];
-  const subTabs = h_flex().id("t3-dossier-tabs").gap(2).pb(6).border_b(1).border_color(t.border)
+  const subTabs = h_flex().id("t3-dossier-tabs").h(30).gap(16).items_center().border_b(1).border_color(alpha(t.border, "b0"))
     .on_mouse_down("left", stopDown)
-    .children(tabDefs.map(([id, label]) => {
+    .children(tabDefs.map(([id, label, count]) => {
       const on = state.tab === id;
-      return div().id(`t3-dossier-tab-${id}`).h(24).px(9).flex().items_center().rounded(5).text_size(11).font_medium().cursor_pointer()
+      return h_flex().id(`t3-dossier-tab-${id}`).relative().h(30).gap(6).items_center().text_size(12).font_medium().cursor_pointer()
         .text_color(on ? t.foreground : t.dim)
-        .when(on, (el) => el.bg(alpha(t.foreground, "12")))
-        .when(!on, (el) => el.hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "07"))))
-        .role("tab").accessibility_label(label)
+        .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
+        .role("tab").accessibility_label(count != null ? `${label} (${count})` : String(label))
         .on_click((_e, cx) => { state.tab = id; cx.notify(); })
-        .child(label);
+        .child(String(label))
+        .when(count != null, (el) => el.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(String(count))))
+        .when(on, (el) => el.child(div().id(`t3-dossier-tab-${id}-bar`).absolute().bottom(-1).left(0).right(0).h(1).bg(t.foreground)));
     }));
 
-  const renderSourceRow = (src) => {
+  // Evidence is one list: a row per source, hairlines between rows, the action named at the right edge.
+  const renderSourceRow = (src, i) => {
     const st = SOURCE_STYLE[src.kind] ?? SOURCE_STYLE.evidence;
-    const expanded = state.selectedSourceId === src.id;
+    const expands = src.actionKind === "commit" || src.actionKind === "inline";
+    const expanded = expands && state.selectedSourceId === src.id;
     const commitInfo = src.actionKind === "commit" ? state.commitCache.get(src.target) : null;
-    const openLabel = src.actionKind === "commit"
-      ? (expanded ? "Hide" : "Summary")
+    const openLabel = expands ? (expanded ? "Hide" : src.actionKind === "commit" ? "Summary" : "Details")
       : src.actionKind === "file" ? "Files"
       : src.actionKind === "url" ? "Open"
-      : src.actionKind === "task" || src.actionKind === "session" ? "Inspect"
       : src.actionKind === "card" ? "Board"
       : src.actionKind === "memory" ? "View"
-      : (expanded ? "Hide" : "Details");
+      : "Inspect";
 
-    return v_flex().id(`t3-dossier-src-wrap-${src.id}`).gap(4)
-      .child(h_flex().id(`t3-dossier-src-${src.id}`).px(10).py(8).gap(9).items_center().rounded(7).border(1)
-        .border_color(expanded ? alpha(BLUE, "99") : t.border)
-        .bg(expanded ? alpha(BLUE, "10") : alpha(t.foreground, "03"))
-        .cursor_pointer().hover((s) => s.border_color(expanded ? alpha(BLUE, "99") : alpha(t.foreground, "24")).bg(alpha(t.foreground, "07")))
+    return v_flex().id(`t3-dossier-src-wrap-${src.id}`)
+      .when(i > 0, (el) => el.border_t(1).border_color(alpha(t.foreground, "0f")))
+      .child(h_flex().id(`t3-dossier-src-${src.id}`).h(40).px(12).gap(10).items_center()
+        .cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
         .role("button").accessibility_label(`${src.label} (${src.kind})`)
         .on_mouse_down("left", stopDown)
         .on_click((_e, cx) => activateSource(src, cx))
-        .child(h_flex().size(24).flex_none().items_center().justify_center().rounded(5).bg(alpha(st.color, "1c"))
-          .child(svg(`${MOD}/icons/${st.icon}.svg`).size(12).text_color(st.color)))
-        .child(v_flex().flex_1().min_w(0).gap(1)
-          .child(div().truncate().text_size(12).font_family(mono()).font_medium().text_color(t.foreground).child(src.label))
-          .child(div().truncate().text_size(11).text_color(t.muted).child(src.desc)))
-        .child(h_flex().flex_none().items_center().gap(3).text_size(10).text_color(t.dim)
+        .child(svg(`${MOD}/icons/${st.icon}.svg`).size(14).flex_none().text_color(st.color))
+        .child(h_flex().flex_1().min_w(0).items_baseline().gap(8)
+          .child(div().flex_shrink_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child(src.title || src.label))
+          .when(Boolean(src.hint), (el) => el.child(div().flex_none().max_w(200).truncate().text_size(11).font_family(mono()).text_color(t.dim).child(src.hint))))
+        .child(h_flex().flex_none().items_center().gap(4).text_size(11).text_color(t.dim)
           .child(openLabel)
-          .child(svg(`${MOD}/icons/${src.actionKind === "commit" || src.actionKind === "inline" ? (expanded ? "chevron-down" : "chevron-right") : "arrow-up-right"}.svg`).size(11).text_color(t.dim))))
-      .when(expanded && (src.actionKind === "commit" || src.actionKind === "inline"), (el) => el.child(
-        v_flex().id(`t3-dossier-src-detail-${src.id}`).px(10).py(8).gap(4).rounded(6).border(1)
-          .border_color(alpha(BLUE, "55")).bg(alpha(t.foreground, "04"))
+          .child(svg(`${MOD}/icons/${expands ? (expanded ? "chevron-down" : "chevron-right") : "arrow-up-right"}.svg`).size(11).text_color(t.dim))))
+      .when(expanded, (el) => el.child(
+        v_flex().id(`t3-dossier-src-detail-${src.id}`).pl(36).pr(12).pb(10).gap(4)
           .opacity(1).transition("opacity", FADE)
-          .child(h_flex().items_center().justify_between().gap(6)
-            .child(div().text_size(10).font_family(mono()).font_medium().text_color(BLUE).child(src.raw))
+          .child(div().text_size(11).font_family(mono()).line_height("16px").text_color(t.muted)
+            .child(commitInfo?.loading ? "Loading commit summary…" : (commitInfo?.text || src.detail)))
+          .child(h_flex().items_center().gap(8)
+            .child(div().flex_1().min_w(0).truncate().text_size(10).font_family(mono()).text_color(t.dim).child(src.raw))
             .child(dossierBtn(view, t, `t3-dossier-src-copy-${src.id}`, {
               text: state.copied === src.raw ? "Copied" : "Copy",
               size: "micro",
               variant: "ghost",
               act: (cx) => { cx.write_to_clipboard(src.raw); state.copied = src.raw; cx.notify(); },
-            })))
-          .child(div().text_size(11).font_family(mono()).line_height("16px").text_color(t.muted)
-            .child(commitInfo?.loading ? "Loading commit summary…" : (commitInfo?.text || src.detail))),
+            }))),
       ));
   };
 
   let tabContent;
   if (state.tab === "evidence") {
     tabContent = sources.length
-      ? v_flex().id("t3-dossier-evidence").gap(6)
+      ? v_flex().id("t3-dossier-evidence").rounded(8).overflow_hidden().bg(alpha(t.foreground, "08"))
           .children(sources.map(renderSourceRow))
-          .when(Boolean(activeSource) && activeSource.actionKind !== "commit" && activeSource.actionKind !== "inline", (el) => el.child(
-            v_flex().id("t3-dossier-src-preview").p(10).gap(4).rounded(7).border(1).border_color(alpha(BLUE, "66")).bg(alpha(t.foreground, "04"))
-              .child(h_flex().items_center().justify_between().gap(6)
-                .child(div().truncate().text_size(11).font_family(mono()).font_medium().text_color(BLUE).child(activeSource.label))
-                .child(div().text_size(10).text_color(t.dim).child(activeSource.kind)))
-              .child(div().text_size(11).font_family(mono()).line_height("16px").text_color(t.muted).child(activeSource.detail)),
-          ))
       : div().py(18).text_center().text_size(12).text_color(t.dim).child("No linked sources recorded on this entry.");
   } else if (state.tab === "provenance") {
-    tabContent = v_flex().id("t3-dossier-provenance").pl(10).border_l(1).border_color(t.border).gap(10)
+    tabContent = v_flex().id("t3-dossier-provenance").gap(12)
       .children(provenance.map((step) => {
         const dotCol = step.tone === "conflict" ? OVER : step.tone === "ok" ? OK : step.tone === "warn" ? WARN : step.tone === "info" ? BLUE : t.dim;
         return h_flex().id(step.id).gap(8).items_start()
-          .child(div().mt(4).size(7).flex_none().rounded_full().bg(dotCol))
+          .child(div().mt(5).size(6).flex_none().rounded_full().bg(dotCol))
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(10).font_family(mono()).text_color(t.dim)
               .child(`${step.when ? `${formatAgeLabel(step.when, now)} · ` : ""}${step.who}`))
-            .child(div().text_size(12).line_height("17px").text_color(t.foreground).child(step.text)));
+            .child(div().text_size(12).line_height("18px").text_color(alpha(t.foreground, "d9")).child(step.text)));
       }));
   } else {
     const rawJson = JSON.stringify({
@@ -636,40 +626,20 @@ export function renderMemoryDossier({
           variant: "ghost",
           act: (cx) => { cx.write_to_clipboard(rawJson); state.copied = "raw"; cx.notify(); },
         })))
-      .child(div().p(10).rounded(7).border(1).border_color(t.border).bg(alpha(t.foreground, "04"))
+      .child(div().p(12).rounded(8).bg(alpha(t.foreground, "08"))
         .text_size(11).font_family(mono()).line_height("16px").text_color(t.muted).child(rawJson));
   }
 
   const body = v_flex().id("t3-dossier-scroll").flex_1().min_h(0).w_full().overflow_y_scrollbar()
     .on_mouse_down("left", stopDown)
     .child(header)
-    .child(v_flex().id(`t3-dossier-body-${entry.id}`).relative().w_full().max_w(MEASURE).flex_none().px(PAD).pt(12).pb(floating ? 20 : 28).gap(16)
+    .child(v_flex().id(`t3-dossier-body-${entry.id}`).relative().w_full().max_w(MEASURE).flex_none().px(PAD).pt(16).pb(floating ? 20 : 28).gap(16)
       .opacity(state.settled ? 1 : 0).top(state.settled ? 0 : 6)
       .transition("opacity", FADE).spring("top", SPRING_SETTLE)
-      .child(div().id("t3-dossier-prose").text_size(13).font_normal().line_height("21px").text_color(alpha(t.foreground, "d9")).child(entry.text))
-      .when(showReasonCallout, (el) => el.child(h_flex().id("t3-dossier-reason").px(10).py(7).gap(8).items_start().rounded(7)
-        .border(1).border_color(alpha(stColor, "36")).bg(alpha(stColor, "0b"))
-        .child(div().mt(5).size(5).flex_none().rounded_full().bg(stColor))
-        .child(div().flex_1().min_w(0).text_size(12).line_height("17px").text_color(entry.state === "conflict" ? OVER : t.muted).child(entry.reason))))
+      .child(div().id("t3-dossier-prose").max_w(640).text_size(14).font_normal().line_height("23px").text_color(alpha(t.foreground, "e0")).child(entry.text))
       .when(Boolean(feedbackBanner), (el) => el.child(feedbackBanner))
       .when(Boolean(decisionSection), (el) => el.child(decisionSection))
-      .when(entry.state !== "conflict" && entry.state !== "proposed" && state.leadOpen && Boolean(leadTerm), (el) => el.child(
-        v_flex().id("t3-dossier-lead-quiet-box").p(10).gap(6).rounded(8)
-          .border(1).border_color(alpha(PURPLE, "44")).bg(alpha(PURPLE, "08"))
-          .on_mouse_down("left", stopDown)
-          .child(div().text_size(11).text_color(PURPLE).child(`Message to ${leadLabel}`))
-          .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
-            .child(Input.new(state.leadInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
-          .child(h_flex().justify_end().gap(6)
-            .child(dossierBtn(view, t, "t3-dossier-lq-cancel", { text: "Cancel", variant: "ghost", act: (cx) => { state.leadOpen = false; cx.notify(); } }))
-            .child(dossierBtn(view, t, "t3-dossier-lq-send", {
-              text: state.busy === "lead" ? "Sending…" : "Send to Lead",
-              variant: "primary",
-              disabled: Boolean(state.busy) || !state.leadInput.value().trim(),
-              act: (cx) => runAskLeadMemory({ machine, entry, leadTerminal: leadTerm, message: state.leadInput.value(), state, cx, onDone: onMutated }),
-            }))),
-      ))
-      .child(v_flex().gap(10).pt(4)
+      .child(v_flex().gap(12).pt(8)
         .child(subTabs)
         .child(tabContent)));
 

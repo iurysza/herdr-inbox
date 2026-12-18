@@ -477,6 +477,23 @@ const fullRoomRaw = {
   assert.equal(sources[0].label, "herdr-inbox@200457a");
   assert.equal(sources[1].actionKind, "file");
   assert.equal(sources[3].actionKind, "memory");
+  assert.equal(sources[0].title, "Commit 200457a");
+  assert.equal(sources[0].hint, "herdr-inbox");
+  assert.equal(sources[1].title, "audit.md");
+  assert.equal(sources[1].hint, "reports/");
+
+  // The thread, task and card an entry already names never show twice when sourceIds repeat them.
+  const dupEntry = {
+    id: "mem_d", category: "decision", state: "current", text: "x",
+    threadUrl: "http://localhost:19432/inbox#thread=msg_01MA4EXFB2MVC7MF8KERNN93EA",
+    taskId: "tsk_d1", cardId: "crd_d1",
+    sourceIds: ["thread:msg_01MA4EXFB2MVC7MF8KERNN93EA", "msg_01MA4EXFB2MVC7MF8KERNN93EA", "task:tsk_d1", "card:crd_d1", "crd_d1", "thread:msg_OTHER"],
+  };
+  const dup = r.parseMemorySources(dupEntry, { agents: [], memory: [] }, { board: { cards: [] } });
+  eq(dup.map((s) => s.kind), ["thread", "task", "card", "thread"]);
+  assert.equal(dup[0].title, "Plannotator thread");
+  assert.equal(dup[0].hint, "…ERNN93EA");
+  assert.equal(dup[3].actionKind, "inline", "a thread with no known URL only expands");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives Agents/Memory/Consolidator views");

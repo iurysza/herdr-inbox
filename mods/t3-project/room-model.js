@@ -858,6 +858,11 @@ function isLikelyFilePath(s) {
  * Parse every source linked to a memory entry into clickable, typed rows (zero clipped tooltips).
  * Supports `commit:`, `artifact:`, `file:`, `session:`, `task:`, `evidence:`, `mem_`, `tsk_`, `threadUrl`, `sourceUrl`, `cardId`.
  */
+const parentDir = (p) => {
+  const parts = str(p).split("/").filter(Boolean);
+  return parts.length > 1 ? `${parts.at(-2)}/` : "";
+};
+
 export function parseMemorySources(entry, room = null, project = null) {
   if (!entry) return [];
   const agents = arr(room?.agents);
@@ -872,12 +877,16 @@ export function parseMemorySources(entry, room = null, project = null) {
     out.push({ id: `src_${out.length}`, ...src });
   };
 
+  const shortRef = (ref) => ref.length > 14 ? `…${ref.slice(-8)}` : ref;
+  const threadId = entry.threadUrl ? (entry.threadUrl.match(/[&#]thread=([^&]+)/)?.[1] ?? "") : "";
   if (entry.threadUrl) {
-    const threadMatch = entry.threadUrl.match(/[&#]thread=([^&]+)/);
+    const threadMatch = threadId ? [threadId, threadId] : null;
     const label = threadMatch ? `Plannotator thread ${threadMatch[1]}` : "Plannotator thread";
     push({
       kind: "thread",
       label,
+      title: "Plannotator thread",
+      hint: threadId ? shortRef(threadId) : "",
       short: threadMatch ? threadMatch[1] : "thread",
       desc: "Open human decision thread in Plannotator",
       actionKind: "url",
@@ -891,6 +900,8 @@ export function parseMemorySources(entry, room = null, project = null) {
     push({
       kind: "url",
       label: entry.sourceUrl.replace(/^https?:\/\//i, ""),
+      title: entry.sourceUrl.replace(/^https?:\/\//i, "").split("/")[0],
+      hint: entry.sourceUrl.replace(/^https?:\/\/[^/]*/i, "").replace(/^\/$/, ""),
       short: "link",
       desc: "External reference link",
       actionKind: "url",
@@ -907,6 +918,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "task",
         label: agent.title,
+        title: agent.title,
+        hint: `${agent.role === "lead" ? "Lead" : "Worker"} ${agent.terminal || agent.taskId} · ${agent.status}`,
         short: agent.terminal || agent.taskId,
         desc: `${agent.role === "lead" ? "Lead" : "Worker"} · ${agent.taskId}${agent.terminal ? ` · ${agent.terminal}` : ""} (${agent.status})`,
         actionKind: "task",
@@ -918,6 +931,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "task",
         label: `Terminal ${bare}`,
+        title: `Terminal ${bare}`,
+        hint: "recorded terminal",
         short: bare,
         desc: "Recorded worker/lead terminal",
         actionKind: "terminal",
@@ -929,6 +944,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "task",
         label: `Task ${bare}`,
+        title: "Task",
+        hint: shortRef(bare),
         short: bare,
         desc: "Open task in Agent Inspector",
         actionKind: "task",
@@ -941,21 +958,47 @@ export function parseMemorySources(entry, room = null, project = null) {
 
   if (entry.taskId) addTask(entry.taskId, entry.taskId);
 
-  if (entry.cardId) {
-    const card = cards.find((c) => c.id === entry.cardId);
+  const addCard = (cardId, rawText) => {
+    const card = cards.find((c) => c.id === cardId);
     push({
       kind: "card",
-      label: card ? card.title : `Card ${entry.cardId}`,
-      short: entry.cardId,
+      label: card ? card.title : `Card ${cardId}`,
+      title: card ? card.title : "Board card",
+      hint: card ? `Board card · ${card.column.replace(/_/g, " ")}` : shortRef(cardId),
+      short: cardId,
       desc: card ? `Board card · ${card.column.replace(/_/g, " ")}` : "Jump to Board card",
       actionKind: "card",
-      target: entry.cardId,
-      raw: entry.cardId,
-      detail: card?.say || card?.you || entry.cardId,
+      target: cardId,
+      raw: rawText,
+      detail: card?.say || card?.you || cardId,
     });
-  }
+  };
+  if (entry.cardId) addCard(entry.cardId, entry.cardId);
 
   for (const raw of arr(entry.sourceIds)) {
+    // What the entry's own thread, task and card fields already listed is not listed again.
+    if (threadId && (raw === threadId || raw === `thread:${threadId}`)) continue;
+    if (entry.taskId && raw === entry.taskId) continue;
+    if (raw.startsWith("card:") || (entry.cardId && raw === entry.cardId)) {
+      addCard(raw.replace(/^card:/, ""), raw);
+      continue;
+    }
+    if (raw.startsWith("thread:")) {
+      const ref = raw.slice("thread:".length);
+      push({
+        kind: "thread",
+        label: `Plannotator thread ${ref}`,
+        title: "Plannotator thread",
+        hint: shortRef(ref),
+        short: ref,
+        desc: "Plannotator thread reference",
+        actionKind: "inline",
+        target: raw,
+        raw,
+        detail: `Thread: ${ref}`,
+      });
+      continue;
+    }
     if (raw.startsWith("commit:")) {
       const spec = raw.slice("commit:".length);
       const at = spec.lastIndexOf("@");
@@ -965,6 +1008,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "commit",
         label: repo ? `${repo}@${shortSha}` : shortSha,
+        title: `Commit ${shortSha}`,
+        hint: repo,
         short: shortSha,
         desc: repo ? `Git commit in ${repo} · click to expand summary` : "Git commit · click to expand summary",
         actionKind: "commit",
@@ -984,6 +1029,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "file",
         label: filePath,
+        title: name,
+        hint: parentDir(filePath),
         short: name,
         desc: anchor ? `Project file (${anchor}) · open in Files` : "Project file · open in Files",
         actionKind: "file",
@@ -999,6 +1046,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "session",
         label: `Session ${sid.slice(0, 8)}${turns ? ` · turns ${turns}` : ""}`,
+        title: `Session ${sid.slice(0, 8)}`,
+        hint: turns ? `turns ${turns}` : "",
         short: sid.slice(0, 8),
         desc: entry.taskId ? "Transcript evidence · open task session" : "Recorded harness session evidence",
         actionKind: entry.taskId ? "session" : "inline",
@@ -1017,6 +1066,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "memory",
         label: hit ? memoryHeadline(hit) : raw,
+        title: hit ? memoryHeadline(hit) : "Memory entry",
+        hint: hit ? `${hit.state} memory` : shortRef(raw),
         short: raw.slice(0, 12),
         desc: hit ? `${hit.state} memory (${raw}) · click to inspect` : `Referenced memory entry ${raw}`,
         actionKind: hit ? "memory" : "inline",
@@ -1033,6 +1084,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "evidence",
         label: humanizeSlug(slug) || raw,
+        title: humanizeSlug(slug) || raw,
+        hint: scope,
         short: scope,
         desc: `Evidence record · ${scope}`,
         actionKind: "inline",
@@ -1046,6 +1099,8 @@ export function parseMemorySources(entry, room = null, project = null) {
       push({
         kind: "file",
         label: raw,
+        title: artifactDisplayName(raw) || raw,
+        hint: parentDir(raw),
         short: artifactDisplayName(raw) || raw,
         desc: "Project file · open in Files",
         actionKind: "file",
@@ -1058,6 +1113,8 @@ export function parseMemorySources(entry, room = null, project = null) {
     push({
       kind: "evidence",
       label: raw,
+      title: raw,
+      hint: "",
       short: clipWords(raw, 18),
       desc: "Linked source identifier",
       actionKind: "inline",

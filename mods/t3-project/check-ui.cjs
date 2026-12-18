@@ -519,8 +519,9 @@ const ROOM_FIXTURE = {
   propPanel.look(pcx);
   await pcx.flush();
   const leadTree2 = propPanel.render(pcx);
-  fire(find(leadTree2, "t3-project-lead-peek"), "on_click", {}, pcx);
-  assert.ok(stopped >= 1, "Lead strip icon button stops click propagation so it does not also trigger row open");
+  assert.equal(find(leadTree2, "t3-project-lead-peek"), null, "the header carries no peek icon; Peek lives in the Lead inspector the pill opens");
+  fire(find(leadTree2, "t3-project-card-crd_01-board"), "on_click", {}, pcx);
+  assert.ok(stopped >= 1, "a row's nested icon button stops click propagation so it does not also trigger the row");
 
   // Scoped overlay link from another project refuses to mutate the active project
   propPanel.agentQueryInput.set_value("stale-query");
