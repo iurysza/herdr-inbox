@@ -217,6 +217,8 @@ export default class Project extends View {
     if (!this.project) return;
     if (link.action === "open") {
       this.openFile(link.target, cx);
+    } else if (link.action === "open-card") {
+      this.openPlannotator(cx, { card: link.target });
     } else if (link.action === "focus-card") {
       this.highlightCard = link.target;
       this.setTab("cards");
@@ -855,8 +857,8 @@ export default class Project extends View {
 
   cardChip(t, id, a) {
     const title = a.cardTitle || a.cardId;
-    return this.chip(t, id, title, `Board card: ${title} — jump to Cards tab`,
-      (cx) => { this.highlightCard = a.cardId; this.setTab("cards"); cx.notify(); }, BLUE, "kanban");
+    return this.chip(t, id, title, `Open card on Plannotator Board: ${title}`,
+      (cx) => this.openPlannotator(cx, { card: a.cardId }), BLUE, "kanban");
   }
 
   cardRow(t, p, c, now, liveTerms) {
@@ -1277,7 +1279,7 @@ export default class Project extends View {
         floating: false,
         onOpenFile: (rel, c) => this.openFile(rel, c),
         onOpenTask: (taskId, tab) => openAgentInspector({ slug: p.slug, taskId, tab, machine: this.machine }),
-        onOpenCard: (cardId, c) => { this.highlightCard = cardId; this.setTab("cards"); c.notify(); },
+        onOpenCard: (cardId, c) => this.openPlannotator(c, { card: cardId }),
         onSelectMemory: (nextId, c) => this.selectMemoryEntry(nextId, c, false),
         onMutated: (c) => this.load(c, true),
       });

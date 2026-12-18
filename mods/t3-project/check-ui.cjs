@@ -433,7 +433,15 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(row, "t3-agent-tsk_lead_1-meta")).includes("Lead · t28c live · gemini-4-neon"), "row subtitle is role, terminal, short model");
     const chip = find(row, "t3-agent-tsk_lead_1-card");
     assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "card chip carries a kanban icon");
-    assert.equal(chip.style.tooltip, "Board card: Control Room UI — jump to Cards tab");
+    assert.equal(chip.style.tooltip, "Open card on Plannotator Board: Control Room UI");
+    const openedCards = [], realOpenP = panel.openPlannotator;
+    panel.openPlannotator = (_c, where) => openedCards.push(where);
+    fire(chip, "on_click", {}, cx);
+    assert.deepEqual(plain(openedCards), [{ card: "crd_01" }], "card chip opens the card on the Plannotator Board");
+    assert.equal(panel.tab, "agents", "card chip no longer switches to the Cards tab");
+    panel.handlePanelLink({ action: "open-card", slug: "ai", target: "crd_02" }, cx);
+    assert.deepEqual(plain(openedCards.at(-1)), { card: "crd_02" }, "inspector open-card link opens on the Board");
+    panel.openPlannotator = realOpenP;
     // Preview: card chip plus pending consolidation and resumable badges.
     panel.selectedAgentId = "tsk_lead_1";
     tree = panel.render(cx);

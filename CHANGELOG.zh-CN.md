@@ -4,7 +4,7 @@
 
 ## 2026-12-18
 
-- **Project** 的 Agents（`t3-project`）：状态和角色筛选收进搜索框旁的一个筛选按钮，与 Memory 一致；**Load more history** 在 **Active** 下不再出现，历史全部加载后也不会再出现；每行只显示标题、状态、简短副标题和带看板图标的 Board 卡片标签，**pending consolidation**、**resumable**、learnings 和 artifacts 移到任务预览中。
+- **Project** 的 Agents（`t3-project`）：状态和角色筛选收进搜索框旁的一个筛选按钮，与 Memory 一致；**Load more history** 在 **Active** 下不再出现，历史全部加载后也不会再出现；每行只显示标题、状态、简短副标题和带看板图标的 Board 卡片标签（点击后直接在 Plannotator Board 上打开该卡片，检查器和 Memory Dossier 中的卡片标签也一样），**pending consolidation**、**resumable**、learnings 和 artifacts 移到任务预览中。
 - **Project** 的 Memory 证据（`t3-project`）：提交摘要现在会在项目的文件夹中找到所属仓库（`herdr-inbox` 在 `herdr/inbox`，`proj` 在 `agents2` 旁边），不再总是提示找不到对象；每个提交行上的 Plannotator 按钮，以及摘要中的 **Review in Plannotator**，会把该提交作为代码评审打开，评审意见发送给 Lead。
 - **Project** 的 Cards（`t3-project`）：从 Memory 或 Agents 打开的卡片会以强调色描边，上方提示条写出它的标题。若该卡片已关闭，提示条以琥珀色说明这一点，而不是什么都不高亮；两种提示条都提供 **Open on Board ↗** 和 **Clear ×**。
 - **Project** 外观更安静（`t3-project`）：搜索框、筛选和 **Needs you / Knowledge / Activity** 现在位于它们筛选的 Memory 列表上方，选中行是圆角高亮，Dossier 是一整页并只有一行状态，不再层层套框。Evidence 不再重复已链接的线程、任务或卡片，每行都写明它是什么。顶部把 **Lead**、**Consolidator** 和预算归为胶囊；手动运行 Consolidator 请在其检查器中操作。Cards 和 Agents 使用同样的行样式。

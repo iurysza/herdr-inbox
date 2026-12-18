@@ -679,7 +679,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Lineage & links"))
       .child(h_flex().flex_wrap().gap(6)
         .when(Boolean(agent.cardId), (el) => el.child(linkChip(t, "t3-ins-card", `Card: ${agent.cardTitle || agent.cardId}`,
-          "Jump to card in Project Cards tab", () => run(encodePanelLink("focus-card", view.overlaySlug, agent.cardId)), BLUE)))
+          `Open card on Plannotator Board: ${agent.cardTitle || agent.cardId}`, () => run(encodePanelLink("open-card", view.overlaySlug, agent.cardId)), BLUE)))
         .when(Boolean(agent.parentTaskId), (el) => el.child(linkChip(t, "t3-ins-parent",
           `Parent: ${parentAgent ? parentAgent.title : agent.parentTaskId}`,
           "Inspect parent task", (cx) => switchInspectorTask(view, agent.parentTaskId, cx), PURPLE)))
@@ -898,8 +898,8 @@ function renderConsolidator(view, _cx) {
                 .child(h_flex().gap(6).flex_wrap()
                   .when(Boolean(m.taskId), (e) => e.child(linkChip(t, `t3-con-task-${i}`, `Task: ${m.taskId}`, "Inspect source task",
                     () => openAgentInspector({ slug: view.overlaySlug, taskId: m.taskId, machine: view.overlayMachine }), PURPLE)))
-                  .when(Boolean(m.cardId), (e) => e.child(linkChip(t, `t3-con-card-${i}`, `Card: ${m.cardId}`, "Jump to card",
-                    () => run(encodePanelLink("focus-card", view.overlaySlug, m.cardId)), BLUE)))
+                  .when(Boolean(m.cardId), (e) => e.child(linkChip(t, `t3-con-card-${i}`, `Card: ${m.cardId}`, `Open card on Plannotator Board: ${m.cardId}`,
+                    () => run(encodePanelLink("open-card", view.overlaySlug, m.cardId)), BLUE)))
                   .when(Boolean(m.threadUrl), (e) => e.child(linkChip(t, `t3-con-thread-${i}`, "Plannotator thread", "Open thread in browser",
                     () => openExternalUrl(m.threadUrl), WARN))))))
             : div().py(24).text_center().text_size(12).text_color(t.dim).child("No consolidation history recorded yet."))
@@ -960,7 +960,7 @@ function renderMemoryOverlay(view, cx) {
       onClose: close,
       onOpenFile: (rel) => run(encodePanelLink("open", view.overlaySlug, rel)),
       onOpenTask: (taskId, tab) => openAgentInspector({ slug: view.overlaySlug, taskId, tab, machine: view.overlayMachine }),
-      onOpenCard: (cardId) => run(encodePanelLink("focus-card", view.overlaySlug, cardId)),
+      onOpenCard: (cardId) => run(encodePanelLink("open-card", view.overlaySlug, cardId)),
       onSelectMemory: (nextId, c) => {
         const nextEntry = room.memory.find((m) => m.id === nextId);
         view.memEntryId = nextId;

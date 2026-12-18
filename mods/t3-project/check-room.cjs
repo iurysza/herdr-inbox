@@ -413,6 +413,7 @@ const fullRoomRaw = {
 {
   assert.equal(r.encodePanelLink("focus-card", "alpha", "crd_01"), "t3-project.focus-card@alpha:crd_01");
   eq(r.parsePanelLink("focus-card@alpha:crd_01"), { action: "focus-card", slug: "alpha", target: "crd_01" });
+  assert.equal(r.encodePanelLink("open-card", "alpha", "crd_01"), "t3-project.open-card@alpha:crd_01");
   eq(r.parsePanelLink("focus-memory-task@alpha:term:t28c"), { action: "focus-memory-task", slug: "alpha", target: "term:t28c" }, "preserves colons in taskId");
   eq(r.parsePanelLink("refresh@alpha"), { action: "refresh", slug: "alpha", target: "" });
   eq(r.parsePanelLink("open:artifacts/reports/a.md"), { action: "open", slug: "", target: "artifacts/reports/a.md" }, "legacy unscoped command still works");

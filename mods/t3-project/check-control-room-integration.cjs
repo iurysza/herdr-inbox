@@ -801,7 +801,12 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     env.runs.length = 0;
     fire(find(w2Overview, "t3-ins-card"), "on_click", {}, icx);
     const cmdName = env.runs.at(-1)[0];
-    assert.equal(cmdName, "t3-project.focus-card@alpha:crd_alpha_2", "inspector emits project-scoped link command");
+    assert.equal(cmdName, "t3-project.open-card@alpha:crd_alpha_2", "inspector emits project-scoped open-card command");
+    const wrongBoard = [], realOpenP = panel.openPlannotator;
+    panel.openPlannotator = (_c, where) => wrongBoard.push(where);
+    panel.handlePanelLink({ action: "open-card", slug: "alpha", target: "crd_alpha_2" }, cx);
+    assert.equal(wrongBoard.length, 0, "alpha open-card link never opens a card from beta's Board");
+    panel.openPlannotator = realOpenP;
     panel.handlePanelLink({ action: "focus-card", slug: "alpha", target: "crd_alpha_2" }, cx);
     assert.equal(panel.highlightCard, "", "alpha overlay link does not highlight a card in beta");
 

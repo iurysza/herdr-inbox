@@ -639,7 +639,7 @@ export function defaultFollowUpCard(agent) {
 
 // ---- Scoped overlay <-> panel link commands & resolution helpers ----
 
-const PANEL_LINK_ACTIONS = new Set(["open", "focus-card", "focus-agents-card", "focus-memory-card", "focus-memory-task", "inspect", "refresh"]);
+const PANEL_LINK_ACTIONS = new Set(["open", "open-card", "focus-card", "focus-agents-card", "focus-memory-card", "focus-memory-task", "inspect", "refresh"]);
 
 /** Encode an overlay -> panel link command scoped to `slug` so switching projects never mutates the wrong project. */
 export function encodePanelLink(action, slug, target = "") {
