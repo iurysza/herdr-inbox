@@ -34,6 +34,7 @@ function loadMod(env) {
     "gpui-base": {
       v_flex: () => el("v_flex"),
       h_flex: () => el("h_flex"),
+      Popover: { new: (id) => el("Popover").id(id) },
       InputState: { new: makeInput },
       Input: { new: (state) => el("Input", state) },
       EditorState: { new: makeInput },
@@ -128,7 +129,7 @@ const THEME = {
 function makeCx() {
   const cx = {
     focus_handle: () => ({ focus() {}, is_focused: () => true }),
-    timer: { every: () => {} },
+    timer: { every: () => {}, after: () => {} },
     spawn: (fn) => { Promise.resolve().then(() => fn(cx)); },
     notify: () => {},
     stop_propagation: () => {},
@@ -229,6 +230,8 @@ const ROOM_FIXTURE = {
     nextCommand: () => new Promise(() => {}),
     exec: async (cmd, args) => {
       env.execs.push([cmd, args]);
+      if (cmd === "hc") return { code: 0, stdout: "", stderr: "" };
+      if (cmd === "git") return { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)", stderr: "" };
       if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
@@ -237,6 +240,8 @@ const ROOM_FIXTURE = {
       if (args[0] === "room") return env.roomResponse(args);
       if (args[0] === "follow-up") return { code: 0, stdout: JSON.stringify({ project: "ai", parentTaskId: args[args.indexOf("--from") + 1], cardId: "crd_02", brief: "ctx", spawn: { project: "ai", taskId: "tsk_fu_1", terminal: "t31f", card: "crd_02", status: "ok" } }), stderr: "" };
       if (args[0] === "memory" && args.includes("--consolidate")) return { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t32c", alreadyProcessing: false, pendingTasks: ["tsk_lead_1"], status: { status: "processing", terminal: "t32c", pending: 1 } }), stderr: "" };
+      if (args[0] === "memory" && args.includes("--approve")) return { code: 0, stdout: JSON.stringify({ ok: true, id: args[args.indexOf("--approve") + 1], state: "current" }), stderr: "" };
+      if (args[0] === "memory" && args.includes("--reject")) return { code: 0, stdout: JSON.stringify({ ok: true, id: args[args.indexOf("--reject") + 1], state: "rejected" }), stderr: "" };
       return { code: 1, stdout: "", stderr: "Error: unexpected command" };
     },
     run: (name, args) => { env.runs.push([name, args]); return null; },
@@ -299,20 +304,70 @@ const ROOM_FIXTURE = {
   assert.ok(find(agentsFilteredTree, "t3-agent-tsk_w1"));
   assert.equal(find(agentsFilteredTree, "t3-agent-tsk_w2"), null, "other card's task filtered out");
 
-  // Clear card filter and check Memory tab (Knowledge / Activity / Needs you)
+  // Clear card filter and check Memory tab (Quiet Index + Filter Popover + Split Dossier vs Narrow Floating Inspector)
   panel.agentFilter.cardId = "";
   panel.setTab("memory");
   const memKnowledge = panel.render(cx);
   assert.ok(find(memKnowledge, "t3-mem-mem_1"), "current entry in Knowledge");
   assert.ok(find(memKnowledge, "t3-mem-mem_2"), "proposed entry in Knowledge");
-  assert.ok(strings(find(memKnowledge, "t3-mem-mem_2")).includes("proposed · shadow"), "distinguishes proposed vs current");
+  assert.ok(strings(find(memKnowledge, "t3-mem-mem_2")).includes("Proposed"), "distinguishes Proposed vs Current");
   assert.equal(find(memKnowledge, "t3-mem-mem_3"), null, "conflict shown in Needs you/Activity, not Knowledge");
+  assert.ok(find(memKnowledge, "t3-mem-filter-popover"), "compact category filter popover rendered");
 
   fire(find(memKnowledge, "t3-mem-sub-needs"), "on_click", {}, cx);
   const memNeeds = panel.render(cx);
   assert.ok(find(memNeeds, "t3-mem-grp-conflicts"), "Conflicts group shown in Needs you");
   assert.ok(find(memNeeds, "t3-mem-mem_3-thread"), "Plannotator deep link rendered for valid threadUrl");
   assert.equal(find(memNeeds, "t3-mem-mem_3-srcurl"), null, "unsafe javascript: sourceUrl never rendered");
+
+  // Narrow width (< 720): clicking a memory row opens floating Memory Decision Dossier inspector
+  panel.width = 380;
+  fire(find(panel.render(cx), "t3-mem-mem_3"), "on_click", {}, cx);
+  assert.equal(env.overlays.at(-1).spec.kind, "window");
+  assert.equal(env.overlays.at(-1).spec.props.overlayView, "memory");
+  assert.equal(env.overlays.at(-1).spec.props.entryId, "mem_3");
+
+  // Render the floating Memory Decision Dossier overlay
+  env.currentProps = { overlayView: "memory", slug: "ai", entryId: "mem_3", machine: null, overlay: "ov_mem_1" };
+  const memOv = new Project();
+  const mcx = makeCx();
+  memOv.init({}, mcx);
+  const memOvTree = memOv.render(mcx);
+  assert.ok(find(memOvTree, "t3-memory-dossier"), "floating Memory Decision Dossier rendered");
+  assert.ok(find(memOvTree, "t3-dossier-choice-incoming"), "conflict Keep incoming choice card rendered");
+  assert.ok(find(memOvTree, "t3-dossier-choice-existing"), "conflict Keep existing choice card rendered");
+  assert.ok(find(memOvTree, "t3-dossier-choice-lead"), "conflict Ask Lead choice card rendered");
+  assert.ok(find(memOvTree, "t3-dossier-tab-evidence"), "Evidence tab rendered");
+  assert.ok(find(memOvTree, "t3-dossier-tab-provenance"), "Provenance tab rendered");
+  assert.ok(find(memOvTree, "t3-dossier-tab-raw"), "Raw record tab rendered");
+  env.currentProps = {};
+
+  // Wide width (>= 720): renders Quiet Index on left + live Split Decision Dossier on right
+  panel.width = 1100;
+  const wideMem = panel.render(cx);
+  assert.ok(find(wideMem, "t3-mem-split"), "wide Memory renders Split View");
+  assert.ok(find(wideMem, "t3-mem-index-pane"), "Quiet Index pane rendered on left");
+  assert.ok(find(wideMem, "t3-mem-dossier-pane"), "live Split Dossier pane rendered on right");
+  assert.ok(find(wideMem, "t3-dossier-confirm"), "Confirm decision button rendered in Split Dossier");
+
+  // Confirm Keep incoming -> runs real `proj memory ai --approve mem_3 --json`
+  fire(find(wideMem, "t3-dossier-confirm"), "on_click", {}, cx);
+  await cx.flush();
+  assert.ok(env.execs.some(([cmd, a]) => cmd === "proj" && a[0] === "memory" && a[1] === "ai" && a.includes("--approve") && a.includes("mem_3")), "Approve runs proj memory --approve --json");
+
+  // Select Keep existing -> Confirm -> runs real `proj memory ai --reject mem_3 --reason ... --json`
+  fire(find(panel.render(cx), "t3-dossier-choice-existing"), "on_click", {}, cx);
+  fire(find(panel.render(cx), "t3-dossier-confirm"), "on_click", {}, cx);
+  await cx.flush();
+  assert.ok(env.execs.some(([cmd, a]) => cmd === "proj" && a[0] === "memory" && a[1] === "ai" && a.includes("--reject") && a.includes("mem_3") && a.includes("--reason")), "Reject runs proj memory --reject --reason --json");
+
+  // Select Ask Lead -> Confirm -> sends prompt to live Lead terminal via `hc send t28c ...`
+  fire(find(panel.render(cx), "t3-dossier-choice-lead"), "on_click", {}, cx);
+  fire(find(panel.render(cx), "t3-dossier-confirm"), "on_click", {}, cx);
+  await cx.flush();
+  assert.ok(env.execs.some(([cmd, a]) => cmd === "hc" && a[0] === "send" && a[1] === "t28c"), "Ask Lead sends prompt to live Lead terminal via hc send");
+  assert.ok(find(panel.render(cx), "t3-dossier-feedback-mem_3-lead"), "Ask Lead shows feedback banner");
+  panel.width = 380;
 
   // ---- 2. Floating Agent Inspector: Overview / Report / Learnings / Artifacts / Session / Resume / Follow-up ----
   env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_1" };

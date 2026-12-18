@@ -235,6 +235,37 @@ if (cmd === "memory") {
     }));
     process.exit(0);
   }
+  const approveId = flagValue(args, "--approve");
+  if (approveId) {
+    const entry = s.memory.find((m) => m.id === approveId);
+    if (!entry) {
+      console.error(`Error [NOT_FOUND]: memory entry "${approveId}" not found`);
+      process.exit(1);
+    }
+    entry.state = "current";
+    entry.reason = flagValue(args, "--reason") || "Approved by human in Control Room";
+    writeState(s);
+    console.log(JSON.stringify({ ok: true, project: s.slug, id: entry.id, state: entry.state }));
+    process.exit(0);
+  }
+  const rejectId = flagValue(args, "--reject");
+  if (rejectId) {
+    const reason = flagValue(args, "--reason");
+    if (!reason) {
+      console.error("Error [INVALID_ARGS]: --reason is required with --reject");
+      process.exit(1);
+    }
+    const entry = s.memory.find((m) => m.id === rejectId);
+    if (!entry) {
+      console.error(`Error [NOT_FOUND]: memory entry "${rejectId}" not found`);
+      process.exit(1);
+    }
+    entry.state = "rejected";
+    entry.reason = reason;
+    writeState(s);
+    console.log(JSON.stringify({ ok: true, project: s.slug, id: entry.id, state: entry.state, reason }));
+    process.exit(0);
+  }
 }
 
 if (cmd === "config" && args[1] === "set") {

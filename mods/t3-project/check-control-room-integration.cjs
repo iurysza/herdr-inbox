@@ -46,6 +46,7 @@ function loadMod(env) {
     "gpui-base": {
       v_flex: () => el("v_flex"),
       h_flex: () => el("h_flex"),
+      Popover: { new: (id) => el("Popover").id(id) },
       InputState: { new: makeInput },
       Input: { new: (state) => el("Input", state) },
       EditorState: { new: makeInput },

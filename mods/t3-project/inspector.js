@@ -10,8 +10,9 @@ import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult,
   classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, isLeadAgent, isTerminalLive,
   memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, artifactDisplayName, defaultFollowUpCard,
-  safeHttpUrl, encodePanelLink, resolveDelegator,
+  safeHttpUrl, encodePanelLink, resolveDelegator, findConflictingEntry,
 } from "./room-model.js";
+import { createDossierState, releaseDossierState, syncDossierEntry, renderMemoryDossier } from "./dossier.js";
 
 const MOD = "mods/t3-project";
 const PROJ_WAIT = 15000;
@@ -111,6 +112,22 @@ export function openConsolidatorInspector({ slug, machine = null }) {
   return id;
 }
 
+/** Open (or replace in-place) the draggable floating Memory Decision Dossier window (narrow sidebar mode). */
+export function openMemoryInspector({ slug, entryId, machine = null }) {
+  if (!slug || !entryId) return "";
+  const id = openOverlay({
+    mod: "t3-project",
+    kind: "window",
+    frame: "none",
+    key: "t3-project-memory-dossier",
+    width: 580,
+    height: 640,
+    props: { overlayView: "memory", slug, entryId, machine },
+  });
+  if (id) OPEN_OVERLAYS.add(id);
+  return id;
+}
+
 // ---- Lifecycle for overlay instances inside Project View ----
 
 export function initOverlay(view, cx) {
@@ -150,11 +167,20 @@ export function initOverlay(view, cx) {
     view.conError = "";
     view.conNotice = "";
     view.handle.focus();
+    return;
+  }
+
+  if (view.overlayKind === "memory") {
+    view.memEntryId = p.entryId || "";
+    view.dossier = createDossierState();
+    view.handle.focus();
   }
 }
 
 export function closeOverlayView(view) {
   releaseFollowUpInputs(view);
+  releaseDossierState(view.dossier);
+  view.dossier = null;
   overlayClosed(view.overlayId);
 }
 
@@ -415,6 +441,7 @@ function openExternalUrl(url) {
 
 export function renderOverlay(view, cx) {
   if (view.overlayKind === "consolidator") return renderConsolidator(view, cx);
+  if (view.overlayKind === "memory") return renderMemoryOverlay(view, cx);
   return renderInspector(view, cx);
 }
 
@@ -882,4 +909,51 @@ function renderConsolidator(view, _cx) {
     );
 
   return frame.child(header).child(summary).child(tabs).child(list);
+}
+
+// ---- Memory Decision Dossier Floating Window ----
+
+function renderMemoryOverlay(view, cx) {
+  const t = theme();
+  const snap = getRoomSnapshot(view.overlaySlug);
+  const project = snap?.project ?? null;
+  const room = snap?.room ?? emptyRoom({ available: false });
+  const entry = room.memory.find((m) => m.id === view.memEntryId) ?? null;
+  const liveTerms = terminals();
+  const close = () => closeOverlay(view.overlayId);
+
+  if (entry && view.dossier) {
+    syncDossierEntry(view.dossier, entry, findConflictingEntry(entry, room.memory), cx, false);
+  }
+
+  return v_flex().id("t3-project-memory-overlay").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
+    .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
+    .track_focus(view.handle)
+    .on_key_down((e, cx) => {
+      if (e.keystroke === "escape" || e.keystroke === "cmd-w") { close(); cx.stop_propagation(); }
+    })
+    .child(renderMemoryDossier({
+      view,
+      t,
+      cx,
+      slug: view.overlaySlug,
+      machine: view.overlayMachine,
+      project,
+      room,
+      liveTerms,
+      entry,
+      state: view.dossier,
+      floating: true,
+      onClose: close,
+      onOpenFile: (rel) => run(encodePanelLink("open", view.overlaySlug, rel)),
+      onOpenTask: (taskId, tab) => openAgentInspector({ slug: view.overlaySlug, taskId, tab, machine: view.overlayMachine }),
+      onOpenCard: (cardId) => run(encodePanelLink("focus-card", view.overlaySlug, cardId)),
+      onSelectMemory: (nextId, c) => {
+        const nextEntry = room.memory.find((m) => m.id === nextId);
+        view.memEntryId = nextId;
+        if (nextEntry && view.dossier) syncDossierEntry(view.dossier, nextEntry, findConflictingEntry(nextEntry, room.memory), c, true);
+        c.notify();
+      },
+      onMutated: () => run(encodePanelLink("refresh", view.overlaySlug)),
+    }));
 }

@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult, pageQueryLimit, applyFirstPage, mergeNextPage, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult, pageQueryLimit, applyFirstPage, mergeNextPage, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, memoryApproveArgs, memoryRejectArgs, askLeadArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, defaultLeadPrompt, parseMemorySources, memoryProvenance };",
   context,
 );
 const r = context.r;
@@ -433,6 +433,44 @@ const fullRoomRaw = {
   assert.equal(r.findProjectFile(projFiles, "./artifacts/reports/audit.md").rel, "artifacts/reports/audit.md");
   assert.equal(r.findProjectFile(projFiles, "reports/audit.md").rel, "artifacts/reports/audit.md", "matches relative path without artifacts/ prefix");
   assert.equal(r.findProjectFile(projFiles, "artifacts/studios/demo/index.html").rel, "artifacts/studios/demo", "matches inner file to studio bundle");
+}
+
+// 10. Editorial Memory Dossier helpers & fail-closed memory approve/reject/ask-lead CLI builders
+{
+  eq(r.memoryApproveArgs("ai", "mem_1"), { argv: ["memory", "ai", "--approve", "mem_1", "--json"] });
+  eq(r.memoryApproveArgs("ai", "mem_1", "Confirmed"), { argv: ["memory", "ai", "--approve", "mem_1", "--reason", "Confirmed", "--json"] });
+  assert.ok(r.memoryApproveArgs("ai", "--bad").error, "rejects flag-like memory ID");
+  eq(r.memoryRejectArgs("ai", "mem_3", "Stale rule"), { argv: ["memory", "ai", "--reject", "mem_3", "--reason", "Stale rule", "--json"] });
+  assert.ok(r.memoryRejectArgs("ai", "mem_3", "   ").error, "requires non-empty reject reason");
+  eq(r.askLeadArgs("t28c", "Resolve conflict mem_3"), { argv: ["send", "t28c", "Resolve conflict mem_3"] });
+  assert.ok(r.askLeadArgs("", "hello").error, "requires live lead terminal");
+  assert.ok(r.askLeadArgs("--bad", "hello").error, "rejects unsafe terminal flag");
+
+  const entryWithTitle = {
+    id: "mem_t", title: "Keep Consolidator on Neon", category: "decision", state: "conflict",
+    text: "Explicit reversal in pn-340bb0.",
+    reason: "agent evidence cannot supersede human decision (mem_old)",
+    sourceIds: ["commit:herdr-inbox@200457a", "artifact:artifacts/reports/audit.md", "session:01a28932-8b42#1-4", "mem_old"],
+  };
+  assert.equal(r.memoryHeadline(entryWithTitle), "Keep Consolidator on Neon");
+  assert.equal(r.memorySubtype(entryWithTitle), "Authority reversal");
+  const legacyEntry = {
+    id: "mem_l", category: "implementation", state: "conflict",
+    text: "Worker t2q9 fixed pilot-sessions --help side-effect bug (commit 51b6b29, unpushed). Verified DB stays untouched.",
+    reason: "flagged as conflict by backfill disposition",
+    topic: "herdr-pilot-help-bug",
+    sourceIds: ["commit:herdr-pilot@51b6b29"],
+  };
+  assert.ok(!r.memoryHeadline(legacyEntry).includes("51b6b29"), "strips raw SHA parentheticals from fallback headline");
+  assert.ok(r.memoryPreview(legacyEntry).includes("Verified DB stays untouched"), "preview avoids repeating generic backfill disposition");
+
+  const existing = { id: "mem_old", title: "Use Sonnet for consolidator", state: "current", category: "decision", text: "Old Sonnet rule." };
+  assert.equal(r.findConflictingEntry(entryWithTitle, [existing, entryWithTitle])?.id, "mem_old");
+  const sources = r.parseMemorySources(entryWithTitle, { agents: [], memory: [existing, entryWithTitle] }, { board: { cards: [] } });
+  eq(sources.map((s) => s.kind), ["commit", "file", "session", "memory"]);
+  assert.equal(sources[0].label, "herdr-inbox@200457a");
+  assert.equal(sources[1].actionKind, "file");
+  assert.equal(sources[3].actionKind, "memory");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives Agents/Memory/Consolidator views");

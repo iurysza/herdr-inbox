@@ -167,6 +167,10 @@ function normalizeMemoryEntry(e, expectedSlug) {
   const sourceIds = [...new Set(arr(e.sourceIds).map((x) => str(x).trim()).filter(Boolean))];
   return {
     id,
+    title: str(e.title).trim(),
+    topic: str(e.topic).trim(),
+    authority: str(e.authority).trim(),
+    supersedesId: str(e.supersedesId).trim(),
     category,
     text,
     state,
@@ -431,6 +435,35 @@ export function consolidateArgs(slug, status) {
   return { argv: ["memory", s, "--consolidate", "--json"] };
 }
 
+/** `proj memory <slug> --approve <id> [--reason <text>] --json`. Promotes a proposed/conflict entry to current. */
+export function memoryApproveArgs(slug, entryId, reason = "") {
+  const s = safeId(slug), id = safeId(entryId);
+  if (!s || !id) return { error: "Missing project slug or memory ID." };
+  const argv = ["memory", s, "--approve", id];
+  const note = str(reason).trim();
+  if (note) argv.push("--reason", note);
+  argv.push("--json");
+  return { argv };
+}
+
+/** `proj memory <slug> --reject <id> --reason <text> --json`. Rejects an entry with an explicit reason. */
+export function memoryRejectArgs(slug, entryId, reason) {
+  const s = safeId(slug), id = safeId(entryId);
+  if (!s || !id) return { error: "Missing project slug or memory ID." };
+  const note = str(reason).trim();
+  if (!note) return { error: "Enter a reason for rejecting this entry." };
+  return { argv: ["memory", s, "--reject", id, "--reason", note, "--json"] };
+}
+
+/** `hc send <terminal> <message>`. Delivers a focused reconciliation prompt to the live Lead terminal. */
+export function askLeadArgs(terminal, message) {
+  const term = safeId(terminal);
+  if (!term) return { error: "No live Lead terminal available." };
+  const body = str(message).trim();
+  if (!body) return { error: "Enter an instruction for the Lead." };
+  return { argv: ["send", term, body] };
+}
+
 // ---- Lead resolution, filtering, grouping & cross-linking ----
 
 /**
@@ -517,7 +550,7 @@ export function splitMemory(entries, { query = "", category = "all", knowledgeSt
     if (taskId && e.taskId !== taskId && !e.sourceIds.includes(taskId)) return false;
     if (category !== "all" && e.category !== category) return false;
     if (!q) return true;
-    const hay = [e.text, e.reason, e.category, e.state, e.id, e.taskId, e.cardId, ...e.sourceIds]
+    const hay = [e.title, e.topic, e.authority, e.text, e.reason, e.category, e.state, e.id, e.taskId, e.cardId, ...e.sourceIds]
       .filter(Boolean).join(" ").toLowerCase();
     return hay.includes(q);
   });
@@ -692,4 +725,391 @@ export function findProjectFile(project, want) {
     if (byBase.length === 1) return byBase[0];
   }
   return null;
+}
+
+// ---- Editorial Memory Dossier & Quiet Index helpers ----
+
+const GENERIC_REASON = /^(flagged as conflict by backfill disposition|historical record|shadow proposal\.?)$/i;
+
+function clipWords(text, max) {
+  const clean = str(text).replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.55 ? cut.slice(0, space) : cut).replace(/[,;:\-–—]+$/, "").trim()}…`;
+}
+
+function stripForensicNoise(text) {
+  return str(text)
+    .replace(/\s*\((?:commit\s+)?[0-9a-f]{7,40}[^)]*\)/gi, "")
+    .replace(/\s*\(\d{2}:\d{2}(?::\d{2})?Z[^)]*\)/g, "")
+    .replace(/\s*\(mem_[a-z0-9_]+[^)]*\)/gi, "")
+    .replace(/\s*\(crun_[a-z0-9_]+[^)]*\)/gi, "")
+    .replace(/\s*\(pn-[a-z0-9_-]+\)/gi, "")
+    .replace(/\bterminal=[a-z0-9_-]+\b/gi, "")
+    .replace(/\bcrun_[a-z0-9_]+\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function humanizeSlug(slug) {
+  const s = str(slug).replace(/[-_]+/g, " ").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
+
+/** Crisp 1-line title for a memory row: prefers explicit entry.title, falls back to clean client-side extraction. */
+export function memoryHeadline(entry) {
+  if (!entry) return "";
+  const explicit = str(entry.title).trim();
+  if (explicit) return clipWords(explicit, 76);
+  const cleaned = stripForensicNoise(entry.text)
+    .replace(/^(?:Worker\s+\S+\s+|User\s+(?:asked to|submitted\s+\d+\s+[^:]+:\s*)|During\s+[^,]+,\s*|First\s+live\s+[^:]+?\s+processed\s+)/i, "")
+    .trim();
+  const firstClause = cleaned.split(/(?:\.\s+|;\s+|\s+—\s+)/)[0]?.trim() || cleaned;
+  if (firstClause.length >= 12) {
+    const titled = firstClause.charAt(0).toUpperCase() + firstClause.slice(1);
+    return clipWords(titled.replace(/\.$/, ""), 68);
+  }
+  const fromTopic = humanizeSlug(entry.topic);
+  return fromTopic ? clipWords(fromTopic, 68) : clipWords(entry.text, 68);
+}
+
+/** Quiet 1-2 line plain-English preview for a memory row without repeating raw forensic walls. */
+export function memoryPreview(entry) {
+  if (!entry) return "";
+  const cleanedText = stripForensicNoise(entry.text);
+  const explicit = str(entry.title).trim();
+  if (explicit) return clipWords(cleanedText, 128);
+  const reason = str(entry.reason).trim();
+  const sentences = cleanedText.split(/(?:\.\s+|;\s+)/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length > 1) {
+    return clipWords(sentences.slice(1).join(". "), 128);
+  }
+  if (reason && !GENERIC_REASON.test(reason)) {
+    const cleanReason = reason
+      .replace(/\s*\(mem_[a-z0-9_]+\)/gi, "")
+      .replace(/\blead:[a-z0-9_-]+/gi, "previous human decision");
+    return clipWords(cleanReason.charAt(0).toUpperCase() + cleanReason.slice(1), 128);
+  }
+  return clipWords(cleanedText, 128);
+}
+
+/** Semantic subtype label for conflict / proposed / current badges. */
+export function memorySubtype(entry) {
+  if (!entry) return "";
+  if (entry.state === "conflict") {
+    const hay = `${str(entry.reason)} ${str(entry.text)} ${str(entry.topic)}`;
+    if (/cannot supersede|authority|human decision|reversed/i.test(hay)) return "Authority reversal";
+    if (/drift|propagate|sync\.sh|live .*keys\.json|out of sync/i.test(hay)) return "Live drift";
+    if (/unmerged|diverged|ahead and .* behind|regressed/i.test(hay)) return "Branch divergence";
+    if (/daemon|orphan|pid/i.test(hay)) return "Runtime conflict";
+    return "Conflict";
+  }
+  if (entry.state === "proposed") return "Proposed";
+  if (entry.state === "current") return "Current";
+  if (entry.state === "superseded") return "Superseded";
+  if (entry.state === "rejected") return "Rejected";
+  return str(entry.state) || "Memory";
+}
+
+/** Find an existing conflicting or superseded memory entry referenced by `entry`. */
+export function findConflictingEntry(entry, allMemory = []) {
+  if (!entry) return null;
+  const list = arr(allMemory);
+  if (entry.supersedesId) {
+    const hit = list.find((m) => m.id === entry.supersedesId);
+    if (hit) return hit;
+  }
+  const refMatches = [...str(entry.reason).matchAll(/\b(mem_[a-zA-Z0-9_]+)\b/g)].map((m) => m[1]);
+  const srcMemIds = arr(entry.sourceIds).filter((s) => /^mem_[a-zA-Z0-9_]+$/.test(s));
+  for (const id of [...refMatches, ...srcMemIds]) {
+    if (id === entry.id) continue;
+    const hit = list.find((m) => m.id === id);
+    if (hit) return hit;
+  }
+  if (entry.topic) {
+    const sameTopic = list.find((m) => m.id !== entry.id && m.topic === entry.topic && m.state === "current");
+    if (sameTopic) return sameTopic;
+  }
+  return null;
+}
+
+/** Focused reconciliation instruction pre-filled for "Ask Lead to resolve". */
+export function defaultLeadPrompt(entry, existingEntry = null) {
+  if (!entry) return "";
+  const title = memoryHeadline(entry);
+  if (entry.state === "conflict") {
+    const vs = existingEntry ? ` against existing ${existingEntry.id} ("${memoryHeadline(existingEntry)}")` : "";
+    return `Resolve memory conflict ${entry.id} ("${title}")${vs}: inspect the evidence and either approve or reject it cleanly.`;
+  }
+  if (entry.state === "proposed") {
+    return `Review proposed memory ${entry.id} ("${title}") and confirm whether to promote it to current project memory.`;
+  }
+  return `Follow up on memory entry ${entry.id} ("${title}") and check whether it is still accurate.`;
+}
+
+function isLikelyFilePath(s) {
+  return /\.(md|json|jsonl|js|cjs|mjs|ts|tsx|go|rs|sh|yaml|yml|toml|txt|html|css|svg)$/i.test(s) || s.includes("/");
+}
+
+/**
+ * Parse every source linked to a memory entry into clickable, typed rows (zero clipped tooltips).
+ * Supports `commit:`, `artifact:`, `file:`, `session:`, `task:`, `evidence:`, `mem_`, `tsk_`, `threadUrl`, `sourceUrl`, `cardId`.
+ */
+export function parseMemorySources(entry, room = null, project = null) {
+  if (!entry) return [];
+  const agents = arr(room?.agents);
+  const allMem = arr(room?.memory);
+  const cards = arr(project?.board?.cards);
+  const out = [];
+  const seen = new Set();
+  const push = (src) => {
+    const key = `${src.kind}:${src.target || src.label}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ id: `src_${out.length}`, ...src });
+  };
+
+  if (entry.threadUrl) {
+    const threadMatch = entry.threadUrl.match(/[&#]thread=([^&]+)/);
+    const label = threadMatch ? `Plannotator thread ${threadMatch[1]}` : "Plannotator thread";
+    push({
+      kind: "thread",
+      label,
+      short: threadMatch ? threadMatch[1] : "thread",
+      desc: "Open human decision thread in Plannotator",
+      actionKind: "url",
+      target: entry.threadUrl,
+      raw: entry.threadUrl,
+      detail: entry.threadUrl,
+    });
+  }
+
+  if (entry.sourceUrl) {
+    push({
+      kind: "url",
+      label: entry.sourceUrl.replace(/^https?:\/\//i, ""),
+      short: "link",
+      desc: "External reference link",
+      actionKind: "url",
+      target: entry.sourceUrl,
+      raw: entry.sourceUrl,
+      detail: entry.sourceUrl,
+    });
+  }
+
+  const addTask = (rawId, rawText) => {
+    const bare = rawId.replace(/^task:(?:term:)?/, "");
+    const agent = agents.find((a) => a.taskId === bare || (a.terminal && a.terminal === bare));
+    if (agent) {
+      push({
+        kind: "task",
+        label: agent.title,
+        short: agent.terminal || agent.taskId,
+        desc: `${agent.role === "lead" ? "Lead" : "Worker"} · ${agent.taskId}${agent.terminal ? ` · ${agent.terminal}` : ""} (${agent.status})`,
+        actionKind: "task",
+        target: agent.taskId,
+        raw: rawText,
+        detail: agent.report || agent.brief || `${agent.taskId} (${agent.status})`,
+      });
+    } else if (/^t[0-9a-z]+$/i.test(bare)) {
+      push({
+        kind: "task",
+        label: `Terminal ${bare}`,
+        short: bare,
+        desc: "Recorded worker/lead terminal",
+        actionKind: "terminal",
+        target: bare,
+        raw: rawText,
+        detail: rawText,
+      });
+    } else {
+      push({
+        kind: "task",
+        label: `Task ${bare}`,
+        short: bare,
+        desc: "Open task in Agent Inspector",
+        actionKind: "task",
+        target: bare,
+        raw: rawText,
+        detail: rawText,
+      });
+    }
+  };
+
+  if (entry.taskId) addTask(entry.taskId, entry.taskId);
+
+  if (entry.cardId) {
+    const card = cards.find((c) => c.id === entry.cardId);
+    push({
+      kind: "card",
+      label: card ? card.title : `Card ${entry.cardId}`,
+      short: entry.cardId,
+      desc: card ? `Board card · ${card.column.replace(/_/g, " ")}` : "Jump to Board card",
+      actionKind: "card",
+      target: entry.cardId,
+      raw: entry.cardId,
+      detail: card?.say || card?.you || entry.cardId,
+    });
+  }
+
+  for (const raw of arr(entry.sourceIds)) {
+    if (raw.startsWith("commit:")) {
+      const spec = raw.slice("commit:".length);
+      const at = spec.lastIndexOf("@");
+      const repo = at > 0 ? spec.slice(0, at) : "";
+      const sha = at > 0 ? spec.slice(at + 1) : spec;
+      const shortSha = sha.slice(0, 7);
+      push({
+        kind: "commit",
+        label: repo ? `${repo}@${shortSha}` : shortSha,
+        short: shortSha,
+        desc: repo ? `Git commit in ${repo} · click to expand summary` : "Git commit · click to expand summary",
+        actionKind: "commit",
+        target: spec,
+        raw,
+        repo,
+        sha,
+        detail: `Repository: ${repo || "project"}\nCommit: ${sha}`,
+      });
+      continue;
+    }
+    if (raw.startsWith("artifact:") || raw.startsWith("file:")) {
+      const prefix = raw.startsWith("artifact:") ? "artifact:" : "file:";
+      const full = raw.slice(prefix.length);
+      const [filePath, anchor] = full.split("#");
+      const name = artifactDisplayName(filePath) || filePath;
+      push({
+        kind: "file",
+        label: filePath,
+        short: name,
+        desc: anchor ? `Project file (${anchor}) · open in Files` : "Project file · open in Files",
+        actionKind: "file",
+        target: filePath,
+        raw,
+        detail: anchor ? `${filePath} (${anchor})` : filePath,
+      });
+      continue;
+    }
+    if (raw.startsWith("session:")) {
+      const spec = raw.slice("session:".length);
+      const [sid, turns] = spec.split("#");
+      push({
+        kind: "session",
+        label: `Session ${sid.slice(0, 8)}${turns ? ` · turns ${turns}` : ""}`,
+        short: sid.slice(0, 8),
+        desc: entry.taskId ? "Transcript evidence · open task session" : "Recorded harness session evidence",
+        actionKind: entry.taskId ? "session" : "inline",
+        target: entry.taskId || sid,
+        raw,
+        detail: `Session ID: ${sid}${turns ? `\nTurn range: ${turns}` : ""}`,
+      });
+      continue;
+    }
+    if (raw.startsWith("task:") || /^tsk_/.test(raw)) {
+      addTask(raw, raw);
+      continue;
+    }
+    if (/^mem_[a-zA-Z0-9_]+$/.test(raw)) {
+      const hit = allMem.find((m) => m.id === raw);
+      push({
+        kind: "memory",
+        label: hit ? memoryHeadline(hit) : raw,
+        short: raw.slice(0, 12),
+        desc: hit ? `${hit.state} memory (${raw}) · click to inspect` : `Referenced memory entry ${raw}`,
+        actionKind: hit ? "memory" : "inline",
+        target: raw,
+        raw,
+        detail: hit ? hit.text : raw,
+      });
+      continue;
+    }
+    if (raw.startsWith("evidence:")) {
+      const parts = raw.slice("evidence:".length).split(":");
+      const scope = parts[0] || "evidence";
+      const slug = parts.slice(1).join(":");
+      push({
+        kind: "evidence",
+        label: humanizeSlug(slug) || raw,
+        short: scope,
+        desc: `Evidence record · ${scope}`,
+        actionKind: "inline",
+        target: raw,
+        raw,
+        detail: `Scope: ${scope}\nRecord: ${slug || raw}`,
+      });
+      continue;
+    }
+    if (isLikelyFilePath(raw)) {
+      push({
+        kind: "file",
+        label: raw,
+        short: artifactDisplayName(raw) || raw,
+        desc: "Project file · open in Files",
+        actionKind: "file",
+        target: raw,
+        raw,
+        detail: raw,
+      });
+      continue;
+    }
+    push({
+      kind: "evidence",
+      label: raw,
+      short: clipWords(raw, 18),
+      desc: "Linked source identifier",
+      actionKind: "inline",
+      target: raw,
+      raw,
+      detail: raw,
+    });
+  }
+
+  return out;
+}
+
+/** Build an honest provenance timeline from real entry, task, card and superseded memory fields. */
+export function memoryProvenance(entry, room = null, project = null) {
+  if (!entry) return [];
+  const items = [];
+  const existing = findConflictingEntry(entry, room?.memory);
+  if (existing) {
+    items.push({
+      id: `prov-existing-${existing.id}`,
+      tone: "muted",
+      who: existing.authority ? `${existing.authority} · ${existing.id}` : existing.id,
+      when: existing.createdAt,
+      text: `Existing rule (${existing.state}): ${memoryHeadline(existing)}`,
+    });
+  }
+  const agent = entry.taskId ? arr(room?.agents).find((a) => a.taskId === entry.taskId) : null;
+  if (agent) {
+    items.push({
+      id: `prov-agent-${agent.taskId}`,
+      tone: "info",
+      who: `${agent.role === "lead" ? "Lead" : "Worker"} · ${agent.terminal || agent.taskId}`,
+      when: agent.finishedAt || agent.startedAt,
+      text: `Reported via task "${agent.title}" (${agent.status})`,
+    });
+  }
+  items.push({
+    id: `prov-entry-${entry.id}`,
+    tone: entry.state === "conflict" ? "conflict" : entry.state === "current" ? "ok" : "warn",
+    who: `${entry.authority || "consolidator"} · ${entry.category}`,
+    when: entry.createdAt,
+    text: entry.reason
+      ? `Recorded as ${entry.state}: ${entry.reason}`
+      : `Recorded as ${entry.state} memory (${entry.id})`,
+  });
+  if (entry.cardId) {
+    const card = arr(project?.board?.cards).find((c) => c.id === entry.cardId);
+    items.push({
+      id: `prov-card-${entry.cardId}`,
+      tone: "info",
+      who: `Board card · ${entry.cardId}`,
+      when: card?.heardAt || "",
+      text: card ? card.title : `Linked to Board card ${entry.cardId}`,
+    });
+  }
+  return items;
 }
