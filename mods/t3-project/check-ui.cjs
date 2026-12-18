@@ -456,6 +456,22 @@ const ROOM_FIXTURE = {
   assert.equal(propPanel.tab, "agents");
   assert.equal(propPanel.agentQueryInput.value(), "", "cross-link clears stale search query");
 
+  // focus-memory-card routes to Needs you when the card has conflicts, else Knowledge
+  propPanel.handlePanelLink({ action: "focus-memory-card", slug: "ai", target: "crd_02" }, pcx);
+  assert.equal(propPanel.tab, "memory");
+  assert.equal(propPanel.memSubTab, "needs", "conflict card jumps straight to Needs you sub-tab");
+  propPanel.handlePanelLink({ action: "focus-memory-card", slug: "ai", target: "crd_01" }, pcx);
+  assert.equal(propPanel.memSubTab, "knowledge", "non-conflict card jumps to Knowledge sub-tab");
+
+  // Narrow-width (360px) layout omits inline cost suffix in Consolidator strip and keeps all controls intact
+  propPanel.width = 360;
+  propPanel.setTab("cards");
+  const narrowCards = propPanel.render(pcx);
+  assert.ok(!strings(find(narrowCards, "t3-project-consolidator-bar")).join(" ").includes("$0.012"), "narrow Consolidator strip omits inline cost suffix");
+  propPanel.setTab("agents");
+  const narrowAgents = propPanel.render(pcx);
+  assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab renders stacked status and role pills");
+
   console.log("ok: t3-project Control Room UI, floating Agent & Consolidator inspectors, session states, follow-up/resume/consolidate actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {
   console.error(e);

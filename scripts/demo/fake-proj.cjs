@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+// Deterministic synthetic `proj` CLI fixture for isolated native Herdr Control Room visual QA.
+// Serves 100% synthetic data for project "beacon-app" (Beacon Mobile); zero live projects or network calls.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const statePath = process.env.CONTROL_ROOM_STATE;
+const modePath = process.env.CONTROL_ROOM_MODE;
+const homeDir = process.env.HOME || "/tmp";
+
+if (!statePath) {
+  console.error("Error [CONFIG]: CONTROL_ROOM_STATE is not set");
+  process.exit(1);
+}
+
+function readMode() {
+  try {
+    return fs.readFileSync(modePath || "", "utf8").trim() || "full";
+  } catch {
+    return "full";
+  }
+}
+
+function readState() {
+  return JSON.parse(fs.readFileSync(statePath, "utf8"));
+}
+
+function writeState(state) {
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+}
+
+function flagValue(args, name) {
+  const idx = args.indexOf(name);
+  return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : "";
+}
+
+const args = process.argv.slice(2);
+const cmd = args[0] || "";
+const mode = readMode();
+
+if (cmd === "list") {
+  const s = readState();
+  console.log(JSON.stringify([{
+    slug: s.slug,
+    name: s.name,
+    dir: path.join(homeDir, ".projects", s.slug),
+    folders: [{ path: path.join(homeDir, "code", s.slug), role: "primary" }],
+    spaces: [s.spaceName, s.name, s.slug],
+  }]));
+  process.exit(0);
+}
+
+if (cmd === "show") {
+  const slug = args[1];
+  const s = readState();
+  if (slug !== s.slug) {
+    console.error(`Error [NOT_FOUND]: project "${slug}" not found`);
+    process.exit(1);
+  }
+  const projDir = path.join(homeDir, ".projects", s.slug);
+  const show = {
+    dir: projDir,
+    plannotatorProjectPath: projDir,
+    manifest: {
+      slug: s.slug,
+      name: s.name,
+      onboarding: "ONBOARDING.md",
+      knowledge: s.links,
+    },
+    lead: s.leadTerminal ? { terminal: s.leadTerminal, status: "working" } : null,
+    workers: s.liveWorkers,
+    config: s.config,
+    contextBudget: s.contextBudget,
+    files: {
+      core: [
+        { name: "ONBOARDING.md", relPath: "ONBOARDING.md", absPath: path.join(projDir, "ONBOARDING.md"), bytes: 2480, exists: true, editable: true, previewMode: "markdown" },
+        { name: "STATE.md", relPath: "STATE.md", absPath: path.join(projDir, "STATE.md"), bytes: 1120, exists: true, editable: true, previewMode: "markdown" },
+        { name: "MEMORY.md", relPath: "MEMORY.md", absPath: path.join(projDir, "MEMORY.md"), bytes: 1840, exists: true, editable: true, previewMode: "markdown" },
+      ],
+      links: s.links.map((l) => ({
+        label: l.label,
+        target: l.target,
+        load: l.load,
+        bytes: l.bytes ?? 420,
+        exists: true,
+        editable: false,
+      })),
+      artifacts: [
+        { name: "release-readiness.md", relPath: "artifacts/handoffs/release-readiness.md", absPath: path.join(projDir, "artifacts/handoffs/release-readiness.md"), bytes: 1640, exists: true, editable: true, category: "deliverable", previewMode: "markdown", mtimeMs: Date.now() - 12 * 60000 },
+        { name: "perf-audit.md", relPath: "artifacts/reports/perf-audit.md", absPath: path.join(projDir, "artifacts/reports/perf-audit.md"), bytes: 2310, exists: true, editable: true, category: "deliverable", previewMode: "markdown", mtimeMs: Date.now() - 48 * 60000 },
+        { name: "narrow-layout-notes.md", relPath: "artifacts/reports/narrow-layout-notes.md", absPath: path.join(projDir, "artifacts/reports/narrow-layout-notes.md"), bytes: 980, exists: true, editable: true, category: "deliverable", previewMode: "markdown", mtimeMs: Date.now() - 95 * 60000 },
+        { name: "draft-metrics.md", relPath: "artifacts/scratch/draft-metrics.md", absPath: path.join(projDir, "artifacts/scratch/draft-metrics.md"), bytes: 420, exists: true, editable: true, category: "scratch", previewMode: "markdown", mtimeMs: Date.now() - 150 * 60000 },
+      ],
+    },
+    board: s.board,
+  };
+  console.log(JSON.stringify(show));
+  process.exit(0);
+}
+
+if (cmd === "room") {
+  const slug = args[1];
+  const s = readState();
+  if (mode === "legacy") {
+    console.error("Error [UNKNOWN_COMMAND]: unknown command \"room\"");
+    process.exit(2);
+  }
+  if (mode === "offline") {
+    console.error("Error [OFFLINE]: control room store unavailable (simulated offline)");
+    process.exit(1);
+  }
+  if (slug !== s.slug) {
+    console.error(`Error [NOT_FOUND]: project "${slug}" not found`);
+    process.exit(1);
+  }
+
+  const sessionTaskId = flagValue(args, "--session");
+  if (sessionTaskId) {
+    const sess = s.sessions[sessionTaskId];
+    if (!sess) {
+      console.error(`Error [NO_SESSION]: task ${sessionTaskId} has no recorded harness session`);
+      process.exit(1);
+    }
+    if (sess.error) {
+      console.error(sess.error);
+      process.exit(1);
+    }
+    console.log(JSON.stringify({ messages: sess.messages, truncated: Boolean(sess.truncated) }));
+    process.exit(0);
+  }
+
+  const resumeTaskId = flagValue(args, "--resume");
+  if (resumeTaskId) {
+    const agent = s.agents.find((a) => a.taskId === resumeTaskId);
+    if (!agent || !agent.canResume) {
+      console.error(`Error [UNRESUMABLE]: task ${resumeTaskId} cannot be resumed`);
+      process.exit(1);
+    }
+    const term = `t${s.nextTerm++}`;
+    agent.terminal = term;
+    agent.status = "running";
+    writeState(s);
+    console.log(JSON.stringify({ ok: true, project: s.slug, taskId: resumeTaskId, terminal: term, resumed: true }));
+    process.exit(0);
+  }
+
+  const taskFilter = flagValue(args, "--task");
+  const limit = Number(flagValue(args, "--limit") || 40);
+  const offset = Number(flagValue(args, "--offset") || 0);
+  const agents = taskFilter
+    ? s.agents.filter((a) => a.taskId === taskFilter)
+    : s.agents.slice(offset, offset + limit);
+
+  console.log(JSON.stringify({
+    version: 1,
+    project: s.slug,
+    agents,
+    memory: s.memory,
+    consolidator: s.consolidator,
+  }));
+  process.exit(0);
+}
+
+if (cmd === "follow-up") {
+  const slug = args[1];
+  const s = readState();
+  if (slug !== s.slug) {
+    console.error(`Error [NOT_FOUND]: project "${slug}" not found`);
+    process.exit(1);
+  }
+  const fromTaskId = flagValue(args, "--from");
+  const task = flagValue(args, "--task");
+  const cardId = flagValue(args, "--card");
+  const cardTitle = flagValue(args, "--card-title");
+  const model = flagValue(args, "--model") || "agy/gemini-4-neon";
+  if (!fromTaskId || !task) {
+    console.error("Error [INVALID_ARGS]: --from and --task are required");
+    process.exit(1);
+  }
+  const parent = s.agents.find((a) => a.taskId === fromTaskId);
+  const nextId = `tsk_fu_${String(s.nextTask++).padStart(2, "0")}`;
+  const term = `t${s.nextTerm++}`;
+  const resolvedCardId = cardId || (cardTitle ? `crd_new_${s.nextTask}` : (parent?.cardId || ""));
+  const resolvedCardTitle = cardTitle || (resolvedCardId ? (parent?.cardTitle || resolvedCardId) : "");
+  s.agents.unshift({
+    taskId: nextId,
+    title: task,
+    role: "worker",
+    status: "running",
+    cardId: resolvedCardId || undefined,
+    cardTitle: resolvedCardTitle || undefined,
+    sessionId: `ses_${nextId}`,
+    harness: "pi",
+    model,
+    terminal: term,
+    parentTaskId: fromTaskId,
+    delegatedBy: fromTaskId,
+    startedAt: new Date().toISOString(),
+    brief: `Follow-up spawned from ${fromTaskId}: ${task}`,
+    report: "",
+    artifacts: [],
+    learnings: [],
+    consolidation: "pending",
+    canResume: true,
+  });
+  writeState(s);
+  console.log(JSON.stringify({
+    ok: true,
+    project: s.slug,
+    fromTaskId,
+    spawn: { terminal: term, taskId: nextId, cardId: resolvedCardId || undefined },
+  }));
+  process.exit(0);
+}
+
+if (cmd === "memory") {
+  const slug = args[1];
+  const s = readState();
+  if (slug !== s.slug) {
+    console.error(`Error [NOT_FOUND]: project "${slug}" not found`);
+    process.exit(1);
+  }
+  if (args.includes("--consolidate")) {
+    const already = s.consolidator.status === "processing";
+    if (!already) {
+      s.consolidator.status = "processing";
+      s.consolidator.summary = "Running Neon shadow consolidation batch over pending tasks…";
+      writeState(s);
+    }
+    console.log(JSON.stringify({
+      ok: true,
+      project: s.slug,
+      alreadyProcessing: already,
+      consolidator: s.consolidator,
+    }));
+    process.exit(0);
+  }
+}
+
+if (cmd === "config" && args[1] === "set") {
+  const slug = args[2], key = args[3], val = args[4];
+  const s = readState();
+  if (slug !== s.slug) {
+    console.error(`Error [NOT_FOUND]: project "${slug}" not found`);
+    process.exit(1);
+  }
+  s.config[key] = val === "true" ? true : val === "false" ? false : val;
+  writeState(s);
+  console.log(JSON.stringify({ ok: true, config: s.config, contextBudget: s.contextBudget }));
+  process.exit(0);
+}
+
+console.error(`Error [UNSUPPORTED]: unsupported synthetic proj command: ${args.join(" ")}`);
+process.exit(1);

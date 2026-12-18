@@ -1,0 +1,652 @@
+#!/bin/sh
+# Isolated native Herdr preview for the Project Control Room (`t3-project`) using the local checkout,
+# a disposable app profile + core session under $DEMO, and a 100% synthetic project fixture ("beacon-app").
+# Zero network clones, zero live Herdr/config/keys mutations, zero private data, and no focus stealing.
+#
+#   control-room.sh up              create disposable profile, synthetic project, core & Herdr window
+#   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
+#   control-room.sh do <cmd...>     run herdr-app / hc / proj inside the disposable environment
+#   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
+#   control-room.sh mode <m>        switch synthetic proj mode: full | legacy | offline
+#   control-room.sh shot <png>      capture the disposable Herdr window frame
+#   control-room.sh down            stop disposable Herdr + core and delete $DEMO
+set -eu
+
+src=$(cd "$(dirname "$0")/../.." && pwd)
+case $(uname -s) in Darwin) temporary=/private/tmp ;; *) temporary=/tmp ;; esac
+D=${DEMO:-$temporary/herdr-control-room-qa}
+H=$D/home
+A=$D/app
+case $D in
+  *..*) echo "DEMO can't climb out with .." >&2; exit 1 ;;
+  "$temporary"/?*) ;;
+  *) echo "DEMO must be under $temporary" >&2; exit 1 ;;
+esac
+mark=$D/.herdr-control-room-qa
+session=$(basename "$D" | tr -cd 'A-Za-z0-9_-')
+[ -n "$session" ] || session=herdr-control-room-qa
+
+HERDR_BIN=$(realpath "$(command -v herdr-app 2>/dev/null || echo /Users/iurysouza/Applications/Herdr.app/Contents/MacOS/Herdr)")
+if [ -x "$HOME/.local/share/herdr-core/current/Contents/MacOS/herdr-core" ]; then
+  HC_BIN=$(realpath "$HOME/.local/share/herdr-core/current/Contents/MacOS/herdr-core")
+elif command -v herdr-core >/dev/null 2>&1; then
+  HC_BIN=$(realpath "$(command -v herdr-core)")
+else
+  HC_BIN=$(realpath "$(command -v hc)")
+fi
+NODE_BIN=$(realpath "$(command -v node)")
+[ -x "$HERDR_BIN" ] || { echo "Herdr binary not found: $HERDR_BIN" >&2; exit 1; }
+[ -x "$HC_BIN" ] || { echo "hc binary not found: $HC_BIN" >&2; exit 1; }
+
+demo() {
+  env -i HOME="$H" USER=demo LOGNAME=demo SHELL=/bin/zsh TERM=xterm-256color LANG=en_US.UTF-8 \
+    PATH="$H/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
+    HC_SESSION="$session" \
+    XDG_CONFIG_HOME="$D/xdg/config" XDG_STATE_HOME="$D/xdg/state" XDG_DATA_HOME="$D/xdg/data" \
+    XDG_RUNTIME_DIR="$D/xdg/run" XDG_CACHE_HOME="$D/xdg/cache" \
+    HERDR_APP_HOME="$A" HERDR_APP_NO_UPDATE=1 HERDR_APP_NO_SOUND=1 \
+    HERDR_TELEMETRY=0 DO_NOT_TRACK=1 PI_SKIP_VERSION_CHECK=1 \
+    CONTROL_ROOM_STATE="$D/proj-state.json" CONTROL_ROOM_MODE="$D/proj-mode" \
+    "$@"
+}
+
+mine() {
+  demo_id=$(demo hc server status --json 2>/dev/null | jq -r '.core.id // empty')
+  live_id=$(hc server status --json 2>/dev/null | jq -r '.core.id // empty')
+  [ -n "$demo_id" ] && [ "$demo_id" != "$live_id" ]
+}
+
+ours() {
+  [ -f "$D/app.pid" ] && ps eww -o command= -p "$(cat "$D/app.pid")" 2>/dev/null | grep -qF "HERDR_APP_HOME=$A "
+}
+
+frontmost_app() {
+  swift -e 'import AppKit; let a = NSWorkspace.shared.frontmostApplication; print("\(a?.localizedName ?? "?")|\(a?.processIdentifier ?? 0)")' 2>/dev/null || echo "unknown|0"
+}
+
+seed_fixture() {
+  repo="$H/code/beacon-app"
+  pdir="$H/.projects/beacon-app"
+  mkdir -p "$repo/src" "$pdir/artifacts/handoffs" "$pdir/artifacts/reports" "$pdir/artifacts/scratch" "$pdir/links"
+  printf '[user]\n\tname = Avery Chen\n\temail = avery@example.com\n[init]\n\tdefaultBranch = main\n' > "$H/.gitconfig"
+
+  (
+    cd "$repo"
+    git init -q
+    printf '# Beacon Mobile\n\nSynthetic preview repository for Control Room UI QA.\n' > README.md
+    printf 'export const CACHE_TTL_MS = 30000;\n' > src/cache.js
+    demo git add README.md src/cache.js
+    demo git commit -q -m "chore: seed synthetic beacon-app workspace"
+  )
+
+  cat > "$pdir/ONBOARDING.md" <<'EOF'
+# Beacon Mobile (`beacon-app`)
+
+Synthetic offline fixture project for native Herdr Control Room visual QA.
+- Primary repo: `~/code/beacon-app`
+- Zero live data, zero external credentials.
+EOF
+
+  cat > "$pdir/STATE.md" <<'EOF'
+# Current State
+
+- Offline sync queue refactor in progress (`crd_sync`).
+- Token refresh TTL conflict awaiting human decision (`crd_auth`).
+- Release readiness checklist drafted under `artifacts/handoffs/release-readiness.md`.
+EOF
+
+  cat > "$pdir/MEMORY.md" <<'EOF'
+# Project Memory
+
+- Keep cache TTL explicit per store; avoid implicit 5-minute defaults.
+- Narrow sidebar panels must remain legible down to 360px width.
+EOF
+
+  cat > "$pdir/artifacts/handoffs/release-readiness.md" <<'EOF'
+# Release Readiness Handoff
+
+## Summary
+- Offline queue replay verified on synthetic fixture tests.
+- Remaining blocker: confirm auth token cache TTL policy before tagging v2.4.
+EOF
+
+  cat > "$pdir/artifacts/reports/perf-audit.md" <<'EOF'
+# Performance Audit (Synthetic)
+
+- Cold start p95 reduced from 420ms to 290ms after lazy route hydration.
+- Memory footprint stable at 68 MB during 10-minute synthetic replay.
+EOF
+
+  cat > "$pdir/artifacts/reports/narrow-layout-notes.md" <<'EOF'
+# Narrow Layout QA Notes
+
+- Target panel widths: 360px (min), 420px (compact), 540px (default).
+EOF
+
+  cat > "$pdir/artifacts/scratch/draft-metrics.md" <<'EOF'
+# Scratch Metrics
+
+Raw timing samples from synthetic benchmark run.
+EOF
+
+  cat > "$pdir/links/architecture-guide.md" <<'EOF'
+# Architecture Guide
+
+Synthetic linked reference document.
+EOF
+
+  echo "full" > "$D/proj-mode"
+}
+
+write_proj_state() {
+  lead_t=$1
+  worker_t=$2
+  blocked_t=$3
+  "$NODE_BIN" - "$D/proj-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" <<'NODE'
+const fs = require("node:fs");
+const path = require("node:path");
+const [outPath, homeDir, leadT, workerT, blockedT] = process.argv.slice(2);
+const now = Date.now();
+const minsAgo = (m) => new Date(now - m * 60000).toISOString();
+const pdir = path.join(homeDir, ".projects", "beacon-app");
+
+const state = {
+  slug: "beacon-app",
+  name: "Beacon Mobile",
+  spaceName: "Beacon Mobile",
+  leadTerminal: leadT,
+  liveWorkers: [
+    { terminal: workerT, name: "sync-queue", status: "working", card: "crd_sync" },
+    { terminal: blockedT, name: "auth-ttl-check", status: "blocked", card: "crd_auth" },
+  ],
+  nextTerm: 80,
+  nextTask: 10,
+  config: {
+    "lead.model": "agy/gemini-4-neon",
+    "workerDefaults.model": "agy/gemini-4-neon",
+    "herdr.workerMode": "tab",
+    "herdr.defaultWorktree": true,
+    "herdr.spaceName": "Beacon Mobile",
+    "policy.blockedModels": [],
+  },
+  links: [
+    { label: "architecture-guide", target: path.join(pdir, "links/architecture-guide.md"), load: "inline", bytes: 420 },
+  ],
+  contextBudget: {
+    limitBytes: 16384,
+    totalBytes: 12080,
+    truncated: false,
+    topSection: "contract",
+    warnings: [],
+    sections: {
+      contract: 4200,
+      openWork: 1680,
+      onboarding: 2480,
+      state: 1120,
+      memory: 1840,
+      inlineLinks: 420,
+      artifacts: 340,
+    },
+    links: [
+      { label: "architecture-guide", target: path.join(pdir, "links/architecture-guide.md"), load: "inline", inlined: true, bytes: 420 },
+    ],
+  },
+  board: {
+    available: true,
+    boardUrl: "http://127.0.0.1:61726/#board&project=prj_beacon",
+    counts: { in_review: 1, in_progress: 1, todo: 1 },
+    staleCount: 1,
+    uncardedWorkers: 0,
+    cards: [
+      {
+        id: "crd_auth",
+        title: "Resolve auth token refresh TTL policy conflict",
+        column: "in_review",
+        stale: true,
+        you: "Choose 30s strict refresh vs 5m sliding cache TTL",
+        say: "Worker flagged conflicting guidance between MEMORY.md and auth middleware",
+        heardAt: minsAgo(95),
+        threadId: "thr_auth_ttl",
+        workers: [{ terminal: blockedT, name: "auth-ttl-check", status: "blocked" }],
+        artifacts: ["artifacts/reports/perf-audit.md"],
+      },
+      {
+        id: "crd_sync",
+        title: "Offline sync queue retry backoff & telemetry",
+        column: "in_progress",
+        say: "Implementing jittered exponential backoff and replay assertions",
+        heardAt: minsAgo(6),
+        workers: [{ terminal: workerT, name: "sync-queue", status: "working" }],
+        artifacts: ["artifacts/handoffs/release-readiness.md", "artifacts/reports/narrow-layout-notes.md"],
+      },
+      {
+        id: "crd_metrics",
+        title: "Export cold-start histogram to local telemetry CSV",
+        column: "todo",
+        say: "Queued after offline sync replay lands",
+        heardAt: minsAgo(180),
+        workers: [],
+        artifacts: [],
+      },
+    ],
+  },
+  agents: [
+    {
+      taskId: "tsk_lead_01",
+      title: "Beacon Mobile Lead — Release v2.4 coordination",
+      role: "lead",
+      status: "running",
+      cardId: "crd_sync",
+      cardTitle: "Offline sync queue retry backoff & telemetry",
+      sessionId: "ses_lead_01",
+      harness: "pi",
+      model: "agy/gemini-4-neon",
+      terminal: leadT,
+      startedAt: minsAgo(140),
+      brief: "Coordinate v2.4 offline sync replay, auth TTL decision, and release readiness handoff.",
+      report: "Coordinated 3 worker streams across sync queue, auth TTL audit, and cold-start perf profiling.\n\nCurrent focus: awaiting human sign-off on auth token TTL conflict (crd_auth) while sync-queue finishes replay tests.",
+      artifacts: ["artifacts/handoffs/release-readiness.md"],
+      learnings: [
+        { kind: "decision", text: "Keep offline queue replay strictly idempotent by client event UUID." },
+        { kind: "risk", text: "Auth cache TTL mismatch could cause premature logout on flaky mobile links." },
+      ],
+      consolidation: "pending",
+      canResume: true,
+    },
+    {
+      taskId: "tsk_w_02",
+      title: "Implement jittered retry backoff in offline sync queue",
+      role: "worker",
+      status: "running",
+      cardId: "crd_sync",
+      cardTitle: "Offline sync queue retry backoff & telemetry",
+      sessionId: "ses_w_02",
+      harness: "pi",
+      model: "agy/gemini-4-neon",
+      terminal: workerT,
+      parentTaskId: "tsk_lead_01",
+      delegatedBy: "tsk_lead_01",
+      startedAt: minsAgo(24),
+      brief: "Add bounded exponential backoff with deterministic jitter seed for offline queue replay tests.",
+      report: "Added retry scheduler with 250ms base, 8s cap, and deterministic PRNG seed in test mode.\n\nAll 18 synthetic queue replay tests pass locally.",
+      artifacts: ["artifacts/handoffs/release-readiness.md", "artifacts/reports/narrow-layout-notes.md"],
+      learnings: [
+        { kind: "learned", text: "Deterministic jitter seed cuts replay test flakiness from 12% to 0%." },
+        { kind: "followup", text: "Add metrics hook for dropped dead-letter batches after 5 retries." },
+      ],
+      consolidation: "pending",
+      canResume: true,
+    },
+    {
+      taskId: "tsk_w_03",
+      title: "Audit auth token refresh TTL conflict across stores",
+      role: "worker",
+      status: "blocked",
+      cardId: "crd_auth",
+      cardTitle: "Resolve auth token refresh TTL policy conflict",
+      sessionId: "ses_w_03",
+      harness: "pi",
+      model: "agy/gemini-4-neon",
+      terminal: blockedT,
+      parentTaskId: "tsk_lead_01",
+      delegatedBy: "tsk_lead_01",
+      startedAt: minsAgo(62),
+      brief: "Verify whether token refresh cache should stay at 30s strict or adopt 5m sliding TTL.",
+      report: "Found contradictory rules: MEMORY.md mandates explicit 30s TTL, while auth middleware still sets a 300s sliding window.\n\nBlocked pending human product decision in Plannotator thread thr_auth_ttl.",
+      artifacts: ["artifacts/reports/perf-audit.md"],
+      learnings: [
+        { kind: "conflict", text: "Auth middleware uses 300s sliding TTL, contradicting MEMORY.md 30s strict rule." },
+        { kind: "risk", text: "Switching to 30s without refresh deduplication doubles auth requests on resume." },
+      ],
+      consolidation: "pending",
+      canResume: true,
+    },
+    {
+      taskId: "tsk_w_04",
+      title: "Profile cold-start SQLite pragma tuning on low-end device",
+      role: "worker",
+      status: "failed",
+      cardId: "crd_sync",
+      cardTitle: "Offline sync queue retry backoff & telemetry",
+      sessionId: "ses_expired_04",
+      harness: "claude",
+      model: "claude-sonnet-5-5",
+      terminal: "t41",
+      parentTaskId: "tsk_lead_01",
+      delegatedBy: "tsk_lead_01",
+      startedAt: minsAgo(210),
+      finishedAt: minsAgo(175),
+      brief: "Benchmark WAL checkpoint interval during cold start.",
+      report: "Benchmark harness exited non-zero on synthetic WAL lock contention test.\n\nPreserved trace notes in artifacts/reports/perf-audit.md.",
+      artifacts: ["artifacts/reports/perf-audit.md"],
+      learnings: [
+        { kind: "failed", text: "Aggressive WAL autocheckpoint=100 caused write stalls during burst sync." },
+      ],
+      consolidation: "processed",
+      canResume: false,
+    },
+    {
+      taskId: "tsk_w_05",
+      title: "Draft v2.4 release readiness checklist",
+      role: "worker",
+      status: "done",
+      cardId: "crd_sync",
+      cardTitle: "Offline sync queue retry backoff & telemetry",
+      sessionId: "",
+      harness: "pi",
+      model: "agy/gemini-4-neon",
+      terminal: "t38",
+      parentTaskId: "tsk_lead_01",
+      delegatedBy: "tsk_lead_01",
+      startedAt: minsAgo(310),
+      finishedAt: minsAgo(280),
+      brief: "Compile synthetic checklist covering offline replay, migration safety, and rollback steps.",
+      report: "Wrote concise release readiness checklist to artifacts/handoffs/release-readiness.md.",
+      artifacts: ["artifacts/handoffs/release-readiness.md"],
+      learnings: [
+        { kind: "learned", text: "Separating migration dry-run from rollout gate keeps release checks under 90s." },
+      ],
+      consolidation: "processed",
+      canResume: false,
+    },
+    {
+      taskId: "tsk_w_06",
+      title: "Measure lazy route hydration memory delta",
+      role: "worker",
+      status: "done",
+      cardId: "crd_metrics",
+      cardTitle: "Export cold-start histogram to local telemetry CSV",
+      sessionId: "ses_w_06",
+      harness: "pi",
+      model: "agy/gemini-4-neon",
+      terminal: "t32",
+      parentTaskId: "tsk_lead_01",
+      delegatedBy: "tsk_lead_01",
+      startedAt: minsAgo(420),
+      finishedAt: minsAgo(390),
+      brief: "Capture p95 startup and heap snapshot before/after lazy hydration.",
+      report: "Confirmed 130ms p95 cold-start win and flat 68 MB heap across synthetic replay.",
+      artifacts: ["artifacts/reports/perf-audit.md"],
+      learnings: [
+        { kind: "learned", text: "Lazy route hydration saves 130ms at p95 with zero steady-state memory regression." },
+      ],
+      consolidation: "processed",
+      canResume: true,
+    },
+  ],
+  memory: [
+    {
+      id: "mem_conflict_01",
+      category: "decision",
+      text: "Auth middleware 300s sliding TTL conflicts with accepted 30s strict cache policy.",
+      state: "conflict",
+      reason: "Contradicts accepted MEMORY.md rule; requires human choice in Plannotator thread.",
+      taskId: "tsk_w_03",
+      cardId: "crd_auth",
+      threadUrl: "http://127.0.0.1:61726/#project=prj_beacon&thread=thr_auth_ttl",
+      createdAt: minsAgo(45),
+      sourceIds: ["tsk_w_03", "mem_current_02"],
+    },
+    {
+      id: "mem_proposed_01",
+      category: "implementation",
+      text: "Seed retry jitter PRNG deterministically in offline queue replay tests to eliminate flakiness.",
+      state: "proposed",
+      reason: "Shadow proposal from tsk_w_02 awaiting review before promotion to current knowledge.",
+      taskId: "tsk_w_02",
+      cardId: "crd_sync",
+      createdAt: minsAgo(16),
+      sourceIds: ["tsk_w_02"],
+    },
+    {
+      id: "mem_current_01",
+      category: "implementation",
+      text: "Lazy route hydration reduces cold-start p95 from 420ms to 290ms without increasing steady-state heap.",
+      state: "current",
+      taskId: "tsk_w_06",
+      cardId: "crd_metrics",
+      createdAt: minsAgo(360),
+      sourceIds: ["tsk_w_06", "perf-audit.md"],
+    },
+    {
+      id: "mem_current_02",
+      category: "project",
+      text: "Keep cache TTL explicit per store; avoid implicit 5-minute defaults.",
+      state: "current",
+      taskId: "tsk_lead_01",
+      cardId: "crd_auth",
+      createdAt: minsAgo(720),
+      sourceIds: ["MEMORY.md"],
+    },
+    {
+      id: "mem_superseded_01",
+      category: "implementation",
+      text: "Set SQLite WAL autocheckpoint=100 on mobile startup.",
+      state: "superseded",
+      reason: "Superseded after tsk_w_04 observed write stalls during burst sync.",
+      taskId: "tsk_w_04",
+      cardId: "crd_sync",
+      createdAt: minsAgo(170),
+      sourceIds: ["tsk_w_04"],
+    },
+  ],
+  consolidator: {
+    status: "idle",
+    model: "agy/gemini-4-neon",
+    pending: 3,
+    lastRunAt: minsAgo(14),
+    summary: "Promoted lazy hydration finding; proposed deterministic jitter seed; flagged auth TTL policy conflict.",
+    costUsd: 0.042,
+  },
+  sessions: {
+    tsk_lead_01: {
+      truncated: true,
+      messages: [
+        { role: "user", text: "Coordinate v2.4 offline sync queue, auth TTL audit, and release readiness." },
+        { role: "assistant", text: "Spawned sync-queue (tsk_w_02) and auth-ttl-check (tsk_w_03). Flagged auth TTL conflict on crd_auth for human sign-off." },
+      ],
+    },
+    tsk_w_02: {
+      truncated: true,
+      messages: [
+        { role: "user", text: "Implement bounded exponential backoff with deterministic jitter for offline queue replay." },
+        { role: "assistant", text: "Added RetrySchedule(baseMs=250, capMs=8000, seed=42) and verified 18 synthetic replay cases with zero flakes." },
+        { role: "user", text: "Also document any follow-up gaps in your report." },
+        { role: "assistant", text: "Recorded dead-letter metrics hook as a structured follow-up learning and updated release-readiness.md." },
+      ],
+    },
+    tsk_w_03: {
+      truncated: false,
+      messages: [
+        { role: "user", text: "Audit auth token refresh TTL against MEMORY.md policy." },
+        { role: "assistant", text: "Auth middleware sets 300s sliding TTL while MEMORY.md mandates 30s strict. Paused for human decision on thread thr_auth_ttl." },
+      ],
+    },
+    tsk_w_04: {
+      error: "Error [SESSION_EXPIRED]: session ses_expired_04 has expired and cannot be inspected",
+    },
+    tsk_w_06: {
+      truncated: false,
+      messages: [
+        { role: "user", text: "Benchmark lazy route hydration cold-start delta." },
+        { role: "assistant", text: "Measured p95 drop from 420ms to 290ms across 30 cold starts; heap steady at 68 MB." },
+      ],
+    },
+  },
+};
+
+fs.writeFileSync(outPath, JSON.stringify(state, null, 2));
+NODE
+}
+
+install_app() {
+  gen="--exclude gpui-kit.d.ts --exclude jsconfig.json"
+  for d in "$src"/mods/t3-*/ "$src"/extras/mods/*/ "$src"/scripts/demo/mods/*/; do
+    rsync -a $gen "$d" "$A/mods/$(basename "$d")/"
+  done
+  cp "$src/shared/store.js" "$A/mods/demo-stage/"
+  jq '(.. | objects | select(.id? == "work") | .children) += [{ "id": "stage", "type": "block", "size": { "px": 0 }, "content": { "mod": "demo-stage" } }]' \
+    "$src/layouts/herdr-inbox.json" > "$A/layouts/herdr-inbox.json"
+  cp "$src/layouts/herdr-inbox.svg" "$A/layouts/"
+  cp "$src"/extras/themes/*.json "$A/themes/"
+  cp "$src/keys.json" "$A/"
+
+  cat > "$A/settings.json" <<'EOF'
+{ "appearance": "dark", "theme": { "light": "catppuccin-latte", "dark": "catppuccin-mocha" }, "font": "Geist Mono", "font_size": 12, "ui_font": "Geist", "zoom": 1.0,
+  "minimum_contrast": 3, "sounds": { "enabled": false }, "updates": "off" }
+EOF
+  cat > "$A/shared.json" <<'EOF'
+{ "frame.welcomed": "finished", "layout": "herdr-inbox" }
+EOF
+}
+
+launch_app() {
+  ours && { echo "disposable Herdr window is already open" >&2; return; }
+  app_bundle=$(cd "$(dirname "$HERDR_BIN")/../.." && pwd)
+  v=$(defaults read "$app_bundle/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo "0.1.21")
+  jq -n --arg v "$v" '{last_run: $v, presented: [$v]}' > "$A/update-notes.json"
+
+  display_uuid=$(swift - <<'SWIFT'
+import AppKit
+var chosen = NSScreen.screens.first
+for s in NSScreen.screens {
+  let id = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! CGDirectDisplayID
+  if CGDisplayIsBuiltin(id) != 0 { chosen = s; break }
+}
+if let s = chosen {
+  let id = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! CGDirectDisplayID
+  print(CFUUIDCreateString(nil, CGDisplayCreateUUIDFromDisplayID(id).takeRetainedValue())!)
+}
+SWIFT
+  )
+  [ -n "$display_uuid" ] || { echo "no display found" >&2; exit 1; }
+  jq -n --arg d "$display_uuid" '{state: "windowed", display: ($d | ascii_downcase), bounds: [80, 70, 1440, 960]}' > "$A/window.json"
+
+  before_front=$(frontmost_app)
+  (
+    cd "$H"
+    demo python3 -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' "$HERDR_BIN" > "$D/app.log" 2>&1 < /dev/null &
+  )
+
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    demo herdr-app status >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  demo herdr-app status >/dev/null 2>&1 || { echo "disposable Herdr failed to start; see $D/app.log" >&2; exit 1; }
+
+  for p in $(pgrep -f 'MacOS/Herdr$'); do
+    ps eww -o command= -p "$p" 2>/dev/null | grep -qF "HERDR_APP_HOME=$A " && echo "$p" > "$D/app.pid"
+  done
+
+  # Immediately hide the disposable window so it does not hold focus or cover the user's desktop;
+  # `herdr-app shot` and background UIAX actions still work while hidden.
+  demo herdr-app do app.hide '{}' >/dev/null 2>&1 || true
+
+  after_front=$(frontmost_app)
+  if [ "$before_front" != "$after_front" ]; then
+    echo "NOTE: frontmost changed during launch ($before_front -> $after_front)" >&2
+  fi
+}
+
+up() {
+  [ -e "$D" ] && { echo "$D exists: run '$0 down' first" >&2; exit 1; }
+  mkdir -p "$H/.local/bin" "$A/mods" "$A/layouts" "$A/themes" "$D/bin" \
+    "$D/xdg/config" "$D/xdg/state" "$D/xdg/data" "$D/xdg/run" "$D/xdg/cache"
+  touch "$mark"
+
+  ln -s "$HERDR_BIN" "$H/.local/bin/herdr-app"
+  ln -s "$HC_BIN" "$H/.local/bin/hc"
+  ln -s "$HC_BIN" "$H/.local/bin/herdr-core"
+  ln -s "$NODE_BIN" "$H/.local/bin/node"
+  cat > "$H/.local/bin/proj" <<EOF
+#!/bin/sh
+export CONTROL_ROOM_STATE="$D/proj-state.json"
+export CONTROL_ROOM_MODE="$D/proj-mode"
+exec "$NODE_BIN" "$src/scripts/demo/fake-proj.cjs" "\$@"
+EOF
+  chmod +x "$H/.local/bin/proj" "$src/scripts/demo/fake-proj.cjs"
+  for a in claude codex pi; do ln -s "$src/scripts/demo/fake-agent" "$D/bin/$a"; done
+
+  seed_fixture
+  install_app
+
+  demo hc server status --json >/dev/null
+  mine || { echo "ERROR: isolated hc core matched live core; aborting" >&2; exit 1; }
+
+  launch_app
+  demo herdr-app do layout.switch '{"name":"herdr-inbox"}' >/dev/null
+
+  # Create synthetic Beacon Mobile space + live Lead, running worker, and blocked worker tabs.
+  repo="$H/code/beacon-app"
+  r1=$(demo herdr-app do space.new "$(jq -nc --arg n "Beacon Mobile" --arg f "$repo" --arg t "Lead — v2.4" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "working", "Beacon Lead"]')" '{name:$n, folder:$f, tab:$t, argv:$a}')")
+  sp=$(echo "$r1" | jq -r '.space')
+  lead_t=$(echo "$r1" | jq -r '.terminal')
+  demo hc label "$lead_t" "project=beacon-app" "role=lead" >/dev/null
+
+  r2=$(demo herdr-app do tab.new "$(jq -nc --arg s "$sp" --arg f "$repo" --arg t "sync-queue" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "working", "Offline sync queue"]')" '{space:$s, folder:$f, name:$t, argv:$a, focus:false}')")
+  worker_t=$(echo "$r2" | jq -r '.terminal')
+  demo hc label "$worker_t" "project=beacon-app" "role=worker" >/dev/null
+
+  r3=$(demo herdr-app do tab.new "$(jq -nc --arg s "$sp" --arg f "$repo" --arg t "auth-ttl-check" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "blocked", "Auth TTL conflict"]')" '{space:$s, folder:$f, name:$t, argv:$a, focus:false}')")
+  blocked_t=$(echo "$r3" | jq -r '.terminal')
+  demo hc label "$blocked_t" "project=beacon-app" "role=worker" >/dev/null
+
+  write_proj_state "$lead_t" "$worker_t" "$blocked_t"
+
+  # Open the right-hand space panel directly on the Project Control Room surface.
+  demo herdr-app do pane.focus "$(jq -nc --arg t "$lead_t" '{terminal:$t}')" >/dev/null
+  demo herdr-app do t3-tabs.project '{}' >/dev/null || {
+    demo herdr-app do layout.select '{"stack":"panel-body","child":"project"}' >/dev/null
+    demo herdr-app do layout.show '{"id":"panel"}' >/dev/null
+  }
+
+  echo "up: $D (session=$session, space=$sp, lead=$lead_t, worker=$worker_t, blocked=$blocked_t)"
+}
+
+sync_mod() {
+  [ -f "$mark" ] || { echo "$D wasn't made by $0 up" >&2; exit 1; }
+  rsync -a --exclude gpui-kit.d.ts --exclude jsconfig.json "$src/mods/t3-project/" "$A/mods/t3-project/"
+  echo "synced mods/t3-project -> $A/mods/t3-project"
+}
+
+down() {
+  [ -d "$D" ] || { echo "nothing at $D"; return; }
+  [ -f "$mark" ] || { echo "$D wasn't made by $0 up: refusing to delete" >&2; exit 1; }
+  ! ours || kill "$(cat "$D/app.pid")" 2>/dev/null || true
+  if mine; then
+    for t in $(demo hc ls --all --json 2>/dev/null | jq -r '.terminals[]?.address'); do
+      demo hc kill "$t" >/dev/null 2>&1 || true
+      demo hc rm "$t" >/dev/null 2>&1 || true
+    done
+    demo hc server stop >/dev/null 2>&1 || true
+  fi
+  sleep 1
+  rm -rf "$D"
+  echo "down: $D removed"
+}
+
+case ${1-} in
+  up) up ;;
+  sync) sync_mod ;;
+  down) down ;;
+  width)
+    shift
+    demo herdr-app do layout.resize "$(jq -nc --argjson px "$1" '{id:"panel", px:$px}')" >/dev/null
+    ;;
+  mode)
+    shift
+    echo "$1" > "$D/proj-mode"
+    ;;
+  shot)
+    shift
+    demo herdr-app shot "$1"
+    ;;
+  do)
+    shift
+    demo "$@"
+    ;;
+  *)
+    sed -n '2,12p' "$0" >&2
+    exit 1
+    ;;
+esac

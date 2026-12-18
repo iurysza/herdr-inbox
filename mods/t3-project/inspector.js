@@ -464,7 +464,7 @@ function renderInspector(view, cx) {
   const live = agent ? isTerminalLive(agent.terminal, liveTerms) : false;
   const close = () => closeOverlay(view.overlayId);
 
-  const frame = v_flex().id("t3-project-inspector").size_full().rounded(12).border(1).border_color(t.border)
+  const frame = v_flex().id("t3-project-inspector").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
     .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
     .track_focus(view.handle)
     .on_key_down((e, cx) => {
@@ -518,7 +518,7 @@ function renderInspector(view, cx) {
         (cx) => { if (view.insFollowUp) { releaseFollowUpInputs(view); cx.notify(); } else openFollowUpDrawer(view, agent, cx); },
         { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}` })))
     .when(Boolean(view.insResume.error), (el) => el.child(div().id("t3-ins-resume-err").text_size(11).text_color(OVER).child(view.insResume.error)))
-    .when(Boolean(view.insResume.terminal), (el) => el.child(h_flex().id("t3-ins-resume-ok").items_center().gap(6).text_size(11).text_color(OK)
+    .when(Boolean(view.insResume.terminal), (el) => el.child(h_flex().id("t3-ins-resume-ok").flex_wrap().items_center().gap(6).text_size(11).text_color(OK)
       .child(`Opened visible terminal ${view.insResume.terminal}.`)
       .child(textBtn(view, t, "t3-ins-resume-peek", "Peek", "eye", () => run("terminal.peek", { terminal: view.insResume.terminal })))
       .child(textBtn(view, t, "t3-ins-resume-focus", "Focus", "arrow-up-right", () => run("agent.focus", { terminal: view.insResume.terminal })))));
@@ -538,6 +538,7 @@ function renderInspector(view, cx) {
       return div().id(`t3-ins-tab-${id}`).flex_1().min_w(0).h(24).px(4).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
         .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14")))
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
+        .role("tab").accessibility_label(label)
         .on_click((_e, cx) => {
           view.insTab = id;
           if (id === "session" && view.insSession.taskId !== agent.taskId && agent.sessionId) {
@@ -545,7 +546,7 @@ function renderInspector(view, cx) {
           } else {
             cx.notify();
           }
-        }).child(label);
+        }).child(div().min_w(0).truncate().child(label));
     }));
 
   const body = div().id("t3-ins-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pb(12)
@@ -570,16 +571,17 @@ function renderFollowUpDrawer(view, t, agent) {
   const f = view.insFollowUp;
   const modePill = (mode, label) => {
     const on = f.cardMode === mode;
-    return div().id(`t3-fu-mode-${mode}`).h(20).px(7).flex().items_center().rounded(4).text_size(11).font_medium().cursor_pointer()
+    return div().id(`t3-fu-mode-${mode}`).h(20).px(7).max_w_full().overflow_hidden().flex().items_center().rounded(4).text_size(11).font_medium().cursor_pointer()
       .text_color(on ? t.foreground : t.dim).bg(alpha(t.foreground, on ? "1a" : "08"))
-      .on_click((_e, cx) => { f.cardMode = mode; cx.notify(); }).child(label);
+      .role("button").accessibility_label(label).tooltip(label)
+      .on_click((_e, cx) => { f.cardMode = mode; cx.notify(); }).child(div().min_w(0).truncate().child(label));
   };
   return v_flex().id("t3-ins-followup-drawer").flex_none().mx(12).mt(8).p(10).gap(8).rounded(8)
     .border(1).border_color(alpha(t.accent, "55")).bg(alpha(t.foreground, "06"))
     .on_mouse_down("left", stopDown)
-    .child(h_flex().items_center().justify_between().gap(6)
-      .child(div().text_size(12).font_medium().child(`New follow-up from ${agent.title}`))
-      .child(div().text_size(10).font_family(mono()).text_color(t.dim).child("Fresh worker · lineage + accepted knowledge")))
+    .child(v_flex().min_w(0).gap(1)
+      .child(div().min_w(0).truncate().text_size(12).font_medium().tooltip(`New follow-up from ${agent.title}`).child(`New follow-up from ${agent.title}`))
+      .child(div().min_w(0).truncate().text_size(10).font_family(mono()).text_color(t.dim).child("Fresh worker · lineage + accepted knowledge")))
     .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.taskInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
     .child(h_flex().items_center().gap(4).flex_wrap()
@@ -593,7 +595,7 @@ function renderFollowUpDrawer(view, t, agent) {
     .child(h_flex().h(26).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.modelInput).flex_1().h_full().text_size(11).font_family(mono()).text_color(t.foreground)))
     .when(Boolean(f.error), (el) => el.child(div().id("t3-fu-err").text_size(11).text_color(OVER).child(f.error)))
-    .when(Boolean(f.result), (el) => el.child(h_flex().id("t3-fu-ok").items_center().gap(6).text_size(11).text_color(OK)
+    .when(Boolean(f.result), (el) => el.child(h_flex().id("t3-fu-ok").flex_wrap().items_center().gap(6).text_size(11).text_color(OK)
       .child(f.result.terminal ? `Spawned ${f.result.terminal}` : "Follow-up spawned")
       .when(Boolean(f.result.terminal), (e) => e.child(textBtn(view, t, "t3-fu-peek", "Peek", "eye", () => run("terminal.peek", { terminal: f.result.terminal }))))
       .when(Boolean(f.result.taskId), (e) => e.child(textBtn(view, t, "t3-fu-inspect", "Inspect", "arrow-up-right", (cx) => switchInspectorTask(view, f.result.taskId, cx))))))
@@ -610,13 +612,14 @@ function metaRow(t, label, value, color = null) {
 }
 
 function linkChip(t, id, text, tip, act, color = null) {
-  return div().id(id).h(22).px(7).flex().flex_none().items_center().gap(4).rounded(4).text_size(11).font_family(mono()).cursor_pointer()
+  return div().id(id).h(22).px(7).max_w_full().overflow_hidden().flex().flex_none().items_center().gap(4).rounded(4).text_size(11).font_family(mono()).cursor_pointer()
     .bg(alpha(color ?? t.foreground, "14")).text_color(color ?? t.foreground)
     .hover((s) => s.bg(alpha(color ?? t.foreground, "26")))
+    .role("button").accessibility_label(text)
     .on_mouse_down("left", stopDown)
     .tooltip(tip)
     .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-    .child(text);
+    .child(div().min_w(0).truncate().child(text));
 }
 
 function renderOverviewTab(view, t, agent, room, live, liveTerms) {
@@ -801,7 +804,7 @@ function renderConsolidator(view, _cx) {
   const cost = formatCost(c.costUsd);
   const canRun = c.status !== "processing" && c.status !== "unavailable" && room.available && !view.conBusy;
 
-  const frame = v_flex().id("t3-project-consolidator").size_full().rounded(12).border(1).border_color(t.border)
+  const frame = v_flex().id("t3-project-consolidator").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
     .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
     .track_focus(view.handle)
     .on_key_down((e, cx) => {
@@ -839,9 +842,10 @@ function renderConsolidator(view, _cx) {
     .on_mouse_down("left", stopDown)
     .children([["changes", `Changes (${changes.length})`], ["pending", `Pending tasks (${pendingAgents.length})`]].map(([id, label]) => {
       const on = view.conTab === id;
-      return div().id(`t3-con-tab-${id}`).flex_1().h(24).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
+      return div().id(`t3-con-tab-${id}`).flex_1().min_w(0).h(24).px(4).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
         .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14")))
-        .on_click((_e, cx) => { view.conTab = id; cx.notify(); }).child(label);
+        .role("tab").accessibility_label(label)
+        .on_click((_e, cx) => { view.conTab = id; cx.notify(); }).child(div().min_w(0).truncate().child(label));
     }));
 
   const list = div().id("t3-con-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pb(12)
