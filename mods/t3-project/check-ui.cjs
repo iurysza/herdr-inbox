@@ -1,0 +1,418 @@
+// End-to-end UI & overlay integration checks for t3-project Control Room (`main.js` + `inspector.js`).
+// Runs under scripts/render-guard.cjs against synthetic fixtures (full room, legacy proj, offline/stale,
+// no-session, expired session, cross-project isolation, Lead CLI affordances, bidirectional navigation).
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { elements, find, strings, fire, plain } = require("../../shared/check-kit.js");
+
+const dir = __dirname;
+
+// Minimal ESM-to-CJS module loader so each mod file runs in its own isolated scope with fake `herdr`/`gpui-*`.
+function loadMod(env) {
+  const cache = new Map();
+  const el = elements();
+  const makeInput = (opts = {}) => {
+    let val = opts.value ?? "";
+    const handlers = {};
+    return {
+      value: () => val,
+      set_value: (v) => { val = String(v ?? ""); },
+      on: (ev, fn) => { handlers[ev] = fn; },
+      emit: (ev, cx) => handlers[ev]?.({}, cx),
+      focus: () => {},
+      release: () => {},
+    };
+  };
+  const builtins = {
+    "gpui-kit": {
+      View: class View {},
+      div: () => el("div"),
+      svg: (src) => el("svg", src),
+    },
+    "gpui-base": {
+      v_flex: () => el("v_flex"),
+      h_flex: () => el("h_flex"),
+      InputState: { new: makeInput },
+      Input: { new: (state) => el("Input", state) },
+      EditorState: { new: makeInput },
+      Editor: { new: (state) => el("Editor", state) },
+    },
+    herdr: env.herdr,
+  };
+
+  function resolve(file) {
+    if (file in builtins) return builtins[file];
+    const abs = path.resolve(dir, file);
+    if (cache.has(abs)) return cache.get(abs);
+    if (file === "./fb/fb-view.js") {
+      const stub = {
+        FileBrowser: class FileBrowser {
+          constructor() { this.listFocus = { focus() {}, is_focused: () => true }; }
+          setRoots() {}
+          isExpanded() { return false; }
+          isPreviewOpen() { return false; }
+          closePreview() {}
+          openPreview() {}
+          focusList() {}
+          key() { return false; }
+          render() { return el("FileBrowser"); }
+        },
+      };
+      cache.set(abs, stub);
+      return stub;
+    }
+    if (file === "./panel-focus.js") {
+      const stub = { watchPanelFocus() {} };
+      cache.set(abs, stub);
+      return stub;
+    }
+    if (file === "./panel.js") {
+      const stub = { closeSurface: () => env.runs.push(["closeSurface", {}]) };
+      cache.set(abs, stub);
+      return stub;
+    }
+
+    let code = fs.readFileSync(abs, "utf8");
+    // Transform ES module imports & exports into CommonJS inside isolated function wrapper.
+    const exportedFns = [];
+    code = code
+      .replace(/import\s+default\s+(\w+)\s+from\s+["']([^"']+)["'];?/g, 'const $1 = __req("$2").default;')
+      .replace(/import\s+\{([\s\S]*?)\}\s+from\s+["']([^"']+)["'];?/g, (_, names, mod) => {
+        const mapped = names
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => s.replace(/\s+as\s+/, ": "))
+          .join(", ");
+        return `const { ${mapped} } = __req("${mod}");`;
+      })
+      .replace(/export\s+default\s+class\s+(\w+)/g, "class $1")
+      .replace(/export\s+function\s+(\w+)/g, (_, name) => { exportedFns.push(name); return `function ${name}`; })
+      .replace(/export\s+const\s+(\w+)/g, "const $1 = exports.$1")
+      .replace(/export\s+\{([^}]+)\};?/g, (_, names) =>
+        names
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((n) => `exports.${n} = ${n};`)
+          .join("\n"),
+      );
+    if (exportedFns.length) code += "\n" + exportedFns.map((n) => `exports.${n} = ${n};`).join("\n");
+    if (/class Project extends View/.test(code)) code += "\nexports.default = Project;";
+
+    const exports = {};
+    cache.set(abs, exports);
+    const fn = vm.runInNewContext(`(function(exports, __req) {\n${code}\n})`, {
+      console, Date, Math, Number, String, Array, Object, JSON, RegExp, Boolean, Set, Map, Promise, encodeURIComponent,
+      setTimeout, clearTimeout,
+    }, { filename: abs });
+    fn(exports, (req) => {
+      if (req in builtins) return builtins[req];
+      const next = path.relative(dir, path.resolve(path.dirname(abs), req));
+      return resolve("./" + next);
+    });
+    return exports;
+  }
+
+  return resolve("./main.js").default;
+}
+
+const THEME = {
+  background: "#17191d", popover: "#1d2026", chrome: "#111315", foreground: "#eeeeee",
+  muted: "#aaaaaa", dim: "#777777", border: "#2a2e38", input: "#232730",
+  accent: "#5e9eff", working: "#5e9eff", solid: "#eeeeee", solid_foreground: "#111111", raised: "#252932",
+};
+
+function makeCx() {
+  const cx = {
+    focus_handle: () => ({ focus() {}, is_focused: () => true }),
+    timer: { every: () => {} },
+    spawn: (fn) => { Promise.resolve().then(() => fn(cx)); },
+    notify: () => {},
+    stop_propagation: () => {},
+    write_to_clipboard: (text) => { cx.copied = text; },
+    copied: "",
+    flush: async () => {
+      for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
+    },
+  };
+  return cx;
+}
+
+const SHOW_FIXTURE = {
+  dir: "/h/.projects/ai",
+  plannotatorProjectPath: "/h/.projects/ai",
+  manifest: { slug: "ai", name: "Agent Infra", onboarding: "ONBOARDING.md", knowledge: [] },
+  config: { "lead.model": "agy/gemini-4-neon", "workerDefaults.model": "agy/gemini-4-neon", "herdr.workerMode": "tab", "herdr.defaultWorktree": true, "herdr.spaceName": "Agent Infra", "policy.blockedModels": [] },
+  contextBudget: { limitBytes: 16384, totalBytes: 8192, truncated: false, warnings: [], sections: { contract: 4000, openWork: 1000, onboarding: 2000, state: 500, memory: 692, inlineLinks: 0, artifacts: 0 }, links: [] },
+  files: { core: [{ name: "STATE.md", relPath: "STATE.md", absPath: "/h/.projects/ai/STATE.md", bytes: 500, exists: true, editable: true }], links: [], artifacts: [{ name: "control-room.md", relPath: "artifacts/handoffs/control-room.md", absPath: "/h/.projects/ai/artifacts/handoffs/control-room.md", bytes: 1200, exists: true, editable: true }] },
+  board: {
+    available: true,
+    boardUrl: "http://127.0.0.1:61726/#board&project=prj_ai",
+    counts: { in_progress: 1, in_review: 1 },
+    staleCount: 0,
+    uncardedWorkers: 0,
+    cards: [
+      { id: "crd_01", title: "Control Room UI", column: "in_progress", say: "Building floating inspector", heardAt: "2026-12-18T11:30:00Z", workers: [{ terminal: "t29a", name: "ui-worker", status: "working" }], artifacts: ["artifacts/handoffs/control-room.md"] },
+      { id: "crd_02", title: "Pilot inspect-session", column: "in_review", you: "Confirm byte cap", heardAt: "2026-12-18T10:00:00Z", workers: [], artifacts: [] },
+    ],
+  },
+  lead: { terminal: "t28c", status: "running" },
+  workers: [{ terminal: "t29a", card: "crd_01" }],
+};
+
+const ROOM_FIXTURE = {
+  version: 1,
+  agents: [
+    {
+      taskId: "tsk_lead_1", title: "Lead shift #4", role: "lead", status: "running", cardId: "crd_01", cardTitle: "Control Room UI",
+      sessionId: "ses_lead", harness: "pi", model: "agy/gemini-4-neon", terminal: "t28c", startedAt: "2026-12-18T09:00:00Z",
+      brief: "Orchestrate Control Room.", report: "Shift in progress.", artifacts: ["artifacts/handoffs/control-room.md"],
+      learnings: [{ kind: "decision", text: "Shared seam v1 locked." }], consolidation: "pending", canResume: true,
+    },
+    {
+      taskId: "tsk_w1", title: "Build t3-project UI", role: "worker", status: "running", cardId: "crd_01", cardTitle: "Control Room UI",
+      sessionId: "ses_w1", harness: "pi", model: "agy/gemini-4-neon", terminal: "t29a", parentTaskId: "tsk_lead_1",
+      startedAt: "2026-12-18T11:00:00Z", brief: "Implement Control Room tabs.", report: "", artifacts: ["artifacts/handoffs/control-room.md"],
+      learnings: [], consolidation: "none", canResume: false,
+    },
+    {
+      taskId: "tsk_w2", title: "Audit Pilot adapter", role: "worker", status: "done", cardId: "crd_02", cardTitle: "Pilot inspect-session",
+      sessionId: "ses_w2", harness: "pi", model: "agy/gemini-4-neon", terminal: "t27z", parentTaskId: "tsk_lead_1",
+      startedAt: "2026-12-17T14:00:00Z", finishedAt: "2026-12-17T14:30:00Z",
+      brief: "Audit session tag check.", report: "Verified tag-based isolation.", artifacts: [],
+      learnings: [{ kind: "learned", text: "Always verify project tag." }], consolidation: "processed", canResume: true,
+    },
+    {
+      taskId: "tsk_w3", title: "Legacy no-session task", role: "worker", status: "failed", cardId: "crd_02", cardTitle: "Pilot inspect-session",
+      sessionId: "", harness: "shell", model: "", terminal: "", parentTaskId: "tsk_lead_1",
+      startedAt: "2026-12-16T09:00:00Z", finishedAt: "2026-12-16T09:05:00Z",
+      report: "Failed with exit 1.", artifacts: [], learnings: [{ kind: "failed", text: "Missing fixture." }], consolidation: "pending", canResume: false,
+    },
+  ],
+  memory: [
+    { id: "mem_1", category: "decision", text: "Never run sync.sh live.", state: "current", taskId: "tsk_lead_1", cardId: "crd_01", threadUrl: "http://127.0.0.1:61726/#thread=t1", createdAt: "2026-12-17T12:00:00Z", sourceIds: ["tsk_lead_1"] },
+    { id: "mem_2", category: "implementation", text: "Inspector uses kind:window.", state: "proposed", reason: "Shadow batch candidate.", taskId: "tsk_w1", cardId: "crd_01", createdAt: "2026-12-18T11:30:00Z", sourceIds: ["tsk_w1"] },
+    { id: "mem_3", category: "decision", text: "Stale: read raw session jsonl.", state: "conflict", reason: "Conflicts with Pilot adapter rule.", taskId: "tsk_w2", cardId: "crd_02", threadUrl: "http://127.0.0.1:61726/#thread=t2", sourceUrl: "javascript:bad()", createdAt: "2026-12-18T11:45:00Z", sourceIds: ["tsk_w2"] },
+  ],
+  consolidator: { status: "idle", model: "agy/gemini-4-neon", pending: 2, lastRunAt: "2026-12-18T11:46:00Z", terminal: "", summary: "Proposed 1 item, flagged 1 conflict.", costUsd: 0.012 },
+};
+
+(async () => {
+  const env = {
+    runs: [],
+    overlays: [],
+    closedOverlays: [],
+    execs: [],
+    notes: [],
+    currentProps: {},
+    roomResponse: () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" }),
+    sessionResponse: (taskId) => {
+      if (taskId === "tsk_w2") return { code: 0, stdout: JSON.stringify({ messages: [{ role: "user", text: "Audit tags" }, { role: "assistant", text: "All verified." }], truncated: true }), stderr: "" };
+      if (taskId === "tsk_lead_1") return { code: 1, stdout: "", stderr: "Error: session expired or purged" };
+      return { code: 1, stdout: "", stderr: "Error: project mismatch" };
+    },
+    herdr: null,
+  };
+
+  env.herdr = {
+    checking: () => false,
+    spaces: () => [{ id: "sp1", name: "Agent Infra", active: true, machine: null, tabs: [{ id: "tab1" }] }],
+    panes: () => [{ id: "p1", tab: "tab1", cwd: "/h/.projects/ai" }],
+    terminals: () => [
+      { address: "t28c", title: "Lead", labels: { project: "ai" } },
+      { address: "t29a", title: "UI Worker", labels: { project: "ai" } },
+    ],
+    focused: () => ({ terminal: "t29a", pane: "p1", cwd: "/h/.projects/ai" }),
+    nextCommand: () => new Promise(() => {}),
+    exec: async (cmd, args) => {
+      env.execs.push([cmd, args]);
+      if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
+      if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
+      if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
+      if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
+      if (args[0] === "room" && args.includes("--resume")) return { code: 0, stdout: JSON.stringify({ terminal: "t30r" }), stderr: "" };
+      if (args[0] === "room") return env.roomResponse(args);
+      if (args[0] === "follow-up") return { code: 0, stdout: JSON.stringify({ taskId: "tsk_fu_1", terminal: "t31f" }), stderr: "" };
+      if (args[0] === "memory" && args.includes("--consolidate")) return { code: 0, stdout: JSON.stringify({ terminal: "t32c", status: "processing" }), stderr: "" };
+      return { code: 1, stdout: "", stderr: "Error: unexpected command" };
+    },
+    run: (name, args) => { env.runs.push([name, args]); return null; },
+    readTextFile: async () => "",
+    writeTextFile: async () => {},
+    theme: () => THEME,
+    settings: () => ({ zoom: 1, font_family: "monospace" }),
+    home: () => "/h",
+    notify: (n) => env.notes.push(n),
+    props: () => env.currentProps,
+    openOverlay: (spec) => { const id = `ov_${env.overlays.length + 1}`; env.overlays.push({ id, spec }); return id; },
+    closeOverlay: (id) => { env.closedOverlays.push(id); return null; },
+  };
+
+  const Project = loadMod(env);
+
+  // ---- 1. Main Control Room panel: persistent Lead + Consolidator + compact budget + 4 tabs + Config gear ----
+  const panel = new Project();
+  const cx = makeCx();
+  panel.init({}, cx);
+  panel.look(cx);
+  await cx.flush();
+
+  const treeCards = panel.render(cx);
+  assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
+  assert.ok(find(treeCards, "t3-project-consolidator-bar"), "persistent Consolidator strip rendered");
+  assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
+  assert.ok(find(treeCards, "t3-project-tab-cards"), "Cards tab present");
+  assert.ok(find(treeCards, "t3-project-tab-agents"), "Agents tab present");
+  assert.ok(find(treeCards, "t3-project-tab-memory"), "Memory tab present");
+  assert.ok(find(treeCards, "t3-project-tab-files"), "Files tab present");
+  assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
+
+  // Expand compact budget on click
+  fire(find(treeCards, "t3-project-budget-head"), "on_click", {}, cx);
+  assert.ok(find(panel.render(cx), "t3-project-budget-legend"), "budget expands on click");
+
+  // Click persistent Lead strip -> opens Floating Inspector for Lead CLI
+  fire(find(treeCards, "t3-project-lead-strip"), "on_click", {}, cx);
+  assert.equal(env.overlays.at(-1).spec.kind, "window");
+  assert.equal(env.overlays.at(-1).spec.props.taskId, "tsk_lead_1");
+
+  // Click Consolidator strip -> opens Consolidator Floating Inspector
+  fire(find(treeCards, "t3-project-consolidator-open"), "on_click", {}, cx);
+  assert.equal(env.overlays.at(-1).spec.props.overlayView, "consolidator");
+
+  // Click Config gear -> switches to Config and back
+  fire(find(treeCards, "t3-project-config-gear"), "on_click", {}, cx);
+  assert.ok(find(panel.render(cx), "t3-project-config"), "Config gear opens project config");
+  fire(find(panel.render(cx), "t3-project-config-gear"), "on_click", {}, cx);
+  assert.equal(panel.tab, "cards", "Config gear toggles back to previous tab");
+
+  // Bidirectional: Card -> Agents filter & Card -> Memory filter
+  const cardTree = panel.render(cx);
+  fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);
+  assert.equal(panel.tab, "agents");
+  assert.equal(panel.agentFilter.cardId, "crd_01");
+  const agentsFilteredTree = panel.render(cx);
+  assert.ok(find(agentsFilteredTree, "t3-agent-tsk_lead_1"));
+  assert.ok(find(agentsFilteredTree, "t3-agent-tsk_w1"));
+  assert.equal(find(agentsFilteredTree, "t3-agent-tsk_w2"), null, "other card's task filtered out");
+
+  // Clear card filter and check Memory tab (Knowledge / Activity / Needs you)
+  panel.agentFilter.cardId = "";
+  panel.setTab("memory");
+  const memKnowledge = panel.render(cx);
+  assert.ok(find(memKnowledge, "t3-mem-mem_1"), "current entry in Knowledge");
+  assert.ok(find(memKnowledge, "t3-mem-mem_2"), "proposed entry in Knowledge");
+  assert.ok(strings(find(memKnowledge, "t3-mem-mem_2")).includes("proposed · shadow"), "distinguishes proposed vs current");
+  assert.equal(find(memKnowledge, "t3-mem-mem_3"), null, "conflict shown in Needs you/Activity, not Knowledge");
+
+  fire(find(memKnowledge, "t3-mem-sub-needs"), "on_click", {}, cx);
+  const memNeeds = panel.render(cx);
+  assert.ok(find(memNeeds, "t3-mem-grp-conflicts"), "Conflicts group shown in Needs you");
+  assert.ok(find(memNeeds, "t3-mem-mem_3-thread"), "Plannotator deep link rendered for valid threadUrl");
+  assert.equal(find(memNeeds, "t3-mem-mem_3-srcurl"), null, "unsafe javascript: sourceUrl never rendered");
+
+  // ---- 2. Floating Agent Inspector: Overview / Report / Learnings / Artifacts / Session / Resume / Follow-up ----
+  env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_1" };
+  const ins = new Project();
+  const icx = makeCx();
+  ins.init({}, icx);
+  const insTree = ins.render(icx);
+  assert.ok(find(insTree, "t3-ins-overview"), "Overview tab rendered");
+  assert.ok(find(insTree, "t3-ins-resume"), "Resume action rendered");
+  assert.equal(find(insTree, "t3-ins-peek"), null, "non-live terminal has no Peek live button");
+
+  // Explicit Resume on resumable task
+  fire(find(insTree, "t3-ins-resume"), "on_click", {}, icx);
+  await icx.flush();
+  assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["room", "ai", "--resume", "tsk_w2", "--json"]]);
+
+  // Switch to Session tab -> lazy bounded read-only fetch
+  fire(find(ins.render(icx), "t3-ins-tab-session"), "on_click", {}, icx);
+  await icx.flush();
+  const sesTree = ins.render(icx);
+  assert.ok(find(sesTree, "t3-ins-session"), "bounded session dialogue rendered");
+  assert.ok(find(sesTree, "t3-ins-session-trunc"), "truncated warning banner rendered");
+
+  // Switch to Follow-up drawer -> defaults to same card crd_02, submits proj follow-up
+  fire(find(sesTree, "t3-ins-followup"), "on_click", {}, icx);
+  ins.insFollowUp.taskInput.set_value("Re-verify tag edge case");
+  fire(find(ins.render(icx), "t3-fu-submit"), "on_click", {}, icx);
+  await icx.flush();
+  assert.deepEqual(plain(env.execs.at(-1)), [
+    "proj",
+    ["follow-up", "ai", "--from", "tsk_w2", "--task", "Re-verify tag edge case", "--card", "crd_02", "--json"],
+  ]);
+
+  // Lead CLI inspector: expired session error + same Resume & Follow-up affordances + live Peek
+  env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_lead_1", tab: "session", followUp: false, machine: null, overlay: "ov_ins_lead" };
+  const leadIns = new Project();
+  const lcx = makeCx();
+  leadIns.init({}, lcx);
+  await lcx.flush();
+  const leadTree = leadIns.render(lcx);
+  assert.ok(find(leadTree, "t3-ins-peek"), "live Lead terminal shows Peek live");
+  assert.ok(find(leadTree, "t3-ins-focus"), "live Lead terminal shows Focus");
+  assert.ok(find(leadTree, "t3-ins-session-err"), "expired session shows honest error state");
+  assert.ok(strings(find(leadTree, "t3-ins-session-err")).includes("Session expired"));
+
+  // No-session task: never calls --session automatically, Resume disabled
+  const execCountBefore = env.execs.length;
+  env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w3", tab: "session", followUp: false, machine: null, overlay: "ov_ins_noses" };
+  const noSesIns = new Project();
+  const ncx = makeCx();
+  noSesIns.init({}, ncx);
+  await ncx.flush();
+  assert.equal(env.execs.length, execCountBefore, "no-session task does not auto-invoke --session");
+  assert.ok(find(noSesIns.render(ncx), "t3-ins-session-none"), "shows honest No session attached state");
+
+  // ---- 3. Consolidator Floating Inspector: Changes, Pending, Manual Run ----
+  env.currentProps = { overlayView: "consolidator", slug: "ai", machine: null, overlay: "ov_con_1" };
+  const con = new Project();
+  const ccx = makeCx();
+  con.init({}, ccx);
+  const conTree = con.render(ccx);
+  assert.ok(find(conTree, "t3-con-change-0"), "Consolidator changes rendered");
+  fire(find(conTree, "t3-con-run"), "on_click", {}, ccx);
+  await ccx.flush();
+  assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["memory", "ai", "--consolidate", "--json"]]);
+
+  // ---- 4. Stale / Offline resilience & Legacy proj fallback ----
+  env.currentProps = {};
+  env.roomResponse = () => ({ code: -1, stdout: "", stderr: "Error: timed out" });
+  panel.load(cx, true);
+  await cx.flush();
+  assert.equal(panel.room.available, true, "keeps last good room snapshot on transient offline error");
+  assert.ok(panel.roomStaleError, "records honest stale error banner");
+
+  // Fresh panel against legacy proj (unknown command "room")
+  env.roomResponse = () => ({ code: 2, stdout: "", stderr: 'Error [USAGE]: unknown command "room"' });
+  const legacyPanel = new Project();
+  const lgcx = makeCx();
+  legacyPanel.init({}, lgcx);
+  legacyPanel.look(lgcx);
+  await lgcx.flush();
+  assert.equal(legacyPanel.room.legacy, true);
+  assert.ok(find(legacyPanel.render(lgcx), "t3-project-card-crd_01"), "Cards tab keeps working on legacy proj");
+  legacyPanel.setTab("agents");
+  const legacyAgentsTree = legacyPanel.render(lgcx);
+  assert.ok(find(legacyAgentsTree, "t3-agents-unavail"), "Agents tab shows honest legacy state");
+  assert.ok(find(legacyAgentsTree, "t3-legacy-term-0"), "Legacy fallback lists live terminals only, no fake tasks");
+
+  // Cross-project isolation on fresh panel
+  env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, slug: "other-project" }), stderr: "" });
+  const isoPanel = new Project();
+  const icx2 = makeCx();
+  isoPanel.init({}, icx2);
+  isoPanel.look(icx2);
+  await icx2.flush();
+  assert.equal(isoPanel.room.available, false, "cross-project room payload rejected fail-closed");
+  assert.equal(isoPanel.room.agents.length, 0);
+
+  console.log("ok: t3-project Control Room UI, floating Agent & Consolidator inspectors, session states, follow-up/resume/consolidate actions, legacy fallback and cross-project isolation verified");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,8 +1,9 @@
-// The space panel's Project page (docs/internals/specs/project.md): the `proj` project the active terminal works in, its 16 KB
-// context budget pinned on top, then its Cards (the Board's open cards), its Files (shared FileBrowser) or its Config. Everything it learns or changes goes through `proj` (model.js).
+// The space panel's Project Control Room (`t3-project`, docs/internals/specs/project.md):
+// persistent Lead + Memory Consolidator strip + compact 16 KB context budget pinned above Cards / Agents / Memory / Files
+// (+ Config gear in the header), with draggable floating Agent and Consolidator inspectors.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Editor, EditorState } from "gpui-base";
-import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify } from "herdr";
+import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify, props } from "herdr";
 import { closeSurface } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
@@ -15,15 +16,20 @@ import {
   projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl,
   threadUrl, artifactCounts,
 } from "./model.js";
+import {
+  MEMORY_CATEGORIES, emptyRoom, classifyRoomError, normalizeRoom, roomArgs, consolidateArgs, resolveLead, isLeadAgent, isTerminalLive,
+  filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, formatCost, safeHttpUrl,
+} from "./room-model.js";
+import {
+  STATUS_COLOR, MEMORY_STATE_COLOR, CONSOLIDATOR_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
+  openConsolidatorInspector, initOverlay, closeOverlayView, renderOverlay,
+} from "./inspector.js";
 
 const MOD = "mods/t3-project";
-// What a page looks at: the focus each LOOK ms (cheap, no process), the project again each FRESH ms while shown, the list each LIST.
-const LOOK = 1000, FRESH = 15000, LIST = 60000, PROJ_WAIT = 10000;
-// The budget's parts, as v2.html draws them; warn and over are the bar's readout past 90% and past the limit.
+const LOOK = 1000, FRESH = 15000, LIST = 60000, PROJ_WAIT = 10000, PAGE_SIZE = 40;
 const SEG = { contract: "#545f6e", openWork: "#a8876e", onboarding: "#6e87a1", state: "#99a87a", memory: "#8a82a6", inlineLinks: "#7ca69c", artifacts: "#a1748f" };
-// A card's column pill.
 const COL = { in_review: "#d4a656", in_progress: "#6e87a1", todo: "#7f8a99", backlog: "#6b7280" };
-const WARN = "#d4a656", OVER = "#d46a6a";
+const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1", PURPLE = "#8a82a6";
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
@@ -31,12 +37,28 @@ const proj = (args, on) => exec("proj", args, { on, timeout: PROJ_WAIT }).catch(
 
 export default class Project extends View {
   init(_props, cx) {
+    /** @type {string | null} */ this.overlayKind = null;
+    if (props()?.overlayView) {
+      initOverlay(this, cx);
+      return;
+    }
+
     this.handle = cx.focus_handle();
     /** @type {{ slug: string, by: string } | null} */ this.at = null;
     this.project = null; this.problem = ""; this.loading = false;
+    this.room = emptyRoom({ available: false });
+    this.roomLoaded = false; this.roomLoading = false; this.roomStaleError = "";
+    this.roomLimit = PAGE_SIZE; this.roomHasMore = false; this.loadingMore = false;
+    this.consolidateBusy = false; this.consolidateError = "";
     this.projects = []; this.listAt = 0; this.shownAt = 0; this.machine = null;
     this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "cards";
+    this.lastMainTab = "cards";
+    this.budgetExpanded = false;
+    /** @type {string} */ this.highlightCard = "";
+    this.agentFilter = { status: "all", role: "all", cardId: "" };
+    this.memSubTab = "knowledge";
+    this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: "" };
     /** Files tab's artifact pills: Deliverables always, Media and Scratch on demand. */ this.show = { media: false, scratch: false };
     /** @type {any} */ this.editing = null;
     /** @type {string | null} */ this.picking = null;
@@ -45,6 +67,11 @@ export default class Project extends View {
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
     this.hot = null; this.width = 380;
     this.inbox = { base: null, ids: null };
+
+    this.agentQueryInput = InputState.new({ placeholder: "Search tasks, cards, roles, models…" });
+    this.agentQueryInput.on("change", (_e, cx) => cx.notify());
+    this.memQueryInput = InputState.new({ placeholder: "Search knowledge, conflicts, sources…" });
+    this.memQueryInput.on("change", (_e, cx) => cx.notify());
 
     this.browser = new FileBrowser({
       mod: MOD,
@@ -59,7 +86,6 @@ export default class Project extends View {
         homeDir: () => home(),
         localPath: async (node) => (this.machine ? null : node.path),
         canAct: (actionId, node) => {
-          // Text only: proj marks a video, image or studio bundle not editable, and an older proj's extension says the same.
           if (actionId === "edit") return Boolean(node?.editable && node.exists !== false && node.kind === "file" && !this.machine && !node.data?.bundle);
           return undefined;
         },
@@ -101,21 +127,57 @@ export default class Project extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "close") {
-          if (this.fileEdit) this.cancelFileEdit(cx);
+          if (closeProjectOverlays()) { /* overlay closed first */ }
+          else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
         } else if (c === "refresh") {
           this.load(cx, true);
-        } else if (c === "tab:cards" || c === "tab:files" || c === "tab:config") {
-          this.tab = c.slice(4);
-          this.stopEdit();
-          if (this.tab === "files") this.browser.focusList();
+        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:memory" || c === "tab:files" || c === "tab:config") {
+          this.setTab(c.slice(4));
         } else if (c.startsWith("open:") && this.project) {
           this.openFile(c.slice(5), cx);
+        } else if (c.startsWith("focus-card:")) {
+          this.highlightCard = c.slice("focus-card:".length);
+          this.setTab("cards");
+        } else if (c.startsWith("focus-agents-card:")) {
+          this.agentFilter = { ...this.agentFilter, cardId: c.slice("focus-agents-card:".length) };
+          this.setTab("agents");
+        } else if (c.startsWith("focus-memory-card:")) {
+          this.memFilter = { ...this.memFilter, cardId: c.slice("focus-memory-card:".length), taskId: "" };
+          this.memSubTab = "knowledge";
+          this.setTab("memory");
+        } else if (c.startsWith("focus-memory-task:")) {
+          this.memFilter = { ...this.memFilter, taskId: c.slice("focus-memory-task:".length), cardId: "" };
+          this.memSubTab = "activity";
+          this.setTab("memory");
+        } else if (c.startsWith("inspect:") && this.project) {
+          openAgentInspector({ slug: this.project.slug, taskId: c.slice("inspect:".length), machine: this.machine });
+        } else if (c === "consolidator" && this.project) {
+          openConsolidatorInspector({ slug: this.project.slug, machine: this.machine });
         }
         cx.notify();
       }
     });
+  }
+
+  close() {
+    if (this.overlayKind) {
+      closeOverlayView(this);
+      return;
+    }
+    this.stopEdit();
+    this.stopFileEdit();
+    this.agentQueryInput?.release();
+    this.memQueryInput?.release();
+  }
+
+  setTab(id) {
+    this.tab = id;
+    if (id !== "config") this.lastMainTab = id;
+    this.stopEdit();
+    this.picking = null;
+    if (id === "files") this.browser.focusList();
   }
 
   // A file by name, relPath or absPath, previewed in Files; an artifact behind an off pill turns its pill on first.
@@ -126,7 +188,7 @@ export default class Project extends View {
     const f = all.find((x) => x.name === want || x.rel === want || x.abs === want)
       ?? p.files.artifacts.find((x) => x.rel && want.endsWith("/" + x.rel.replace(/^artifacts\//, "")));
     if (!f) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
-    this.tab = "files";
+    this.setTab("files");
     if (f.group === "artifacts" && f.category !== "deliverable" && !this.show[f.category]) { this.show = { ...this.show, [f.category]: true }; this.refreshRoots(cx); }
     const id = f.group === "core"
       ? `core:${f.abs || f.name}`
@@ -157,7 +219,13 @@ export default class Project extends View {
     const at = detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     if ((at?.slug ?? null) !== (this.at?.slug ?? null)) {
-      this.at = at; this.project = null; this.problem = ""; this.stopFileEdit(); this.stopEdit(); this.picking = null; this.saved = null; this.rowError = {};
+      this.at = at; this.project = null; this.problem = "";
+      this.room = emptyRoom({ available: false }); this.roomLoaded = false; this.roomStaleError = "";
+      this.roomLimit = PAGE_SIZE; this.roomHasMore = false; this.consolidateError = "";
+      this.highlightCard = "";
+      this.agentFilter = { status: "all", role: "all", cardId: "" };
+      this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: "" };
+      this.stopFileEdit(); this.stopEdit(); this.picking = null; this.saved = null; this.rowError = {};
       this.browser.closePreview(cx);
       this.browser.setRoots([], cx);
       if (at) this.load(cx, true); else cx.notify();
@@ -178,18 +246,109 @@ export default class Project extends View {
   load(cx, fresh = false) {
     const slug = this.at?.slug;
     if (!slug) return;
-    this.loading = true; this.shownAt = Date.now();
+    this.loading = true; this.roomLoading = true; this.shownAt = Date.now();
     if (fresh) cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(showArgs(slug), this.machine);
+      const rArgs = roomArgs(slug, { limit: this.roomLimit, offset: 0 });
+      const [showRes, roomRes] = await Promise.all([
+        proj(showArgs(slug), this.machine),
+        rArgs.argv ? proj(rArgs.argv, this.machine) : Promise.resolve({ code: 1, stdout: "", stderr: rArgs.error }),
+      ]);
       if (this.at?.slug !== slug) return;
       this.loading = false;
+      this.roomLoading = false;
+
+      const rawShow = parseJson(showRes);
+      if (!rawShow) {
+        this.problem = cliError(showRes);
+      } else {
+        const p = normalizeShow(rawShow, home());
+        this.project = { ...p, budget: p.budget ?? await this.estimate(p) };
+        this.problem = "";
+        this.refreshRoots(cx);
+      }
+
+      const rawRoom = parseJson(roomRes);
+      if (!rawRoom) {
+        const info = classifyRoomError(roomRes);
+        if (this.roomLoaded && this.room.available) {
+          this.roomStaleError = info.message;
+        } else {
+          this.room = emptyRoom({ available: false, legacy: info.kind === "legacy", error: info.message });
+          this.roomStaleError = "";
+        }
+      } else {
+        const norm = normalizeRoom(rawRoom, slug);
+        if (!norm.available) {
+          if (this.roomLoaded && this.room.available) this.roomStaleError = norm.error;
+          else this.room = norm;
+        } else {
+          this.room = norm;
+          this.roomLoaded = true;
+          this.roomStaleError = "";
+          this.roomHasMore = norm.agents.length >= this.roomLimit;
+        }
+      }
+
+      if (this.project) {
+        registerRoomSnapshot(slug, { project: this.project, room: this.room, machine: this.machine });
+      }
+      cx.notify();
+    });
+  }
+
+  loadMoreAgents(cx) {
+    const slug = this.project?.slug;
+    if (!slug || this.loadingMore) return;
+    const offset = this.room.agents.length;
+    const { argv, error } = roomArgs(slug, { limit: PAGE_SIZE, offset });
+    if (error) { this.roomStaleError = error; cx.notify(); return; }
+    this.loadingMore = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, this.machine);
+      if (this.at?.slug !== slug) return;
+      this.loadingMore = false;
       const raw = parseJson(res);
-      if (!raw) { this.problem = cliError(res); cx.notify(); return; }
-      const p = normalizeShow(raw, home());
-      this.project = { ...p, budget: p.budget ?? await this.estimate(p) };
-      this.problem = "";
-      this.refreshRoots(cx);
+      if (!raw) {
+        this.roomStaleError = classifyRoomError(res).message;
+        cx.notify();
+        return;
+      }
+      const norm = normalizeRoom(raw, slug);
+      if (norm.available) {
+        const seen = new Set(this.room.agents.map((a) => a.taskId));
+        const added = norm.agents.filter((a) => !seen.has(a.taskId));
+        this.room = { ...this.room, agents: [...this.room.agents, ...added] };
+        this.roomLimit = this.room.agents.length;
+        this.roomHasMore = norm.agents.length >= PAGE_SIZE && added.length > 0;
+        registerRoomSnapshot(slug, { project: this.project, room: this.room, machine: this.machine });
+      }
+      cx.notify();
+    });
+  }
+
+  triggerConsolidate(cx) {
+    const slug = this.project?.slug;
+    if (!slug || this.consolidateBusy) return;
+    const { argv, error } = consolidateArgs(slug, this.room.consolidator.status);
+    if (error) { this.consolidateError = error; cx.notify(); return; }
+    this.consolidateBusy = true;
+    this.consolidateError = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, this.machine);
+      if (this.at?.slug !== slug) return;
+      this.consolidateBusy = false;
+      const raw = parseJson(res);
+      if (!raw) {
+        this.consolidateError = cliError(res);
+        cx.notify();
+        return;
+      }
+      const term = typeof raw.terminal === "string" ? raw.terminal.trim() : "";
+      notify({ title: "Memory consolidation started", body: term ? `Running visible Neon batch in ${term}.` : "Neon shadow batch queued.", level: "info" });
+      this.load(cx);
       cx.notify();
     });
   }
@@ -219,7 +378,6 @@ export default class Project extends View {
     this.run(cx, key, argv, (raw) => { if (raw.config) this.project = { ...this.project, config: { ...this.project.config, ...pick(raw.config) } }; this.stopEdit(); });
   }
 
-  // A choice or switch row writes only from its picker: the current value or Cancel closes it with no write.
   pick(cx, key, chosen) {
     const r = pickChoice(this.project.slug, key, this.project.config[key], chosen);
     this.picking = null;
@@ -232,7 +390,6 @@ export default class Project extends View {
   }
 
   startPick(cx, key) { this.stopEdit(); this.saved = null; delete this.rowError[key]; this.picking = key; this.handle.focus(); cx.notify(); }
-
   toggleLink(cx, link) { this.run(cx, `link:${link.label}`, linkArgs(this.project.slug, link.label, link.load)); }
 
   startEdit(cx, key) {
@@ -246,7 +403,6 @@ export default class Project extends View {
 
   stopEdit() { this.editing?.input.release(); this.editing = null; }
 
-  // Project inline Edit + safe writeTextFile save (refreshes `proj show` so the 16 KB budget bar updates immediately).
   beginFileEdit(node, cx) {
     if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine) return;
     this.stopFileEdit();
@@ -290,9 +446,7 @@ export default class Project extends View {
     cx.spawn(async (cx) => {
       try {
         await writeTextFile(s.file.abs, text, s.original);
-        s.original = text;
-        s.dirty = false;
-        s.saving = false;
+        s.original = text; s.dirty = false; s.saving = false;
         this.browser.setPreviewText(text);
         this.stopFileEdit();
         this.browser.setPreviewMode("preview", cx);
@@ -325,7 +479,12 @@ export default class Project extends View {
     cx_open(target, this.machine);
   }
 
-  // The Plannotator Inbox's address and this project's id there, read once a machine; the token in the same file is never read out.
+  openValidatedUrl(url) {
+    const clean = safeHttpUrl(url);
+    if (!clean) return;
+    cx_open(clean, null, urlOpeners(clean));
+  }
+
   async inboxLinks() {
     if (!this.inbox.base) {
       const raw = await readTextFile(`${home()}/.plannotator/inbox/inbox.json`, { on: this.machine }).catch(() => null);
@@ -337,11 +496,9 @@ export default class Project extends View {
     return { base: this.inbox.base, id: plannotatorProjectId(this.inbox.ids, this.project?.plannotatorPath ?? "") };
   }
 
-  // `where`: "board", "inbox", or { card } / { thread } for one card or its thread. Zen first, then the default browser.
   openPlannotator(cx, where) {
     cx.spawn(async () => {
       const links = await this.inboxLinks();
-      // proj's boardUrl names the Board when this machine's inbox.json doesn't.
       const base = links.base || (this.project?.board?.boardUrl ?? "").replace(/\/?#.*$/, "").replace(/\/+$/, "") || null, id = links.id;
       const url = where === "board" ? boardUrl(base, id) : where === "inbox" ? inboxUrl(base, id)
         : where?.thread ? threadUrl(base, id, where.thread) : where?.card ? cardBoardUrl(base, id, where.card) : null;
@@ -350,6 +507,7 @@ export default class Project extends View {
   }
 
   render(cx) {
+    if (this.overlayKind) return renderOverlay(this, cx);
     const t = theme();
     const expanded = this.tab === "files" && this.browser.isExpanded();
     const root = v_flex().id("t3-project").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
@@ -365,11 +523,15 @@ export default class Project extends View {
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a proj project, or one in its folder or space."));
     const p = this.project;
     if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));
+    const liveTerms = terminals();
     return root
-      .child(this.card(t, p))
+      .child(this.card(t, p, liveTerms))
+      .child(this.consolidatorStrip(t, p, liveTerms))
       .child(this.budget(t, p.budget))
-      .when(!expanded, (el) => el.child(this.toggle(t)))
-      .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p))))
+      .when(!expanded, (el) => el.child(this.toggle(t, p, liveTerms)))
+      .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
+      .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
+      .when(this.tab === "memory", (el) => el.child(this.memoryTab(t, p)))
       .when(this.tab === "files", (el) => el.when(!expanded, (e) => e.child(this.filePills(t, p))).child(this.browser.render(t, cx)))
       .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
   }
@@ -381,66 +543,131 @@ export default class Project extends View {
       .when(Boolean(hint), (el) => el.child(div().id("t3-project-empty-hint").text_size(12).text_color(t.dim).child(hint)));
   }
 
-  icon(t, id, icon, label, act) {
-    return button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, hot: this.hot === id, act })
-      .tooltip(label).on_hover((on, cx) => { this.hot = on ? id : this.hot === id ? null : this.hot; cx.notify(); });
+  icon(t, id, icon, label, act, on = false) {
+    return button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id, act })
+      .tooltip(label).on_hover((over, cx) => { this.hot = over ? id : this.hot === id ? null : this.hot; cx.notify(); });
   }
 
-  // Compact card: name and slug, the Board, Inbox and folder, and the lead's state in one quiet line.
-  card(t, p) {
-    const lead = p.lead ? `lead ${p.lead.terminal} · ${p.lead.status}` : "no lead";
-    return v_flex().id("t3-project-card").flex_none().px(12).pt(10).pb(8).gap(2).border_b(1).border_color(t.border)
-      .child(h_flex().id("t3-project-card-top").items_center().gap(6)
+  // Header card + persistent Lead strip (always visible across every tab).
+  card(t, p, liveTerms) {
+    const lead = resolveLead(p, this.room, liveTerms);
+    const leadColor = lead ? (STATUS_COLOR[lead.status] ?? (lead.live ? OK : t.dim)) : t.dim;
+    const leadLabel = lead
+      ? `${lead.agent ? lead.agent.title : `Lead ${lead.terminal}`}`
+      : "No active Lead";
+    const leadMeta = lead
+      ? `${lead.terminal ? `${lead.terminal} · ` : ""}${lead.status}${lead.live ? " · live" : ""}`
+      : `${p.slug}${p.workers ? ` · ${p.workers} live worker${p.workers === 1 ? "" : "s"}` : ""}`;
+
+    return v_flex().id("t3-project-card").flex_none().px(12).pt(9).pb(7).gap(5).border_b(1).border_color(t.border)
+      .child(h_flex().id("t3-project-card-top").items_center().gap(4)
         .child(svg(`${MOD}/icons/folder-kanban.svg`).size(14).flex_none().text_color(t.accent))
-        .child(div().id("t3-project-name").flex_1().min_w(0).truncate().font_semibold().child(p.name || p.slug))
+        .child(div().id("t3-project-name").flex_1().min_w(0).truncate().font_semibold().tooltip(`${p.name || p.slug} (${p.slug})`).child(p.name || p.slug))
         .child(this.icon(t, "t3-project-board", "kanban", "Open Board", (cx) => this.openPlannotator(cx, "board")))
         .child(this.icon(t, "t3-project-inbox", "inbox", "Open Inbox", (cx) => this.openPlannotator(cx, "inbox")))
         .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir)))
+        .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
+          (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config"); cx.notify(); }, this.tab === "config"))
         .child(this.icon(t, "t3-project-refresh", this.loading ? "loader-circle" : "refresh-cw", "Refresh", (cx) => this.load(cx, true))))
-      .child(div().id("t3-project-meta").truncate().text_size(11).font_family(mono()).text_color(t.dim)
-        .child(`${p.slug} · ${lead}${p.workers ? ` · ${p.workers} worker${p.workers === 1 ? "" : "s"}` : ""}`));
+      .child(h_flex().id("t3-project-lead-strip").px(6).py(4).gap(6).items_center().rounded(6)
+        .bg(alpha(t.foreground, "07")).border(1).border_color(alpha(t.border, "99"))
+        .when(Boolean(lead?.agent), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "10")))
+          .on_click(() => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, machine: this.machine })))
+        .child(svg(`${MOD}/icons/crown.svg`).size(12).flex_none().text_color(lead ? WARN : t.dim))
+        .child(div().size(6).flex_none().rounded_full().bg(leadColor))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().id("t3-project-lead-title").truncate().text_size(11).font_medium().tooltip(lead?.agent ? "Inspect Lead (Overview, Report, Session, Resume, Follow-up)" : leadLabel).child(leadLabel))
+          .child(div().id("t3-project-lead-meta").truncate().text_size(10).font_family(mono()).text_color(t.dim).child(leadMeta)))
+        .when(Boolean(lead?.live && lead?.terminal), (el) => el.child(this.icon(t, "t3-project-lead-peek", "eye", `Peek Lead (${lead.terminal})`,
+          () => run("terminal.peek", { terminal: lead.terminal }))))
+        .when(Boolean(lead?.live && lead?.terminal), (el) => el.child(this.icon(t, "t3-project-lead-focus", "arrow-up-right", `Focus Lead (${lead.terminal})`,
+          () => run("agent.focus", { terminal: lead.terminal }))))
+        .when(Boolean(lead?.agent), (el) => el.child(this.icon(t, "t3-project-lead-followup", "git-branch", "Follow-up from Lead",
+          () => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, followUp: true, machine: this.machine })))));
   }
 
-  // Pinned: the 16 KB meter, its parts in proj's order, a warning once it's past the limit.
+  // Persistent Consolidator status strip: status, pending count, last run, manual trigger and Floating Inspector trigger.
+  consolidatorStrip(t, p, liveTerms) {
+    const c = this.room.consolidator;
+    const col = CONSOLIDATOR_COLOR[c.status] ?? t.dim;
+    const live = isTerminalLive(c.terminal, liveTerms);
+    const lastRun = c.lastRunAt ? `${relAge(c.lastRunAt)} ago` : "never";
+    const cost = formatCost(c.costUsd);
+    const canRun = this.room.available && c.status !== "processing" && c.status !== "unavailable" && !this.consolidateBusy;
+    const label = this.room.legacy ? "Consolidator · legacy proj"
+      : !this.room.available && this.room.error ? "Consolidator · offline"
+      : `Consolidator · ${c.status}`;
+
+    return v_flex().id("t3-project-consolidator-bar").flex_none().px(12).py(5).gap(3).border_b(1).border_color(t.border)
+      .child(h_flex().items_center().gap(6)
+        .child(h_flex().id("t3-project-consolidator-open").flex_1().min_w(0).items_center().gap(6).cursor_pointer()
+          .hover((s) => s.text_color(t.foreground))
+          .tooltip(c.summary || `${c.model || "Memory consolidator"} · click for history & manual control`)
+          .on_click(() => openConsolidatorInspector({ slug: p.slug, machine: this.machine }))
+          .child(div().size(6).flex_none().rounded_full().bg(col))
+          .child(div().truncate().text_size(11).font_medium().text_color(c.status === "failed" ? OVER : t.foreground).child(label))
+          .when(c.pending > 0, (el) => el.child(div().id("t3-project-con-pending").h(16).px(5).flex().flex_none().items_center().rounded(3)
+            .text_size(10).font_family(mono()).bg(alpha(WARN, "22")).text_color(WARN).child(`${c.pending} pending`)))
+          .when(this.room.available, (el) => el.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim)
+            .tooltip(c.lastRunAt || "Never run").child(`${lastRun}${cost ? ` · ${cost}` : ""}`))))
+        .when(live, (el) => el.child(this.icon(t, "t3-project-con-peek", "eye", `Peek consolidator (${c.terminal})`,
+          () => run("terminal.peek", { terminal: c.terminal }))))
+        .when(canRun, (el) => el.child(this.icon(t, "t3-project-con-run", this.consolidateBusy ? "loader-circle" : "play",
+          "Run Neon shadow consolidation batch", (cx) => this.triggerConsolidate(cx)))))
+      .when(Boolean(this.consolidateError), (el) => el.child(div().id("t3-project-con-err").text_size(10).text_color(OVER).child(this.consolidateError)));
+  }
+
+  // Compact pinned context budget: one summary line + 6px 7-segment bar; click expands full legend.
   budget(t, b) {
     const level = budgetLevel(b), color = level === "over" ? OVER : level === "warn" ? WARN : t.dim;
     const parts = segments(b), free = Math.max(0, 1 - parts.reduce((a, s) => a + s.share, 0));
-    return v_flex().id("t3-project-budget").flex_none().px(12).py(8).gap(6).border_b(1).border_color(t.border)
-      .child(h_flex().id("t3-project-budget-head").items_center().justify_between().text_size(11)
-        .child(div().id("t3-project-budget-label").text_color(t.dim).child(b.estimated ? "Context budget (estimated)" : "Context budget"))
+    const overLine = overBudgetText(b);
+    return v_flex().id("t3-project-budget").flex_none().px(12).py(6).gap(4).border_b(1).border_color(t.border)
+      .child(h_flex().id("t3-project-budget-head").items_center().justify_between().text_size(11).cursor_pointer()
+        .tooltip("Click to toggle 7-part context budget breakdown")
+        .on_click((_e, cx) => { this.budgetExpanded = !this.budgetExpanded; cx.notify(); })
+        .child(h_flex().items_center().gap(4).text_color(t.dim)
+          .child(svg(`${MOD}/icons/${this.budgetExpanded ? "chevron-down" : "chevron-right"}.svg`).size(11).text_color(t.dim))
+          .child(div().id("t3-project-budget-label").child(b.estimated ? "Budget (est.)" : "Budget")))
         .child(div().id("t3-project-budget-readout").font_family(mono()).text_color(color).child(`${kb(b.total)} / ${kb(b.limit || LIMIT)} KB`)))
-      .child(h_flex().id("t3-project-budget-bar").h(6).w_full().rounded(3).overflow_hidden().bg(alpha(t.foreground, "0f"))
+      .child(h_flex().id("t3-project-budget-bar").h(5).w_full().rounded(3).overflow_hidden().bg(alpha(t.foreground, "0f"))
         .children(parts.map((s) => div().id(`t3-project-seg-${s.key}`).h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key]).tooltip(`${s.label} ${kb(s.bytes)} KB`)))
         .when(free > 0, (el) => el.child(div().id("t3-project-seg-free").flex_1())))
-      .child(h_flex().id("t3-project-budget-legend").flex_wrap().gap_x(10).gap_y(2).text_size(10).text_color(t.dim)
+      .when(this.budgetExpanded, (el) => el.child(h_flex().id("t3-project-budget-legend").flex_wrap().gap_x(10).gap_y(2).pt(2).text_size(10).text_color(t.dim)
         .children(SECTIONS.filter(([k]) => b.sections[k] > 0 || k === "contract").map(([k, label]) => h_flex().id(`t3-project-legend-${k}`).items_center().gap(4)
-          .child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${kb(b.sections[k])}`))))
-      .when(Boolean(overBudgetText(b)), (el) => el.child(div().id("t3-project-budget-alert").text_size(11).text_color(OVER).child(overBudgetText(b))))
+          .child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${kb(b.sections[k])}`)))))
+      .when(Boolean(overLine), (el) => el.child(div().id("t3-project-budget-alert").text_size(11).text_color(OVER).child(overLine)))
       .when(b.warnings.length > 0, (el) => el.children(b.warnings.map((w, i) => div().id(`t3-project-warn-${i}`).text_size(11).text_color(WARN).child(w))));
   }
 
-  toggle(t) {
-    const board = this.project?.board, dot = cardsNeedAttention(board);
-    const seg = (id, label, withDot = false) => {
+  // Primary navigation: Cards / Agents / Memory / Files (Config lives in the header gear).
+  toggle(t, p, liveTerms) {
+    const board = p.board, cardDot = cardsNeedAttention(board);
+    const ac = agentCounts(this.room.agents, liveTerms);
+    const agentCount = this.room.available ? ac.total : p.workers;
+    const agentDot = ac.blocked > 0 ? WARN : ac.failed > 0 ? OVER : null;
+    const memAtt = memoryAttention(this.room.memory);
+    const memDot = memAtt.conflicts > 0 ? OVER : memAtt.proposed > 0 ? WARN : null;
+
+    const seg = (id, label, dotColor = null, dotTip = "") => {
       const on = this.tab === id;
-      return div().id(`t3-project-tab-${id}`).flex_1().h(24).flex().items_center().justify_center().rounded(4).text_size(12).font_medium().cursor_pointer()
+      return div().id(`t3-project-tab-${id}`).flex_1().h(24).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
         .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14"))).when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .role("tab").accessibility_label(label)
-        .on_click((_e, cx) => {
-          this.tab = id;
-          this.stopEdit(); this.picking = null;
-          if (id === "files") this.browser.focusList();
-          cx.notify();
-        }).child(h_flex().items_center().gap(5).child(label)
-          .when(withDot, (el) => el.child(div().id(`t3-project-tab-${id}-dot`).size(6).rounded_full().bg(WARN).tooltip("A card is stale or asks for you"))));
+        .on_click((_e, cx) => { this.setTab(id); cx.notify(); })
+        .child(h_flex().items_center().gap(4).child(label)
+          .when(Boolean(dotColor), (el) => el.child(div().id(`t3-project-tab-${id}-dot`).size(5).rounded_full().bg(dotColor).tooltip(dotTip))));
     };
-    return h_flex().id("t3-project-toggle").flex_none().mx(12).my(8).p(2).gap(2).rounded(6).border(1).border_color(t.border)
-      .child(seg("cards", `Cards (${openCardCount(board)})`, dot)).child(seg("files", "Files")).child(seg("config", "Config"));
+    return h_flex().id("t3-project-toggle").flex_none().mx(12).my(7).p(2).gap(2).rounded(6).border(1).border_color(t.border)
+      .child(seg("cards", `Cards (${openCardCount(board)})`, cardDot ? WARN : null, "A card is stale or asks for you"))
+      .child(seg("agents", `Agents (${agentCount})`, agentDot, ac.blocked > 0 ? "An agent is blocked" : "An agent failed"))
+      .child(seg("memory", `Memory (${this.room.memory.length})`, memDot, memAtt.conflicts > 0 ? `${memAtt.conflicts} memory conflict(s) need you` : `${memAtt.proposed} proposed memory entries`))
+      .child(seg("files", "Files"));
   }
 
   // ---- Cards ----
 
-  cards(t, p) {
+  cards(t, p, liveTerms) {
     const b = p.board;
     const note = (id, title, hint, icon = "kanban") => v_flex().id(`t3-project-cards-${id}`).items_center().gap(6).px(24).py(28).text_center()
       .child(svg(`${MOD}/icons/${icon}.svg`).size(18).text_color(t.dim))
@@ -450,7 +677,12 @@ export default class Project extends View {
       ? h_flex().id("t3-project-uncarded").mx(12).mt(8).mb(12).px(10).py(6).gap(6).items_center().rounded(6).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
         .child(div().flex_1().child(`${b.uncardedWorkers} live worker${b.uncardedWorkers === 1 ? "" : "s"} on no card. Spawn with --card so the Board tracks them.`))
       : null;
-    const body = v_flex().id("t3-project-cards").pb(8);
+    const body = v_flex().id("t3-project-cards").pb(8)
+      .when(Boolean(this.highlightCard), (el) => el.child(h_flex().id("t3-project-card-focus-bar").mx(12).mb(6).px(8).py(4).gap(6).items_center().rounded(6)
+        .bg(alpha(t.accent, "18")).text_size(11)
+        .child(div().flex_1().truncate().child(`Highlighted card: ${this.highlightCard}`))
+        .child(div().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { this.highlightCard = ""; cx.notify(); }).child("Clear ×"))));
     const withFooter = (el) => footer ? el.child(footer) : el;
     if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer proj. Cards come back when it does.", "inbox")));
     if (b.legacy) return withFooter(body.child(note("legacy", "No card details from this proj", "Update proj for cards here; the Board still opens from the header.")));
@@ -461,7 +693,7 @@ export default class Project extends View {
       .children(groups.map((g) => v_flex().id(`t3-project-cards-${g.key}`).flex_none()
         .child(h_flex().h(26).px(12).items_center().gap(6).text_size(11).font_medium().text_color(g.key === "needs" ? WARN : t.dim)
           .child(div().flex_1().child(g.title)).child(div().font_family(mono()).child(String(g.cards.length))))
-        .children(g.cards.map((c) => this.cardRow(t, c, now))))));
+        .children(g.cards.map((c) => this.cardRow(t, p, c, now, liveTerms))))));
   }
 
   chip(t, id, text, tip, act, color = null) {
@@ -470,9 +702,17 @@ export default class Project extends View {
       .tooltip(tip).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(text);
   }
 
-  cardRow(t, c, now) {
+  cardRow(t, p, c, now, liveTerms) {
     const id = `t3-project-card-${c.id}`, col = COL[c.column] ?? t.dim, age = relAge(c.heardAt, now);
-    return v_flex().id(id).mx(8).mb(4).px(8).py(6).gap(4).rounded(6).border(1).border_color(c.stale ? alpha(WARN, "66") : t.border)
+    const highlighted = this.highlightCard === c.id;
+    const roomAgents = agentsForCard(this.room.agents, c.id);
+    const cardMem = memoryForCard(this.room.memory, c.id);
+    const memConflicts = cardMem.filter((m) => m.state === "conflict").length;
+    const byTerm = new Map(roomAgents.filter((a) => a.terminal).map((a) => [a.terminal, a]));
+
+    return v_flex().id(id).mx(8).mb(4).px(8).py(6).gap(4).rounded(6).border(1)
+      .border_color(highlighted ? t.accent : c.stale ? alpha(WARN, "66") : t.border)
+      .when(highlighted, (el) => el.bg(alpha(t.accent, "0c")))
       .child(h_flex().id(`${id}-top`).items_center().gap(6)
         .child(div().id(`${id}-col`).h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium().bg(alpha(col, "26")).text_color(col).child(columnLabel(c.column)))
         .child(div().id(`${id}-title`).flex_1().min_w(0).truncate().text_size(12).font_medium().tooltip(c.initiative ? `${c.title} · ${c.initiative}` : c.title).child(c.title))
@@ -481,10 +721,308 @@ export default class Project extends View {
         .when(Boolean(c.threadId), (el) => el.child(this.icon(t, `${id}-thread`, "inbox", "Open its thread", (cx) => this.openPlannotator(cx, { thread: c.threadId })))))
       .when(Boolean(c.you), (el) => el.child(div().id(`${id}-you`).text_size(11).text_color(WARN).child(`You: ${c.you}`)))
       .when(Boolean(c.say), (el) => el.child(div().id(`${id}-say`).text_size(11).text_color(t.dim).child(c.say)))
-      .when(c.workers.length > 0 || c.artifacts.length > 0, (el) => el.child(h_flex().id(`${id}-chips`).flex_wrap().gap(4)
-        .children(c.workers.map((w, i) => this.chip(t, `${id}-w-${i}`, w.name ? `${w.terminal} · ${w.name}` : w.terminal,
-          `Focus ${w.terminal}${w.status ? ` (${w.status})` : ""}`, () => run("agent.focus", { terminal: w.terminal }))))
+      .when(c.workers.length > 0 || c.artifacts.length > 0 || roomAgents.length > 0 || cardMem.length > 0, (el) => el.child(h_flex().id(`${id}-chips`).flex_wrap().gap(4)
+        .children(c.workers.map((w, i) => {
+          const matched = byTerm.get(w.terminal);
+          const live = isTerminalLive(w.terminal, liveTerms);
+          return this.chip(t, `${id}-w-${i}`, w.name ? `${w.terminal} · ${w.name}` : w.terminal,
+            matched ? `Inspect ${matched.title} (${matched.status})` : `Focus ${w.terminal}${w.status ? ` (${w.status})` : ""}`,
+            () => {
+              if (matched) openAgentInspector({ slug: p.slug, taskId: matched.taskId, machine: this.machine });
+              else if (live) run("agent.focus", { terminal: w.terminal });
+              else notify({ title: "Terminal no longer live", body: w.terminal, level: "info" });
+            }, live ? OK : null);
+        }))
+        .when(roomAgents.length > 0, (e) => e.child(this.chip(t, `${id}-agents`, `${roomAgents.length} task${roomAgents.length === 1 ? "" : "s"}`,
+          "Filter Agents tab to this card", (cx) => { this.agentFilter = { ...this.agentFilter, cardId: c.id }; this.setTab("agents"); cx.notify(); }, BLUE)))
+        .when(cardMem.length > 0, (e) => e.child(this.chip(t, `${id}-mem`,
+          memConflicts > 0 ? `${memConflicts} conflict${memConflicts === 1 ? "" : "s"}` : `${cardMem.length} memor${cardMem.length === 1 ? "y" : "ies"}`,
+          "Filter Memory tab to this card", (cx) => {
+            this.memFilter = { ...this.memFilter, cardId: c.id, taskId: "" };
+            this.memSubTab = memConflicts > 0 ? "needs" : "knowledge";
+            this.setTab("memory");
+            cx.notify();
+          }, memConflicts > 0 ? OVER : PURPLE)))
         .children(c.artifacts.map((a, i) => this.chip(t, `${id}-a-${i}`, a.name, `Preview ${a.rel}`, (cx) => this.openFile(a.rel, cx), SEG.artifacts)))));
+  }
+
+  // ---- Agents Tab ----
+
+  agentsTab(t, p, liveTerms) {
+    const query = this.agentQueryInput.value();
+    const counts = agentCounts(this.room.agents, liveTerms);
+    const filtered = filterAgents(this.room.agents, { ...this.agentFilter, query }, liveTerms);
+    const groups = groupAgents(filtered, liveTerms).filter((g) => g.agents.length > 0);
+    const hasFilter = Boolean(query.trim() || this.agentFilter.status !== "all" || this.agentFilter.role !== "all" || this.agentFilter.cardId);
+
+    const pill = (id, label, on, act) => div().id(id).h(20).px(7).flex().flex_none().items_center().rounded(10).text_size(10).font_medium().cursor_pointer()
+      .border(1).border_color(on ? alpha(t.foreground, "38") : t.border).text_color(on ? t.foreground : t.dim)
+      .when(on, (el) => el.bg(alpha(t.foreground, "14")))
+      .on_click((_e, cx) => { act(); cx.notify(); }).child(label);
+
+    const searchAndFilters = v_flex().id("t3-agents-controls").flex_none().px(12).pb(6).gap(5).border_b(1).border_color(t.border)
+      .child(h_flex().h(26).px(7).gap(6).items_center().rounded(6).border(1).border_color(t.border).bg(t.input)
+        .child(svg(`${MOD}/icons/search.svg`).size(12).flex_none().text_color(t.dim))
+        .child(Input.new(this.agentQueryInput).flex_1().h_full().text_size(12).text_color(t.foreground))
+        .when(Boolean(query), (el) => el.child(div().cursor_pointer().text_size(11).text_color(t.dim)
+          .on_click((_e, cx) => { this.agentQueryInput.set_value(""); cx.notify(); }).child("×"))))
+      .child(h_flex().gap(4).flex_wrap().items_center()
+        .child(pill("t3-af-all", `All (${counts.total})`, this.agentFilter.status === "all", () => { this.agentFilter.status = "all"; }))
+        .child(pill("t3-af-active", `Active (${counts.active})`, this.agentFilter.status === "active", () => { this.agentFilter.status = "active"; }))
+        .when(counts.blocked > 0, (e) => e.child(pill("t3-af-blocked", `Blocked (${counts.blocked})`, this.agentFilter.status === "blocked", () => { this.agentFilter.status = "blocked"; })))
+        .when(counts.failed > 0, (e) => e.child(pill("t3-af-failed", `Failed (${counts.failed})`, this.agentFilter.status === "failed", () => { this.agentFilter.status = "failed"; })))
+        .child(pill("t3-af-done", `Done (${counts.done})`, this.agentFilter.status === "done", () => { this.agentFilter.status = "done"; }))
+        .child(div().w(4))
+        .child(pill("t3-ar-all", "All roles", this.agentFilter.role === "all", () => { this.agentFilter.role = "all"; }))
+        .child(pill("t3-ar-lead", "Lead", this.agentFilter.role === "lead", () => { this.agentFilter.role = "lead"; }))
+        .child(pill("t3-ar-worker", "Workers", this.agentFilter.role === "worker", () => { this.agentFilter.role = "worker"; })))
+      .when(Boolean(this.agentFilter.cardId), (el) => el.child(h_flex().items_center().gap(6).text_size(11).text_color(BLUE)
+        .child(`Filtered to card: ${this.agentFilter.cardId}`)
+        .child(div().cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.agentFilter.cardId = ""; cx.notify(); }).child("Clear ×"))));
+
+    const listBody = v_flex().id("t3-agents-list").pb(10)
+      .when(Boolean(this.roomStaleError), (el) => el.child(div().id("t3-agents-stale").mx(12).mt(6).px(8).py(5).rounded(6).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
+        .child(`Showing last good snapshot (stale): ${this.roomStaleError}`)));
+
+    if (!this.room.available) {
+      const projTerms = liveTerms.filter((k) => k?.labels?.project === p.slug);
+      const stateNode = this.roomLoading
+        ? this.empty(t, "Loading agents…", "", true)
+        : v_flex().id("t3-agents-unavail").px(16).py(18).gap(8).items_center().text_center()
+            .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
+            .child(div().font_medium().child(this.room.legacy ? "Control room unavailable in this proj" : "Control room offline"))
+            .child(div().text_size(12).text_color(t.dim).child(this.room.error || "Update proj for task history, floating inspector and memory."))
+            .when(projTerms.length > 0, (el) => el.child(v_flex().w_full().mt(8).gap(4).text_left()
+              .child(div().text_size(11).font_medium().text_color(t.dim).child(`Live terminals only (${projTerms.length})`))
+              .children(projTerms.map((term, i) => h_flex().id(`t3-legacy-term-${i}`).px(8).py(6).gap(6).items_center().rounded(6).border(1).border_color(t.border)
+                .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(11).child(`${term.address}${term.title ? ` · ${term.title}` : ""}`))
+                .child(this.icon(t, `t3-legacy-peek-${i}`, "eye", "Peek terminal", () => run("terminal.peek", { terminal: term.address })))
+                .child(this.icon(t, `t3-legacy-focus-${i}`, "arrow-up-right", "Focus terminal", () => run("agent.focus", { terminal: term.address })))))));
+      return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
+        .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(stateNode)));
+    }
+
+    if (!groups.length) {
+      const emptyNode = v_flex().id("t3-agents-empty").items_center().gap(6).px(24).py(28).text_center()
+        .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
+        .child(div().font_medium().child(hasFilter ? "No agents match" : "No agents recorded"))
+        .child(div().text_size(12).text_color(t.dim).child(hasFilter ? "Try clearing the search or status filters." : "Spawn a worker or start a Lead to track tasks here."))
+        .when(hasFilter, (el) => el.child(button(t, "t3-agents-clear", {
+          text: "Clear filters",
+          size: "xs",
+          variant: "outline",
+          act: (cx) => {
+            this.agentQueryInput.set_value("");
+            this.agentFilter = { status: "all", role: "all", cardId: "" };
+            cx.notify();
+          },
+        })));
+      return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
+        .child(searchAndFilters)
+        .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(emptyNode)));
+    }
+
+    const now = Date.now();
+    return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
+      .child(searchAndFilters)
+      .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(
+        listBody
+          .children(groups.map((g) => v_flex().id(`t3-agents-group-${g.key}`).flex_none()
+            .child(h_flex().h(24).px(12).items_center().gap(6).text_size(11).font_medium().text_color(g.key === "active" ? BLUE : t.dim)
+              .child(div().flex_1().child(g.title)).child(div().font_family(mono()).child(String(g.agents.length))))
+            .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms)))))
+          .when(this.roomHasMore, (el) => el.child(h_flex().justify_center().pt(6)
+            .child(button(t, "t3-agents-more", {
+              text: this.loadingMore ? "Loading…" : "Load more history",
+              size: "xs",
+              variant: "outline",
+              disabled: this.loadingMore,
+              act: (cx) => this.loadMoreAgents(cx),
+            })))),
+      ));
+  }
+
+  agentRow(t, p, a, now, liveTerms) {
+    const id = `t3-agent-${a.taskId}`;
+    const col = STATUS_COLOR[a.status] ?? t.dim;
+    const live = isTerminalLive(a.terminal, liveTerms);
+    const lead = isLeadAgent(a);
+    const age = relAge(a.finishedAt || a.startedAt, now);
+
+    return v_flex().id(id).mx(8).mb(4).px(8).py(6).gap(4).rounded(6).border(1)
+      .border_color(a.status === "blocked" ? alpha(WARN, "66") : a.status === "failed" ? alpha(OVER, "66") : t.border)
+      .cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "06")))
+      .on_click(() => openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: this.machine }))
+      .child(h_flex().items_center().gap(5)
+        .child(div().h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium().bg(alpha(col, "24")).text_color(col).child(a.status))
+        .when(lead, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium().bg(alpha(WARN, "22")).text_color(WARN).child("Lead")))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).font_medium().tooltip(`${a.title} (${a.taskId})`).child(a.title))
+        .when(Boolean(age), (el) => el.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim).child(age)))
+        .when(live, (el) => el.child(this.icon(t, `${id}-peek`, "eye", `Peek live terminal (${a.terminal})`, () => run("terminal.peek", { terminal: a.terminal }))))
+        .child(this.icon(t, `${id}-ses`, "message-square", a.sessionId ? "View bounded session history" : "Session (none attached)",
+          () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "session", machine: this.machine })))
+        .child(this.icon(t, `${id}-fu`, "git-branch", "Spawn follow-up",
+          () => openAgentInspector({ slug: p.slug, taskId: a.taskId, followUp: true, machine: this.machine }))))
+      .child(h_flex().items_center().gap(6).flex_wrap().text_size(10).font_family(mono()).text_color(t.dim)
+        .when(Boolean(a.terminal), (el) => el.child(div().text_color(live ? OK : t.dim).child(`${a.terminal}${live ? " ●" : ""}`)))
+        .when(Boolean(a.model), (el) => el.child(div().truncate().child(a.model)))
+        .when(Boolean(a.harness) && !a.model, (el) => el.child(div().child(a.harness)))
+        .when(a.consolidation === "pending", (el) => el.child(div().text_color(WARN).child("pending consolidation")))
+        .when(a.canResume, (el) => el.child(div().text_color(OK).child("resumable"))))
+      .when(Boolean(a.cardId) || a.learnings.length > 0 || a.artifacts.length > 0, (el) => el.child(h_flex().flex_wrap().gap(4)
+        .when(Boolean(a.cardId), (e) => e.child(this.chip(t, `${id}-card`, a.cardTitle || a.cardId, "Jump to card in Cards tab",
+          (cx) => { this.highlightCard = a.cardId; this.setTab("cards"); cx.notify(); }, BLUE)))
+        .when(a.learnings.length > 0, (e) => e.child(this.chip(t, `${id}-learn`, `${a.learnings.length} learning${a.learnings.length === 1 ? "" : "s"}`,
+          "Inspect learnings", () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "learnings", machine: this.machine }), PURPLE)))
+        .when(a.artifacts.length > 0, (e) => e.child(this.chip(t, `${id}-arts`, `${a.artifacts.length} artifact${a.artifacts.length === 1 ? "" : "s"}`,
+          "Inspect artifacts", () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "artifacts", machine: this.machine }), SEG.artifacts)))));
+  }
+
+  // ---- Memory Tab ----
+
+  memoryTab(t, p) {
+    const query = this.memQueryInput.value();
+    const split = splitMemory(this.room.memory, { ...this.memFilter, query });
+    const hasFilter = Boolean(query.trim() || this.memFilter.category !== "all" || this.memFilter.cardId || this.memFilter.taskId || this.memFilter.knowledgeState !== "all");
+
+    const subSeg = (id, label, dotColor = null) => {
+      const on = this.memSubTab === id;
+      return div().id(`t3-mem-sub-${id}`).flex_1().h(22).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
+        .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14")))
+        .on_click((_e, cx) => { this.memSubTab = id; cx.notify(); })
+        .child(h_flex().items_center().gap(4).child(label).when(Boolean(dotColor), (e) => e.child(div().size(5).rounded_full().bg(dotColor))));
+    };
+
+    const pill = (id, label, on, act) => div().id(id).h(20).px(7).flex().flex_none().items_center().rounded(10).text_size(10).font_medium().cursor_pointer()
+      .border(1).border_color(on ? alpha(t.foreground, "38") : t.border).text_color(on ? t.foreground : t.dim)
+      .when(on, (el) => el.bg(alpha(t.foreground, "14")))
+      .on_click((_e, cx) => { act(); cx.notify(); }).child(label);
+
+    const controls = v_flex().id("t3-mem-controls").flex_none().px(12).pb(6).gap(5).border_b(1).border_color(t.border)
+      .child(h_flex().p(2).gap(2).rounded(6).border(1).border_color(t.border)
+        .child(subSeg("knowledge", `Knowledge (${split.counts.knowledge})`))
+        .child(subSeg("activity", `Activity (${split.counts.activity})`))
+        .child(subSeg("needs", `Needs you (${split.counts.needsYou})`, split.counts.conflicts > 0 ? OVER : split.counts.proposed > 0 ? WARN : null)))
+      .child(h_flex().h(26).px(7).gap(6).items_center().rounded(6).border(1).border_color(t.border).bg(t.input)
+        .child(svg(`${MOD}/icons/search.svg`).size(12).flex_none().text_color(t.dim))
+        .child(Input.new(this.memQueryInput).flex_1().h_full().text_size(12).text_color(t.foreground))
+        .when(Boolean(query), (el) => el.child(div().cursor_pointer().text_size(11).text_color(t.dim)
+          .on_click((_e, cx) => { this.memQueryInput.set_value(""); cx.notify(); }).child("×"))))
+      .child(h_flex().gap(4).flex_wrap().items_center()
+        .when(this.memSubTab === "knowledge", (e) => e
+          .child(pill("t3-ms-all", "All", this.memFilter.knowledgeState === "all", () => { this.memFilter.knowledgeState = "all"; }))
+          .child(pill("t3-ms-cur", `Current (${split.counts.current})`, this.memFilter.knowledgeState === "current", () => { this.memFilter.knowledgeState = "current"; }))
+          .child(pill("t3-ms-prop", `Proposed (${split.counts.proposed})`, this.memFilter.knowledgeState === "proposed", () => { this.memFilter.knowledgeState = "proposed"; }))
+          .child(div().w(4)))
+        .child(pill("t3-mc-all", "All kinds", this.memFilter.category === "all", () => { this.memFilter.category = "all"; }))
+        .children(MEMORY_CATEGORIES.map((cat) => pill(`t3-mc-${cat}`, cat, this.memFilter.category === cat, () => { this.memFilter.category = cat; }))))
+      .when(Boolean(this.memFilter.cardId || this.memFilter.taskId), (el) => el.child(h_flex().items_center().gap(6).text_size(11).text_color(PURPLE)
+        .child(this.memFilter.cardId ? `Filtered to card: ${this.memFilter.cardId}` : `Filtered to task: ${this.memFilter.taskId}`)
+        .child(div().cursor_pointer().text_color(t.dim).on_click((_e, cx) => { this.memFilter.cardId = ""; this.memFilter.taskId = ""; cx.notify(); }).child("Clear ×"))));
+
+    const listBody = v_flex().id("t3-mem-list").pb(10)
+      .when(Boolean(this.roomStaleError), (el) => el.child(div().mx(12).mt(6).px(8).py(5).rounded(6).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
+        .child(`Showing last good memory snapshot (stale): ${this.roomStaleError}`)));
+
+    if (!this.room.available) {
+      const stateNode = this.roomLoading
+        ? this.empty(t, "Loading project memory…", "", true)
+        : v_flex().id("t3-mem-unavail").items_center().gap(6).px(24).py(28).text_center()
+            .child(svg(`${MOD}/icons/clock.svg`).size(18).text_color(t.dim))
+            .child(div().font_medium().child(this.room.legacy ? "Project memory unavailable in this proj" : "Project memory offline"))
+            .child(div().text_size(12).text_color(t.dim).child(this.room.error || "Update proj for knowledge, conflicts and consolidation."));
+      return v_flex().id("t3-project-memory-body").flex_1().min_h(0)
+        .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(stateNode)));
+    }
+
+    const items = this.memSubTab === "knowledge" ? split.knowledge
+      : this.memSubTab === "activity" ? split.activity
+      : split.needsYou;
+
+    if (!items.length) {
+      const title = hasFilter ? "No memory entries match"
+        : this.memSubTab === "needs" ? "Nothing needs review"
+        : this.memSubTab === "knowledge" ? "No knowledge recorded yet"
+        : "No memory activity yet";
+      const hint = hasFilter ? "Try clearing the search or filters."
+        : this.memSubTab === "needs" ? "Conflicts, stale decisions and proposed shadow entries appear here."
+        : "Run a consolidation batch or submit learnings to populate project memory.";
+      const emptyNode = v_flex().id("t3-mem-empty").items_center().gap(6).px(24).py(28).text_center()
+        .child(svg(`${MOD}/icons/circle-check.svg`).size(18).text_color(t.dim))
+        .child(div().font_medium().child(title))
+        .child(div().text_size(12).text_color(t.dim).child(hint))
+        .when(hasFilter, (el) => el.child(button(t, "t3-mem-clear", {
+          text: "Clear filters",
+          size: "xs",
+          variant: "outline",
+          act: (cx) => {
+            this.memQueryInput.set_value("");
+            this.memFilter = { category: "all", knowledgeState: "all", cardId: "", taskId: "" };
+            cx.notify();
+          },
+        })));
+      return v_flex().id("t3-project-memory-body").flex_1().min_h(0)
+        .child(controls)
+        .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(emptyNode)));
+    }
+
+    const now = Date.now();
+    const renderItems = () => {
+      if (this.memSubTab === "needs") {
+        const groups = [
+          { key: "conflicts", title: "Conflicts & stale decisions", color: OVER, rows: split.conflicts },
+          { key: "proposed", title: "Proposed (shadow mode)", color: WARN, rows: split.proposed },
+        ].filter((g) => g.rows.length > 0);
+        return listBody.children(groups.map((g) => v_flex().id(`t3-mem-grp-${g.key}`).flex_none()
+          .child(h_flex().h(24).px(12).items_center().gap(6).text_size(11).font_medium().text_color(g.color)
+            .child(div().flex_1().child(g.title)).child(div().font_family(mono()).child(String(g.rows.length))))
+          .children(g.rows.map((e) => this.memoryRow(t, p, e, now)))));
+      }
+      return listBody
+        .when(this.memSubTab === "activity" && Boolean(this.room.consolidator.summary), (el) => el.child(
+          v_flex().id("t3-mem-con-note").mx(8).mt(6).mb(4).px(8).py(6).gap(2).rounded(6).border(1).border_color(t.border).bg(alpha(t.foreground, "05")).cursor_pointer()
+            .on_click(() => openConsolidatorInspector({ slug: p.slug, machine: this.machine }))
+            .child(div().text_size(10).font_family(mono()).text_color(t.dim).child(`Last consolidation · ${this.room.consolidator.lastRunAt ? relAge(this.room.consolidator.lastRunAt, now) + " ago" : "—"}`))
+            .child(div().text_size(11).child(this.room.consolidator.summary)),
+        ))
+        .children(items.map((e) => this.memoryRow(t, p, e, now)));
+    };
+
+    return v_flex().id("t3-project-memory-body").flex_1().min_h(0)
+      .child(controls)
+      .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(renderItems()));
+  }
+
+  memoryRow(t, p, e, now) {
+    const id = `t3-mem-${e.id}`;
+    const col = MEMORY_STATE_COLOR[e.state] ?? t.dim;
+    const stateLabel = e.state === "proposed" ? "proposed · shadow" : e.state === "conflict" ? "conflict" : e.state;
+    const age = relAge(e.createdAt, now);
+    const taskKnown = Boolean(e.taskId) && this.room.agents.some((a) => a.taskId === e.taskId);
+
+    return v_flex().id(id).mx(8).mt(4).px(8).py(6).gap(4).rounded(6).border(1)
+      .border_color(e.state === "conflict" ? alpha(OVER, "88") : e.state === "proposed" ? alpha(WARN, "55") : t.border)
+      .when(e.state === "conflict", (el) => el.bg(alpha(OVER, "0a")))
+      .child(h_flex().items_center().gap(5)
+        .child(div().h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).font_medium().bg(alpha(col, "24")).text_color(col).child(stateLabel))
+        .child(div().h(16).px(5).flex().flex_none().items_center().rounded(3).text_size(10).bg(alpha(t.foreground, "10")).text_color(t.muted).child(e.category))
+        .child(div().flex_1())
+        .when(Boolean(age), (el) => el.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(age)))
+        .when(Boolean(e.threadUrl), (el) => el.child(this.icon(t, `${id}-thread`, "inbox", "Open Plannotator thread", () => this.openValidatedUrl(e.threadUrl))))
+        .when(Boolean(e.sourceUrl), (el) => el.child(this.icon(t, `${id}-srcurl`, "external-link", "Open source link", () => this.openValidatedUrl(e.sourceUrl)))))
+      .child(div().id(`${id}-text`).text_size(12).line_height("17px").text_color(e.state === "superseded" || e.state === "rejected" ? t.dim : t.foreground).child(e.text))
+      .when(Boolean(e.reason), (el) => el.child(div().id(`${id}-reason`).text_size(11).text_color(e.state === "conflict" ? OVER : e.state === "proposed" ? WARN : t.dim).child(e.reason)))
+      .when(Boolean(e.taskId || e.cardId || e.sourceIds.length || e.threadUrl), (el) => el.child(h_flex().flex_wrap().gap(4)
+        .when(Boolean(e.taskId), (x) => x.child(this.chip(t, `${id}-task`, `Task: ${e.taskId}`,
+          taskKnown ? "Inspect source task" : `Inspect ${e.taskId}`,
+          () => openAgentInspector({ slug: p.slug, taskId: e.taskId, tab: "learnings", machine: this.machine }), PURPLE)))
+        .when(Boolean(e.cardId), (x) => x.child(this.chip(t, `${id}-card`, `Card: ${e.cardId}`, "Jump to card in Cards tab",
+          (cx) => { this.highlightCard = e.cardId; this.setTab("cards"); cx.notify(); }, BLUE)))
+        .when(e.sourceIds.length > 0, (x) => x.child(div().h(18).px(6).flex().items_center().rounded(4).text_size(10).font_family(mono())
+          .bg(alpha(t.foreground, "0d")).text_color(t.dim).tooltip(`Evidence sources: ${e.sourceIds.join(", ")}`)
+          .child(`${e.sourceIds.length} source${e.sourceIds.length === 1 ? "" : "s"}`)))
+        .when(Boolean(e.threadUrl), (x) => x.child(this.chip(t, `${id}-plannotator`, "Plannotator thread", "Open Plannotator deep link",
+          () => this.openValidatedUrl(e.threadUrl), WARN)))));
   }
 
   // ---- Files ----
@@ -502,6 +1040,7 @@ export default class Project extends View {
       .when(n.scratch > 0, (el) => el.child(pill("scratch", `+ Scratch (${n.scratch})`, this.show.scratch, flip("scratch"))));
   }
 
+  // ---- Config (reached via Config gear in header) ----
 
   group(t, id, title, count, body) {
     const open = this.open.has(id);
@@ -516,6 +1055,10 @@ export default class Project extends View {
   config(t, p) {
     const links = p.budget.links;
     return v_flex().id("t3-project-config").pb(12)
+      .child(h_flex().px(12).py(4).items_center().justify_between().text_size(11).text_color(t.dim)
+        .child("Project settings")
+        .child(div().cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { this.setTab(this.lastMainTab); cx.notify(); }).child("Done")))
       .child(this.group(t, "context", "Context links", links.length, v_flex().id("t3-project-links")
         .children(links.length ? links.map((l, i) => this.linkRow(t, l, i)) : [div().id("t3-project-links-none").px(28).py(4).text_size(12).text_color(t.dim).child("No links")])))
       .child(this.group(t, "config", "project.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.map((k) => this.keyRow(t, p, k)))))
@@ -545,7 +1088,6 @@ export default class Project extends View {
     const value = p.config[k.key], editing = this.editing?.key === k.key, busy = this.busy.has(k.key), err = this.rowError[k.key];
     const text = configText(value), choices = pickerChoices(k), picking = this.picking === k.key && Boolean(choices);
     const saved = this.saved?.key === k.key ? this.saved.text : "";
-    // A choice or a switch opens a picker on a click and writes only on a different pick; text and lists open an input.
     const chip = (c) => {
       const on = c === text;
       return div().id(`t3-project-key-${k.key}-pick-${c}`).px(6).h(18).flex().items_center().rounded(3).text_size(11).font_family(mono()).cursor_pointer()
@@ -578,7 +1120,6 @@ export default class Project extends View {
       .when(Boolean(err), (el) => el.child(div().id(`t3-project-key-${k.key}-err`).text_size(11).text_color(OVER).child(err)));
   }
 
-  // Read-only on purpose: a bootstrap script runs as the person, so only `proj trust` in a terminal approves it.
   trustRow(t, p) {
     const tr = p.trust, color = tr.mismatch ? OVER : tr.trusted ? SEG.inlineLinks : t.dim;
     const word = !tr.configured && tr.state === "none" ? "none configured" : tr.mismatch ? "changed since approved" : tr.trusted ? "trusted" : tr.state;
@@ -592,7 +1133,6 @@ export default class Project extends View {
         .child(`Approve in a terminal: proj trust ${p.slug}`)));
   }
 
-  // Inline Edit view rendered inside the FileBrowser preview slot (budget stays pinned above).
   editSheetView(t, s, _cx) {
     const head = h_flex().id("t3-project-sheet-head").flex_none().h(36).px(8).gap(4).items_center().border_b(1).border_color(t.border)
       .child(this.icon(t, "t3-project-sheet-back", "chevron-left", "Back", (cx) => this.cancelFileEdit(cx)))
@@ -614,7 +1154,6 @@ export default class Project extends View {
 
 const pick = (cfg) => Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]]));
 
-// A file, folder or URL handed to the system's opener (or `tries` in turn), on the space's machine for a path.
 /** @param {[string, string[]][]} [tries] */
 function cx_open(target, on, tries = [["open", [target]]]) {
   const url = /^https?:\/\//.test(target);

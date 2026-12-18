@@ -2,6 +2,12 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-18
+
+- **Project Control Room** (`t3-project`): adds a persistent **Lead** strip, a persistent **Memory Consolidator** strip (status, pending count, last run, cost, manual Neon shadow trigger, and a draggable Consolidator inspector), a compact collapsible 7-part context budget, **Cards | Agents | Memory | Files** tabs, and a **Config** gear in the header.
+- **Agents** & **Floating Inspector** (`t3-project`): search and filter active and former workers and Leads by task, card, status or role; click any agent (or the persistent Lead) to open a draggable floating inspector (`kind: "window"`) with **Overview**, original **Report**, **Learnings**, **Artifacts**, and lazy read-only **Session** dialogue, plus live **Peek** (`terminal.peek`), **Focus**, explicit **Resume** (`canResume` only), and a **Follow-up** composer defaulting to the same card (identical affordances for Lead CLI). Bidirectional chips jump between cards, tasks, artifacts and memory.
+- **Memory** (`t3-project`): **Knowledge** (distinguishing `current` from `proposed · shadow`), **Activity**, and **Needs you** (conflicts and stale decisions first with reasons, then proposals), with source evidence counts and validated Plannotator deep links. Older `proj` versions without `proj room` keep Cards, Files, Budget and Config working and fall back honestly.
+
 ## 2026-12-17
 
 - **Project** opens on a **Cards** tab (`t3-project`): the project's open Plannotator Board cards in **Needs you**, **In progress** and **Up next**, each with its column, age (amber when stale), your ask, its last word, worker chips that jump to the terminal, and artifact chips that open the file's preview. Board and thread buttons open in Zen. The tab shows a count and an amber dot when a card is stale or waits on you, a footer says how many live workers have no card, and the page says so when the Board is offline. It needs the Wave 2 `proj show --json`; an older `proj` still loads, and the tab says to update it.

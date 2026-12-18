@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-18
+
+- **Project 控制室**（`t3-project`）：顶部常驻 **Lead** 状态条与 **Memory Consolidator** 状态条（显示状态、待处理数、上次运行、费用、手动触发 Neon 影子批处理，以及可拖动的整合器浮窗）、可折叠的紧凑 7 段上下文预算条、**Cards | Agents | Memory | Files** 四个标签页，以及标题栏中的 **Config** 齿轮按钮。
+- **Agents 与浮动检查器**（`t3-project`）：可按任务、卡片、状态或角色搜索筛选活跃与历史 worker 及 Lead；点击任意 agent（或顶部常驻 Lead）即可打开可拖动的浮动检查器（`kind: "window"`），包含 **Overview**、原始 **Report**、**Learnings**、**Artifacts** 与按需只读的 **Session** 对话记录，并提供实时 **Peek**（`terminal.peek`）、**Focus**、显式 **Resume**（仅在 `canResume` 时可用）以及默认关联同卡片的 **Follow-up**（Lead CLI 享有同等操作）。卡片、任务、产物与记忆之间支持双向跳转。
+- **Memory**（`t3-project`）：分为 **Knowledge**（明确区分 `current` 与 `proposed · shadow`）、**Activity** 和 **Needs you**（冲突与过期决策优先并给出原因，其后为影子提案），附带证据来源计数与经过校验的 Plannotator 深链接。不支持 `proj room` 的旧版 `proj` 仍可正常使用 Cards、Files、Budget 与 Config，并如实展示降级状态。
+
 ## 2026-12-17
 
 - **Project** 默认打开 **Cards** 标签页（`t3-project`）：列出项目 Plannotator Board 上未关闭的卡片，分为 **Needs you**、**In progress** 和 **Up next**，每张显示所在列、距上次更新的时间（过期时为琥珀色）、等你处理的事项、最新进展、可跳到对应终端的 worker 标签，以及可打开文件预览的 artifact 标签。Board 和线程按钮在 Zen 中打开。有卡片过期或等你处理时，标签页显示数量和琥珀色圆点；底部提示有多少在运行的 worker 没有关联卡片；Board 离线时页面会说明。它需要 Wave 2 版本的 `proj show --json`；旧版 `proj` 仍能加载，标签页会提示升级。
