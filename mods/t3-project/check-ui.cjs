@@ -538,6 +538,28 @@ const ROOM_FIXTURE = {
   propPanel.handlePanelLink({ action: "focus-memory-card", slug: "ai", target: "crd_01" }, pcx);
   assert.equal(propPanel.memSubTab, "knowledge", "non-conflict card jumps to Knowledge sub-tab");
 
+  // Highlight from Memory/Agents: an open card is tinted in place; a closed one says so and still opens on the Board.
+  const opened = [];
+  const realOpen = propPanel.openPlannotator;
+  propPanel.openPlannotator = (_cx, where) => opened.push(where);
+  propPanel.width = 380;
+  propPanel.highlightCard = "crd_02";
+  propPanel.setTab("cards");
+  let hl = propPanel.render(pcx);
+  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("Highlighted: Pilot inspect-session"), "open highlight names the card");
+  assert.ok(find(hl, "t3-project-card-focus-board") && find(hl, "t3-project-card-focus-clear"), "open highlight offers Open on Board and Clear");
+  assert.equal(find(hl, "t3-project-card-crd_02").style.border_color, "#5e9eff66", "highlighted row carries the accent border");
+  assert.equal(find(hl, "t3-project-card-crd_01").style.border_color, undefined, "other rows stay plain");
+  propPanel.highlightCard = "crd_01MA4KKATEJNXYQQBEYX5JVRNT";
+  hl = propPanel.render(pcx);
+  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed (not in open cards)"), "closed highlight says it isn't open");
+  fire(find(hl, "t3-project-card-focus-board"), "on_click", {}, pcx);
+  assert.deepEqual(plain(opened), [{ card: "crd_01MA4KKATEJNXYQQBEYX5JVRNT" }], "Open on Board opens the closed card");
+  fire(find(hl, "t3-project-card-focus-clear"), "on_click", {}, pcx);
+  assert.equal(propPanel.highlightCard, "", "Clear drops the highlight");
+  assert.equal(find(propPanel.render(pcx), "t3-project-card-focus-bar"), null, "no focus bar once cleared");
+  propPanel.openPlannotator = realOpen;
+
   // Narrow-width (360px) layout omits inline cost suffix in Consolidator strip and keeps all controls intact
   propPanel.width = 360;
   propPanel.setTab("cards");

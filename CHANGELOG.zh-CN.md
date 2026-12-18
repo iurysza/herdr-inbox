@@ -4,6 +4,7 @@
 
 ## 2026-12-18
 
+- **Project** 的 Cards（`t3-project`）：从 Memory 或 Agents 打开的卡片会以强调色描边，上方提示条写出它的标题。若该卡片已关闭，提示条以琥珀色说明这一点，而不是什么都不高亮；两种提示条都提供 **Open on Board ↗** 和 **Clear ×**。
 - **Project** 外观更安静（`t3-project`）：搜索框、筛选和 **Needs you / Knowledge / Activity** 现在位于它们筛选的 Memory 列表上方，选中行是圆角高亮，Dossier 是一整页并只有一行状态，不再层层套框。Evidence 不再重复已链接的线程、任务或卡片，每行都写明它是什么。顶部把 **Lead**、**Consolidator** 和预算归为胶囊；手动运行 Consolidator 请在其检查器中操作。Cards 和 Agents 使用同样的行样式。
 - **Project 控制室**（`t3-project`）：顶部常驻 **Lead** 状态条与 **Memory Consolidator** 状态条（显示状态、待处理数、上次运行、费用、手动触发 Neon 影子批处理，以及可拖动的整合器浮窗）、可折叠的紧凑 7 段上下文预算条、**Cards | Agents | Memory | Files** 四个标签页，以及标题栏中的 **Config** 齿轮按钮。
 - **Agents 与浮动检查器**（`t3-project`）：可按任务、卡片、状态或角色搜索筛选活跃与历史 worker 及 Lead；点击任意 agent（或顶部常驻 Lead）即可打开可拖动的浮动检查器（`kind: "window"`），包含 **Overview**、原始 **Report**、**Learnings**、**Artifacts** 与按需只读的 **Session** 对话记录，并提供实时 **Peek**（`terminal.peek`）、**Focus**、显式 **Resume**（仅在 `canResume` 时可用）以及默认关联同卡片的 **Follow-up**（Lead CLI 享有同等操作）。卡片、任务、产物与记忆之间支持双向跳转。

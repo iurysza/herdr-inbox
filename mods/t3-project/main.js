@@ -804,13 +804,20 @@ export default class Project extends View {
       ? h_flex().id("t3-project-uncarded").mx(8).mt(4).mb(12).px(10).py(7).gap(6).items_center().rounded(8).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
         .child(div().flex_1().child(`${b.uncardedWorkers} live worker${b.uncardedWorkers === 1 ? "" : "s"} on no card. Spawn with --card so the Board tracks them.`))
       : null;
-    const highlightedTitle = this.highlightCard ? (b.cards.find((c) => c.id === this.highlightCard)?.title || this.highlightCard) : "";
+    const highlightedCard = this.highlightCard ? (b.cards.find((c) => c.id === this.highlightCard) || null) : null;
+    const tint = highlightedCard ? t.accent : WARN;
+    const focusAction = (id, label, act) => div().id(id).h(20).px(7).flex().flex_none().items_center().rounded(5).cursor_pointer()
+      .text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "10")))
+      .role("button").accessibility_label(label)
+      .on_click((_e, cx) => { act(cx); cx.notify(); }).child(label);
     const body = v_flex().id("t3-project-cards").pt(6).pb(10)
-      .when(Boolean(this.highlightCard), (el) => el.child(h_flex().id("t3-project-card-focus-bar").mx(8).mb(6).px(10).py(6).gap(6).items_center().rounded(8)
-        .bg(alpha(t.accent, "18")).text_size(11)
-        .child(div().flex_1().min_w(0).truncate().child(`Highlighted card: ${highlightedTitle}`))
-        .child(div().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground))
-          .on_click((_e, cx) => { this.highlightCard = ""; cx.notify(); }).child("Clear ×"))));
+      .when(Boolean(this.highlightCard), (el) => el.child(h_flex().id("t3-project-card-focus-bar").mx(8).mb(6).pl(10).pr(4).py(4).gap(4).items_center().rounded(8)
+        .bg(alpha(tint, highlightedCard ? "18" : "14")).border(1).border_color(alpha(tint, highlightedCard ? "44" : "38")).text_size(11)
+        .child(div().id("t3-project-card-focus-text").flex_1().min_w(0).truncate().text_color(highlightedCard ? t.foreground : WARN)
+          .child(highlightedCard ? `Highlighted: ${highlightedCard.title}`
+            : b.available ? `${this.highlightCard} is closed (not in open cards)` : `Board offline · ${this.highlightCard}`))
+        .child(focusAction("t3-project-card-focus-board", "Open on Board ↗", (cx) => this.openPlannotator(cx, { card: this.highlightCard })))
+        .child(focusAction("t3-project-card-focus-clear", "Clear ×", () => { this.highlightCard = ""; }))));
     const withFooter = (el) => footer ? el.child(footer) : el;
     if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer proj. Cards come back when it does.", "inbox")));
     if (b.legacy) return withFooter(body.child(note("legacy", "No card details from this proj", "Update proj for cards here; the Board still opens from the header.")));
@@ -845,6 +852,7 @@ export default class Project extends View {
     const memConflicts = cardMem.filter((m) => m.state === "conflict").length;
 
     return this.rowShell(t, id, highlighted).gap(4)
+      .when(highlighted, (el) => el.bg(alpha(t.accent, "18")).border(1).border_color(alpha(t.accent, "66")))
       .child(h_flex().id(`${id}-top`).h(20).items_center().gap(8)
         .child(div().size(6).flex_none().rounded_full().bg(col).tooltip(columnLabel(c.column)))
         .child(div().id(`${id}-title`).flex_1().min_w(0).truncate().text_size(13).font_medium().tooltip(c.initiative ? `${c.title} · ${c.initiative}` : c.title).child(c.title))
