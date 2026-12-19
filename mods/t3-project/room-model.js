@@ -464,7 +464,7 @@ export function resolveLead(showProject, room, liveTerms = []) {
   const byTime = (a, b) => (ts(b.startedAt) || ts(b.finishedAt)) - (ts(a.startedAt) || ts(a.finishedAt));
   const sorted = leads.slice().sort(byTime);
   const active = sorted.find((a) => isActiveAgent(a, liveTerms));
-  if (active) return { agent: active, live: isTerminalLive(active.terminal, liveTerms), terminal: active.terminal, status: active.status };
+  if (active) return { agent: active, live: isAgentLive(active, liveTerms), terminal: active.terminal, status: active.status };
   const showTerm = str(showProject?.lead?.terminal).trim();
   if (showTerm) {
     const matched = sorted.find((a) => a.terminal === showTerm);
@@ -480,11 +480,19 @@ export function resolveLead(showProject, room, liveTerms = []) {
   return null;
 }
 
+/** True when an agent's terminal is live AND this record represents the active run
+ * (not an older finished Lead reply sharing the same persistent Lead terminal). */
+export function isAgentLive(agent, liveTerms = []) {
+  if (!agent || !isTerminalLive(agent.terminal, liveTerms)) return false;
+  if (isLeadAgent(agent) && agent.finishedAt && (agent.status === "done" || agent.status === "failed")) return false;
+  return true;
+}
+
 /** True when an agent should appear in the Active section.
- * A closed agent (finishedAt set and terminal no longer live) belongs in history even if its last status was blocked. */
+ * A closed agent (finishedAt set and terminal no longer live) or a finished Lead reply belongs in history. */
 export function isActiveAgent(agent, liveTerms = []) {
   if (!agent) return false;
-  if (isTerminalLive(agent.terminal, liveTerms)) return true;
+  if (isAgentLive(agent, liveTerms)) return true;
   return (agent.status === "running" || agent.status === "blocked") && !agent.finishedAt;
 }
 

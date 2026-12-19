@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
   context,
 );
 const r = context.r;
@@ -448,6 +448,19 @@ const fullRoomRaw = {
   eq(r.normalizeResolveResult({ project: "agent-infra", taskId: "tsk_closed_blk", previousStatus: "blocked", status: "done", note: "Fixed", resolvedAt: "2026-12-19T12:00:00Z" }, "agent-infra", "tsk_closed_blk"),
     { ok: true, taskId: "tsk_closed_blk", previousStatus: "blocked", status: "done", note: "Fixed", resolvedAt: "2026-12-19T12:00:00Z" });
   assert.equal(r.normalizeResolveResult({ project: "other", taskId: "tsk_closed_blk", status: "done" }, "agent-infra", "tsk_closed_blk").ok, false, "rejects cross-project resolve");
+
+  // Finished Lead replies sharing the live Lead terminal must NOT appear in Active or show as live.
+  const leadWithReplies = [
+    { taskId: "term:t28c", title: "👑 Agent Infra Lead", role: "lead", status: "running", terminal: "t28c", startedAt: "", finishedAt: "" },
+    { taskId: "talkto-3way-auto-reply", title: "talkto-3way-auto-reply", role: "lead", status: "done", terminal: "t28c", startedAt: "2026-12-19T10:35:29Z", finishedAt: "2026-12-19T10:35:29Z" },
+    { taskId: "talkto-grokbot-fix", title: "talkto-grokbot-fix", role: "lead", status: "done", terminal: "t28c", startedAt: "2026-12-19T09:06:13Z", finishedAt: "2026-12-19T09:13:52Z" },
+  ];
+  const leadLive = [{ address: "t28c" }];
+  assert.equal(r.isAgentLive(leadWithReplies[0], leadLive), true, "running Lead shift IS live");
+  assert.equal(r.isAgentLive(leadWithReplies[1], leadLive), false, "finished Lead reply on same terminal is NOT live");
+  const leadGroups = r.groupAgents(leadWithReplies, leadLive);
+  eq(leadGroups[0].agents.map((a) => a.taskId), ["term:t28c"], "Active contains only the single live Lead shift");
+  eq(leadGroups[1].agents.map((a) => a.taskId), ["talkto-3way-auto-reply", "talkto-grokbot-fix"], "finished Lead replies go to Recent & former");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Agents views");

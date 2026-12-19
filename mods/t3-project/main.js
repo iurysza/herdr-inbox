@@ -18,7 +18,7 @@ import {
 } from "./model.js";
 import {
   emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, roomArgs, roomResolveArgs,
-  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
+  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
   findProjectFile, formatDuration,
 } from "./room-model.js";
@@ -986,7 +986,7 @@ export default class Project extends View {
   agentPreview(t, p, a, now, liveTerms) {
     if (!a) return div();
     const col = STATUS_COLOR[a.status] ?? t.dim;
-    const live = isTerminalLive(a.terminal, liveTerms);
+    const live = isAgentLive(a, liveTerms);
     const dur = formatDuration(a.startedAt, a.finishedAt, now);
     const open = (tab, followUp = false) => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab, followUp, machine: this.machine });
     const meta = [
@@ -1035,7 +1035,7 @@ export default class Project extends View {
   agentRow(t, p, a, now, liveTerms, isSplit = false, pickedId = "") {
     const id = `t3-agent-${a.taskId}`;
     const col = STATUS_COLOR[a.status] ?? t.dim;
-    const live = isTerminalLive(a.terminal, liveTerms);
+    const live = isAgentLive(a, liveTerms);
     const lead = isLeadAgent(a);
     const age = relAge(a.finishedAt || a.startedAt, now);
 

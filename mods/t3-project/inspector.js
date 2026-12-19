@@ -8,7 +8,7 @@ import { alpha } from "./color.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult,
-  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, isLeadAgent, isTerminalLive,
+  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, isLeadAgent, isAgentLive,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
   encodePanelLink, resolveDelegator,
 } from "./room-model.js";
@@ -423,7 +423,7 @@ function renderInspector(view, cx) {
   const room = currentRoom(view);
   const agent = currentAgent(view);
   const liveTerms = terminals();
-  const live = agent ? isTerminalLive(agent.terminal, liveTerms) : false;
+  const live = agent ? isAgentLive(agent, liveTerms) : false;
   const close = () => closeOverlay(view.overlayId);
 
   const frame = v_flex().id("t3-project-inspector").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
