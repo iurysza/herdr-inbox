@@ -17,8 +17,8 @@ import {
   threadUrl,
 } from "./model.js";
 import {
-  emptyRoom, classifyRoomError, normalizeRoom, roomArgs,
-  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts,
+  emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, roomArgs, roomResolveArgs,
+  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
   findProjectFile, formatDuration,
 } from "./room-model.js";
@@ -65,6 +65,7 @@ export default class Project extends View {
     this.agentFilter = { status: "all", role: "all", cardId: "" };
     this.agentFilterOpen = false;
     this.hoveredAgentId = "";
+    this.resolvingTaskId = "";
     /** Wide Agents tab: the task whose preview stands beside the list. */ this.selectedAgentId = "";
     /** @type {any} */ this.editing = null;
     /** @type {string | null} */ this.picking = null;
@@ -695,7 +696,8 @@ export default class Project extends View {
     const board = p.board, cardDot = cardsNeedAttention(board);
     const ac = agentCounts(this.room.agents, liveTerms);
     const agentCount = this.room.available ? ac.total : p.workers;
-    const agentDot = ac.blocked > 0 ? WARN : ac.failed > 0 ? OVER : null;
+    const liveBlocked = hasActiveBlocked(this.room.agents, liveTerms);
+    const agentDot = liveBlocked ? WARN : ac.failed > 0 ? OVER : null;
     const narrow = this.width < 400;
 
     const tab = (id, label, count, dotColor = null, dotTip = "") => {
@@ -715,7 +717,7 @@ export default class Project extends View {
     return h_flex().id("t3-project-toggle").flex_none().h(32).px(narrow ? 6 : 8).gap(4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
       .child(tab("cards", "Cards", openCardCount(board), cardDot ? WARN : null, "A card is stale or asks for you"))
-      .child(tab("agents", "Agents", agentCount, agentDot, ac.blocked > 0 ? "An agent is blocked" : "An agent failed"))
+      .child(tab("agents", "Agents", agentCount, agentDot, liveBlocked ? "An agent is blocked" : "An agent failed"))
       .child(tab("files", "Files", null));
   }
 
@@ -942,6 +944,44 @@ export default class Project extends View {
           .child(div().id("t3-agents-preview-scroll").size_full().overflow_y_scrollbar().child(this.agentPreview(t, p, picked, now, liveTerms)))));
   }
 
+  resolveAgent(slug, agent, cx) {
+    if (!slug || !agent?.taskId || this.resolvingTaskId) return;
+    const { argv, error } = roomResolveArgs(slug, agent.taskId, "done");
+    if (error) {
+      notify({ title: "Couldn't resolve task", body: error, level: "error" });
+      return;
+    }
+    const targetId = agent.taskId;
+    const seq = this.projectSeq;
+    this.resolvingTaskId = targetId;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, this.machine);
+      if (this.projectSeq !== seq) return;
+      this.resolvingTaskId = "";
+      const raw = parseJson(res);
+      if (!raw) {
+        notify({ title: "Couldn't resolve task", body: cliError(res), level: "error" });
+        cx.notify();
+        return;
+      }
+      const parsed = normalizeResolveResult(raw, slug, targetId);
+      if (!parsed.ok) {
+        notify({ title: "Couldn't resolve task", body: parsed.error, level: "error" });
+        cx.notify();
+        return;
+      }
+      this.room = {
+        ...this.room,
+        agents: this.room.agents.map((a) => (a.taskId === targetId ? { ...a, status: parsed.status, resolutionNote: parsed.note || a.resolutionNote } : a)),
+      };
+      registerRoomSnapshot(slug, { project: this.project, room: this.room, machine: this.machine });
+      notify({ title: `Resolved ${agent.title}`, body: `Marked ${targetId} as ${parsed.status}.`, level: "info" });
+      this.load(cx, true);
+      cx.notify();
+    });
+  }
+
   // Wide Agents tab: the picked task read beside the list; the floating inspector stays one click away for session and follow-up.
   agentPreview(t, p, a, now, liveTerms) {
     if (!a) return div();
@@ -976,8 +1016,13 @@ export default class Project extends View {
         .when(live, (el) => el.child(act("t3-ap-peek", "Peek terminal", "eye", () => run("terminal.peek", { terminal: a.terminal }))))
         .child(act("t3-ap-session", "Session", "message-square", () => open("session")))
         .child(act("t3-ap-follow", "Follow-up", "git-branch", () => open("overview", true)))
+        .when(!live && a.status === "blocked", (el) => el.child(act("t3-ap-resolve",
+          this.resolvingTaskId === a.taskId ? "Resolving…" : "Resolve",
+          this.resolvingTaskId === a.taskId ? "loader-circle" : "circle-check",
+          (cx) => this.resolveAgent(p.slug, a, cx))))
         .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Card", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }))
           .tooltip(`Open card on Plannotator Board: ${a.cardTitle || a.cardId}`))))
+      .when(Boolean(a.resolutionNote), (el) => el.child(v_flex().gap(4).child(section("Resolution")).child(prose("t3-ap-resolution", a.resolutionNote))))
       .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
       .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
       .when(a.learnings.length > 0, (el) => el.child(v_flex().gap(8).child(section(`Learnings (${a.learnings.length})`))

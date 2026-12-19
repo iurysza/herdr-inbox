@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
   context,
 );
 const r = context.r;
@@ -422,6 +422,32 @@ const fullRoomRaw = {
   assert.equal(r.findProjectFile(projFiles, "./artifacts/reports/audit.md").rel, "artifacts/reports/audit.md");
   assert.equal(r.findProjectFile(projFiles, "reports/audit.md").rel, "artifacts/reports/audit.md", "matches relative path without artifacts/ prefix");
   assert.equal(r.findProjectFile(projFiles, "artifacts/studios/demo/index.html").rel, "artifacts/studios/demo", "matches inner file to studio bundle");
+}
+
+// 10. Closed blocked workers move to History (not Active) and do not trigger live blocked alert; resolve CLI helpers
+{
+  const agents = [
+    { taskId: "tsk_closed_blk", title: "Closed Blocked", role: "worker", status: "blocked", terminal: "t2wm", startedAt: "2026-12-19T09:02:26Z", finishedAt: "2026-12-19T09:04:24Z" },
+    { taskId: "tsk_open_blk", title: "Open Blocked", role: "worker", status: "blocked", terminal: "t2xx", startedAt: "2026-12-19T10:00:00Z", finishedAt: "" },
+    { taskId: "tsk_live_blk", title: "Live Blocked", role: "worker", status: "blocked", terminal: "t2lv", startedAt: "2026-12-19T10:05:00Z", finishedAt: "2026-12-19T10:06:00Z" },
+  ];
+  const liveTerms = [{ address: "t2lv" }];
+  assert.equal(r.isActiveAgent(agents[0], liveTerms), false, "closed blocked worker with dead terminal is NOT active");
+  assert.equal(r.isActiveAgent(agents[1], liveTerms), true, "unclosed blocked worker IS active");
+  assert.equal(r.isActiveAgent(agents[2], liveTerms), true, "blocked worker with live terminal IS active");
+
+  const groupsOnlyClosed = r.groupAgents([agents[0]], []);
+  eq(groupsOnlyClosed[0].agents, [], "closed blocked worker does not appear in Active");
+  eq(groupsOnlyClosed[1].agents.map((a) => a.taskId), ["tsk_closed_blk"], "closed blocked worker appears in Recent & former");
+  assert.equal(r.hasActiveBlocked([agents[0]], []), false, "closed blocked worker does not light Agents tab dot");
+  assert.equal(r.hasActiveBlocked(agents, liveTerms), true, "live/unclosed blocked worker lights Agents tab dot");
+
+  eq(r.roomResolveArgs("agent-infra", "tsk_closed_blk", "done", "Fixed").argv,
+    ["room", "resolve", "agent-infra", "tsk_closed_blk", "--status", "done", "--note", "Fixed", "--json"]);
+  assert.ok(r.roomResolveArgs("agent-infra", "tsk_closed_blk", "bogus").error, "rejects invalid resolve status");
+  eq(r.normalizeResolveResult({ project: "agent-infra", taskId: "tsk_closed_blk", previousStatus: "blocked", status: "done", note: "Fixed", resolvedAt: "2026-12-19T12:00:00Z" }, "agent-infra", "tsk_closed_blk"),
+    { ok: true, taskId: "tsk_closed_blk", previousStatus: "blocked", status: "done", note: "Fixed", resolvedAt: "2026-12-19T12:00:00Z" });
+  assert.equal(r.normalizeResolveResult({ project: "other", taskId: "tsk_closed_blk", status: "done" }, "agent-infra", "tsk_closed_blk").ok, false, "rejects cross-project resolve");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Agents views");

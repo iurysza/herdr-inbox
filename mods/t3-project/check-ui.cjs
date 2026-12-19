@@ -235,6 +235,7 @@ const ROOM_FIXTURE = {
       if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
+      if (args[0] === "room" && args[1] === "resolve") return env.resolveResponse ? env.resolveResponse(args) : { code: 0, stdout: JSON.stringify({ project: args[2], taskId: args[3], previousStatus: "blocked", status: args[args.indexOf("--status") + 1] || "done", note: "" }), stderr: "" };
       if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
       if (args[0] === "room" && args.includes("--resume")) return env.resumeResponse ? env.resumeResponse(args) : { code: 0, stdout: JSON.stringify({ project: "ai", taskId: args[args.indexOf("--resume") + 1], terminal: "t30r", status: "ok" }), stderr: "" };
       if (args[0] === "room") return env.roomResponse(args);
@@ -565,6 +566,56 @@ const ROOM_FIXTURE = {
   propPanel.setTab("agents");
   const narrowAgents = propPanel.render(pcx);
   assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab offers status and role filters in its popover");
+
+  // ---- 6. Closed blocked worker goes to History (not Active) and offers Resolve in Dossier ----
+  const BLOCKED_FIXTURE = {
+    ...ROOM_FIXTURE,
+    agents: [
+      ...ROOM_FIXTURE.agents,
+      {
+        taskId: "tsk_blk_closed",
+        title: "TalkTo Better Auth Deploy",
+        role: "worker",
+        status: "blocked",
+        cardId: "crd_01",
+        terminal: "t2wm",
+        startedAt: "2026-12-19T09:02:26Z",
+        finishedAt: "2026-12-19T09:04:24Z",
+        report: "BLOCKER: Access app intercepts edge.",
+        artifacts: [],
+        learnings: [],
+        consolidation: "pending",
+        canResume: true,
+      },
+    ],
+  };
+  env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(BLOCKED_FIXTURE), stderr: "" });
+  const blkPanel = new Project();
+  const bcx = makeCx();
+  blkPanel.init({}, bcx);
+  blkPanel.look(bcx);
+  await bcx.flush();
+  blkPanel.setTab("agents");
+  const blkTree = blkPanel.render(bcx);
+  assert.equal(find(find(blkTree, "t3-agents-group-active"), "t3-agent-tsk_blk_closed"), null, "closed blocked worker is NOT in Active");
+  assert.ok(find(find(blkTree, "t3-agents-group-history"), "t3-agent-tsk_blk_closed"), "closed blocked worker appears in Recent & former");
+
+  // Inspector shows Resolve button for closed blocked worker and clicking it resolves to done.
+  env.currentProps = { overlayView: "inspector", overlay: "ov_blk", slug: "ai", taskId: "tsk_blk_closed", tab: "overview" };
+  const blkIns = new Project();
+  const bicx = makeCx();
+  blkIns.init({}, bicx);
+  await bicx.flush();
+  const blkInsTree = blkIns.render(bicx);
+  assert.ok(find(blkInsTree, "t3-ins-resolve"), "closed blocked worker shows Resolve button in inspector");
+  fire(find(blkInsTree, "t3-ins-resolve"), "on_click", {}, bicx);
+  await bicx.flush();
+  const resolvedExec = env.execs.find(([c, a]) => c === "proj" && a[0] === "room" && a[1] === "resolve" && a[3] === "tsk_blk_closed");
+  assert.ok(resolvedExec, "clicking Resolve runs proj room resolve");
+  const afterResolveTree = blkIns.render(bicx);
+  assert.equal(find(afterResolveTree, "t3-ins-resolve"), null, "Resolve button disappears once marked done");
+  assert.ok(strings(find(afterResolveTree, "t3-ins-status")).includes("done"), "Inspector status pill updates to done");
+  env.currentProps = {};
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {

@@ -149,6 +149,7 @@ function normalizeAgent(a, expectedSlug) {
     finishedAt: str(a.finishedAt).trim(),
     brief: str(a.brief),
     report: str(a.report),
+    resolutionNote: str(a.resolutionNote).trim(),
     artifacts,
     learnings,
     consolidation,
@@ -283,6 +284,26 @@ export function normalizeResumeResult(raw, expectedSlug = "", expectedTaskId = "
   return { ok: true, terminal, taskId: taskId || safeId(expectedTaskId), title, mode, harness, status };
 }
 
+/** Normalize `proj room resolve` JSON response. Fails closed on wrong project or mismatched taskId. */
+export function normalizeResolveResult(raw, expectedSlug = "", expectedTaskId = "") {
+  if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid resolve response." };
+  if (projectMismatch(raw, expectedSlug)) return { ok: false, error: "Resolve response belonged to a different project." };
+  const taskId = safeId(raw.taskId);
+  if (expectedTaskId && taskId && taskId !== expectedTaskId) {
+    return { ok: false, error: "Resolve response task ID did not match." };
+  }
+  const status = AGENT_STATUSES.includes(str(raw.status)) ? str(raw.status) : "";
+  if (!status) return { ok: false, error: str(raw.error).trim() || "Resolve did not return a valid status." };
+  return {
+    ok: true,
+    taskId: taskId || safeId(expectedTaskId),
+    previousStatus: str(raw.previousStatus).trim(),
+    status,
+    note: str(raw.note).trim(),
+    resolvedAt: str(raw.resolvedAt).trim(),
+  };
+}
+
 // ---- Pagination helpers (N+1 probe capped at proj's MaxRoomLimit = 200) ----
 
 /** Limit to send to `proj room --limit` so N+1 detects whether another page exists without phantom Load More. */
@@ -386,6 +407,19 @@ export function roomResumeArgs(slug, taskId, canResume) {
   return { argv: ["room", s, "--resume", t, "--json"] };
 }
 
+/** `proj room resolve <slug> <taskId> --status <done|failed> [--note <text>] --json`. */
+export function roomResolveArgs(slug, taskId, status = "done", note = "") {
+  const s = safeId(slug), t = safeId(taskId);
+  if (!s || !t) return { error: "Missing project slug or task ID." };
+  const st = str(status).trim().toLowerCase() || "done";
+  if (st !== "done" && st !== "failed") return { error: `Invalid resolve status "${st}".` };
+  const argv = ["room", "resolve", s, t, "--status", st];
+  const n = str(note).trim();
+  if (n) argv.push("--note", n);
+  argv.push("--json");
+  return { argv };
+}
+
 /**
  * `proj follow-up <slug> --from <taskId> --task <text> [--card <id>|--card-title <title>] [--model <spec>] --json`.
  * Mutually exclusive cardId vs cardTitle; rejects empty task or unsafe IDs.
@@ -429,7 +463,7 @@ export function resolveLead(showProject, room, liveTerms = []) {
   const leads = arr(room?.agents).filter(isLeadAgent);
   const byTime = (a, b) => (ts(b.startedAt) || ts(b.finishedAt)) - (ts(a.startedAt) || ts(a.finishedAt));
   const sorted = leads.slice().sort(byTime);
-  const active = sorted.find((a) => a.status === "running" || a.status === "blocked" || isTerminalLive(a.terminal, liveTerms));
+  const active = sorted.find((a) => isActiveAgent(a, liveTerms));
   if (active) return { agent: active, live: isTerminalLive(active.terminal, liveTerms), terminal: active.terminal, status: active.status };
   const showTerm = str(showProject?.lead?.terminal).trim();
   if (showTerm) {
@@ -446,9 +480,17 @@ export function resolveLead(showProject, room, liveTerms = []) {
   return null;
 }
 
-/** True when an agent should appear in the Active section. */
+/** True when an agent should appear in the Active section.
+ * A closed agent (finishedAt set and terminal no longer live) belongs in history even if its last status was blocked. */
 export function isActiveAgent(agent, liveTerms = []) {
-  return agent.status === "running" || agent.status === "blocked" || isTerminalLive(agent.terminal, liveTerms);
+  if (!agent) return false;
+  if (isTerminalLive(agent.terminal, liveTerms)) return true;
+  return (agent.status === "running" || agent.status === "blocked") && !agent.finishedAt;
+}
+
+/** True when at least one active (live or unclosed) agent is currently blocked. */
+export function hasActiveBlocked(agents, liveTerms = []) {
+  return arr(agents).some((a) => a.status === "blocked" && isActiveAgent(a, liveTerms));
 }
 
 /** Filter agents by free-text query, status, role, and optional cardId. */

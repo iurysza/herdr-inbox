@@ -7,8 +7,8 @@ import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
-  emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult,
-  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, isLeadAgent, isTerminalLive,
+  emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult,
+  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, isLeadAgent, isTerminalLive,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
   encodePanelLink, resolveDelegator,
 } from "./room-model.js";
@@ -106,9 +106,11 @@ export function initOverlay(view, cx) {
     view.insFetchedAgent = null;
     view.insFetchSeq = 0;
     view.insResumeSeq = 0;
+    view.insResolveSeq = 0;
     view.insWantFollowUp = Boolean(p.followUp);
     view.insSession = { loading: false, data: null, error: "", kind: "", taskId: "" };
     view.insResume = { busy: false, error: "", terminal: "" };
+    view.insResolve = { busy: false, error: "", resolved: false };
     view.insFollowUp = null;
     view.insCopied = "";
     const agent = currentAgent(view);
@@ -150,12 +152,14 @@ function switchInspectorTask(view, taskId, cx, tab = "overview") {
   releaseFollowUpInputs(view);
   view.insFetchSeq = (view.insFetchSeq ?? 0) + 1;
   view.insResumeSeq = (view.insResumeSeq ?? 0) + 1;
+  view.insResolveSeq = (view.insResolveSeq ?? 0) + 1;
   view.insWantFollowUp = false;
   view.insTaskId = taskId;
   view.insTab = tab;
   view.insLoading = false;
   view.insError = "";
   view.insResume = { busy: false, error: "", terminal: "" };
+  view.insResolve = { busy: false, error: "", resolved: false };
   view.insSession = { loading: false, data: null, error: "", kind: "", taskId: "" };
   const agent = currentAgent(view);
   if (!agent) refreshInspectorTask(view, cx);
@@ -262,6 +266,48 @@ function runExplicitResume(view, agent, cx) {
     }
     view.insResume = { busy: false, error: "", terminal: parsed.terminal };
     notify({ title: `Resumed ${agent.title}`, body: parsed.terminal ? `Opened visible terminal ${parsed.terminal}.` : "Opened visible session terminal.", level: "info" });
+    run(encodePanelLink("refresh", view.overlaySlug));
+    cx.notify();
+  });
+}
+
+function runResolveTask(view, agent, cx) {
+  if (view.insResolve?.busy) return;
+  const { argv, error } = roomResolveArgs(view.overlaySlug, agent.taskId, "done");
+  if (error) {
+    view.insResolve = { busy: false, error, resolved: false };
+    cx.notify();
+    return;
+  }
+  const targetId = agent.taskId;
+  const seq = (view.insResolveSeq = (view.insResolveSeq ?? 0) + 1);
+  view.insResolve = { busy: true, error: "", resolved: false };
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const res = await projExec(argv, view.overlayMachine);
+    if (view.insResolveSeq !== seq || view.insTaskId !== targetId) return;
+    const raw = parseJson(res);
+    if (!raw) {
+      view.insResolve = { busy: false, error: cliError(res), resolved: false };
+      cx.notify();
+      return;
+    }
+    const parsed = normalizeResolveResult(raw, view.overlaySlug, targetId);
+    if (!parsed.ok) {
+      view.insResolve = { busy: false, error: parsed.error, resolved: false };
+      cx.notify();
+      return;
+    }
+    view.insResolve = { busy: false, error: "", resolved: true };
+    view.insFetchedAgent = { ...agent, status: parsed.status, resolutionNote: parsed.note || agent.resolutionNote };
+    const snap = getRoomSnapshot(view.overlaySlug);
+    if (snap?.room?.agents) {
+      snap.room = {
+        ...snap.room,
+        agents: snap.room.agents.map((a) => (a.taskId === targetId ? { ...a, status: parsed.status, resolutionNote: parsed.note || a.resolutionNote } : a)),
+      };
+    }
+    notify({ title: `Resolved ${agent.title}`, body: `Marked ${targetId} as ${parsed.status}.`, level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
   });
@@ -441,7 +487,12 @@ function renderInspector(view, cx) {
         (cx) => runExplicitResume(view, agent, cx), { disabled: !agent.canResume || view.insResume.busy, tooltip: resumeTip }))
       .child(textBtn(view, t, "t3-ins-followup", view.insFollowUp ? "Hide follow-up" : "Follow-up", "git-branch",
         (cx) => { if (view.insFollowUp) { releaseFollowUpInputs(view); cx.notify(); } else openFollowUpDrawer(view, agent, cx); },
-        { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}` })))
+        { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}` }))
+      .when(!live && agent.status === "blocked", (el) => el.child(textBtn(view, t, "t3-ins-resolve",
+        view.insResolve?.busy ? "Resolving…" : "Resolve", view.insResolve?.busy ? "loader-circle" : "circle-check",
+        (cx) => runResolveTask(view, agent, cx),
+        { disabled: Boolean(view.insResolve?.busy), tooltip: `Mark ${agent.taskId} resolved (done)` }))))
+    .when(Boolean(view.insResolve?.error), (el) => el.child(div().id("t3-ins-resolve-err").text_size(11).text_color(OVER).child(view.insResolve.error)))
     .when(Boolean(view.insResume.error), (el) => el.child(div().id("t3-ins-resume-err").text_size(11).text_color(OVER).child(view.insResume.error)))
     .when(Boolean(view.insResume.terminal), (el) => el.child(h_flex().id("t3-ins-resume-ok").flex_wrap().items_center().gap(6).text_size(11).text_color(OK)
       .child(`Opened visible terminal ${view.insResume.terminal}.`)
@@ -556,6 +607,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
   return v_flex().id("t3-ins-overview").gap(10)
     .child(v_flex().p(10).gap(2).rounded(8).border(1).border_color(t.border).bg(alpha(t.foreground, "04"))
       .child(metaRow(t, "Status", agent.status, STATUS_COLOR[agent.status] ?? t.foreground))
+      .when(Boolean(agent.resolutionNote), (el) => el.child(metaRow(t, "Resolution", agent.resolutionNote, OK)))
       .child(metaRow(t, "Role", isLeadAgent(agent) ? "Lead" : agent.role))
       .child(metaRow(t, "Harness", agent.harness || "—"))
       .child(metaRow(t, "Model", agent.model || "—"))
