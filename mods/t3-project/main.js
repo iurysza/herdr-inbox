@@ -23,7 +23,7 @@ import {
   findProjectFile, formatDuration,
 } from "./room-model.js";
 import {
-  STATUS_COLOR, LEARNING_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
+  STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
   initOverlay, closeOverlayView, renderOverlay,
 } from "./inspector.js";
 
@@ -1025,15 +1025,11 @@ export default class Project extends View {
       .when(Boolean(a.resolutionNote), (el) => el.child(v_flex().gap(4).child(section("Resolution")).child(prose("t3-ap-resolution", a.resolutionNote))))
       .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
       .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
-      .when(a.learnings.length > 0, (el) => el.child(v_flex().gap(8).child(section(`Learnings (${a.learnings.length})`))
-        .children(a.learnings.map((l, i) => h_flex().id(`t3-ap-learn-${i}`).gap(8).items_start()
-          .child(div().w(64).flex_none().text_size(11).font_medium().line_height("18px").text_color(LEARNING_COLOR[l.kind] ?? t.dim).child(l.kind))
-          .child(div().flex_1().min_w(0).text_size(12).line_height("18px").text_color(t.muted).child(l.text))))))
       .when(a.artifacts.length > 0, (el) => el.child(v_flex().gap(6).child(section(`Artifacts (${a.artifacts.length})`))
         .child(h_flex().flex_wrap().gap(4)
           .children(a.artifacts.map((rel, i) => this.chip(t, `t3-ap-art-${i}`, rel.split("/").at(-1), `Preview ${rel}`, (cx) => this.openFile(rel, cx), SEG.artifacts))))))
-      .when(!a.brief && !a.report && !a.learnings.length && !a.artifacts.length, (el) => el.child(
-        div().text_size(12).text_color(t.dim).child("No brief, report or learnings recorded for this task yet.")));
+      .when(!a.brief && !a.report && !a.artifacts.length, (el) => el.child(
+        div().text_size(12).text_color(t.dim).child("No brief, report or artifacts recorded for this task yet.")));
   }
 
   agentRow(t, p, a, now, liveTerms, isSplit = false, pickedId = "") {

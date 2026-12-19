@@ -388,6 +388,7 @@ const ROOM_FIXTURE = {
     assert.equal(apCard.style.tooltip, "Open card on Plannotator Board: Control Room UI");
     assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
     assert.equal(find(tree, "t3-ap-pending"), null, "no pending consolidation badge");
+    assert.equal(find(tree, "t3-ap-learn-0"), null, "preview omits obsolete learnings section");
     panel.selectedAgentId = "tsk_w2";
   }
   panel.setTab("cards");
@@ -397,13 +398,14 @@ const ROOM_FIXTURE = {
   panel.setTab("agents");
   assert.equal(find(panel.render(cx), "t3-agents-split"), null, "narrow Agents has no preview pane");
 
-  // ---- 2. Floating Agent Inspector: Overview / Report / Learnings / Artifacts / Session / Resume / Follow-up ----
+  // ---- 2. Floating Agent Inspector: Overview / Report / Artifacts / Session / Resume / Follow-up ----
   env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_1" };
   const ins = new Project();
   const icx = makeCx();
   ins.init({}, icx);
   const insTree = ins.render(icx);
   assert.ok(find(insTree, "t3-ins-overview"), "Overview tab rendered");
+  assert.equal(find(insTree, "t3-ins-tab-learnings"), null, "Learnings tab removed");
   assert.ok(find(insTree, "t3-ins-resume"), "Resume action rendered");
   assert.equal(find(insTree, "t3-ins-peek"), null, "non-live terminal has no Peek live button");
 

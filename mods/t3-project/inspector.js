@@ -1,5 +1,5 @@
-// Floating Control Room overlay for t3-project: the draggable Agent Inspector (Overview / Report / Learnings / Artifacts / Session
-// + Peek / Focus / Explicit Resume / New Follow-up).
+// Floating Control Room overlay for t3-project: the draggable Agent Inspector (Overview / Report / Artifacts / Session
+// + Peek / Focus / Explicit Resume / New Follow-up / Resolve).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay, notify } from "herdr";
@@ -23,15 +23,6 @@ export const STATUS_COLOR = {
   failed: OVER,
   done: OK,
   unknown: "#7f8a99",
-};
-
-export const LEARNING_COLOR = {
-  learned: OK,
-  failed: OVER,
-  decision: BLUE,
-  conflict: OVER,
-  risk: WARN,
-  followup: PURPLE,
 };
 
 const mono = () => /** @type {string} */ (settings().font_family);
@@ -100,7 +91,7 @@ export function initOverlay(view, cx) {
 
   if (view.overlayKind === "inspector") {
     view.insTaskId = p.taskId || "";
-    view.insTab = ["overview", "report", "learnings", "artifacts", "session"].includes(p.tab) ? p.tab : "overview";
+    view.insTab = ["overview", "report", "artifacts", "session"].includes(p.tab) ? p.tab : "overview";
     view.insLoading = false;
     view.insError = "";
     view.insFetchedAgent = null;
@@ -499,11 +490,10 @@ function renderInspector(view, cx) {
       .child(textBtn(view, t, "t3-ins-resume-peek", "Peek", "eye", () => run("terminal.peek", { terminal: view.insResume.terminal })))
       .child(textBtn(view, t, "t3-ins-resume-focus", "Focus", "arrow-up-right", () => run("agent.focus", { terminal: view.insResume.terminal })))));
 
-  // Tab bar: Overview / Report / Learnings / Artifacts / Session
+  // Tab bar: Overview / Report / Artifacts / Session
   const tabs = [
     ["overview", "Overview"],
     ["report", "Report"],
-    ["learnings", `Learnings (${agent.learnings.length})`],
     ["artifacts", `Artifacts (${agent.artifacts.length})`],
     ["session", "Session"],
   ];
@@ -530,7 +520,6 @@ function renderInspector(view, cx) {
     .child(
       view.insTab === "overview" ? renderOverviewTab(view, t, agent, room, live, liveTerms)
         : view.insTab === "report" ? renderReportTab(view, t, agent, cx)
-        : view.insTab === "learnings" ? renderLearningsTab(view, t, agent, room)
         : view.insTab === "artifacts" ? renderArtifactsTab(view, t, agent, cx)
         : renderSessionTab(view, t, agent),
     );
@@ -659,21 +648,6 @@ function renderReportTab(view, t, agent, _cx) {
       })))
     .child(div().id("t3-ins-report-body").p(10).rounded(8).border(1).border_color(t.border).bg(t.background)
       .text_size(12).line_height("18px").child(agent.report));
-}
-
-function renderLearningsTab(view, t, agent, room) {
-  if (!agent.learnings.length) {
-    return v_flex().id("t3-ins-learnings-empty").items_center().justify_center().py(32).gap(6).text_center()
-      .child(svg(`${MOD}/icons/circle-check.svg`).size(18).text_color(t.dim))
-      .child(div().font_medium().child("No learnings recorded"))
-      .child(div().text_size(12).text_color(t.dim).child("Structured learnings appear when a worker reports them."));
-  }
-  return v_flex().id("t3-ins-learnings").gap(10)
-    .when(agent.learnings.length > 0, (el) => el.child(v_flex().gap(6)
-      .child(div().text_size(11).font_medium().text_color(t.dim).child(`Task learnings (${agent.learnings.length})`))
-      .children(agent.learnings.map((l, i) => v_flex().id(`t3-ins-learning-${i}`).p(8).gap(4).rounded(6).border(1).border_color(t.border).bg(t.background)
-        .child(h_flex().items_center().gap(6).child(pill(`t3-ins-lkind-${i}`, l.kind, LEARNING_COLOR[l.kind] ?? t.dim)))
-        .child(div().text_size(12).line_height("17px").child(l.text))))));
 }
 
 function renderArtifactsTab(view, t, agent, _cx) {
