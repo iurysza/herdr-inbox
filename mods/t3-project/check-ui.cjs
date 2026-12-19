@@ -354,7 +354,7 @@ const ROOM_FIXTURE = {
     panel.load(cx, true);
     await cx.flush();
 
-    // Row: card chip with kanban icon only; no harness, consolidation, resumable, learnings or artifacts.
+    // Row: no card id; the card is a kanban icon among the hover actions. No harness, consolidation, resumable, learnings or artifacts.
     tree = panel.render(cx);
     const row = find(tree, "t3-agent-tsk_lead_1");
     const rowText = strings(row).join(" ");
@@ -362,8 +362,13 @@ const ROOM_FIXTURE = {
     assert.equal(find(row, "t3-agent-tsk_lead_1-learn"), null);
     assert.equal(find(row, "t3-agent-tsk_lead_1-arts"), null);
     assert.ok(strings(find(row, "t3-agent-tsk_lead_1-meta")).includes("Lead · t28c live · gemini-4-neon"), "row subtitle is role, terminal, short model");
-    const chip = find(row, "t3-agent-tsk_lead_1-card");
-    assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "card chip carries a kanban icon");
+    assert.equal(find(row, "t3-agent-tsk_lead_1-card"), null, "row at rest shows no card chip");
+    assert.ok(!rowText.includes("crd_01") && !rowText.includes("Control Room UI"), "row never prints the card id or title");
+    panel.hoveredAgentId = "tsk_lead_1";
+    const chip = find(panel.render(cx), "t3-agent-tsk_lead_1-card");
+    panel.hoveredAgentId = "";
+    assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "hovered row offers a kanban card icon");
+    assert.ok(!strings(chip).join("").includes("crd_01"), "card icon carries no id text");
     assert.equal(chip.style.tooltip, "Open card on Plannotator Board: Control Room UI");
     const openedCards = [], realOpenP = panel.openPlannotator;
     panel.openPlannotator = (_c, where) => openedCards.push(where);
@@ -373,10 +378,13 @@ const ROOM_FIXTURE = {
     panel.handlePanelLink({ action: "open-card", slug: "ai", target: "crd_02" }, cx);
     assert.deepEqual(plain(openedCards.at(-1)), { card: "crd_02" }, "inspector open-card link opens on the Board");
     panel.openPlannotator = realOpenP;
-    // Preview: card chip plus the resumable badge.
+    // Preview: a Card button beside the other actions, plus the resumable badge.
     panel.selectedAgentId = "tsk_lead_1";
     tree = panel.render(cx);
-    assert.ok(svgs(find(tree, "t3-ap-card")).some((s) => s.endsWith("/kanban.svg")), "preview shows the card chip");
+    const apCard = find(tree, "t3-ap-card");
+    assert.ok(svgs(apCard).some((s) => s.endsWith("/kanban.svg")), "preview shows the Card button");
+    assert.ok(strings(apCard).includes("Card") && !strings(apCard).join("").includes("crd_01"), "Card button is labelled Card, not the id");
+    assert.equal(apCard.style.tooltip, "Open card on Plannotator Board: Control Room UI");
     assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
     assert.equal(find(tree, "t3-ap-pending"), null, "no pending consolidation badge");
     panel.selectedAgentId = "tsk_w2";

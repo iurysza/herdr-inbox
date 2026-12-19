@@ -773,12 +773,6 @@ export default class Project extends View {
       .child(div().min_w(0).truncate().child(text));
   }
 
-  cardChip(t, id, a) {
-    const title = a.cardTitle || a.cardId;
-    return this.chip(t, id, title, `Open card on Plannotator Board: ${title}`,
-      (cx) => this.openPlannotator(cx, { card: a.cardId }), BLUE, "kanban");
-  }
-
   cardRow(t, p, c, now, liveTerms) {
     const id = `t3-project-card-${c.id}`, col = COL[c.column] ?? t.dim, age = relAge(c.heardAt, now);
     const highlighted = this.highlightCard === c.id;
@@ -976,13 +970,14 @@ export default class Project extends View {
             .child(div().font_medium().text_color(col).child(a.status)))
           .child(div().text_color(t.muted).child(isLeadAgent(a) ? "Lead" : a.role))
           .children(meta.map((m, i) => div().id(`t3-ap-meta-${i}`).font_family(mono()).text_size(11).text_color(t.dim).child(m)))
-          .when(a.canResume, (el) => el.child(badge("t3-ap-resumable", "resumable", OK))))
-        .when(Boolean(a.cardId), (el) => el.child(h_flex().child(this.cardChip(t, "t3-ap-card", a)))))
+          .when(a.canResume, (el) => el.child(badge("t3-ap-resumable", "resumable", OK)))))
       .child(h_flex().gap(6).flex_wrap().items_center()
         .child(act("t3-ap-open", "Open inspector", "arrow-up-right", () => open("overview"), "primary"))
         .when(live, (el) => el.child(act("t3-ap-peek", "Peek terminal", "eye", () => run("terminal.peek", { terminal: a.terminal }))))
         .child(act("t3-ap-session", "Session", "message-square", () => open("session")))
-        .child(act("t3-ap-follow", "Follow-up", "git-branch", () => open("overview", true))))
+        .child(act("t3-ap-follow", "Follow-up", "git-branch", () => open("overview", true)))
+        .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Card", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }))
+          .tooltip(`Open card on Plannotator Board: ${a.cardTitle || a.cardId}`))))
       .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
       .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
       .when(a.learnings.length > 0, (el) => el.child(v_flex().gap(8).child(section(`Learnings (${a.learnings.length})`))
@@ -1022,13 +1017,14 @@ export default class Project extends View {
           .child(div().flex_none().text_size(11).font_medium().text_color(col).child(a.status))
           .when(Boolean(age), (e) => e.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim).child(age))))
         .when(hovered, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4).opacity(1).transition("opacity", FADE)
+          .when(Boolean(a.cardId), (e) => e.child(this.icon(t, `${id}-card`, "kanban", `Open card on Plannotator Board: ${a.cardTitle || a.cardId}`,
+            (cx) => this.openPlannotator(cx, { card: a.cardId }))))
           .when(live, (e) => e.child(this.icon(t, `${id}-peek`, "eye", `Peek live terminal (${a.terminal})`, () => run("terminal.peek", { terminal: a.terminal }))))
           .child(this.icon(t, `${id}-ses`, "message-square", a.sessionId ? "View bounded session history" : "Session (none attached)",
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "session", machine: this.machine })))
           .child(this.icon(t, `${id}-fu`, "git-branch", "Spawn follow-up",
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, followUp: true, machine: this.machine }))))))
-      .when(Boolean(meta), (el) => el.child(div().id(`${id}-meta`).pl(14).min_w(0).truncate().text_size(11).text_color(t.dim).child(meta)))
-      .when(Boolean(a.cardId), (el) => el.child(h_flex().pl(14).pt(2).child(this.cardChip(t, `${id}-card`, a))));
+      .when(Boolean(meta), (el) => el.child(div().id(`${id}-meta`).pl(14).min_w(0).truncate().text_size(11).text_color(t.dim).child(meta)));
   }
 
   // The reading surface beside a list rail: one raised panel, told apart by its background instead of a rule.
