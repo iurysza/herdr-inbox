@@ -13,7 +13,7 @@ Ambitious ideas, simple systems, software that feels obvious. Don't keep complex
 
 ## Two ways to hurt yourself
 
-1. **Driving the live Herdr.** `herdr-app do`, `hc` or `pkill` outside `stage.sh do` reach the person's own Herdr App and the Agents in it, this session possibly among them. Read its state if you need to; never drive, restart or kill it, and never kill a process found by matching a name.
+1. **Driving the live Herdr.** `herdr-app do`, `hc` or `pkill` outside `stage.sh do` reach the person's own Herdr App and the Agents in it, this session possibly among them. Read its state if you need to; never drive or kill terminals, never kill processes by name, and never restart `hc server`. The one exception is `herdr-app do app.restart` after a verified mod change lands on `main` to insta-apply it live (restarts the UI only; terminals keep running).
 2. **Sharing a demo.** `DEMO` defaults to `/private/tmp/herdr-t3-demo`, which another agent may be using, and `down` deletes the folder. Set your own (`DEMO=/private/tmp/herdr-t3-demo-<task>`) and `down` only the demo you brought `up`.
 
 ## Shared modules
