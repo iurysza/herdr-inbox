@@ -258,7 +258,7 @@ const ROOM_FIXTURE = {
 
   const Project = loadMod(env);
 
-  // ---- 1. Main Control Room panel: persistent Lead + Consolidator + compact budget + 4 tabs + Config gear ----
+  // ---- 1. Main Control Room panel: persistent Lead + compact budget + 3 tabs + Config gear ----
   const panel = new Project();
   const cx = makeCx();
   panel.init({}, cx);
@@ -267,11 +267,11 @@ const ROOM_FIXTURE = {
 
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
-  assert.ok(find(treeCards, "t3-project-consolidator-bar"), "persistent Consolidator strip rendered");
+  assert.equal(find(treeCards, "t3-project-consolidator-bar"), null, "no Consolidator strip");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
   assert.ok(find(treeCards, "t3-project-tab-cards"), "Cards tab present");
   assert.ok(find(treeCards, "t3-project-tab-agents"), "Agents tab present");
-  assert.ok(find(treeCards, "t3-project-tab-memory"), "Memory tab present");
+  assert.equal(find(treeCards, "t3-project-tab-memory"), null, "no Memory tab: project memory is MEMORY.md in Files");
   assert.ok(find(treeCards, "t3-project-tab-files"), "Files tab present");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
 
@@ -284,17 +284,13 @@ const ROOM_FIXTURE = {
   assert.equal(env.overlays.at(-1).spec.kind, "window");
   assert.equal(env.overlays.at(-1).spec.props.taskId, "tsk_lead_1");
 
-  // Click Consolidator strip -> opens Consolidator Floating Inspector
-  fire(find(treeCards, "t3-project-consolidator-open"), "on_click", {}, cx);
-  assert.equal(env.overlays.at(-1).spec.props.overlayView, "consolidator");
-
   // Click Config gear -> switches to Config and back
   fire(find(treeCards, "t3-project-config-gear"), "on_click", {}, cx);
   assert.ok(find(panel.render(cx), "t3-project-config"), "Config gear opens project config");
   fire(find(panel.render(cx), "t3-project-config-gear"), "on_click", {}, cx);
   assert.equal(panel.tab, "cards", "Config gear toggles back to previous tab");
 
-  // Bidirectional: Card -> Agents filter & Card -> Memory filter
+  // Card -> Agents filter
   const cardTree = panel.render(cx);
   fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);
   assert.equal(panel.tab, "agents");
@@ -304,73 +300,8 @@ const ROOM_FIXTURE = {
   assert.ok(find(agentsFilteredTree, "t3-agent-tsk_w1"));
   assert.equal(find(agentsFilteredTree, "t3-agent-tsk_w2"), null, "other card's task filtered out");
 
-  // Clear card filter and check Memory tab (Quiet Index + Filter Popover + Split Dossier vs Narrow Floating Inspector)
   panel.agentFilter.cardId = "";
-  panel.setTab("memory");
-  const memKnowledge = panel.render(cx);
-  assert.ok(find(memKnowledge, "t3-mem-mem_1"), "current entry in Knowledge");
-  assert.ok(find(memKnowledge, "t3-mem-mem_2"), "proposed entry in Knowledge");
-  assert.ok(strings(find(memKnowledge, "t3-mem-mem_2")).includes("Proposed"), "distinguishes Proposed vs Current");
-  assert.equal(find(memKnowledge, "t3-mem-mem_3"), null, "conflict shown in Needs you/Activity, not Knowledge");
-  assert.ok(find(memKnowledge, "t3-mem-filter-popover"), "compact category filter popover rendered");
-
-  fire(find(memKnowledge, "t3-mem-sub-needs"), "on_click", {}, cx);
-  const memNeeds = panel.render(cx);
-  assert.ok(find(memNeeds, "t3-mem-grp-conflicts"), "Conflicts group shown in Needs you");
-  assert.ok(find(memNeeds, "t3-mem-mem_3-thread"), "Plannotator deep link rendered for valid threadUrl");
-  assert.equal(find(memNeeds, "t3-mem-mem_3-srcurl"), null, "unsafe javascript: sourceUrl never rendered");
-
-  // Narrow width (< 720): clicking a memory row opens floating Memory Decision Dossier inspector
-  panel.width = 380;
-  fire(find(panel.render(cx), "t3-mem-mem_3"), "on_click", {}, cx);
-  assert.equal(env.overlays.at(-1).spec.kind, "window");
-  assert.equal(env.overlays.at(-1).spec.props.overlayView, "memory");
-  assert.equal(env.overlays.at(-1).spec.props.entryId, "mem_3");
-
-  // Render the floating Memory Decision Dossier overlay
-  env.currentProps = { overlayView: "memory", slug: "ai", entryId: "mem_3", machine: null, overlay: "ov_mem_1" };
-  const memOv = new Project();
-  const mcx = makeCx();
-  memOv.init({}, mcx);
-  const memOvTree = memOv.render(mcx);
-  assert.ok(find(memOvTree, "t3-memory-dossier"), "floating Memory Decision Dossier rendered");
-  assert.ok(find(memOvTree, "t3-dossier-choice-incoming"), "conflict Keep incoming choice card rendered");
-  assert.ok(find(memOvTree, "t3-dossier-choice-existing"), "conflict Keep existing choice card rendered");
-  assert.ok(find(memOvTree, "t3-dossier-choice-lead"), "conflict Ask Lead choice card rendered");
-  assert.ok(find(memOvTree, "t3-dossier-tab-evidence"), "Evidence tab rendered");
-  assert.ok(find(memOvTree, "t3-dossier-tab-provenance"), "Provenance tab rendered");
-  assert.ok(find(memOvTree, "t3-dossier-tab-raw"), "Raw record tab rendered");
-  env.currentProps = {};
-
-  // Wide width (>= 720): renders Quiet Index on left + live Split Decision Dossier on right
   panel.width = 1100;
-  const wideMem = panel.render(cx);
-  assert.ok(find(wideMem, "t3-mem-split"), "wide Memory renders Split View");
-  assert.ok(find(wideMem, "t3-mem-index-pane"), "Quiet Index pane rendered on left");
-  assert.ok(find(wideMem, "t3-mem-dossier-pane"), "live Split Dossier pane rendered on right");
-  assert.ok(find(wideMem, "t3-dossier-confirm"), "Confirm decision button rendered in Split Dossier");
-  assert.equal(panel.selectedMemId, "mem_3");
-  panel.hoveredMemId = "mem_3";
-  assert.equal(find(panel.render(cx), "t3-mem-mem_3-quick"), null, "the row whose Dossier is open beside it carries no duplicate quick actions");
-  panel.hoveredMemId = "";
-
-  // Confirm Keep incoming -> runs real `proj memory ai --approve mem_3 --json`
-  fire(find(wideMem, "t3-dossier-confirm"), "on_click", {}, cx);
-  await cx.flush();
-  assert.ok(env.execs.some(([cmd, a]) => cmd === "proj" && a[0] === "memory" && a[1] === "ai" && a.includes("--approve") && a.includes("mem_3")), "Approve runs proj memory --approve --json");
-
-  // Select Keep existing -> Confirm -> runs real `proj memory ai --reject mem_3 --reason ... --json`
-  fire(find(panel.render(cx), "t3-dossier-choice-existing"), "on_click", {}, cx);
-  fire(find(panel.render(cx), "t3-dossier-confirm"), "on_click", {}, cx);
-  await cx.flush();
-  assert.ok(env.execs.some(([cmd, a]) => cmd === "proj" && a[0] === "memory" && a[1] === "ai" && a.includes("--reject") && a.includes("mem_3") && a.includes("--reason")), "Reject runs proj memory --reject --reason --json");
-
-  // Select Ask Lead -> Confirm -> sends prompt to live Lead terminal via `hc send t28c ...`
-  fire(find(panel.render(cx), "t3-dossier-choice-lead"), "on_click", {}, cx);
-  fire(find(panel.render(cx), "t3-dossier-confirm"), "on_click", {}, cx);
-  await cx.flush();
-  assert.ok(env.execs.some(([cmd, a]) => cmd === "hc" && a[0] === "send" && a[1] === "t28c"), "Ask Lead sends prompt to live Lead terminal via hc send");
-  assert.ok(find(panel.render(cx), "t3-dossier-feedback-mem_3-lead"), "Ask Lead shows feedback banner");
 
   // Wide Agents: the list keeps its place and the picked task reads beside it; narrow still opens the floating inspector.
   panel.setTab("agents");
@@ -442,11 +373,12 @@ const ROOM_FIXTURE = {
     panel.handlePanelLink({ action: "open-card", slug: "ai", target: "crd_02" }, cx);
     assert.deepEqual(plain(openedCards.at(-1)), { card: "crd_02" }, "inspector open-card link opens on the Board");
     panel.openPlannotator = realOpenP;
-    // Preview: card chip plus pending consolidation and resumable badges.
+    // Preview: card chip plus the resumable badge.
     panel.selectedAgentId = "tsk_lead_1";
     tree = panel.render(cx);
     assert.ok(svgs(find(tree, "t3-ap-card")).some((s) => s.endsWith("/kanban.svg")), "preview shows the card chip");
-    assert.ok(find(tree, "t3-ap-pending") && find(tree, "t3-ap-resumable"), "preview surfaces consolidation and resumable badges");
+    assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
+    assert.equal(find(tree, "t3-ap-pending"), null, "no pending consolidation badge");
     panel.selectedAgentId = "tsk_w2";
   }
   panel.setTab("cards");
@@ -534,17 +466,6 @@ const ROOM_FIXTURE = {
   assert.equal(env.execs.length, execCountBefore, "no-session task does not auto-invoke --session");
   assert.ok(find(noSesIns.render(ncx), "t3-ins-session-none"), "shows honest No session attached state");
 
-  // ---- 3. Consolidator Floating Inspector: Changes, Pending, Manual Run ----
-  env.currentProps = { overlayView: "consolidator", slug: "ai", machine: null, overlay: "ov_con_1" };
-  const con = new Project();
-  const ccx = makeCx();
-  con.init({}, ccx);
-  const conTree = con.render(ccx);
-  assert.ok(find(conTree, "t3-con-change-0"), "Consolidator changes rendered");
-  fire(find(conTree, "t3-con-run"), "on_click", {}, ccx);
-  await ccx.flush();
-  assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["memory", "ai", "--consolidate", "--json"]]);
-
   // ---- 4. Stale / Offline resilience & Legacy proj fallback ----
   env.currentProps = {};
   env.roomResponse = () => ({ code: -1, stdout: "", stderr: "Error: timed out" });
@@ -599,14 +520,7 @@ const ROOM_FIXTURE = {
   assert.equal(propPanel.tab, "agents");
   assert.equal(propPanel.agentQueryInput.value(), "", "cross-link clears stale search query");
 
-  // focus-memory-card routes to Needs you when the card has conflicts, else Knowledge
-  propPanel.handlePanelLink({ action: "focus-memory-card", slug: "ai", target: "crd_02" }, pcx);
-  assert.equal(propPanel.tab, "memory");
-  assert.equal(propPanel.memSubTab, "needs", "conflict card jumps straight to Needs you sub-tab");
-  propPanel.handlePanelLink({ action: "focus-memory-card", slug: "ai", target: "crd_01" }, pcx);
-  assert.equal(propPanel.memSubTab, "knowledge", "non-conflict card jumps to Knowledge sub-tab");
-
-  // Highlight from Memory/Agents: an open card is tinted in place; a closed one says so and still opens on the Board.
+  // Highlight from Agents: an open card is tinted in place; a closed one says so and still opens on the Board.
   const opened = [];
   const realOpen = propPanel.openPlannotator;
   propPanel.openPlannotator = (_cx, where) => opened.push(where);
@@ -628,79 +542,14 @@ const ROOM_FIXTURE = {
   assert.equal(find(propPanel.render(pcx), "t3-project-card-focus-bar"), null, "no focus bar once cleared");
   propPanel.openPlannotator = realOpen;
 
-  // Narrow-width (360px) layout omits inline cost suffix in Consolidator strip and keeps all controls intact
+  // Narrow-width (360px) layout keeps all controls intact
   propPanel.width = 360;
   propPanel.setTab("cards");
-  const narrowCards = propPanel.render(pcx);
-  assert.ok(!strings(find(narrowCards, "t3-project-consolidator-bar")).join(" ").includes("$0.012"), "narrow Consolidator strip omits inline cost suffix");
   propPanel.setTab("agents");
   const narrowAgents = propPanel.render(pcx);
   assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab offers status and role filters in its popover");
 
-  // ---- Commit evidence: the repo is found among proj's folders, and Review opens the commit in Plannotator for the Lead ----
-  {
-    const denv = { runs: [], execs: [], notes: [], herdr: null };
-    denv.herdr = {
-      ...env.herdr,
-      appHome: () => "/app",
-      notify: (n) => denv.notes.push(n),
-      exec: async (cmd, args, opts = {}) => {
-        denv.execs.push([cmd, args, opts.cwd ?? ""]);
-        if (cmd === "git") return opts.cwd === "/t/herdr/inbox" && args.at(-1) === "200457a"
-          ? { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)\n", stderr: "" }
-          : { code: 128, stdout: "", stderr: "fatal: bad object" };
-        if (cmd === "node") return { code: 0, stdout: JSON.stringify({ ok: true, id: "s1", url: "http://127.0.0.1:5151/", stateFile: "/app/s1.json" }), stderr: "" };
-        return { code: 0, stdout: "", stderr: "" };
-      },
-    };
-    const D = loadMod(denv, "./dossier.js");
-    const R = loadMod(denv, "./room-model.js");
-    const entry = { id: "mem_c", category: "decision", text: "Overlay closes on cmd-w.", state: "current", createdAt: "2026-12-18T10:00:00Z",
-      sourceIds: ["commit:herdr-inbox@200457a", "commit:nowhere@abcdef1"] };
-    const project = { slug: "ai", name: "Agent Infra", dir: "/h/.projects/ai", folders: ["/t/agents2", "/t/herdr"], board: { cards: [] }, lead: { terminal: "t28c", status: "running" } };
-    const room = { agents: [{ taskId: "tsk_l", role: "lead", status: "running", terminal: "t28c", startedAt: "2026-12-18T09:00:00Z" }], memory: [entry] };
-    const [hit, miss] = R.parseMemorySources(entry, room, project).filter((s) => s.kind === "commit");
-    const state = D.createDossierState(), view = { hot: null }, dcx = makeCx();
-    const draw = () => D.renderMemoryDossier({ view, t: THEME, cx: dcx, slug: "ai", machine: null, project, room, liveTerms: [{ address: "t28c" }], entry, state });
-
-    assert.ok(find(draw(), `t3-dossier-src-review-${hit.id}`), "a commit row offers Review in Plannotator before its chevron");
-    fire(find(draw(), `t3-dossier-src-${hit.id}`), "on_click", {}, dcx);
-    await dcx.flush();
-    assert.equal(denv.execs.find(([c]) => c === "git")[2], "/t/herdr/inbox", "herdr-inbox is looked up in herdr/inbox first, not the project folder");
-    const info = state.commitCache.get(hit.target);
-    assert.equal(info.found, true); assert.equal(info.cwd, "/t/herdr/inbox"); assert.equal(info.subject, "feat(keys): overlay close");
-    assert.ok(strings(find(draw(), `t3-dossier-src-detail-${hit.id}`)).join(" ").includes("Author: Avery"), "summary shows the commit");
-
-    fire(find(draw(), `t3-dossier-src-review-btn-${hit.id}`), "on_click", {}, dcx);
-    assert.equal(state.reviewBusy, hit.id);
-    assert.ok(strings(find(draw(), `t3-dossier-src-review-btn-${hit.id}`)).includes("Opening…"), "busy while Plannotator starts");
-    await dcx.flush();
-    const start = denv.execs.find(([c]) => c === "node")[1];
-    assert.ok(start[0].endsWith("/app/mods/t3-project/fb/plannotator-session.mjs") && start[1] === "start");
-    const arg = (k) => start[start.indexOf(k) + 1];
-    assert.equal(arg("--mode"), "review"); assert.equal(arg("--commit"), "200457a"); assert.equal(arg("--cwd"), "/t/herdr/inbox");
-    assert.equal(arg("--terminal"), "t28c", "review comments go to the Lead");
-    assert.equal(arg("--title"), "herdr-inbox@200457a · feat(keys): overlay close");
-    assert.ok(!start.includes("--target") && !start.includes("--machine"), "a local review names no target or machine");
-    assert.ok(denv.execs.some(([c, a]) => c === "/usr/bin/open" && a.includes("http://127.0.0.1:5151/")), "the review opens in the browser");
-    assert.equal(state.reviewBusy, "");
-
-    // A commit in none of the project's repos: every candidate probed, said plainly, and Review is off.
-    state.selectedSourceId = "";
-    fire(find(draw(), `t3-dossier-src-${miss.id}`), "on_click", {}, dcx);
-    await dcx.flush();
-    const missInfo = state.commitCache.get(miss.target);
-    assert.equal(missInfo.found, false);
-    assert.ok(missInfo.text.endsWith("Local git object not found in Agent Infra repos."));
-    assert.equal(find(draw(), `t3-dossier-src-review-btn-${miss.id}`).handlers?.on_click, undefined, "Review is off for a commit not found");
-    const nodeCalls = denv.execs.filter(([c]) => c === "node").length;
-    fire(find(draw(), `t3-dossier-src-review-${miss.id}`), "on_click", {}, dcx);
-    await dcx.flush();
-    assert.equal(denv.execs.filter(([c]) => c === "node").length, nodeCalls, "no session for a missing commit");
-    assert.equal(denv.notes.at(-1)?.title, "Commit not found");
-  }
-
-  console.log("ok: t3-project Control Room UI, floating Agent & Consolidator inspectors, session states, follow-up/resume/consolidate actions, legacy fallback and cross-project isolation verified");
+  console.log("ok: t3-project Control Room UI, floating Agent Inspector, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {
   console.error(e);
   process.exit(1);

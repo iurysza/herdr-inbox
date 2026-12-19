@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, memoryApproveArgs, memoryRejectArgs, askLeadArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, splitMemory, memoryAttention, agentsForCard, memoryForCard, memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, memoryHeadline, memoryPreview, memorySubtype, findConflictingEntry, defaultLeadPrompt, parseMemorySources, memoryProvenance };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
   context,
 );
 const r = context.r;
@@ -202,9 +202,6 @@ const fullRoomRaw = {
   assert.equal(curated.incomingSummary, "Use 300s sliding.", "curated incomingSummary is read");
   assert.equal(room.consolidator.status, "idle");
   assert.equal(room.consolidator.pending, 2);
-  assert.equal(r.formatCost(room.consolidator.costUsd), "$0.014");
-  assert.equal(r.formatCost(0.0025), "$0.0025");
-  assert.equal(r.formatCost(null), "");
 }
 
 // 2. Cross-project isolation: envelope mismatch AND per-record project mismatch fail closed
@@ -265,7 +262,7 @@ const fullRoomRaw = {
   assert.equal(r.normalizeSession(null), null);
 }
 
-// 4. Safe CLI argv builders (room, session, resume, follow-up, consolidate) and fail-closed validation
+// 4. Safe CLI argv builders (room, session, resume, follow-up) and fail-closed validation
 {
   eq(r.roomArgs("agent-infra").argv, ["room", "agent-infra", "--json"]);
   eq(r.roomArgs("agent-infra", { task: "tsk_1", limit: 25, offset: 50 }).argv, [
@@ -293,11 +290,6 @@ const fullRoomRaw = {
   assert.ok(r.followUpArgs("agent-infra", { fromTaskId: "tsk_w2", task: "   " }).error, "empty task rejected");
   assert.ok(r.followUpArgs("agent-infra", { fromTaskId: "tsk_w2", task: "x", cardId: "c1", cardTitle: "t1" }).error, "cardId and cardTitle mutually exclusive");
   assert.ok(r.followUpArgs("agent-infra", { fromTaskId: "tsk_w2", task: "x", model: "--bad" }).error, "flag-like model rejected");
-
-  eq(r.consolidateArgs("agent-infra", "idle").argv, ["memory", "agent-infra", "--consolidate", "--json"]);
-  eq(r.consolidateArgs("agent-infra", "failed").argv, ["memory", "agent-infra", "--consolidate", "--json"], "retry allowed after failure");
-  assert.ok(r.consolidateArgs("agent-infra", "processing").error, "no recursion while processing");
-  assert.ok(r.consolidateArgs("agent-infra", "unavailable").error, "refuses when unavailable");
 }
 
 // 5. Persistent Lead resolution, live terminals, filtering, grouping & bidirectional navigation
@@ -327,30 +319,20 @@ const fullRoomRaw = {
   eq(r.agentCounts(room.agents, liveTerms), { total: 4, active: 2, running: 2, blocked: 0, failed: 1, done: 1, leads: 1 });
   eq(r.agentsForCard(room.agents, "crd_02").map((a) => a.taskId), ["tsk_w2", "tsk_w3"]);
   eq(r.childAgents(room.agents, "tsk_lead_1").map((a) => a.taskId), ["tsk_w1", "tsk_w2", "tsk_w3"]);
-  eq(r.consolidatorPendingAgents(room.agents).map((a) => a.taskId), ["tsk_lead_1", "tsk_w3"]);
   eq(r.defaultFollowUpCard(room.agents[1]), { mode: "same", cardId: "crd_01", cardTitle: "Control Room UI" });
   eq(r.defaultFollowUpCard({ taskId: "x", cardId: "" }), { mode: "none", cardId: "", cardTitle: "" });
 }
 
-// 6. Memory views (Knowledge current vs proposed, Activity newest first, Needs you conflicts first) & bidirectional links
+// 6. Durations, artifact names and safe URLs
 {
   const room = r.normalizeRoom(fullRoomRaw, "agent-infra");
-  const split = r.splitMemory(room.memory);
-  eq(split.knowledge.map((e) => [e.id, e.state]), [["mem_1", "current"], ["mem_2", "proposed"]]);
-  eq(r.splitMemory(room.memory, { knowledgeState: "current" }).knowledge.map((e) => e.id), ["mem_1"]);
-  eq(r.splitMemory(room.memory, { knowledgeState: "proposed" }).knowledge.map((e) => e.id), ["mem_2"]);
-  eq(split.needsYou.map((e) => [e.id, e.state]), [["mem_3", "conflict"], ["mem_2", "proposed"]], "conflicts come before proposed in Needs you");
-  eq(split.activity.map((e) => e.id), ["mem_3", "mem_2", "mem_1", "mem_4", "mem_5"], "activity sorted newest first");
-  eq(r.memoryAttention(room.memory), { conflicts: 1, proposed: 1, total: 2 });
-  eq(r.memoryForCard(room.memory, "crd_01").map((e) => e.id), ["mem_1", "mem_2"]);
-  eq(r.memoryForTask(room.memory, "tsk_w2").map((e) => e.id), ["mem_3"]);
   assert.equal(r.formatDuration("2026-12-17T14:00:00Z", "2026-12-17T14:42:00Z"), "42m 0s");
   assert.equal(r.artifactDisplayName("artifacts/reports/pilot-check.md"), "pilot-check.md");
   assert.equal(r.safeHttpUrl("https://example.com/a?b=1"), "https://example.com/a?b=1");
   assert.equal(r.safeHttpUrl("file:///etc/passwd"), "");
 }
 
-// 7. Real proj response normalizers (follow-up nested spawn, resume, consolidate) & cross-project rejection
+// 7. Real proj response normalizers (follow-up nested spawn, resume) & cross-project rejection
 {
   const fu = r.normalizeFollowUpResult({
     project: "alpha",
@@ -367,10 +349,6 @@ const fullRoomRaw = {
   eq(res, { ok: true, terminal: "t30r", taskId: "tsk_w2", title: "Resume W2", mode: "tab", harness: "pi", status: "ok" });
   assert.equal(r.normalizeResumeResult({ project: "beta", taskId: "tsk_w2", terminal: "t30r" }, "alpha", "tsk_w2").ok, false, "rejects cross-project resume");
   assert.equal(r.normalizeResumeResult({ project: "alpha", taskId: "tsk_other", terminal: "t30r" }, "alpha", "tsk_w2").ok, false, "rejects mismatched taskId");
-
-  const con = r.normalizeConsolidateResult({ slug: "alpha", alreadyProcessing: true, status: { status: "processing", terminal: "t32c", pending: 3 } }, "alpha");
-  eq(con, { ok: true, terminal: "t32c", alreadyProcessing: true, dryRun: false, runId: "", pendingCount: 3 });
-  assert.equal(r.normalizeConsolidateResult({ slug: "beta", terminal: "t32c" }, "alpha").ok, false, "rejects cross-project consolidator");
 }
 
 // 8. Pagination (N+1 probe eliminates phantom Load More at exact page boundary, merges pages with dedup, respects MaxRoomLimit)
@@ -414,7 +392,6 @@ const fullRoomRaw = {
   assert.equal(r.encodePanelLink("focus-card", "alpha", "crd_01"), "t3-project.focus-card@alpha:crd_01");
   eq(r.parsePanelLink("focus-card@alpha:crd_01"), { action: "focus-card", slug: "alpha", target: "crd_01" });
   assert.equal(r.encodePanelLink("open-card", "alpha", "crd_01"), "t3-project.open-card@alpha:crd_01");
-  eq(r.parsePanelLink("focus-memory-task@alpha:term:t28c"), { action: "focus-memory-task", slug: "alpha", target: "term:t28c" }, "preserves colons in taskId");
   eq(r.parsePanelLink("refresh@alpha"), { action: "refresh", slug: "alpha", target: "" });
   eq(r.parsePanelLink("open:artifacts/reports/a.md"), { action: "open", slug: "", target: "artifacts/reports/a.md" }, "legacy unscoped command still works");
 
@@ -447,59 +424,4 @@ const fullRoomRaw = {
   assert.equal(r.findProjectFile(projFiles, "artifacts/studios/demo/index.html").rel, "artifacts/studios/demo", "matches inner file to studio bundle");
 }
 
-// 10. Editorial Memory Dossier helpers & fail-closed memory approve/reject/ask-lead CLI builders
-{
-  eq(r.memoryApproveArgs("ai", "mem_1"), { argv: ["memory", "ai", "--approve", "mem_1", "--json"] });
-  eq(r.memoryApproveArgs("ai", "mem_1", "Confirmed"), { argv: ["memory", "ai", "--approve", "mem_1", "--reason", "Confirmed", "--json"] });
-  assert.ok(r.memoryApproveArgs("ai", "--bad").error, "rejects flag-like memory ID");
-  eq(r.memoryRejectArgs("ai", "mem_3", "Stale rule"), { argv: ["memory", "ai", "--reject", "mem_3", "--reason", "Stale rule", "--json"] });
-  assert.ok(r.memoryRejectArgs("ai", "mem_3", "   ").error, "requires non-empty reject reason");
-  eq(r.askLeadArgs("t28c", "Resolve conflict mem_3"), { argv: ["send", "t28c", "Resolve conflict mem_3"] });
-  assert.ok(r.askLeadArgs("", "hello").error, "requires live lead terminal");
-  assert.ok(r.askLeadArgs("--bad", "hello").error, "rejects unsafe terminal flag");
-
-  const entryWithTitle = {
-    id: "mem_t", title: "Keep Consolidator on Neon", category: "decision", state: "conflict",
-    text: "Explicit reversal in pn-340bb0.",
-    reason: "agent evidence cannot supersede human decision (mem_old)",
-    sourceIds: ["commit:herdr-inbox@200457a", "artifact:artifacts/reports/audit.md", "session:01a28932-8b42#1-4", "mem_old"],
-  };
-  assert.equal(r.memoryHeadline(entryWithTitle), "Keep Consolidator on Neon");
-  assert.equal(r.memorySubtype(entryWithTitle), "Authority reversal");
-  const legacyEntry = {
-    id: "mem_l", category: "implementation", state: "conflict",
-    text: "Worker t2q9 fixed pilot-sessions --help side-effect bug (commit 51b6b29, unpushed). Verified DB stays untouched.",
-    reason: "flagged as conflict by backfill disposition",
-    topic: "herdr-pilot-help-bug",
-    sourceIds: ["commit:herdr-pilot@51b6b29"],
-  };
-  assert.ok(!r.memoryHeadline(legacyEntry).includes("51b6b29"), "strips raw SHA parentheticals from fallback headline");
-  assert.ok(r.memoryPreview(legacyEntry).includes("Verified DB stays untouched"), "preview avoids repeating generic backfill disposition");
-
-  const existing = { id: "mem_old", title: "Use Sonnet for consolidator", state: "current", category: "decision", text: "Old Sonnet rule." };
-  assert.equal(r.findConflictingEntry(entryWithTitle, [existing, entryWithTitle])?.id, "mem_old");
-  const sources = r.parseMemorySources(entryWithTitle, { agents: [], memory: [existing, entryWithTitle] }, { board: { cards: [] } });
-  eq(sources.map((s) => s.kind), ["commit", "file", "session", "memory"]);
-  assert.equal(sources[0].label, "herdr-inbox@200457a");
-  assert.equal(sources[1].actionKind, "file");
-  assert.equal(sources[3].actionKind, "memory");
-  assert.equal(sources[0].title, "Commit 200457a");
-  assert.equal(sources[0].hint, "herdr-inbox");
-  assert.equal(sources[1].title, "audit.md");
-  assert.equal(sources[1].hint, "reports/");
-
-  // The thread, task and card an entry already names never show twice when sourceIds repeat them.
-  const dupEntry = {
-    id: "mem_d", category: "decision", state: "current", text: "x",
-    threadUrl: "http://localhost:19432/inbox#thread=msg_01MA4EXFB2MVC7MF8KERNN93EA",
-    taskId: "tsk_d1", cardId: "crd_d1",
-    sourceIds: ["thread:msg_01MA4EXFB2MVC7MF8KERNN93EA", "msg_01MA4EXFB2MVC7MF8KERNN93EA", "task:tsk_d1", "card:crd_d1", "crd_d1", "thread:msg_OTHER"],
-  };
-  const dup = r.parseMemorySources(dupEntry, { agents: [], memory: [] }, { board: { cards: [] } });
-  eq(dup.map((s) => s.kind), ["thread", "task", "card", "thread"]);
-  assert.equal(dup[0].title, "Plannotator thread");
-  assert.equal(dup[0].hint, "…ERNN93EA");
-  assert.equal(dup[3].actionKind, "inline", "a thread with no known URL only expands");
-}
-
-console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives Agents/Memory/Consolidator views");
+console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Agents views");

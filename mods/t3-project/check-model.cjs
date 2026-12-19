@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, artifactCounts, visibleArtifacts, fileBadges, fileMeta };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, visibleArtifacts, fileBadges, fileMeta };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -296,21 +296,17 @@ const wave2 = {
   eq(m.fileBadges(p.files.core[0]), [{ text: "empty", tone: "dim" }], "core gains empty");
   eq(m.fileBadges(p.files.links[0]), [{ text: "inline", tone: "inline" }, { text: "broken", tone: "warn" }], "links gain broken");
   assert.equal(m.fileMeta(by["v1"]), "7 files"); assert.equal(m.fileMeta(by["dead.md"]), "broken"); assert.equal(m.fileMeta(by["new.md"]), "1.2K");
-  eq(m.artifactCounts(p.files.artifacts), { deliverable: 6, media: 2, scratch: 1 });
-  // Deliverables only by default, newest first, the bundle's own files folded into its one row; no mtime sorts last.
-  eq(m.visibleArtifacts(p.files.artifacts).map((f) => f.name), ["new.md", "plan.md", "v1", "old.md", "dead.md"]);
-  eq(m.visibleArtifacts(p.files.artifacts, { media: true }).map((f) => f.name), ["demo.mp4", "shot.png", "new.md", "plan.md", "v1", "old.md", "dead.md"]);
-  eq(m.visibleArtifacts(p.files.artifacts, { scratch: true }).map((f) => f.name)[0], "notes.txt");
+  // Every artifact, newest first, the bundle's own files folded into its one row; no mtime sorts last.
+  eq(m.visibleArtifacts(p.files.artifacts).map((f) => f.name), ["notes.txt", "demo.mp4", "shot.png", "new.md", "plan.md", "v1", "old.md", "dead.md"]);
 
   const roots = m.projectFileRoots(p, buildTreeFromPaths);
   const arts = roots[2].children;
-  eq(arts.map((n) => [n.kind, n.name]), [["folder", "reports"], ["folder", "studios"], ["file", "plan.md"], ["file", "dead.md"]], "folders, then files newest first");
-  eq(arts[0].children.map((n) => n.name), ["new.md", "old.md"], "newest first inside a folder too");
-  const bundle = arts[1].children[0];
+  eq(arts.map((n) => [n.kind, n.name]), [["folder", "assets"], ["folder", "reports"], ["folder", "scratch"], ["folder", "studios"], ["file", "plan.md"], ["file", "dead.md"]], "folders, then files newest first; media and scratch folders listed too");
+  eq(arts[1].children.map((n) => n.name), ["new.md", "old.md"], "newest first inside a folder too");
+  const bundle = arts[3].children[0];
   assert.equal(bundle.name, "v1"); assert.equal(bundle.path, "/p/artifacts/studios/v1/index.html", "a bundle opens as its index.html");
   assert.equal(bundle.previewMode, "browser"); assert.equal(bundle.icon, "app-window"); assert.equal(bundle.meta, "7 files");
-  assert.equal(arts[2].subtitle, "→ /elsewhere/plan.md", "a symlink names its target");
-  assert.equal(m.projectFileRoots(p, buildTreeFromPaths, { media: true })[2].children.some((n) => n.name === "assets"), true, "+ Media adds its folder");
+  assert.equal(arts[4].subtitle, "→ /elsewhere/plan.md", "a symlink names its target");
 }
 
 // Board: open cards grouped Needs you / In progress / Up next, oldest-heard first; dot when stale or a you ask; done/dropped left out.

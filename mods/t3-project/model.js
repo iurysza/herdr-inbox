@@ -383,24 +383,16 @@ export const threadUrl = (base, projectId, threadId) => base && threadId ? `${ba
 
 // ---- Artifacts (Files tab) ----
 
-/** Deliverables, Media and Scratch counts, for the filter pills. */
-export function artifactCounts(artifacts) {
-  const c = { deliverable: 0, media: 0, scratch: 0 };
-  for (const a of arr(artifacts)) c[a.category in c ? a.category : "deliverable"]++;
-  return c;
-}
-
 /**
- * The artifacts the Files tab lists: Deliverables always, Media and Scratch when their pill is on; newest first (no mtime last,
- * then by path); a studio bundle's own files hidden under its one row.
+ * The artifacts the Files tab lists: all of them, newest first (no mtime last, then by path); a studio bundle's own files
+ * hidden under its one row.
  * @param {any[]} artifacts
- * @param {{ media?: boolean, scratch?: boolean }} [show]
  */
-export function visibleArtifacts(artifacts, show = {}) {
+export function visibleArtifacts(artifacts) {
   const list = arr(artifacts);
   const bundles = list.filter((a) => a.bundle && a.rel).map((a) => a.rel.replace(/\/+$/, "") + "/");
   const inBundle = (a) => !a.bundle && bundles.some((b) => a.rel.startsWith(b));
-  return list.filter((a) => !inBundle(a) && (a.category === "deliverable" || (a.category === "media" && show.media) || (a.category === "scratch" && show.scratch)))
+  return list.filter((a) => !inBundle(a))
     .slice().sort((a, b) => (b.mtimeMs || 0) - (a.mtimeMs || 0) || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
 
@@ -428,7 +420,7 @@ export function fileMeta(f) {
  * @param {any} project
  * @param {(entries: any[], opts: any) => any[]} buildTree
  */
-export function projectFileRoots(project, buildTree, show = {}) {
+export function projectFileRoots(project, buildTree) {
   if (!project?.files) return [];
   const fileNode = (id, name, f) => ({
     id,
@@ -449,7 +441,7 @@ export function projectFileRoots(project, buildTree, show = {}) {
 
   const core = (project.files.core ?? []).map((f) => fileNode(`core:${f.abs || f.name}`, f.name, f));
   const links = (project.files.links ?? []).map((f) => fileNode(`link:${f.label || f.abs || f.url || f.name}`, f.label || f.name, f));
-  const artifacts = buildTree(visibleArtifacts(project.files.artifacts ?? [], show), {
+  const artifacts = buildTree(visibleArtifacts(project.files.artifacts ?? []), {
     stripPrefix: "artifacts/",
     idPrefix: "artdir:",
     relOf: (f) => f.rel || f.name,

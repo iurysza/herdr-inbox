@@ -1,18 +1,17 @@
-// Floating Control Room overlays for t3-project: draggable Agent Inspector (Overview / Report / Learnings / Artifacts / Session
-// + Peek / Focus / Explicit Resume / New Follow-up) and Consolidator Inspector (status, changes, pending backlog, manual trigger).
+// Floating Control Room overlay for t3-project: the draggable Agent Inspector (Overview / Report / Learnings / Artifacts / Session
+// + Peek / Focus / Explicit Resume / New Follow-up).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay, notify } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { cliError, parseJson, relAge, urlOpeners } from "./model.js";
+import { cliError, parseJson, relAge } from "./model.js";
 import {
-  emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeConsolidateResult,
-  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, consolidateArgs, isLeadAgent, isTerminalLive,
-  memoryForTask, childAgents, consolidatorPendingAgents, formatDuration, formatCost, artifactDisplayName, defaultFollowUpCard,
-  safeHttpUrl, encodePanelLink, resolveDelegator, findConflictingEntry,
+  emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult,
+  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, followUpArgs, isLeadAgent, isTerminalLive,
+  childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
+  encodePanelLink, resolveDelegator,
 } from "./room-model.js";
-import { createDossierState, releaseDossierState, syncDossierEntry, renderMemoryDossier } from "./dossier.js";
 
 const MOD = "mods/t3-project";
 const PROJ_WAIT = 15000;
@@ -33,21 +32,6 @@ export const LEARNING_COLOR = {
   conflict: OVER,
   risk: WARN,
   followup: PURPLE,
-};
-
-export const MEMORY_STATE_COLOR = {
-  current: OK,
-  proposed: WARN,
-  conflict: OVER,
-  superseded: "#7f8a99",
-  rejected: OVER,
-};
-
-export const CONSOLIDATOR_COLOR = {
-  idle: OK,
-  processing: BLUE,
-  failed: OVER,
-  unavailable: "#7f8a99",
 };
 
 const mono = () => /** @type {string} */ (settings().font_family);
@@ -96,43 +80,6 @@ export function openAgentInspector({ slug, taskId, tab = "overview", followUp = 
   return id;
 }
 
-/** Open (or replace in-place) the draggable floating Consolidator Inspector window. */
-export function openConsolidatorInspector({ slug, machine = null }) {
-  if (!slug) return "";
-  const id = openOverlay({
-    mod: "t3-project",
-    kind: "window",
-    frame: "none",
-    key: "t3-project-consolidator",
-    width: 500,
-    height: 520,
-    props: { overlayView: "consolidator", slug, machine },
-  });
-  if (id) OPEN_OVERLAYS.add(id);
-  return id;
-}
-
-/** Open (or replace in-place) the draggable floating Memory Decision Dossier window (narrow sidebar mode). */
-// A frameless window clips at its own bounds, so the card sits inset by this much and its shadow has somewhere to fall.
-const MEM_SHADOW_ROOM = 20;
-const MEM_ENTER = /** @type {const} */ ({ duration: 140, easing: "ease-out" });
-const MEM_ENTER_SPRING = /** @type {const} */ ({ response: 220, damping: 0.9 });
-
-export function openMemoryInspector({ slug, entryId, machine = null }) {
-  if (!slug || !entryId) return "";
-  const id = openOverlay({
-    mod: "t3-project",
-    kind: "window",
-    frame: "none",
-    key: "t3-project-memory-dossier",
-    width: 580 + 2 * MEM_SHADOW_ROOM,
-    height: 640 + 2 * MEM_SHADOW_ROOM,
-    props: { overlayView: "memory", slug, entryId, machine },
-  });
-  if (id) OPEN_OVERLAYS.add(id);
-  return id;
-}
-
 // ---- Lifecycle for overlay instances inside Project View ----
 
 export function initOverlay(view, cx) {
@@ -166,28 +113,10 @@ export function initOverlay(view, cx) {
     return;
   }
 
-  if (view.overlayKind === "consolidator") {
-    view.conTab = "changes";
-    view.conBusy = false;
-    view.conError = "";
-    view.conNotice = "";
-    view.handle.focus();
-    return;
-  }
-
-  if (view.overlayKind === "memory") {
-    view.memEntryId = p.entryId || "";
-    view.dossier = createDossierState();
-    view.memEntered = false;
-    cx.timer.after(16, (c) => { view.memEntered = true; c.notify(); });
-    view.handle.focus();
-  }
 }
 
 export function closeOverlayView(view) {
   releaseFollowUpInputs(view);
-  releaseDossierState(view.dossier);
-  view.dossier = null;
   overlayClosed(view.overlayId);
 }
 
@@ -401,54 +330,9 @@ function submitFollowUp(view, agent, cx) {
   });
 }
 
-function runManualConsolidate(view, cx) {
-  const room = currentRoom(view);
-  if (view.conBusy) return;
-  const { argv, error } = consolidateArgs(view.overlaySlug, room.consolidator.status);
-  if (error) { view.conError = error; cx.notify(); return; }
-  view.conBusy = true;
-  view.conError = "";
-  view.conNotice = "";
-  cx.notify();
-  cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
-    view.conBusy = false;
-    const raw = parseJson(res);
-    if (!raw) {
-      view.conError = cliError(res);
-      cx.notify();
-      return;
-    }
-    const parsed = normalizeConsolidateResult(raw, view.overlaySlug);
-    if (!parsed.ok) {
-      view.conError = parsed.error;
-      cx.notify();
-      return;
-    }
-    view.conNotice = parsed.alreadyProcessing
-      ? (parsed.terminal ? `Consolidator is already running in ${parsed.terminal}.` : "Consolidator is already processing.")
-      : (parsed.terminal ? `Consolidator batch started in ${parsed.terminal}.` : "Consolidator shadow batch requested.");
-    run(encodePanelLink("refresh", view.overlaySlug));
-    cx.notify();
-  });
-}
-
-function openExternalUrl(url) {
-  const clean = safeHttpUrl(url);
-  if (!clean) return;
-  (async () => {
-    for (const [cmd, args] of urlOpeners(clean)) {
-      if ((await exec(cmd, args).catch(() => null))?.code === 0) return;
-    }
-    notify({ title: "Couldn't open link", body: clean, level: "warning" });
-  })();
-}
-
 // ---- Renderers ----
 
 export function renderOverlay(view, cx) {
-  if (view.overlayKind === "consolidator") return renderConsolidator(view, cx);
-  if (view.overlayKind === "memory") return renderMemoryOverlay(view, cx);
   return renderInspector(view, cx);
 }
 
@@ -659,7 +543,6 @@ function linkChip(t, id, text, tip, act, color = null) {
 function renderOverviewTab(view, t, agent, room, live, liveTerms) {
   const dur = formatDuration(agent.startedAt, agent.finishedAt);
   const children = childAgents(room.agents, agent.taskId);
-  const linkedMem = memoryForTask(room.memory, agent.taskId);
   const parentAgent = agent.parentTaskId ? room.agents.find((a) => a.taskId === agent.parentTaskId) : null;
   const delegator = resolveDelegator(agent, room.agents, liveTerms);
 
@@ -673,8 +556,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
       .child(metaRow(t, "Session", agent.sessionId || "none", agent.sessionId ? t.foreground : t.dim))
       .child(metaRow(t, "Resumable", agent.canResume ? "yes (explicit resume)" : "no", agent.canResume ? OK : t.dim))
       .child(metaRow(t, "Started", agent.startedAt ? `${relAge(agent.startedAt)} ago (${agent.startedAt})` : "—"))
-      .child(metaRow(t, "Finished", agent.finishedAt ? `${relAge(agent.finishedAt)} ago${dur ? ` · ${dur}` : ""}` : (dur ? `running · ${dur}` : "—")))
-      .child(metaRow(t, "Consolidation", agent.consolidation, agent.consolidation === "pending" ? WARN : agent.consolidation === "processed" ? OK : t.dim)))
+      .child(metaRow(t, "Finished", agent.finishedAt ? `${relAge(agent.finishedAt)} ago${dur ? ` · ${dur}` : ""}` : (dur ? `running · ${dur}` : "—"))))
     .child(v_flex().gap(6)
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Lineage & links"))
       .child(h_flex().flex_wrap().gap(6)
@@ -689,10 +571,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
           `Delegated by: ${delegator.label}`, `Focus live terminal ${delegator.terminal}`, () => run("agent.focus", { terminal: delegator.terminal }), OK)))
         .when(Boolean(delegator) && delegator.kind === "text", (el) => el.child(div().id("t3-ins-delegator").h(22).px(7).flex().flex_none().items_center().rounded(4)
           .text_size(11).font_family(mono()).bg(alpha(t.foreground, "0d")).text_color(t.dim).child(`Delegated by: ${delegator.label}`)))
-        .when(linkedMem.length > 0, (el) => el.child(linkChip(t, "t3-ins-mem-link",
-          `${linkedMem.length} memor${linkedMem.length === 1 ? "y" : "ies"}`,
-          "Filter Memory tab to this task", () => run(encodePanelLink("focus-memory-task", view.overlaySlug, agent.taskId)), OK)))
-        .when(!agent.cardId && !agent.parentTaskId && !delegator && !linkedMem.length, (el) => el.child(div().text_size(12).text_color(t.dim).child("No linked card, parent or memory entries.")))))
+        .when(!agent.cardId && !agent.parentTaskId && !delegator, (el) => el.child(div().text_size(12).text_color(t.dim).child("No linked card or parent.")))))
     .when(children.length > 0, (el) => el.child(v_flex().gap(4)
       .child(div().text_size(11).font_medium().text_color(t.dim).child(`Child tasks (${children.length})`))
       .child(h_flex().flex_wrap().gap(6)
@@ -724,8 +603,7 @@ function renderReportTab(view, t, agent, _cx) {
 }
 
 function renderLearningsTab(view, t, agent, room) {
-  const linkedMem = memoryForTask(room.memory, agent.taskId);
-  if (!agent.learnings.length && !linkedMem.length) {
+  if (!agent.learnings.length) {
     return v_flex().id("t3-ins-learnings-empty").items_center().justify_center().py(32).gap(6).text_center()
       .child(svg(`${MOD}/icons/circle-check.svg`).size(18).text_color(t.dim))
       .child(div().font_medium().child("No learnings recorded"))
@@ -736,16 +614,7 @@ function renderLearningsTab(view, t, agent, room) {
       .child(div().text_size(11).font_medium().text_color(t.dim).child(`Task learnings (${agent.learnings.length})`))
       .children(agent.learnings.map((l, i) => v_flex().id(`t3-ins-learning-${i}`).p(8).gap(4).rounded(6).border(1).border_color(t.border).bg(t.background)
         .child(h_flex().items_center().gap(6).child(pill(`t3-ins-lkind-${i}`, l.kind, LEARNING_COLOR[l.kind] ?? t.dim)))
-        .child(div().text_size(12).line_height("17px").child(l.text))))))
-    .when(linkedMem.length > 0, (el) => el.child(v_flex().gap(6)
-      .child(div().text_size(11).font_medium().text_color(t.dim).child(`Derived project memory (${linkedMem.length})`))
-      .children(linkedMem.map((m, i) => v_flex().id(`t3-ins-mem-${i}`).p(8).gap(4).rounded(6).border(1).border_color(t.border).bg(t.background).cursor_pointer()
-        .hover((s) => s.border_color(alpha(t.accent, "66")))
-        .on_click(() => run(encodePanelLink("focus-memory-task", view.overlaySlug, agent.taskId)))
-        .child(h_flex().items_center().gap(6)
-          .child(pill(`t3-ins-mstate-${i}`, m.state, MEMORY_STATE_COLOR[m.state] ?? t.dim))
-          .child(pill(`t3-ins-mcat-${i}`, m.category, t.muted, true)))
-        .child(div().text_size(12).child(m.text))))));
+        .child(div().text_size(12).line_height("17px").child(l.text))))));
 }
 
 function renderArtifactsTab(view, t, agent, _cx) {
@@ -821,156 +690,4 @@ function renderSessionTab(view, t, agent) {
         .child(div().text_size(10).font_medium().font_family(mono()).text_color(isUser ? BLUE : OK).child(m.role))
         .child(div().text_size(12).line_height("17px").child(m.text));
     }));
-}
-
-// ---- Consolidator Floating Inspector ----
-
-function renderConsolidator(view, _cx) {
-  const t = theme();
-  const room = currentRoom(view);
-  const c = room.consolidator;
-  const liveTerms = terminals();
-  const live = isTerminalLive(c.terminal, liveTerms);
-  const col = CONSOLIDATOR_COLOR[c.status] ?? t.dim;
-  const close = () => closeOverlay(view.overlayId);
-  const changes = room.memory.slice().sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
-  const pendingAgents = consolidatorPendingAgents(room.agents);
-  const cost = formatCost(c.costUsd);
-  const canRun = c.status !== "processing" && c.status !== "unavailable" && room.available && !view.conBusy;
-
-  const frame = v_flex().id("t3-project-consolidator").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
-    .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
-    .track_focus(view.handle)
-    .on_key_down((e, cx) => {
-      if (e.keystroke === "escape" || e.keystroke === "cmd-w") { close(); cx.stop_propagation(); }
-    });
-
-  const header = h_flex().id("t3-con-header").flex_none().px(12).py(10).gap(8).items_center().border_b(1).border_color(t.border)
-    .child(svg(`${MOD}/icons/${c.status === "processing" ? "loader-circle" : "clock"}.svg`).size(15).flex_none().text_color(col))
-    .child(v_flex().flex_1().min_w(0).gap(2)
-      .child(h_flex().items_center().gap(6)
-        .child(div().font_semibold().text_size(13).child("Memory Consolidator"))
-        .child(pill("t3-con-status", c.status, col)))
-      .child(div().truncate().text_size(11).font_family(mono()).text_color(t.dim)
-        .child(`${view.overlaySlug}${c.model ? ` · ${c.model}` : ""}${cost ? ` · ${cost}` : ""}`)))
-    .child(iconBtn(view, t, "t3-con-close", "x", "Close (Esc)", close));
-
-  const summary = v_flex().id("t3-con-summary").flex_none().px(12).py(10).gap(8).border_b(1).border_color(t.border)
-    .on_mouse_down("left", stopDown)
-    .child(h_flex().items_center().gap(10).flex_wrap().text_size(11).font_family(mono())
-      .child(div().text_color(c.pending > 0 ? WARN : t.dim).child(`Pending: ${c.pending}`))
-      .child(div().text_color(t.dim).tooltip(c.lastRunAt || "Never run").child(`Last run: ${c.lastRunAt ? `${relAge(c.lastRunAt)} ago` : "never"}`))
-      .when(Boolean(cost), (el) => el.child(div().text_color(t.dim).child(`Cost: ${cost}`))))
-    .when(Boolean(c.summary), (el) => el.child(div().id("t3-con-summary-text").text_size(12).line_height("17px").child(c.summary)))
-    .child(h_flex().items_center().gap(6).flex_wrap()
-      .child(textBtn(view, t, "t3-con-run", view.conBusy ? "Starting…" : "Run shadow batch",
-        view.conBusy ? "loader-circle" : "play", (cx) => runManualConsolidate(view, cx),
-        { variant: "primary", disabled: !canRun, tooltip: "Explicitly run a visible Neon shadow consolidation batch (never overwrites user docs)" }))
-      .when(live, (el) => el.child(textBtn(view, t, "t3-con-peek", "Peek terminal", "eye", () => run("terminal.peek", { terminal: c.terminal }))))
-      .when(live, (el) => el.child(textBtn(view, t, "t3-con-focus", "Focus", "arrow-up-right", () => run("agent.focus", { terminal: c.terminal })))))
-    .child(div().text_size(10).text_color(t.dim).child("Shadow mode: proposals and conflicts require review and never rewrite user docs."))
-    .when(Boolean(view.conError), (el) => el.child(div().id("t3-con-err").text_size(11).text_color(OVER).child(view.conError)))
-    .when(Boolean(view.conNotice), (el) => el.child(div().id("t3-con-ok").text_size(11).text_color(OK).child(view.conNotice)));
-
-  const tabs = h_flex().id("t3-con-tabs").flex_none().mx(12).my(8).p(2).gap(2).rounded(6).border(1).border_color(t.border)
-    .on_mouse_down("left", stopDown)
-    .children([["changes", `Changes (${changes.length})`], ["pending", `Pending tasks (${pendingAgents.length})`]].map(([id, label]) => {
-      const on = view.conTab === id;
-      return div().id(`t3-con-tab-${id}`).flex_1().min_w(0).h(24).px(4).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
-        .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14")))
-        .role("tab").accessibility_label(label)
-        .on_click((_e, cx) => { view.conTab = id; cx.notify(); }).child(div().min_w(0).truncate().child(label));
-    }));
-
-  const list = div().id("t3-con-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pb(12)
-    .on_mouse_down("left", stopDown)
-    .child(
-      view.conTab === "changes"
-        ? (changes.length
-            ? v_flex().gap(6).children(changes.map((m, i) => v_flex().id(`t3-con-change-${i}`).p(8).gap(4).rounded(6).border(1).border_color(t.border).bg(t.background)
-                .child(h_flex().items_center().gap(6)
-                  .child(pill(`t3-con-ms-${i}`, m.state, MEMORY_STATE_COLOR[m.state] ?? t.dim))
-                  .child(pill(`t3-con-mc-${i}`, m.category, t.muted, true))
-                  .child(div().flex_1())
-                  .when(Boolean(m.createdAt), (e) => e.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(relAge(m.createdAt)))))
-                .child(div().text_size(12).line_height("17px").child(m.text))
-                .when(Boolean(m.reason), (e) => e.child(div().text_size(11).text_color(m.state === "conflict" ? OVER : t.dim).child(m.reason)))
-                .child(h_flex().gap(6).flex_wrap()
-                  .when(Boolean(m.taskId), (e) => e.child(linkChip(t, `t3-con-task-${i}`, `Task: ${m.taskId}`, "Inspect source task",
-                    () => openAgentInspector({ slug: view.overlaySlug, taskId: m.taskId, machine: view.overlayMachine }), PURPLE)))
-                  .when(Boolean(m.cardId), (e) => e.child(linkChip(t, `t3-con-card-${i}`, `Card: ${m.cardId}`, `Open card on Plannotator Board: ${m.cardId}`,
-                    () => run(encodePanelLink("open-card", view.overlaySlug, m.cardId)), BLUE)))
-                  .when(Boolean(m.threadUrl), (e) => e.child(linkChip(t, `t3-con-thread-${i}`, "Plannotator thread", "Open thread in browser",
-                    () => openExternalUrl(m.threadUrl), WARN))))))
-            : div().py(24).text_center().text_size(12).text_color(t.dim).child("No consolidation history recorded yet."))
-        : (pendingAgents.length
-            ? v_flex().gap(6).children(pendingAgents.map((a, i) => h_flex().id(`t3-con-pend-${i}`).p(8).gap(8).items_center().rounded(6)
-                .border(1).border_color(t.border).bg(t.background).cursor_pointer()
-                .hover((s) => s.border_color(alpha(t.accent, "66")))
-                .on_click(() => openAgentInspector({ slug: view.overlaySlug, taskId: a.taskId, machine: view.overlayMachine }))
-                .child(v_flex().flex_1().min_w(0).gap(2)
-                  .child(div().truncate().text_size(12).font_medium().child(a.title))
-                  .child(div().truncate().text_size(10).font_family(mono()).text_color(t.dim).child(`${a.taskId} · ${a.status} · ${a.learnings.length} learnings`)))
-                .child(pill(`t3-con-pbadge-${i}`, "pending", WARN))))
-            : div().py(24).text_center().text_size(12).text_color(t.dim).child("No tasks waiting for consolidation.")),
-    );
-
-  return frame.child(header).child(summary).child(tabs).child(list);
-}
-
-// ---- Memory Decision Dossier Floating Window ----
-
-function renderMemoryOverlay(view, cx) {
-  const t = theme();
-  const snap = getRoomSnapshot(view.overlaySlug);
-  const project = snap?.project ?? null;
-  const room = snap?.room ?? emptyRoom({ available: false });
-  const entry = room.memory.find((m) => m.id === view.memEntryId) ?? null;
-  const liveTerms = terminals();
-  const close = () => closeOverlay(view.overlayId);
-
-  if (entry && view.dossier) {
-    syncDossierEntry(view.dossier, entry, findConflictingEntry(entry, room.memory), cx, false);
-  }
-
-  const entered = view.memEntered !== false;
-  const card = v_flex().id("t3-project-memory-overlay").relative().size_full().rounded(12).overflow_hidden()
-    .border(1).border_color(alpha(t.foreground, "1c"))
-    .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
-    .track_focus(view.handle)
-    .on_key_down((e, cx) => {
-      if (e.keystroke === "escape" || e.keystroke === "cmd-w") { close(); cx.stop_propagation(); }
-    });
-  return div().id("t3-project-memory-overlay-room").size_full().p(MEM_SHADOW_ROOM)
-    .child(div().id("t3-project-memory-overlay-enter").relative().size_full()
-      .opacity(entered ? 1 : 0).top(entered ? 0 : 8)
-      .transition("opacity", MEM_ENTER).spring("top", MEM_ENTER_SPRING)
-      .child(card.child(renderMemoryDossier({
-      view,
-      t,
-      cx,
-      slug: view.overlaySlug,
-      machine: view.overlayMachine,
-      project,
-      room,
-      liveTerms,
-      entry,
-      state: view.dossier,
-      floating: true,
-      onClose: close,
-      onOpenFile: (rel) => run(encodePanelLink("open", view.overlaySlug, rel)),
-      onOpenTask: (taskId, tab) => openAgentInspector({ slug: view.overlaySlug, taskId, tab, machine: view.overlayMachine }),
-      onOpenCard: (cardId) => run(encodePanelLink("open-card", view.overlaySlug, cardId)),
-      onSelectMemory: (nextId, c) => {
-        const nextEntry = room.memory.find((m) => m.id === nextId);
-        view.memEntryId = nextId;
-        if (nextEntry && view.dossier) syncDossierEntry(view.dossier, nextEntry, findConflictingEntry(nextEntry, room.memory), c, true);
-        c.notify();
-      },
-      onMutated: () => run(encodePanelLink("refresh", view.overlaySlug)),
-    }))
-        // Text scrolls out under a fade instead of being cut by the card's edge.
-        // bg() takes a colour only, so the fade is stepped bands.
-        .child(v_flex().id("t3-project-memory-overlay-fade").absolute().left(1).right(1).bottom(1).h(24).rounded_b(11).overflow_hidden()
-          .children(["14", "33", "59", "80", "a6", "cc"].map((a, i) => div().id(`t3-project-memory-overlay-fade-${i}`).h(4).w_full().bg(alpha(t.popover, a)))))));
 }

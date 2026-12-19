@@ -655,16 +655,10 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(panel.room.agents.length, 45, "refresh preserves loaded 45-task window");
     assert.equal(panel.roomHasMore, false, "refresh does not resurrect phantom Load more");
 
-    // ---- 2. Bidirectional links: artifact without `artifacts/` prefix, Memory Plannotator deep link, Card -> Agents ----
+    // ---- 2. Bidirectional links: artifact without `artifacts/` prefix, Card -> Agents ----
     panel.openFile("reports/audit.md", cx);
     assert.equal(panel.tab, "files");
     assert.ok(env.openedPreviews.at(-1).includes("artifacts/reports/audit.md"), "artifact without artifacts/ prefix resolves to project file");
-
-    panel.setTab("memory");
-    fire(find(panel.render(cx), "t3-mem-sub-needs"), "on_click", {}, cx);
-    const needsTree = panel.render(cx);
-    assert.ok(find(needsTree, "t3-mem-mem_a3-thread"), "valid Plannotator threadUrl rendered");
-    assert.equal(find(needsTree, "t3-mem-mem_a3-srcurl"), null, "unsafe javascript: sourceUrl stripped");
 
     // ---- 3. Real Agent Inspector against REAL proj + REAL pilot-sessions-native ----
     env.currentProps = { overlayView: "inspector", slug: "alpha", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_w2" };
@@ -747,26 +741,9 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     await lcx.drain();
     assert.equal(legIns.insSession.kind, "none", "real proj sessionless error classified as none");
 
-    // ---- 5. Real Consolidator Inspector: manual Neon shadow trigger & alreadyProcessing handling ----
-    env.currentProps = { overlayView: "consolidator", slug: "alpha", machine: null, overlay: "ov_con" };
-    const conIns = new Project();
-    const conCx = makeCx(waitExecs);
-    conIns.init({}, conCx);
-    const conTree = conIns.render(conCx);
-    collectSvgPaths(conTree, seenIcons);
-    fire(find(conTree, "t3-con-run"), "on_click", {}, conCx);
-    await conCx.drain();
-    assert.ok(find(conIns.render(conCx), "t3-con-ok"), "real proj memory --consolidate succeeded");
-    assert.match(conIns.conNotice, /Consolidator batch started in t\d+\./);
-    // Second manual click while lock is live reports alreadyProcessing honestly (no recursive second batch).
-    fire(find(conIns.render(conCx), "t3-con-run"), "on_click", {}, conCx);
-    await conCx.drain();
-    assert.match(conIns.conNotice, /already running/i, "second trigger while processing reports alreadyProcessing truthfully");
-
     // ---- 6. Stale project switch (alpha -> beta mid-flight) + exact-40 pagination boundary on beta ----
     env.currentProps = {};
     panel.agentQueryInput.set_value("alpha-only-query");
-    panel.memQueryInput.set_value("alpha-mem-query");
 
     // Hold alpha's refresh in flight while switching to beta!
     const heldAlpha = [];
@@ -785,7 +762,6 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
 
     assert.equal(panel.project.slug, "beta", "panel switched cleanly to beta");
     assert.equal(panel.agentQueryInput.value(), "", "search query cleared on project switch");
-    assert.equal(panel.memQueryInput.value(), "", "memory query cleared on project switch");
     assert.equal(panel.room.agents.length, 40, "beta loaded all 40 agents");
     assert.equal(panel.roomHasMore, false, "exact-40 project has roomHasMore=false (no phantom Load more)");
 
