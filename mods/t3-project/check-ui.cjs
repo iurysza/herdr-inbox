@@ -466,6 +466,15 @@ const ROOM_FIXTURE = {
   assert.equal(env.execs.length, execCountBefore, "no-session task does not auto-invoke --session");
   assert.ok(find(noSesIns.render(ncx), "t3-ins-session-none"), "shows honest No session attached state");
 
+  // A window kind this version dropped (a panel still on older code can ask for one) closes itself and draws nothing.
+  env.currentProps = { overlayView: "consolidator", slug: "ai", machine: null, overlay: "ov_gone_1" };
+  const gone = new Project();
+  const gcx = makeCx();
+  gone.init({}, gcx);
+  assert.ok(env.closedOverlays.includes("ov_gone_1"), "a dropped overlay kind closes itself");
+  assert.ok(find(gone.render(gcx), "t3-project-overlay-gone"), "and renders an empty element instead of throwing");
+  env.currentProps = {};
+
   // ---- 4. Stale / Offline resilience & Legacy proj fallback ----
   env.currentProps = {};
   env.roomResponse = () => ({ code: -1, stdout: "", stderr: "Error: timed out" });

@@ -92,6 +92,12 @@ export function initOverlay(view, cx) {
   view.overlayId = p.overlay || "";
   if (view.overlayId) OPEN_OVERLAYS.add(view.overlayId);
 
+  // A window of a kind this version no longer has (opened by a panel still running older code) closes itself.
+  if (view.overlayKind !== "inspector") {
+    if (view.overlayId) closeOverlay(view.overlayId);
+    return;
+  }
+
   if (view.overlayKind === "inspector") {
     view.insTaskId = p.taskId || "";
     view.insTab = ["overview", "report", "learnings", "artifacts", "session"].includes(p.tab) ? p.tab : "overview";
@@ -333,6 +339,7 @@ function submitFollowUp(view, agent, cx) {
 // ---- Renderers ----
 
 export function renderOverlay(view, cx) {
+  if (view.overlayKind !== "inspector") return div().id("t3-project-overlay-gone");
   return renderInspector(view, cx);
 }
 
@@ -400,7 +407,7 @@ function renderInspector(view, cx) {
     .child(svg(`${MOD}/icons/${isLeadAgent(agent) ? "crown" : "terminal"}.svg`).size(15).flex_none().text_color(isLeadAgent(agent) ? WARN : t.accent))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(h_flex().items_center().gap(6).min_w(0)
-        .child(div().id("t3-ins-title").flex_1().min_w(0).truncate().font_semibold().text_size(13).child(agent ? agent.title : view.insTaskId))
+        .child(div().id("t3-ins-title").flex_1().min_w(0).truncate().font_semibold().text_size(13).child(agent ? agent.title : view.insTaskId || ""))
         .when(Boolean(agent), (el) => el.child(pill("t3-ins-role", isLeadAgent(agent) ? "Lead" : agent.role, isLeadAgent(agent) ? WARN : t.muted, true)))
         .when(Boolean(agent), (el) => el.child(pill("t3-ins-status", agent.status, statusColor))))
       .child(div().id("t3-ins-sub").truncate().text_size(11).font_family(mono()).text_color(t.dim)
