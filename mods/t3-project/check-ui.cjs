@@ -50,12 +50,12 @@ function loadMod(env, file = "") {
     if (file === "./fb/fb-view.js") {
       const stub = {
         FileBrowser: class FileBrowser {
-          constructor() { this.listFocus = { focus() {}, is_focused: () => true }; }
+          constructor(opts = {}) { this.adapter = opts.adapter ?? {}; this.listFocus = { focus() {}, is_focused: () => true }; this._preview = false; }
           setRoots() {}
           isExpanded() { return false; }
-          isPreviewOpen() { return false; }
-          closePreview() {}
-          openPreview() {}
+          isPreviewOpen() { return this._preview; }
+          closePreview(cx) { this._preview = false; this.adapter.onClosePreview?.(cx); }
+          openPreview() { this._preview = true; }
           focusList() {}
           key() { return false; }
           render() { return el("FileBrowser"); }
@@ -618,6 +618,47 @@ const ROOM_FIXTURE = {
   assert.equal(find(afterResolveTree, "t3-ins-resolve"), null, "Resolve button disappears once marked done");
   assert.ok(strings(find(afterResolveTree, "t3-ins-status")).includes("done"), "Inspector status pill updates to done");
   env.currentProps = {};
+
+  // ---- 7. Cards omit artifact chips & yellow You text; agentPreview puts Artifacts above Report; Back returns to origin tab ----
+  {
+    const navPanel = new Project();
+    const ncx = makeCx();
+    navPanel.init({}, ncx);
+    navPanel.look(ncx);
+    await ncx.flush();
+    navPanel.setTab("cards");
+    const cTree = navPanel.render(ncx);
+    assert.equal(find(cTree, "t3-project-card-crd_01-a-0"), null, "cards omit artifact chips");
+    const youNode = find(cTree, "t3-project-card-crd_02-you");
+    assert.ok(youNode, "You line rendered on in_review card");
+    assert.notEqual(youNode.style.text_color, "#d4a656", "You line does not use loud yellow text");
+
+    // Wide Agents preview puts Artifacts above Report and Brief
+    navPanel.width = 960;
+    navPanel.setTab("agents");
+    navPanel.selectedAgentId = "tsk_lead_1";
+    const apTree = find(navPanel.render(ncx), "t3-agent-preview-tsk_lead_1");
+    const apText = strings(apTree);
+    const iArt = apText.indexOf("Artifacts (1)");
+    const iRep = apText.indexOf("Report");
+    const iBrf = apText.indexOf("Brief");
+    assert.ok(iArt >= 0 && iRep > iArt && iBrf > iRep, "Artifacts appear above Report and Brief in agent preview");
+
+    // Opening a file from Agents and pressing Back returns to Agents (not Files)
+    navPanel.openFile("artifacts/handoffs/control-room.md", ncx);
+    assert.equal(navPanel.tab, "files", "openFile switches to Files preview");
+    assert.equal(navPanel.previewReturnTab, "agents", "openFile remembers originating tab");
+    navPanel.browser.closePreview(ncx);
+    assert.equal(navPanel.tab, "agents", "Back from file preview returns to Agents");
+    assert.equal(navPanel.previewReturnTab, null, "return tab cleared after Back");
+
+    // Opening a file while already on Files stays on Files when closing preview
+    navPanel.setTab("files");
+    navPanel.openFile("artifacts/handoffs/control-room.md", ncx);
+    assert.equal(navPanel.previewReturnTab, null, "opening from Files has no return tab");
+    navPanel.browser.closePreview(ncx);
+    assert.equal(navPanel.tab, "files", "Back from Files preview stays on Files");
+  }
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {

@@ -60,6 +60,7 @@ export default class Project extends View {
     this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "cards";
     this.lastMainTab = "cards";
+    /** @type {string | null} */ this.previewReturnTab = null;
     this.budgetExpanded = false;
     /** @type {string} */ this.highlightCard = "";
     this.agentFilter = { status: "all", role: "all", cardId: "" };
@@ -117,7 +118,16 @@ export default class Project extends View {
           }
           return false;
         },
-        onClosePreview: () => this.stopFileEdit(),
+        onClosePreview: (cx) => {
+          this.stopFileEdit();
+          const back = this.previewReturnTab;
+          this.previewReturnTab = null;
+          if (back && this.tab === "files") {
+            this.setTab(back);
+            this.handle.focus();
+            cx?.notify();
+          }
+        },
         onEscape: () => {
           if (this.focusedPane) run("pane.focus", { pane: this.focusedPane });
           else closeSurface();
@@ -160,6 +170,7 @@ export default class Project extends View {
   setTab(id) {
     this.tab = id;
     if (id !== "config") this.lastMainTab = id;
+    this.previewReturnTab = null;
     this.stopEdit();
     this.picking = null;
     if (id === "files") this.browser.focusList();
@@ -197,7 +208,9 @@ export default class Project extends View {
     if (!p) return;
     const f = findProjectFile(p, want);
     if (!f) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
+    const returnTo = this.tab !== "files" ? this.tab : null;
     this.setTab("files");
+    this.previewReturnTab = returnTo;
     const id = f.group === "core"
       ? `core:${f.abs || f.name}`
       : f.group === "links"
@@ -788,9 +801,11 @@ export default class Project extends View {
         .when(Boolean(age), (el) => el.child(div().id(`${id}-age`).flex_none().text_size(10).font_family(mono()).text_color(c.stale ? WARN : t.dim).tooltip(c.stale ? "Stale: no word in a while" : "Last heard").child(age)))
         .child(this.icon(t, `${id}-board`, "kanban", "Open card on the Board", (cx) => this.openPlannotator(cx, { card: c.id })))
         .when(Boolean(c.threadId), (el) => el.child(this.icon(t, `${id}-thread`, "inbox", "Open its thread", (cx) => this.openPlannotator(cx, { thread: c.threadId })))))
-      .when(Boolean(c.you), (el) => el.child(div().id(`${id}-you`).pl(14).text_size(12).line_height("17px").text_color(WARN).child(`You: ${c.you}`)))
+      .when(Boolean(c.you), (el) => el.child(h_flex().id(`${id}-you`).pl(14).gap(5).items_start().text_size(12).line_height("17px")
+        .child(div().flex_none().font_medium().text_color(t.dim).child("You:"))
+        .child(div().flex_1().min_w(0).text_color(alpha(t.foreground, "de")).child(c.you))))
       .when(Boolean(c.say), (el) => el.child(div().id(`${id}-say`).pl(14).text_size(12).line_height("17px").text_color(t.muted).child(c.say)))
-      .when(c.workers.length > 0 || c.artifacts.length > 0 || roomAgents.length > 0, (el) => el.child(h_flex().id(`${id}-chips`).pl(14).pt(2).flex_wrap().gap(4)
+      .when(c.workers.length > 0 || roomAgents.length > 0, (el) => el.child(h_flex().id(`${id}-chips`).pl(14).pt(2).flex_wrap().gap(4)
         .children(c.workers.map((w, i) => {
           const matched = matchCardWorkerAgent(roomAgents, this.room.agents, w.terminal, liveTerms);
           const live = isTerminalLive(w.terminal, liveTerms);
@@ -808,8 +823,7 @@ export default class Project extends View {
             this.agentFilter = { status: "all", role: "all", cardId: c.id };
             this.setTab("agents");
             cx.notify();
-          }, BLUE)))
-        .children(c.artifacts.map((a, i) => this.chip(t, `${id}-a-${i}`, a.name, `Preview ${a.rel}`, (cx) => this.openFile(a.rel, cx), SEG.artifacts)))));
+          }, BLUE)))));
   }
 
   // ---- Agents Tab ----
@@ -1023,11 +1037,11 @@ export default class Project extends View {
         .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Card", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }))
           .tooltip(`Open card on Plannotator Board: ${a.cardTitle || a.cardId}`))))
       .when(Boolean(a.resolutionNote), (el) => el.child(v_flex().gap(4).child(section("Resolution")).child(prose("t3-ap-resolution", a.resolutionNote))))
-      .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
-      .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
-      .when(a.artifacts.length > 0, (el) => el.child(v_flex().gap(6).child(section(`Artifacts (${a.artifacts.length})`))
+      .when(a.artifacts.length > 0, (el) => el.child(v_flex().id("t3-ap-artifacts").gap(6).child(section(`Artifacts (${a.artifacts.length})`))
         .child(h_flex().flex_wrap().gap(4)
           .children(a.artifacts.map((rel, i) => this.chip(t, `t3-ap-art-${i}`, rel.split("/").at(-1), `Preview ${rel}`, (cx) => this.openFile(rel, cx), SEG.artifacts))))))
+      .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
+      .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
       .when(!a.brief && !a.report && !a.artifacts.length, (el) => el.child(
         div().text_size(12).text_color(t.dim).child("No brief, report or artifacts recorded for this task yet.")));
   }
