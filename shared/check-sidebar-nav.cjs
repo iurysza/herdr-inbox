@@ -67,8 +67,8 @@ vm.runInContext(code, ctx);
 
 const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus, sidebarKeyDown } = ctx;
 
-// 1. cmd-1 (layout.toggle:sidebar): hidden mod never renders while hidden, so 100ms init watcher catches false->true
-//    and retries focus if GPUI hasn't mounted the container yet.
+// 1. Passive visibility flips (window blur/refocus, screenshot overlays, Option+Tab restore) NEVER steal focus;
+//    explicit requestSidebarFocus (cmd-1 / cmd-b via t3-tabs.toggle-sidebar) lands focus and retries if not yet painted.
 {
   let vis = true;
   const view = { fs: { me: "inbox", keyboard: false, last: null } };
@@ -79,16 +79,23 @@ const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus,
   runTick();
   assert.equal(view.navHandle.focuses, 0, "startup does not steal terminal focus");
 
-  // Sidebar hides (no render calls happen while hidden).
+  // Passive hide -> show (e.g. window blur/refocus or Option+Tab restore) must NOT steal focus.
   vis = false;
   runTick();
-  assert.equal(view.navHandle.is_focused(), false);
-
-  // Sidebar reopens via cmd-1 while container hasn't painted yet (landsRef = false on first try).
-  landsRef.value = false;
   vis = true;
   runTick();
-  assert.equal(view.navHandle.focuses, 1, "first focus attempt runs when sidebar reopens");
+  assert.equal(view.navHandle.focuses, 0, "passive visibility flip does not steal focus");
+  assert.equal(view.navHandle.is_focused(), false);
+
+  // Sidebar hides, then reopens via explicit requestSidebarFocus while container hasn't painted yet.
+  vis = false;
+  runTick();
+  landsRef.value = false;
+  now += 50;
+  requestSidebarFocus("inbox");
+  vis = true;
+  runTick();
+  assert.equal(view.navHandle.focuses, 1, "first focus attempt runs on explicit requestSidebarFocus");
   assert.equal(view.navHandle.is_focused(), false, "didn't land before paint");
 
   // Next render schedules fast-path retry after(0) and container is now mounted.
@@ -107,13 +114,15 @@ const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus,
   stopSidebarFocus(view);
 }
 
-// 2. cmd-k filter grace suppresses auto-focus when opening sidebar for Filter popover.
+// 2. cmd-k filter grace suppresses focus when opening sidebar for Filter popover.
 {
   let vis = false;
   const view = { fs: { me: "inbox", keyboard: false, last: null } };
   initSidebarNav(view, cx, { visible: () => vis, mode: "inbox", targetId: () => "card-a1" });
   runTick();
   sharedState["t3.filterToggle"] = now;
+  now += 10;
+  requestSidebarFocus("inbox");
   vis = true;
   runTick();
   assert.equal(view.navHandle.focuses, 0, "does not steal focus from filter popover");
@@ -204,10 +213,10 @@ const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus,
 {
   const view = { fs: { me: "spaces", keyboard: false, last: null } };
   landsRef.value = true;
-  initSidebarNav(view, cx, { visible: () => true, mode: "spaces", autoOpen: false, targetId: () => "space-1" });
+  initSidebarNav(view, cx, { visible: () => true, mode: "spaces", targetId: () => "space-1" });
   view.navItems = [{ id: "space-1" }, { id: "space-2" }];
   runTick();
-  assert.equal(view.navHandle.focuses, 0, "autoOpen: false stays quiet");
+  assert.equal(view.navHandle.focuses, 0, "stays quiet without explicit requestSidebarFocus");
 
   now += 50;
   requestSidebarFocus("spaces", "last");

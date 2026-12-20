@@ -1,6 +1,7 @@
-// Full sidebar keyboard navigation (j/k/arrows, h/l/left/right collapse/expand, Enter, Esc) and focus-on-open.
-// Uses a dedicated FocusHandle on the list container + a 100ms init watcher (as shared/panel-focus.js) so hidden-to-visible
-// toggles like raw `layout.toggle:sidebar` (cmd-1) land focus even though hidden mods do not render.
+// Full sidebar keyboard navigation (j/k/arrows, h/l/left/right collapse/expand, Enter, Esc) and explicit focus-on-request.
+// Uses a dedicated FocusHandle on the list container + a 100ms init watcher (as shared/panel-focus.js) so explicit
+// `requestSidebarFocus` calls (cmd-1 / cmd-b via t3-tabs.toggle-sidebar, inbox/lists switch, Spaces<->Agents edge jump)
+// land focus even when the sidebar was hidden; passive visibility changes (window blur/refocus, Option+Tab restore) never steal focus.
 import { checking, focused, run, shared, setShared } from "herdr";
 import { focusStop, onStop } from "./focus.js";
 import { KEY } from "./store.js";
@@ -61,10 +62,8 @@ export function leaveSidebar(view, cx) {
   cx?.notify();
 }
 
-function checkFocusTrigger(view, { visible, mode, autoOpen = true }) {
+function checkFocusTrigger(view, { visible, mode }) {
   const vis = Boolean(visible);
-  const first = view.navWasVisible === null || view.navWasVisible === undefined;
-  const opened = autoOpen && view.navWasVisible === false && vis;
   const closed = view.navWasVisible === true && !vis;
   view.navWasVisible = vis;
 
@@ -77,10 +76,9 @@ function checkFocusTrigger(view, { visible, mode, autoOpen = true }) {
     view.navWantUntil = 0;
     return { closed: true, want: false };
   }
-  if (first && !reqMatch) return { closed: false, want: false };
-  if ((opened || reqMatch) && !isFilterRecent()) {
+  if (reqMatch && !isFilterRecent()) {
     view.navWantUntil = Date.now() + FOCUS_FRESH;
-    view.navWantEdge = reqMatch ? (req.edge ?? "default") : "default";
+    view.navWantEdge = req.edge ?? "default";
     return { closed: false, want: true };
   }
   return { closed: false, want: vis && (view.navWantUntil ?? 0) > Date.now() };
@@ -97,7 +95,7 @@ function attemptFocus(view, cx, targetId) {
 }
 
 // Called from init(): creates the list's FocusHandle and starts a 100ms watcher that runs even while the sidebar is hidden.
-export function initSidebarNav(view, cx, { visible, mode, targetId, autoOpen = true }) {
+export function initSidebarNav(view, cx, { visible, mode, targetId }) {
   view.navHandle ??= cx.focus_handle();
   view.navId = null;
   view.navItems ??= [];
@@ -110,7 +108,7 @@ export function initSidebarNav(view, cx, { visible, mode, targetId, autoOpen = t
   if (checking()) return;
   view.navWatch = cx.timer.every(WATCH_TICK, (cx) => {
     const vis = Boolean(visible());
-    const { closed, want } = checkFocusTrigger(view, { visible: vis, mode, autoOpen });
+    const { closed, want } = checkFocusTrigger(view, { visible: vis, mode });
     if (closed) {
       if (view.navHandle?.is_focused() || onStop(view)) leaveSidebar(view, cx);
       return;
@@ -129,8 +127,8 @@ export function initSidebarNav(view, cx, { visible, mode, targetId, autoOpen = t
 }
 
 // Fast-path during render(): if a focus request arrived or didn't land before the container painted, retry on the very next frame.
-export function syncSidebarFocus(view, cx, { visible, mode, targetId, autoOpen = true }) {
-  const { want } = checkFocusTrigger(view, { visible, mode, autoOpen });
+export function syncSidebarFocus(view, cx, { visible, mode, targetId }) {
+  const { want } = checkFocusTrigger(view, { visible, mode });
   if (visible && view.navHandle?.is_focused() && view.navItems?.length) {
     if (!view.navId || !view.navItems.some((x) => x.id === view.navId)) {
       view.navId = pickTargetId(view, targetId, "default");

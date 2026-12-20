@@ -43,6 +43,10 @@ function inboxVisible({ rail, stack } = sidebarParts(layout()), active = window(
   return active !== false && !rail?.hidden && !stack?.hidden && stack?.active !== "lists";
 }
 
+function inboxLayoutVisible({ rail, stack } = sidebarParts(layout())) {
+  return !rail?.hidden && !stack?.hidden && stack?.active !== "lists";
+}
+
 function hasBrand(node) {
   return !node?.hidden && ((node?.content?.mod === "t3-chrome" && !node.content.props?.footer && !node.content.props?.part && !node.content.props?.view)
     || (node?.children ?? []).some(hasBrand));
@@ -109,7 +113,7 @@ export default class Inbox extends View {
     this.navKeyboard = false;
     this.navInView = null;
     initSidebarNav(this, cx, {
-      visible: () => inboxVisible(),
+      visible: () => inboxLayoutVisible(),
       mode: "inbox",
       targetId: () => {
         const hit = this.navInView && this.navItems?.find((x) => x.id === `card-${this.navInView}` || x.id === `slim-${this.navInView}`);
@@ -737,7 +741,7 @@ export default class Inbox extends View {
     }
     if (!checking()) {
       syncSidebarFocus(this, cx, {
-        visible: inboxVisible(),
+        visible: inboxLayoutVisible(),
         mode: "inbox",
         targetId: () => {
           const hit = this.navItems?.find((x) => x.id === `card-${inView}` || x.id === `slim-${inView}`);

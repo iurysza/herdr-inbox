@@ -46,7 +46,6 @@ export default class Spaces extends View {
     initSidebarNav(this, cx, {
       visible: () => listInView(),
       mode: "spaces",
-      autoOpen: false,
       targetId: () => {
         const active = spaces().find((s) => s.active)?.id;
         const hit = active && this.navItems?.find((x) => x.id === `space-${active}`);
@@ -506,7 +505,6 @@ export default class Spaces extends View {
       syncSidebarFocus(this, cx, {
         visible: listInView(),
         mode: "spaces",
-        autoOpen: false,
         targetId: () => {
           const active = sp.find((s) => s.active)?.id;
           const hit = active && this.navItems.find((x) => x.id === `space-${active}`);

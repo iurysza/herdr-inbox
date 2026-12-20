@@ -28,6 +28,10 @@ function revealVisible({ rail, stack } = sidebarParts(layout())) {
   return window()?.active !== false && !rail?.hidden && !stack?.hidden && stack?.active !== "inbox";
 }
 
+function listsLayoutVisible({ rail, stack } = sidebarParts(layout())) {
+  return !rail?.hidden && !stack?.hidden && stack?.active !== "inbox";
+}
+
 export default class Agents extends View {
   async close() {
     this.plannotatorWatch?.cancel();
@@ -53,7 +57,7 @@ export default class Agents extends View {
     this.navKeyboard = false;
     this.navTarget = null;
     initSidebarNav(this, cx, {
-      visible: () => revealVisible(),
+      visible: () => listsLayoutVisible(),
       mode: "lists",
       targetId: () => {
         const hit = this.navTarget && this.navItems?.find((x) => x.key === this.navTarget);
@@ -389,7 +393,7 @@ export default class Agents extends View {
     this.navItems = entries.map((e, i) => ({ ...e.nav, key: e.key, scrollIndex: exits.length + i })).filter((x) => x.id);
     if (!checking()) {
       syncSidebarFocus(this, cx, {
-        visible: revealVisible(data.parts),
+        visible: listsLayoutVisible(data.parts),
         mode: "lists",
         targetId: () => {
           const hit = target && this.navItems.find((x) => x.key === target);
