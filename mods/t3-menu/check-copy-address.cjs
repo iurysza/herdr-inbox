@@ -24,6 +24,7 @@ function loadMenu(state, names) {
     hoverRow: () => {}, subLeft: () => {}, openBeside: () => {}, closeSub: () => {}, subGone: () => {}, closeChain: () => {}, menuClosed: () => {},
     presets: () => [], agentKids: () => [], kidStatus: () => "idle", ownStatus: (s) => s, stillSettled: () => false,
     subAgents: () => () => [], treeStatus: (s) => s, isSubAgent: () => false, namer: () => named, programOf: () => null,
+    subAgentName: (k) => k?.labels?.["project.title"] || k?.name || k?.template || k?.program?.name || k?.address || "",
     programIcon: () => null, statusMark: () => element(), took: () => "1m", alpha: (c) => c, focusAgent: () => {}, focusPane: () => {},
     pinList: () => [], sidebarParts: () => ({ stack: { active: "inbox" } }),
     closedKey: (m, p) => `${m}.${p ?? "closed"}`, keyLabel: (k) => k, ghostButton: () => element(),
@@ -48,6 +49,7 @@ const state = {
     { address: "t9", state: "live", labels: {}, program: pi },
     { address: "t4", state: "live", labels: {}, program: zsh },
     { address: "t5", state: "live", labels: {}, program: pi, name: "Paneless helper" },
+    { address: "t2y8", state: "live", parent: "t28c", labels: { "project.title": "Reload Lead Review" }, program: pi, name: "reload-lead-review" },
   ],
   agents: [
     { address: "t28c", pane: "p1", tab: "tb1", status: "idle", program: pi },
@@ -66,7 +68,8 @@ assert.deepEqual(copied({ tab: "agent", target: { address: "jetson/t7" } }), { t
 // A name that is only the address, the program's or blank adds nothing: the bare address, no empty parentheses.
 assert.deepEqual(copied({ tab: "agent", target: { address: "t9" } }), { text: "t9" });
 assert.deepEqual(copied({ tab: "pane", target: { pane: "p4", terminal: "t4" } }), { text: "t4" });
-// A terminal with no pane falls back to its own name.
+// A terminal with no pane falls back to its sub-agent display name (project.title before raw slug).
 assert.deepEqual(copied({ tab: "agent", target: { address: "t5" } }), { text: "Paneless helper (t5)" });
+assert.deepEqual(copied({ tab: "agent", target: { address: "t2y8" } }), { text: "Reload Lead Review (t2y8)" });
 
 console.log("ok: t3-menu Copy address copies name and address");

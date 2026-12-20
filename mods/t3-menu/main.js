@@ -108,7 +108,7 @@ function agentItems(address) {
     ],
     [
       ...(rename ? [[tabLeads >= 2 ? "Rename tab" : "Rename", "tab.rename", { id: a.tab }]] : []),
-      ["Copy address", "copy", { text: addressText(address, a ? namer({ terminals: all, agents: every, panes: panes() })(a) : k.name || k.template, a?.program ?? k.program) }],
+      ["Copy address", "copy", { text: addressText(address, a ? namer({ terminals: all, agents: every, panes: panes() })(a) : subAgentName(k), a?.program ?? k.program) }],
       ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: address }]] : []),
     ],
     pane ? [["Close pane", "pane.close", { pane: pane.pane }]] : [],

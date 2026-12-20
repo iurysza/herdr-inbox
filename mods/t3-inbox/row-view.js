@@ -182,6 +182,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         cx.notify();
       })
       .on_mouse_move((e) => detailsAt(view, rowId, e))
+      .when(Boolean(menuMod), context({ address: k.address }))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
