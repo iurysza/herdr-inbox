@@ -73,8 +73,10 @@ function loadMod(env) {
           _find(id, list = this.roots) {
             for (const n of list ?? []) {
               if (n.id === id) return n;
-              const hit = this._find(id, n.children);
-              if (hit) return hit;
+              if (n.children?.length) {
+                const hit = this._find(id, n.children);
+                if (hit) return hit;
+              }
             }
             return null;
           }
@@ -96,7 +98,11 @@ function loadMod(env) {
           renderTree() { return el("div"); }
           renderEmpty() { return el("div"); }
           renderActionBar() { return el("div"); }
-          renderPreviewPane() { return el("div"); }
+          renderPreviewPane(_t, node, preview, cx) {
+            const custom = this.adapter.renderPreview?.(node, { preview }, THEME, cx);
+            if (custom) return custom;
+            return el("div").id("t3-fb-preview-stub").child(node?.name ?? "");
+          }
           render() { return el("FileBrowser"); }
         },
       };
@@ -663,8 +669,31 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       panel.width = width;
       for (const tab of ["cards", "agents", "context", "config"]) {
         panel.setTab(tab, cx);
-        collectSvgPaths(panel.render(cx), seenIcons);
+        const tree = panel.render(cx);
+        collectSvgPaths(tree, seenIcons);
+        if (tab === "context") {
+          assert.ok(strings(find(tree, "t3-project-budget-readout")).some((s) => s.includes("tok")), "header budget uses token estimates");
+          assert.ok(strings(find(tree, "t3-ctx-sec-start-right")).some((s) => s.includes("tok")), "Context startup header uses token estimates");
+          assert.ok(find(tree, "t3-ctx-preview-prompt"), "Context tab shows Preview prompt button");
+        }
       }
+    }
+    // When running against a proj binary with `context --write` and `knownTools`, verify real compiled prompt preview & tool explainer too.
+    if (Array.isArray(panel.project?.contextProfile?.knownTools) && panel.project.contextProfile.knownTools.length > 0) {
+      panel.width = 960;
+      panel.setTab("context", cx);
+      fire(find(panel.render(cx), "t3-ctx-preview-prompt"), "on_click", {}, cx);
+      await cx.drain();
+      const pNode = panel.browser.previewNode();
+      assert.equal(pNode?.id, "prompt:lead", "real proj context --role lead --write opened compiled prompt preview");
+      assert.equal(pNode?.editable, false, "compiled prompt preview is read-only");
+      assert.ok(pNode?.path && fs.existsSync(pNode.path), "real compiled prompt file exists on disk");
+      fire(find(panel.render(cx), "t3-ctx-sec-tools"), "on_click", {}, cx);
+      fire(find(panel.render(cx), "t3-ctx-tool-open-plannotator_"), "on_click", {}, cx);
+      const toolPv = find(panel.render(cx), "t3-ctx-tool-pv");
+      assert.ok(toolPv, "real knownTools renders tool explainer card");
+      collectSvgPaths(toolPv, seenIcons);
+      panel.browser.closePreview(cx);
     }
     panel.setTab("agents");
     const page1Tree = panel.render(cx);

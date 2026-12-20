@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, visibleArtifacts, fileBadges, fileMeta };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, estTokens, formatTokens, formatTokensShort, formatTokensDetail, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, visibleArtifacts, fileBadges, fileMeta };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -104,6 +104,28 @@ const show = {
   assert.equal(m.budgetLevel({ limit: 100, total: 91 }), "warn"); assert.equal(m.budgetLevel({ limit: 100, total: 90 }), "ok"); assert.equal(m.budgetLevel({ limit: 100, total: 101 }), "over");
   assert.equal(m.normalizeBudget({ limitBytes: 1 }), null, "no sections: not a budget");
   assert.equal(m.kb(12494), "12.2"); assert.equal(m.kb(16384), "16.0");
+
+  // Token estimates (~4 B/tok, exact match to Go `(bytes+3)/4`)
+  assert.equal(m.estTokens(0), 0);
+  assert.equal(m.estTokens(-10), 0);
+  assert.equal(m.estTokens(null), 0);
+  assert.equal(m.estTokens(1), 1);
+  assert.equal(m.estTokens(4), 1);
+  assert.equal(m.estTokens(5), 2);
+  assert.equal(m.estTokens(16363), 4091);
+  assert.equal(m.estTokens(16384), 4096);
+  assert.equal(m.formatTokens(0), "0 tok");
+  assert.equal(m.formatTokens(3580), "~895 tok");
+  assert.equal(m.formatTokens(3996), "~999 tok");
+  assert.equal(m.formatTokens(3999), "~1.0k tok");
+  assert.equal(m.formatTokens(15384), "~3.8k tok");
+  assert.equal(m.formatTokens(16384), "~4.1k tok");
+  assert.equal(m.formatTokensShort(0), "0");
+  assert.equal(m.formatTokensShort(3580), "~895");
+  assert.equal(m.formatTokensShort(15384), "~3.8k");
+  assert.equal(m.formatTokensShort(16384), "~4.1k");
+  assert.equal(m.formatTokensDetail(0), "0 tokens (0.0 KB, ~4 B/tok)");
+  assert.equal(m.formatTokensDetail(15384), "~3,846 tokens (15.0 KB, ~4 B/tok)");
 }
 
 // Commands: config set only for the six keys, values checked here first; bootstrap points to proj trust; links flip load.
@@ -225,7 +247,7 @@ const show = {
   assert.equal(b.topSection, "artifacts", "proj's topSection wins a tie");
   eq(b.artifactsIndex, { shown: 20, totalDeliverables: 34, collapsedMediaDirs: ["assets/chief-icons"] });
   eq(b.warnings, ["artifacts index trimmed"]);
-  assert.match(m.overBudgetText(b), /^Over 16\.0 KB: proj truncates the agent's context\. Largest: Artifacts \(4\.9 KB\)\.$/);
+  assert.match(m.overBudgetText(b), /^Over ~4\.1k tok \(16\.0 KB\): proj truncates the agent's context\. Largest: Artifacts \(~1\.3k tok\)\.$/);
   assert.equal(m.overBudgetText(m.normalizeBudget(show.contextBudget)), "", "fits: no over line");
   // An older proj: 5 sections, no topSection or artifactsIndex. The two new parts read 0 and the top is worked out.
   const legacy = m.normalizeBudget(show.contextBudget);

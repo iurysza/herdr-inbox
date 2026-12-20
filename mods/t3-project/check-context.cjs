@@ -6,11 +6,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8").replace(/^export /gm, "");
-const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map });
+const modelSrc = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^export /gm, "");
+const modelCtx = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
+vm.runInContext(modelSrc + "\nglobalThis.__tok = { estTokens, formatTokens, formatTokensShort, formatTokensDetail };", modelCtx);
+
+const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
+  .replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/model\.js["'];?\s*$/gm, "")
+  .replace(/^export\s+\{[^}]+\};?\s*$/gm, "")
+  .replace(/^export /gm, "");
+const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, catKey, matchToolPattern, resolveExcludeTools, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, startupDocRows, leadWakeArgs };",
+    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode };",
   context,
 );
 const cm = context.cm;
@@ -32,6 +39,29 @@ const RAW_PROFILE = {
   categories: ["development", "development-workflow", "research", "uncategorized", "visual-media", "writing-style"],
   defaultWorkerCategories: ["development", "development-workflow"],
   knownToolPatterns: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
+  knownTools: [
+    {
+      pattern: "plannotator*",
+      summary: "Plannotator Inbox questions, Board cards and agent review tools.",
+      workerDefaultReason: "The Lead owns the Inbox and Board; workers report via proj report instead.",
+      envFlags: ["PLANNOTATOR_INBOX_TOOL=0", "PLANNOTATOR_AGENT_TOOL=0"],
+    },
+    {
+      pattern: "ask_user",
+      summary: "Blocking question prompt shown to Iury in the agent pane.",
+      workerDefaultReason: "Workers run unattended; questions go to the Lead, which routes them to the Inbox.",
+    },
+    {
+      pattern: "talkto_*",
+      summary: "TalkTo channels and direct messages shared with other agents and people.",
+      workerDefaultReason: "External messaging stays with the Lead or Chief (single deliverer).",
+    },
+    {
+      pattern: "mpl_render",
+      summary: "Render matplotlib charts to images.",
+      workerDefaultReason: "Rarely needed for code work; trimmed to keep the worker prompt small.",
+    },
+  ],
   lead: {
     harness: "pi",
     model: "agy/gemini-4-neon:high",
@@ -462,4 +492,98 @@ function applyUpdates(profile, updates) {
   assert.equal(cm.skillFileNode({ name: "no-path", dirName: "no-path", path: "" }, "/h"), null, "missing path returns null");
 }
 
-console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill & tool toggles, live argv parsing, startup docs, Lead baseline/revert & skillFileNode)");
+// ---- 8. Token helpers, compiled prompt preview nodes, and knownTools / custom tool explainer ----
+{
+  // Re-exported token helpers match model.js
+  assert.equal(cm.estTokens(16363), 4091);
+  assert.equal(cm.formatTokens(0), "0 tok");
+  assert.equal(cm.formatTokens(3580), "~895 tok");
+  assert.equal(cm.formatTokens(15384), "~3.8k tok");
+  assert.equal(cm.formatTokensShort(15384), "~3.8k");
+
+  // contextCompileArgs
+  eq(cm.contextCompileArgs("ai", "lead").argv, ["context", "ai", "--role", "lead", "--write", "--json"]);
+  eq(cm.contextCompileArgs("ai", "worker").argv, ["context", "ai", "--role", "worker", "--write", "--json"]);
+  eq(cm.contextCompileArgs("ai", "live:t29a").argv, ["context", "ai", "--role", "worker", "--write", "--json"]);
+  assert.ok(cm.contextCompileArgs("-bad", "lead").error);
+
+  // normalizeCompiledPrompt & compiledPromptNode
+  assert.equal(cm.normalizeCompiledPrompt(null), null);
+  assert.equal(cm.normalizeCompiledPrompt({ role: "lead", path: "" }), null);
+  const compiled = cm.normalizeCompiledPrompt({
+    slug: "ai",
+    role: "lead",
+    path: "/tmp/proj-context-ai-lead.md",
+    bytes: 16363,
+    estimatedTokens: 4091,
+    limitBytes: 16384,
+    limitTokens: 4096,
+    truncated: false,
+    warnings: [],
+  });
+  assert.equal(compiled.path, "/tmp/proj-context-ai-lead.md");
+  assert.equal(compiled.estimatedTokens, 4091);
+  const pNode = cm.compiledPromptNode(compiled);
+  assert.equal(pNode.id, "prompt:lead");
+  assert.equal(pNode.kind, "file");
+  assert.equal(pNode.editable, false, "compiled prompt opens read-only");
+  assert.equal(pNode.previewMode, "markdown");
+  assert.equal(pNode.name, "Compiled Lead prompt (~4.1k tok)");
+  assert.equal(pNode.path, "/tmp/proj-context-ai-lead.md");
+
+  const wNode = cm.compiledPromptNode({ role: "worker", path: "/tmp/w.md", bytes: 13664, estimatedTokens: 3416 });
+  assert.equal(wNode.id, "prompt:worker");
+  assert.equal(wNode.name, "Compiled Worker prompt (~3.4k tok)");
+
+  // normalizeContextProfile normalizes knownTools and derives knownToolPatterns when omitted
+  const p = cm.normalizeContextProfile(RAW_PROFILE);
+  assert.equal(p.knownTools.length, 4);
+  eq(p.knownTools[0].envFlags, ["PLANNOTATOR_INBOX_TOOL=0", "PLANNOTATOR_AGENT_TOOL=0"]);
+  const derived = cm.normalizeContextProfile({
+    knownTools: [
+      { pattern: "plannotator*", summary: "Plannotator tools", envFlags: ["A=1", "a=1", "B=2"] },
+      { pattern: "PLANNOTATOR*", summary: "duplicate ignored" },
+    ],
+  });
+  assert.equal(derived.knownTools.length, 1);
+  eq(derived.knownTools[0].envFlags, ["A=1", "B=2"]);
+  eq(derived.knownToolPatterns, ["plannotator*"]);
+
+  // resolveToolInfo & toolInfoNode for known tool (worker default excluded vs allowed vs Lead vs live)
+  const wEx = cm.resolveToolInfo("plannotator*", p, { target: "worker", excluded: true });
+  assert.equal(wEx.known, true);
+  assert.equal(wEx.status, "excluded");
+  assert.match(wEx.summary, /Plannotator Inbox/);
+  assert.match(wEx.workerDefaultReason, /Lead owns the Inbox/);
+  eq(wEx.envFlags, ["PLANNOTATOR_INBOX_TOOL=0", "PLANNOTATOR_AGENT_TOOL=0"]);
+  assert.match(wEx.controllingField, /workerDefaults\.allowTools/);
+
+  const wAl = cm.resolveToolInfo("mpl_render", p, { target: "worker", excluded: false });
+  assert.equal(wAl.status, "allowed");
+  assert.equal(wAl.controllingField, "workerDefaults.allowTools");
+
+  const lAl = cm.resolveToolInfo("plannotator*", p, { target: "lead", excluded: false });
+  assert.equal(lAl.status, "allowed");
+  assert.equal(lAl.targetLabel, "Lead");
+  assert.match(lAl.controllingField, /lead\.excludeTools/);
+
+  const live = cm.resolveToolInfo("ask_user", p, { target: "worker", excluded: true, liveInfo: { address: "t29a" } });
+  assert.equal(live.targetLabel, "Live worker (t29a)");
+  assert.equal(live.controllingField, "spawn argv (--exclude-tools)");
+
+  // Custom pattern fallback when not in knownTools
+  const custom = cm.resolveToolInfo("mcp_secret_*", p, { target: "lead", excluded: true });
+  assert.equal(custom.known, false);
+  assert.equal(custom.summary, "");
+  assert.match(custom.fallbackSummary, /mcp_secret_\*/);
+  assert.equal(custom.status, "excluded");
+  assert.equal(custom.controllingField, "lead.excludeTools");
+
+  const tNode = cm.toolInfoNode("plannotator*", p, { target: "worker", excluded: true });
+  assert.equal(tNode.id, "tool:plannotator*");
+  assert.equal(tNode.kind, "url", "tool info preview node avoids disk readTextFile");
+  assert.equal(tNode.editable, false);
+  assert.equal(tNode.data.toolInfo.pattern, "plannotator*");
+}
+
+console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill & tool toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview & tool explainer)");

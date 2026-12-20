@@ -1,7 +1,8 @@
 // Pure logic for the Project Context tab (`t3-project`): contextProfile normalization,
 // Lead & Worker skill/category/tool toggle math mirroring `proj` (`internal/domain/skills.go`),
-// live worker argv parsing, startup doc rows, and Lead dirty-state tracking.
-// Zero imports so check-context.cjs loads it standalone via vm.runInContext.
+// live worker argv parsing, startup doc rows, compiled prompt & tool explainer nodes, and Lead dirty-state tracking.
+import { estTokens, formatTokens, formatTokensShort, formatTokensDetail } from "./model.js";
+export { estTokens, formatTokens, formatTokensShort, formatTokensDetail };
 
 export const DEFAULT_WORKER_CATEGORIES = ["development", "development-workflow"];
 
@@ -179,9 +180,25 @@ export function normalizeContextProfile(raw) {
   const defaultWorkerCategories = dedupeStrings(raw.defaultWorkerCategories).length
     ? dedupeStrings(raw.defaultWorkerCategories).map(catKey)
     : [...DEFAULT_WORKER_CATEGORIES];
+  const knownTools = [];
+  const seenKnownTools = new Set();
+  for (const item of arr(raw.knownTools)) {
+    if (!item || typeof item !== "object") continue;
+    const pattern = str(item.pattern).trim();
+    if (!pattern) continue;
+    const k = pattern.toLowerCase();
+    if (seenKnownTools.has(k)) continue;
+    seenKnownTools.add(k);
+    knownTools.push({
+      pattern,
+      summary: str(item.summary).trim(),
+      workerDefaultReason: str(item.workerDefaultReason).trim(),
+      envFlags: dedupeStrings(item.envFlags),
+    });
+  }
   const knownToolPatterns = dedupeStrings(raw.knownToolPatterns).length
     ? dedupeStrings(raw.knownToolPatterns)
-    : [...DEFAULT_TOOL_PATTERNS];
+    : (knownTools.length ? knownTools.map((t) => t.pattern) : [...DEFAULT_TOOL_PATTERNS]);
 
   const rl = raw.lead && typeof raw.lead === "object" ? raw.lead : {};
   const leadCats = dedupeStrings(rl.skillCategories).map(catKey);
@@ -228,6 +245,7 @@ export function normalizeContextProfile(raw) {
     categories,
     defaultWorkerCategories,
     knownToolPatterns,
+    knownTools,
     lead: {
       harness: str(rl.harness).trim(),
       model: str(rl.model).trim(),
@@ -944,4 +962,147 @@ export function leadWakeArgs(slug) {
   const s = str(slug).trim();
   if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Missing or invalid project slug." };
   return { argv: ["lead", s, "--focus", "--json"] };
+}
+
+/** Build `proj context <slug> --role <lead|worker> --write --json` argv for compiling a startup prompt preview. */
+export function contextCompileArgs(slug, role = "worker") {
+  const s = str(slug).trim();
+  if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Missing or invalid project slug." };
+  const r = role === "lead" ? "lead" : "worker";
+  return { argv: ["context", s, "--role", r, "--write", "--json"] };
+}
+
+/** Normalize `proj context --write --json` output; null when absent or missing `path`. */
+export function normalizeCompiledPrompt(raw, fallbackRole = "worker") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const abs = str(raw.path).trim();
+  if (!abs) return null;
+  const role = raw.role === "lead" ? "lead" : raw.role === "worker" ? "worker" : (fallbackRole === "lead" ? "lead" : "worker");
+  const bytes = Number.isFinite(Number(raw.bytes)) ? Math.max(0, Number(raw.bytes)) : 0;
+  const estimatedTokens = Number.isFinite(Number(raw.estimatedTokens)) ? Math.max(0, Number(raw.estimatedTokens)) : estTokens(bytes);
+  const limitBytes = Number.isFinite(Number(raw.limitBytes)) ? Math.max(0, Number(raw.limitBytes)) : 0;
+  const limitTokens = Number.isFinite(Number(raw.limitTokens)) ? Math.max(0, Number(raw.limitTokens)) : estTokens(limitBytes);
+  return {
+    slug: str(raw.slug).trim(),
+    role,
+    path: abs,
+    bytes,
+    estimatedTokens,
+    limitBytes,
+    limitTokens,
+    truncated: Boolean(raw.truncated),
+    warnings: arr(raw.warnings).map(String),
+  };
+}
+
+/** Build a read-only FileBrowser markdown node for a compiled Lead or Worker startup prompt. */
+export function compiledPromptNode(res) {
+  const abs = str(res?.path).trim();
+  if (!abs) return null;
+  const role = res?.role === "lead" ? "lead" : "worker";
+  const roleLabel = role === "lead" ? "Lead" : "Worker";
+  const tokBytes = Number(res?.bytes) > 0 ? Number(res.bytes) : (Number(res?.estimatedTokens) > 0 ? Number(res.estimatedTokens) * 4 : 0);
+  const tokSuffix = tokBytes > 0 ? ` (${formatTokens(tokBytes)})` : "";
+  const name = `Compiled ${roleLabel} prompt${tokSuffix}`;
+  return {
+    id: `prompt:${role}`,
+    kind: "file",
+    name,
+    path: abs,
+    rel: abs,
+    exists: true,
+    editable: false,
+    previewMode: "markdown",
+    icon: "file-text",
+    data: {
+      name,
+      abs,
+      previewMode: "markdown",
+      compiledPrompt: true,
+      role,
+      bytes: Number(res?.bytes) || 0,
+      estimatedTokens: Number(res?.estimatedTokens) || estTokens(res?.bytes),
+      limitBytes: Number(res?.limitBytes) || 0,
+      limitTokens: Number(res?.limitTokens) || 0,
+      truncated: Boolean(res?.truncated),
+      warnings: arr(res?.warnings).map(String),
+    },
+  };
+}
+
+/**
+ * Resolve deterministic tool policy metadata for `pattern` on the active target,
+ * combining `contextProfile.knownTools` with a clean fallback for custom patterns.
+ * @param {string} pattern
+ * @param {any} profile
+ * @param {{ target?: string, excluded?: boolean, liveInfo?: any }} [opts]
+ */
+export function resolveToolInfo(pattern, profile, opts = {}) {
+  const pat = str(pattern).trim();
+  const key = low(pat);
+  const knownList = arr(profile?.knownTools);
+  const meta = knownList.find((t) => low(t?.pattern) === key) ?? null;
+  const isLive = Boolean(opts.liveInfo);
+  const isLead = !isLive && opts.target === "lead";
+  const excluded = Boolean(opts.excluded);
+
+  let controllingField = "";
+  if (isLive) {
+    controllingField = "spawn argv (--exclude-tools)";
+  } else if (isLead) {
+    const lp = profile?.lead;
+    if (excluded) controllingField = "lead.excludeTools";
+    else if (arr(lp?.allowTools).some((a) => low(a) === key)) controllingField = "lead.allowTools";
+    else controllingField = "lead.excludeTools (default: all allowed)";
+  } else {
+    const wp = profile?.workerDefaults;
+    const customEx = arr(wp?.excludeTools);
+    const customAl = arr(wp?.allowTools);
+    const inKnown = Boolean(meta) || arr(profile?.knownToolPatterns).some((p) => low(p) === key);
+    if (customEx.length > 0) {
+      if (excluded) controllingField = "workerDefaults.excludeTools";
+      else if (customAl.some((a) => low(a) === key)) controllingField = "workerDefaults.allowTools";
+      else controllingField = "workerDefaults.excludeTools";
+    } else if (inKnown) {
+      controllingField = excluded
+        ? "built-in worker default (override via workerDefaults.allowTools)"
+        : "workerDefaults.allowTools";
+    } else {
+      controllingField = excluded ? "workerDefaults.excludeTools" : "workerDefaults.allowTools";
+    }
+  }
+
+  return {
+    pattern: pat,
+    known: Boolean(meta),
+    summary: str(meta?.summary).trim(),
+    workerDefaultReason: str(meta?.workerDefaultReason).trim(),
+    envFlags: dedupeStrings(meta?.envFlags),
+    excluded,
+    status: excluded ? "excluded" : "allowed",
+    target: isLive ? "live" : (isLead ? "lead" : "worker"),
+    targetLabel: isLive
+      ? `Live worker${opts.liveInfo?.address ? ` (${opts.liveInfo.address})` : ""}`
+      : (isLead ? "Lead" : "Worker defaults"),
+    controllingField,
+    fallbackSummary: meta?.summary
+      ? ""
+      : `Custom tool pattern "${pat}" matched as a glob (* wildcard) against agent tool names.`,
+  };
+}
+
+/** Build a read-only FileBrowser preview node for a tool policy explainer card (no disk I/O). */
+export function toolInfoNode(pattern, profile, opts = {}) {
+  const pat = str(pattern).trim();
+  if (!pat) return null;
+  const info = resolveToolInfo(pat, profile, opts);
+  return {
+    id: `tool:${low(pat)}`,
+    kind: "url",
+    name: pat,
+    exists: true,
+    editable: false,
+    icon: "lock",
+    data: { toolInfo: info },
+  };
 }

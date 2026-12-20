@@ -37,6 +37,34 @@ export function utf8Bytes(s) {
 /** "12.2" for 12494 bytes: one decimal of a KB. */
 export const kb = (bytes) => (Math.round(num(bytes) / 102.4) / 10).toFixed(1);
 
+const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/** Estimated tokens at ~4 B/tok, matching Go `(bytes+3)/4`. */
+export const estTokens = (bytes) => Math.ceil(Math.max(0, num(bytes)) / 4);
+
+/** Compact token estimate without unit: "0", "~895", "~3.8k". */
+export function formatTokensShort(bytes) {
+  const tok = estTokens(bytes);
+  if (tok === 0) return "0";
+  return tok < 1000 ? `~${tok}` : `~${(tok / 1000).toFixed(1)}k`;
+}
+
+/** Human-readable token estimate: "0 tok", "~895 tok", "~3.8k tok". */
+export function formatTokens(bytes) {
+  const tok = estTokens(bytes);
+  if (tok === 0) return "0 tok";
+  return tok < 1000 ? `~${tok} tok` : `~${(tok / 1000).toFixed(1)}k tok`;
+}
+
+/** Detailed tooltip text with exact token count and KB: "~3,846 tokens (15.0 KB, ~4 B/tok)". */
+export function formatTokensDetail(bytes) {
+  const b = Math.max(0, num(bytes));
+  const tok = estTokens(b);
+  return tok === 0
+    ? `0 tokens (${kb(b)} KB, ~4 B/tok)`
+    : `~${commas(tok)} tokens (${kb(b)} KB, ~4 B/tok)`;
+}
+
 /** `proj list --json` as [{ slug, name, folders, spaces, leadStatus, workers }]. */
 export function normalizeList(raw) {
   return arr(raw).filter((p) => str(p?.slug)).map((p) => ({
@@ -109,8 +137,10 @@ export const budgetLevel = (b) => b.total > b.limit ? "over" : b.total > b.limit
 /** The over-budget line: what proj does, and the section to trim first. "" while it fits. */
 export function overBudgetText(b) {
   if (!b || (budgetLevel(b) !== "over" && !b.truncated)) return "";
-  const top = b.topSection && SECTION_LABEL[b.topSection] ? ` Largest: ${SECTION_LABEL[b.topSection]} (${kb(b.sections[b.topSection])} KB).` : "";
-  return `Over ${kb(b.limit)} KB: proj truncates the agent's context.${top}`;
+  const top = b.topSection && SECTION_LABEL[b.topSection]
+    ? ` Largest: ${SECTION_LABEL[b.topSection]} (${formatTokens(b.sections[b.topSection])}).`
+    : "";
+  return `Over ${formatTokens(b.limit)} (${kb(b.limit)} KB): proj truncates the agent's context.${top}`;
 }
 
 // What agents2 or another tool generates: shown, never written from here (the person's global rule).

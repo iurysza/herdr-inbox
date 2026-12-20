@@ -11,7 +11,7 @@ import { alpha } from "./color.js";
 import { FileBrowser } from "./fb/fb-view.js";
 import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
-  LIMIT, SECTIONS, CONFIG_KEYS, kb, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
+  LIMIT, SECTIONS, CONFIG_KEYS, formatTokens, formatTokensShort, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
   linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners,
   projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl,
   threadUrl,
@@ -25,10 +25,12 @@ import {
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
   toggleSkill, toggleCategory, toggleToolPattern, resetTargetUpdates,
+  liveWorkerTargets, parseWorkerArgv,
   isLeadContextDoc, leadWakeArgs,
   captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode,
+  contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode,
 } from "./context-model.js";
-import { CONTEXT_SPLIT_WIDTH, renderContextTab } from "./context-view.js";
+import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview } from "./context-view.js";
 import {
   STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
   initOverlay, closeOverlayView, renderOverlay,
@@ -84,6 +86,9 @@ export default class Project extends View {
     this.ctxOpen = new Set(["start", "skills"]);
     this.ctxSaving = false;
     this.ctxError = "";
+    this.ctxCompiling = false;
+    this.ctxCompileError = "";
+    this.ctxCompileSeq = 0;
     this.ctxPreviewDismissed = false;
     this.ctxFilesLimit = 100;
     /** @type {any} */ this.externalPreviewNode = null;
@@ -128,6 +133,9 @@ export default class Project extends View {
         renderPreview: (node, { preview }, t, cx) => {
           if (preview.mode === "edit" && this.fileEdit?.id === node.id) {
             return this.editSheetView(t, this.fileEdit, cx);
+          }
+          if (node?.data?.toolInfo) {
+            return renderToolInfoPreview(this, node, preview, t, terminals(), cx);
           }
           return null;
         },
@@ -255,6 +263,77 @@ export default class Project extends View {
     cx.notify();
   }
 
+  openToolInfo(pattern, cx) {
+    const p = this.project;
+    const profile = normalizeContextProfile(p?.contextProfile);
+    const liveTerms = terminals();
+    const lead = p ? resolveLead(p, this.room, liveTerms) : null;
+    const liveWorkers = p ? liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", this.room?.agents ?? []) : [];
+    let activeTarget = this.ctxTarget || "lead";
+    let liveInfo = null;
+    if (activeTarget.startsWith("live:")) {
+      const addr = activeTarget.slice(5);
+      const hit = liveWorkers.find((w) => w.address === addr);
+      if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
+      else activeTarget = "lead";
+    }
+    const effExcluded = liveInfo
+      ? liveInfo.effectiveExcludeTools
+      : (activeTarget === "lead" ? (profile?.lead?.effectiveExcludeTools ?? []) : (profile?.workerDefaults?.effectiveExcludeTools ?? []));
+    const patLow = String(pattern ?? "").trim().toLowerCase();
+    const excluded = effExcluded.some((x) => String(x).trim().toLowerCase() === patLow);
+    const node = toolInfoNode(pattern, profile, {
+      target: activeTarget === "lead" ? "lead" : "worker",
+      excluded,
+      liveInfo,
+    });
+    if (!node) return;
+    this.externalPreviewNode = node;
+    this.ctxPreviewDismissed = false;
+    this.browser.openPreview(node, cx, { expanded: false });
+    cx.notify();
+  }
+
+  previewCompiledPrompt(role, cx) {
+    const slug = this.project?.slug;
+    if (!slug || this.ctxCompiling) return;
+    const targetRole = role === "lead" ? "lead" : "worker";
+    const { argv, error } = contextCompileArgs(slug, targetRole);
+    if (error) {
+      this.ctxCompileError = error;
+      cx.notify();
+      return;
+    }
+    const pSeq = this.projectSeq;
+    const machine = this.machine;
+    const seq = ++this.ctxCompileSeq;
+    this.ctxCompiling = true;
+    this.ctxCompileError = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, machine);
+      if (this.ctxCompileSeq !== seq || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+      this.ctxCompiling = false;
+      const raw = parseJson(res);
+      const compiled = normalizeCompiledPrompt(raw, targetRole);
+      if (!compiled) {
+        this.ctxCompileError = raw ? "proj context did not return a file path." : cliError(res);
+        cx.notify();
+        return;
+      }
+      const node = compiledPromptNode(compiled);
+      if (!node) {
+        this.ctxCompileError = "Compiled prompt path was empty.";
+        cx.notify();
+        return;
+      }
+      this.externalPreviewNode = node;
+      this.ctxPreviewDismissed = false;
+      this.browser.openPreview(node, cx, { expanded: false });
+      cx.notify();
+    });
+  }
+
   handlePanelLink(link, cx) {
     if (link.action === "refresh") {
       if (!link.slug || this.at?.slug === link.slug) this.load(cx, true);
@@ -340,6 +419,9 @@ export default class Project extends View {
       this.ctxTarget = "lead";
       this.ctxSaving = false;
       this.ctxError = "";
+      this.ctxCompiling = false;
+      this.ctxCompileError = "";
+      this.ctxCompileSeq++;
       this.ctxPreviewDismissed = false;
       this.ctxFilesLimit = 100;
       this.externalPreviewNode = null;
@@ -882,10 +964,14 @@ export default class Project extends View {
     const leadFullLabel = lead ? (lead.agent ? lead.agent.title : `Lead ${lead.terminal}`) : "No active Lead";
 
     const b = p.budget;
+    const bLimit = b.limit || LIMIT;
     const bLevel = budgetLevel(b), bColor = bLevel === "over" ? OVER : bLevel === "warn" ? WARN : t.dim;
     const parts = segments(b), free = Math.max(0, 1 - parts.reduce((a, s) => a + s.share, 0));
     const overLine = overBudgetText(b);
     const hasBudgetAlert = Boolean(overLine) || b.warnings.length > 0;
+    const bShort = `${formatTokensShort(b.total)}/${formatTokensShort(bLimit)} tok`;
+    const bSpaced = `${formatTokensShort(b.total)} / ${formatTokensShort(bLimit)} tok`;
+    const bTip = `${formatTokensDetail(b.total)} of ${formatTokensDetail(bLimit)}`;
 
     const statusPill = (id) => h_flex().id(id).h(24).px(8).gap(6).flex_none().items_center().rounded(6).bg(alpha(t.foreground, "08")).text_size(12);
     const pillHover = (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "12")));
@@ -903,13 +989,13 @@ export default class Project extends View {
     const budgetChip = pillHover(statusPill("t3-project-budget-head"))
       .when(this.budgetExpanded, (el) => el.bg(alpha(t.foreground, "14")))
       .role("button").accessibility_label("Toggle 7-part context budget breakdown")
-      .tooltip(`Context budget ${kb(b.total)} / ${kb(b.limit || LIMIT)} KB · click for breakdown`)
+      .tooltip(`Context budget: ${bTip} · click for breakdown`)
       .on_click((_e, cx) => { this.budgetExpanded = !this.budgetExpanded; cx.notify(); })
       .child(h_flex().w(28).h(4).flex_none().rounded(2).overflow_hidden().bg(alpha(t.foreground, "14"))
         .children(parts.map((s) => div().h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key])))
         .when(free > 0, (el) => el.child(div().flex_1())))
       .child(div().id("t3-project-budget-readout").text_size(10).font_family(mono()).text_color(bColor).whitespace_nowrap()
-        .child(`${kb(b.total)}/${kb(b.limit || LIMIT)}K`))
+        .child(bShort))
       .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(div().size(5).flex_none().rounded_full().bg(bLevel === "over" ? OVER : WARN)));
 
     const budgetDrawer = this.budgetExpanded && v_flex().id("t3-project-budget").flex_none().mx(12).mb(8).px(12).py(10).gap(8).rounded(8)
@@ -917,13 +1003,14 @@ export default class Project extends View {
       .opacity(1).top(0).transition("opacity", FADE).spring("top", SPRING_SNAPPY)
       .child(h_flex().items_center().justify_between().text_size(11)
         .child(div().id("t3-project-budget-label").text_color(t.muted).child(b.estimated ? "Context budget (estimated)" : "Context budget"))
-        .child(div().font_family(mono()).text_color(bColor).child(`${kb(b.total)} / ${kb(b.limit || LIMIT)} KB`)))
+        .child(div().id("t3-project-budget-drawer-readout").font_family(mono()).text_color(bColor).tooltip(bTip).child(bSpaced)))
       .child(h_flex().id("t3-project-budget-bar").h(5).w_full().rounded(3).overflow_hidden().bg(alpha(t.foreground, "0f"))
-        .children(parts.map((s) => div().id(`t3-project-seg-${s.key}`).h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key]).tooltip(`${s.label} ${kb(s.bytes)} KB`)))
+        .children(parts.map((s) => div().id(`t3-project-seg-${s.key}`).h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key]).tooltip(`${s.label}: ${formatTokensDetail(s.bytes)}`)))
         .when(free > 0, (el) => el.child(div().id("t3-project-seg-free").flex_1())))
       .child(h_flex().id("t3-project-budget-legend").flex_wrap().gap_x(10).gap_y(3).text_size(10).text_color(t.dim)
         .children(SECTIONS.filter(([k]) => b.sections[k] > 0 || k === "contract").map(([k, label]) => h_flex().id(`t3-project-legend-${k}`).items_center().gap(4)
-          .child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${kb(b.sections[k])}K`))))
+          .tooltip(formatTokensDetail(b.sections[k]))
+          .child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${formatTokens(b.sections[k])}`))))
       .when(Boolean(overLine), (el) => el.child(div().id("t3-project-budget-alert").text_size(11).text_color(OVER).child(overLine)))
       .when(b.warnings.length > 0, (el) => el.children(b.warnings.map((w, i) => div().id(`t3-project-warn-${i}`).text_size(11).text_color(WARN).child(w))));
 
@@ -1371,10 +1458,10 @@ export default class Project extends View {
     return v_flex().id(`t3-project-link-${i}`).pl(28).pr(12).py(3).border_b(1).border_color(alpha(t.border, "80"))
       .child(h_flex().id(`t3-project-link-${i}-row`).gap(6).items_center().text_size(12)
         .child(div().flex_1().min_w(0).truncate().text_color(l.exists ? t.foreground : t.dim).tooltip(l.target).child(l.label))
-        .child(div().font_family(mono()).text_size(11).text_color(l.inlined ? SEG.inlineLinks : t.dim).child(`${kb(l.bytes)}K`))
+        .child(div().font_family(mono()).text_size(11).text_color(l.inlined ? SEG.inlineLinks : t.dim).tooltip(formatTokensDetail(l.bytes)).child(formatTokens(l.bytes)))
         .child(h_flex().id(`t3-project-link-${i}-load`).p(1).gap(1).rounded(4).border(1).border_color(t.border).when(busy, (el) => el.opacity(0.5))
           .child(pill("inline")).child(pill("reference"))))
-      .when(l.load === "inline" && !l.inlined, (el) => el.child(div().id(`t3-project-link-${i}-note`).text_size(10).text_color(WARN).child("Inline but not inlined: past the 8 KB link cap or missing.")))
+      .when(l.load === "inline" && !l.inlined, (el) => el.child(div().id(`t3-project-link-${i}-note`).text_size(10).text_color(WARN).child("Inline but not inlined: past the ~2.0k tok (8 KB) link cap or missing.")))
       .when(Boolean(err), (el) => el.child(div().id(`t3-project-link-${i}-err`).text_size(11).text_color(OVER).child(err)));
   }
 

@@ -204,6 +204,29 @@ const CONTEXT_PROFILE_FIXTURE = {
   categories: ["development", "development-workflow", "visual-media", "writing-style"],
   defaultWorkerCategories: ["development", "development-workflow"],
   knownToolPatterns: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
+  knownTools: [
+    {
+      pattern: "plannotator*",
+      summary: "Plannotator Inbox questions, Board cards and agent review tools.",
+      workerDefaultReason: "The Lead owns the Inbox and Board; workers report via proj report instead.",
+      envFlags: ["PLANNOTATOR_INBOX_TOOL=0", "PLANNOTATOR_AGENT_TOOL=0"],
+    },
+    {
+      pattern: "ask_user",
+      summary: "Blocking question prompt shown to Iury in the agent pane.",
+      workerDefaultReason: "Workers run unattended; questions go to the Lead, which routes them to the Inbox.",
+    },
+    {
+      pattern: "talkto_*",
+      summary: "TalkTo channels and direct messages shared with other agents and people.",
+      workerDefaultReason: "External messaging stays with the Lead or Chief (single deliverer).",
+    },
+    {
+      pattern: "mpl_render",
+      summary: "Render matplotlib charts to images.",
+      workerDefaultReason: "Rarely needed for code work; trimmed to keep the worker prompt small.",
+    },
+  ],
   lead: {
     harness: "pi",
     model: "agy/gemini-4-neon",
@@ -339,6 +362,25 @@ const ROOM_FIXTURE = {
       if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
+      if (args[0] === "context") {
+        if (env.contextResponse) return env.contextResponse(args);
+        const role = args.includes("lead") ? "lead" : "worker";
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            slug: args[1] || "ai",
+            role,
+            path: `/tmp/proj-context-${args[1] || "ai"}-${role}.md`,
+            bytes: role === "lead" ? 16363 : 13664,
+            estimatedTokens: role === "lead" ? 4091 : 3416,
+            limitBytes: 16384,
+            limitTokens: 4096,
+            truncated: false,
+            warnings: [],
+          }),
+          stderr: "",
+        };
+      }
       if (args[0] === "config" && args[1] === "set") return env.configSetResponse ? env.configSetResponse(args) : { code: 0, stdout: JSON.stringify({ slug: args[2], key: args[3], changed: true, contextProfile: SHOW_FIXTURE.contextProfile, contextBudget: SHOW_FIXTURE.contextBudget }), stderr: "" };
       if (args[0] === "lead") return env.leadResponse ? env.leadResponse(args, opts) : { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t35a", taskId: "tsk_lead_2", status: "ok", woken: true }), stderr: "" };
       if (args[0] === "room" && args[1] === "resolve") return env.resolveResponse ? env.resolveResponse(args) : { code: 0, stdout: JSON.stringify({ project: args[2], taskId: args[3], previousStatus: "blocked", status: args[args.indexOf("--status") + 1] || "done", note: "" }), stderr: "" };
@@ -383,10 +425,15 @@ const ROOM_FIXTURE = {
   assert.ok(find(treeCards, "t3-project-tab-context"), "Context tab present");
   assert.ok(strings(find(treeCards, "t3-project-tab-context")).includes("Context"), "Context tab labelled Context");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
+  assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
+  assert.match(find(treeCards, "t3-project-budget-head").style.tooltip, /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
 
   // Expand compact budget on click
   fire(find(treeCards, "t3-project-budget-head"), "on_click", {}, cx);
-  assert.ok(find(panel.render(cx), "t3-project-budget-legend"), "budget expands on click");
+  const expandedBudgetTree = panel.render(cx);
+  assert.ok(find(expandedBudgetTree, "t3-project-budget-legend"), "budget expands on click");
+  assert.ok(strings(find(expandedBudgetTree, "t3-project-budget-drawer-readout")).includes("~2.0k / ~4.1k tok"), "budget drawer header uses estimated tokens");
+  assert.ok(strings(find(expandedBudgetTree, "t3-project-legend-contract")).includes("Contract ~1.0k tok"), "budget drawer legend uses estimated tokens");
 
   // Click persistent Lead strip -> opens Floating Inspector for Lead CLI
   fire(find(treeCards, "t3-project-lead-strip"), "on_click", {}, cx);
@@ -904,12 +951,64 @@ const ROOM_FIXTURE = {
     await ccx.flush();
     ctxPanel.setTab("context", ccx);
 
-    // Wide mode: 2-column split defaulting to ONBOARDING.md preview on the right
+    // Wide mode: 2-column split defaulting to ONBOARDING.md preview on the right + token readouts throughout Context
     let cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-ctx-split"), "wide Context tab renders 2-column split");
     assert.ok(find(cTree, "t3-ctx-target-lead") && find(cTree, "t3-ctx-target-worker"), "Lead and Worker defaults targets present");
     assert.ok(find(cTree, "t3-ctx-target-live-t29a"), "live worker pill rendered from Herdr terminals");
     assert.ok(strings(find(cTree, "t3-ctx-preview-pane")).includes("ONBOARDING.md"), "wide Context previews ONBOARDING.md by default");
+    assert.ok(strings(find(cTree, "t3-ctx-sec-start-right")).includes("~2.0k / ~4.1k tok"), "Loaded at startup header displays estimated tokens");
+    assert.match(find(cTree, "t3-ctx-sec-start").style.tooltip, /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Loaded at startup tooltip shows exact tokens and KB");
+    assert.ok(strings(find(cTree, "t3-ctx-doc-contract")).includes("~1.0k tok"), "startup doc Contract displays tokens");
+    assert.ok(strings(find(cTree, "t3-ctx-doc-openWork")).includes("~250 tok"), "startup doc Open work displays tokens");
+    assert.ok(strings(find(cTree, "t3-ctx-doc-onboarding")).includes("~500 tok"), "startup doc ONBOARDING.md displays tokens");
+    assert.ok(strings(find(cTree, "t3-ctx-doc-memory")).includes("~173 tok"), "startup doc MEMORY.md displays tokens");
+    assert.ok(strings(find(cTree, "t3-ctx-doc-artifacts")).includes("0 tok"), "0-byte startup doc displays 0 tok");
+    // Opened on demand links also display tokens
+    fire(find(cTree, "t3-ctx-sec-links"), "on_click", {}, ccx);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-link-0")).includes("~225 tok"), "Opened on demand link displays tokens");
+    fire(find(ctxPanel.render(ccx), "t3-ctx-sec-links"), "on_click", {}, ccx);
+
+    // Preview prompt button: busy label, error display, then opens read-only compiled Lead prompt surviving refreshRoots
+    let releaseCompile;
+    env.contextResponse = () => new Promise((resolve) => { releaseCompile = resolve; });
+    fire(find(ctxPanel.render(ccx), "t3-ctx-preview-prompt"), "on_click", {}, ccx);
+    await new Promise((r) => setImmediate(r));
+    const busyCompileBtn = find(ctxPanel.render(ccx), "t3-ctx-preview-prompt");
+    assert.ok(strings(busyCompileBtn).includes("Compiling…"), "Preview prompt button shows Compiling… while running");
+    assert.equal(busyCompileBtn.handlers?.on_click, undefined, "Preview prompt button disabled while compiling");
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "lead", "--write", "--json"]]);
+
+    releaseCompile({ code: 1, stdout: "", stderr: "Error [IO]: disk full" });
+    await ccx.flush();
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-compile-err")).includes("disk full"), "compile CLI error displays cleanly");
+
+    env.contextResponse = null;
+    fire(find(ctxPanel.render(ccx), "t3-ctx-preview-prompt"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-compile-err"), null, "compile error clears on retry success");
+    assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead");
+    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "compiled Lead prompt is read-only");
+    assert.equal(ctxPanel.browser.previewNode()?.path, "/tmp/proj-context-ai-lead.md");
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("Compiled Lead prompt (~4.1k tok)"), "wide split renders compiled Lead prompt");
+    ctxPanel.refreshRoots(ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead", "compiled prompt preview survives refreshRoots/rebuildRows");
+
+    // Clicking generated rows (Contract / Open work) also compiles & opens the prompt preview for active role
+    ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-doc-contract"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "lead", "--write", "--json"]]);
+    assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead", "clicking Contract compiles and previews Lead prompt");
+
+    ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-doc-openWork"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead", "clicking Open work compiles and previews Lead prompt");
+
+    // Re-open ONBOARDING.md before continuing with skill toggle tests
+    ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
+    cTree = ctxPanel.render(ccx);
 
     // Expand writing-style category and toggle off `writing` skill on Lead -> writes lead.excludeSkills and opens Apply changes + Revert banner!
     fire(find(cTree, "t3-ctx-cat-writing-style"), "on_click", {}, ccx);
@@ -1005,19 +1104,68 @@ const ROOM_FIXTURE = {
     env.liveTerminals = prevTerms2;
     ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
 
-    // Worker defaults: toggle tool pattern mpl_render -> writes workerDefaults.allowTools and shows quiet saved receipt
+    // Worker defaults: split Tool policy rows (pill toggles WITHOUT changing preview; name opens tool explainer WITHOUT toggling)
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
     fire(find(ctxPanel.render(ccx), "t3-ctx-sec-tools"), "on_click", {}, ccx);
-    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-mpl_render"), "on_click", {}, ccx);
+
+    // Worker defaults: clicking Preview prompt / Contract runs --role worker
+    fire(find(ctxPanel.render(ccx), "t3-ctx-doc-contract"), "on_click", {}, ccx);
     await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "worker", "--write", "--json"]]);
+    assert.equal(ctxPanel.browser.state.preview?.id, "prompt:worker", "Worker defaults compiles Worker prompt");
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("Compiled Worker prompt (~3.4k tok)"));
+
+    // Clicking the pill toggles mpl_render WITHOUT changing the active preview!
+    const previewBeforePill = ctxPanel.browser.state.preview?.id;
+    let pillStopped = 0;
+    const prevStop = ccx.stop_propagation;
+    ccx.stop_propagation = () => { pillStopped++; };
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-tool-mpl_render").handlers?.on_click, undefined, "outer tool row does not toggle on click");
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-pill-mpl_render"), "on_click", {}, ccx);
+    ccx.stop_propagation = prevStop;
+    await ccx.flush();
+    assert.ok(pillStopped >= 1, "tool pill stops click propagation");
     assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "workerDefaults.allowTools", "mpl_render", "--json"]]);
+    assert.equal(ctxPanel.browser.state.preview?.id, previewBeforePill, "clicking tool pill does NOT open/change preview");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-worker-saved")).includes("Saved · applies to next worker spawn"));
 
-    // Live worker pill: read-only display parsed from argv (no checkboxes)
+    // Clicking the tool name opens the read-only tool explainer preview WITHOUT toggling!
+    const execsBeforeToolInspect = env.execs.length;
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-open-plannotator_"), "on_click", {}, ccx);
+    assert.equal(env.execs.length, execsBeforeToolInspect, "clicking tool name does NOT call proj config set");
+    assert.equal(ctxPanel.browser.state.preview?.id, "tool:plannotator*");
+    const toolPvTree = find(ctxPanel.render(ccx), "t3-ctx-tool-pv");
+    assert.ok(toolPvTree, "tool explainer card renders in preview pane");
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-pattern")).includes("plannotator*"));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-status")).includes("excluded"));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-summary")).some((s) => s.includes("Plannotator Inbox")));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-reason")).some((s) => s.includes("Lead owns the Inbox")));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-env")).includes("PLANNOTATOR_INBOX_TOOL=0"));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-env")).includes("PLANNOTATOR_AGENT_TOOL=0"));
+    ctxPanel.refreshRoots(ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "tool:plannotator*", "tool explainer preview survives refreshRoots");
+
+    // Toggling the pill while tool explainer is open updates the preview card live!
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-pill-plannotator_"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-tool-pv-status")).includes("allowed"), "tool explainer status updates live when pill toggled");
+
+    // Custom pattern not in knownTools renders clean deterministic fallback
+    ctxPanel.openToolInfo("mcp_custom_*", ccx);
+    const customPvTree = find(ctxPanel.render(ccx), "t3-ctx-tool-pv");
+    assert.ok(find(customPvTree, "t3-ctx-tool-pv-custom"), "custom pattern badge shown");
+    assert.ok(strings(find(customPvTree, "t3-ctx-tool-pv-summary")).some((s) => s.includes("mcp_custom_*")));
+    assert.ok(strings(find(customPvTree, "t3-ctx-tool-pv-field")).some((s) => s.includes("workerDefaults.")));
+
+    // Live worker pill: read-only display parsed from argv (no checkboxes, pill not clickable, name still inspects, Preview prompt compiles worker role)
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-live-t29a"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.equal(find(cTree, "t3-ctx-cat-toggle-development"), null, "live worker skills are read-only (no toggle checkbox)");
+    assert.equal(find(cTree, "t3-ctx-tool-pill-plannotator_").handlers?.on_click, undefined, "live worker tool pill is read-only");
     assert.ok(strings(find(cTree, "t3-ctx-live-diffs")).some((s) => s.includes("model claude-fable-5-2")));
+    fire(find(cTree, "t3-ctx-preview-prompt"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "worker", "--write", "--json"]]);
 
     // Project files section renders inline rows inside the single Context rail scroll container (no nested scrollList / overflow_y_scrollbar)
     fire(find(cTree, "t3-ctx-sec-files"), "on_click", {}, ccx);
@@ -1057,6 +1205,23 @@ const ROOM_FIXTURE = {
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context", "closing narrow SKILL.md preview returns to Context");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing SKILL.md preview");
+
+    // Narrow mode: Preview prompt opens full-pane compiled markdown preview and Back returns cleanly to Context
+    fire(find(ctxPanel.render(ccx), "t3-ctx-preview-prompt"), "on_click", {}, ccx);
+    await ccx.flush();
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-fb-preview-stub")).includes("Compiled Lead prompt (~4.1k tok)"), "narrow mode opens full-pane compiled prompt preview");
+    ctxPanel.browser.closePreview(ccx);
+    assert.equal(ctxPanel.tab, "context");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing compiled prompt preview");
+
+    // Narrow mode: clicking tool name opens full-pane tool explainer card and its Back button returns cleanly to Context
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-open-plannotator_"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-ctx-tool-pv"), "narrow mode renders full-pane tool explainer card");
+    fire(find(cTree, "t3-ctx-tool-pv-back"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.tab, "context");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back from tool explainer");
 
     // Saving ONBOARDING.md via saveFileEdit marks Lead context dirty (and keeps Revert hidden since only docs changed); saving an artifact does not
     ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };

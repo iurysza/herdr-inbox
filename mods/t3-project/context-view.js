@@ -7,11 +7,11 @@ import { v_flex, h_flex } from "gpui-base";
 import { settings } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { LIMIT, kb, segments, budgetLevel } from "./model.js";
+import { LIMIT, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
 import { resolveLead } from "./room-model.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
-  liveWorkerTargets, parseWorkerArgv, startupDocRows,
+  liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo,
 } from "./context-model.js";
 
 const MOD = "mods/t3-project";
@@ -58,16 +58,17 @@ function renderCheckbox(t, id, state, disabled, onClick, label) {
     .when(state === "some", (el) => el.child(div().w(6).h(2).rounded(1).bg(OK)));
 }
 
-function renderSectionHead(view, t, key, title, right, warn = false) {
+function renderSectionHead(view, t, key, title, right, warn = false, tip = "") {
   const open = view.ctxOpen.has(key);
   return h_flex().id(`t3-ctx-sec-${key}`).h(28).px(12).gap(6).flex_none().items_center().cursor_pointer()
     .text_size(11).font_medium().text_color(t.dim)
     .hover((s) => s.text_color(t.foreground))
     .role("button").accessibility_label(`${title} (${right})`)
+    .when(Boolean(tip), (el) => el.tooltip(tip))
     .on_click((_e, cx) => toggleSection(view, key, cx))
     .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
     .child(div().flex_1().min_w(0).truncate().child(title))
-    .child(div().flex_none().font_family(mono()).text_size(10).text_color(warn ? WARN : t.dim).child(right));
+    .child(div().id(`t3-ctx-sec-${key}-right`).flex_none().font_family(mono()).text_size(10).text_color(warn ? WARN : t.dim).child(right));
 }
 
 function renderApplyBanner(view, t, p, liveTerms) {
@@ -157,7 +158,7 @@ function renderTargetBar(view, t, activeTarget, liveWorkers) {
       .when(on, (el) => el.bg(alpha(t.foreground, "16")))
       .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
       .role("tab").accessibility_label(label)
-      .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; cx.notify(); })
+      .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; view.ctxCompileError = ""; cx.notify(); })
       .child(div().whitespace_nowrap().child(label));
   };
 
@@ -177,7 +178,7 @@ function renderTargetBar(view, t, activeTarget, liveWorkers) {
           .when(!on, (b) => b.border(1).border_color(alpha(t.border, "c0")).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "08"))))
           .role("tab").accessibility_label(`Live worker ${w.label}`)
           .tooltip(`${w.label} (${w.address}) · resolved at spawn`)
-          .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; cx.notify(); })
+          .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; view.ctxCompileError = ""; cx.notify(); })
           .child(div().size(6).flex_none().rounded_full().bg(OK))
           .child(div().min_w(0).truncate().child(w.label));
       })));
@@ -225,30 +226,44 @@ function renderRoleMeta(view, t, profile, activeTarget, liveInfo) {
 
 function renderStartupSection(view, t, p, isLead) {
   const b = p.budget;
+  const limit = b.limit || LIMIT;
   const parts = segments(b);
   const free = Math.max(0, 1 - parts.reduce((a, s) => a + s.share, 0));
   const bLevel = budgetLevel(b);
   const warn = bLevel !== "ok" || b.warnings.length > 0;
   const rows = startupDocRows(p, isLead);
   const activePreviewId = view.browser?.state?.preview?.id ?? "";
+  const role = isLead ? "lead" : "worker";
+  const roleLabel = isLead ? "Lead" : "Worker";
+  const promptPreviewOpen = activePreviewId === `prompt:${role}`;
+  const budgetReadout = `${formatTokensShort(b.total)} / ${formatTokensShort(limit)} tok`;
+  const budgetTip = `${formatTokensDetail(b.total)} of ${formatTokensDetail(limit)}`;
 
   const bar = h_flex().id("t3-ctx-budget-bar").h(7).mx(14).mt(2).mb(6).rounded(4).overflow_hidden().bg(alpha(t.foreground, "10"))
     .children(parts.map((s) => div().id(`t3-ctx-seg-${s.key}`).h_full()
       .w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))
-      .bg(SEG[s.key]).tooltip(`${s.label} ${kb(s.bytes)} KB`)))
+      .bg(SEG[s.key]).tooltip(`${s.label}: ${formatTokensDetail(s.bytes)}`)))
     .when(free > 0, (el) => el.child(div().flex_1()));
 
   const rowNodes = rows.map((r) => {
     const file = r.file;
     const nodeId = file ? `core:${file.abs || file.name}` : "";
-    const clickable = Boolean(file);
-    const selected = clickable && activePreviewId === nodeId;
+    const clickable = Boolean(file) || Boolean(r.generated);
+    const selected = Boolean(file) && activePreviewId === nodeId;
     const dimRow = r.bytes === 0;
+    const rowTip = r.generated
+      ? `Compile and preview the ${roleLabel} startup prompt · ${formatTokensDetail(r.bytes)}`
+      : formatTokensDetail(r.bytes);
     return h_flex().id(`t3-ctx-doc-${r.key}`).h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7)
       .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
       .when(!selected && clickable, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08"))))
-      .when(clickable, (el) => el.role("button").accessibility_label(`Preview ${r.label}`)
-        .on_click((_e, cx) => view.openContextFile(nodeId, cx)))
+      .when(clickable, (el) => el.role("button")
+        .accessibility_label(r.generated ? `Preview compiled ${roleLabel} prompt (${r.label})` : `Preview ${r.label}`)
+        .tooltip(rowTip)
+        .on_click((_e, cx) => {
+          if (file) view.openContextFile(nodeId, cx);
+          else view.previewCompiledPrompt(role, cx);
+        }))
       .child(div().size(8).flex_none().rounded(2).bg(SEG[r.key] ?? t.dim).when(dimRow, (el) => el.opacity(0.38)))
       .child(div().min_w(0).truncate().text_size(12).text_color(dimRow ? t.dim : t.foreground).child(r.label))
       .when(Boolean(r.src), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(r.src)))
@@ -256,13 +271,29 @@ function renderStartupSection(view, t, p, isLead) {
       .when(r.warn, (el) => el.child(div().size(5).flex_none().rounded_full().bg(WARN).tooltip("Near or over tier cap")))
       .when(r.generated, (el) => el.child(div().h(18).px(5).flex().flex_none().items_center().rounded(4)
         .font_family(mono()).text_size(10).font_semibold().bg(alpha(PURPLE, "28")).text_color(alpha(t.foreground, "c8")).child("generated")))
-      .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(`${kb(r.bytes)}K`));
+      .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).tooltip(formatTokensDetail(r.bytes)).child(formatTokens(r.bytes)));
   });
+
+  const previewRow = v_flex().id("t3-ctx-preview-prompt-row").flex_none().px(14).pt(4).pb(2).gap(4)
+    .child(h_flex().items_center().gap(6)
+      .child(button(t, "t3-ctx-preview-prompt", {
+        text: view.ctxCompiling ? "Compiling…" : `Preview ${roleLabel} prompt`,
+        icon: iconPath(view.ctxCompiling ? "loader-circle" : "eye"),
+        variant: "outline",
+        size: "micro",
+        surface: "card",
+        on: promptPreviewOpen,
+        disabled: Boolean(view.ctxCompiling),
+        act: (cx) => view.previewCompiledPrompt(role, cx),
+      }).tooltip(`Compile and preview the ${roleLabel} startup prompt`)))
+    .when(Boolean(view.ctxCompileError), (el) => el.child(div().id("t3-ctx-compile-err").text_size(11).text_color(OVER).child(view.ctxCompileError)));
 
   return v_flex().id("t3-ctx-sec-start-wrap").flex_none().w_full().min_w(0).overflow_hidden()
     .child(bar)
-    .child(renderSectionHead(view, t, "start", "Loaded at startup", `${kb(b.total)} / ${kb(b.limit || LIMIT)} KB`, warn))
-    .when(view.ctxOpen.has("start"), (el) => el.child(v_flex().id("t3-ctx-start-rows").pb(4).gap(1).children(rowNodes)));
+    .child(renderSectionHead(view, t, "start", "Loaded at startup", budgetReadout, warn, budgetTip))
+    .when(view.ctxOpen.has("start"), (el) => el.child(v_flex().id("t3-ctx-start-rows").pb(4).gap(1)
+      .children(rowNodes)
+      .child(previewRow)));
 }
 
 function renderLinksSection(view, t, p) {
@@ -274,12 +305,17 @@ function renderLinksSection(view, t, p) {
     ? links.map((l, i) => {
         const nodeId = `link:${l.label || l.abs || l.url || l.name}`;
         const selected = !l.url && activePreviewId === nodeId;
-        const sizeText = l.url ? "url" : l.broken ? "broken" : `${kb(l.bytes)}K`;
+        const sizeText = l.url ? "url" : l.broken ? "broken" : formatTokens(l.bytes);
+        const linkTip = l.url
+          ? l.url
+          : l.broken
+            ? `${l.abs || l.rel || l.name} (broken)`
+            : `${l.abs || l.rel || l.name} · ${formatTokensDetail(l.bytes)}`;
         return h_flex().id(`t3-ctx-link-${i}`).h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
           .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
           .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
           .role("button").accessibility_label(`Open ${l.label || l.name}`)
-          .tooltip(l.url || l.abs || l.rel || l.name)
+          .tooltip(linkTip)
           .on_click((_e, cx) => {
             if (l.url) view.openValidatedUrl(l.url);
             else view.openContextFile(nodeId, cx);
@@ -434,28 +470,48 @@ function renderToolsSection(view, t, profile, activeTarget, liveInfo) {
       .child(renderSectionHead(view, t, "tools", "Tool policy", "unavailable"));
   }
 
+  const activePreviewId = view.browser?.state?.preview?.id ?? "";
   const interactive = !liveInfo;
   const targetKey = activeTarget === "lead" ? "lead" : "worker";
   const effExcluded = liveInfo
     ? liveInfo.effectiveExcludeTools
     : (activeTarget === "lead" ? profile.lead.effectiveExcludeTools : profile.workerDefaults.effectiveExcludeTools);
   const excludedSet = new Set(effExcluded.map(low));
+  const knownByPat = new Map((profile.knownTools ?? []).map((k) => [low(k.pattern), k]));
   const patterns = allToolPatterns(profile, liveInfo ? liveInfo.effectiveExcludeTools : []);
   const readout = effExcluded.length ? `${effExcluded.length} excluded` : "nothing excluded";
 
   const rows = patterns.map((pat) => {
     const excluded = excludedSet.has(low(pat));
     const badgeColor = excluded ? OVER : OK;
-    return h_flex().id(`t3-ctx-tool-${domKey(pat)}`).h(26).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(6)
-      .when(interactive && !view.ctxSaving, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
-        .role("button").accessibility_label(`${pat}: ${excluded ? "excluded" : "allowed"}`)
-        .on_click((_e, cx) => view.toggleContextTool(targetKey, pat, cx)))
-      .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(11).text_color(excluded ? t.dim : t.foreground).child(pat))
-      .child(div().id(`t3-ctx-tool-pill-${domKey(pat)}`).h(18).px(6).flex().flex_none().items_center().rounded(4)
-        .font_family(mono()).text_size(10).font_semibold()
-        .bg(alpha(badgeColor, "20")).text_color(badgeColor)
-        .when(view.ctxSaving && interactive, (el) => el.opacity(0.5))
-        .child(excluded ? "excluded" : "allowed"));
+    const selected = activePreviewId === `tool:${low(pat)}`;
+    const meta = knownByPat.get(low(pat)) ?? null;
+
+    const openBody = h_flex().id(`t3-ctx-tool-open-${domKey(pat)}`).flex_1().min_w(0).h_full().px(4).gap(6).items_center().rounded(5)
+      .cursor_pointer()
+      .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
+      .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
+      .role("button").accessibility_label(`Inspect tool policy ${pat}`)
+      .tooltip(meta?.summary || `Inspect tool pattern ${pat}`)
+      .on_click((_e, cx) => view.openToolInfo(pat, cx))
+      .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(excluded ? t.dim : t.foreground).child(pat));
+
+    const pill = h_flex().id(`t3-ctx-tool-pill-${domKey(pat)}`).h(18).px(6).flex_none().items_center().rounded(4)
+      .font_family(mono()).text_size(10).font_semibold()
+      .bg(alpha(badgeColor, "20")).text_color(badgeColor)
+      .when(view.ctxSaving && interactive, (el) => el.opacity(0.5))
+      .when(interactive && !view.ctxSaving, (el) => el
+        .cursor_pointer()
+        .hover((s) => s.bg(alpha(badgeColor, "36")))
+        .role("button").accessibility_label(`Toggle ${pat}: ${excluded ? "excluded" : "allowed"}`)
+        .tooltip(excluded ? `Allow ${pat}` : `Exclude ${pat}`)
+        .on_mouse_down("left", stopDown)
+        .on_click((_e, cx) => { cx.stop_propagation(); view.toggleContextTool(targetKey, pat, cx); }))
+      .child(excluded ? "excluded" : "allowed");
+
+    return h_flex().id(`t3-ctx-tool-${domKey(pat)}`).h(26).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).items_center().rounded(6)
+      .child(openBody)
+      .child(pill);
   });
 
   return v_flex().id("t3-ctx-sec-tools-wrap").flex_none().w_full().min_w(0).overflow_hidden()
@@ -463,6 +519,100 @@ function renderToolsSection(view, t, profile, activeTarget, liveInfo) {
     .when(view.ctxOpen.has("tools"), (el) => el.child(v_flex().id("t3-ctx-tools-body").pb(6).gap(1)
       .children(rows)
       .when(Boolean(liveInfo), (b) => b.child(div().px(26).pt(4).text_size(11).text_color(t.dim).child("Resolved at spawn · read-only")))));
+}
+
+function resolveContextTarget(view, p, profile, liveTerms) {
+  const lead = resolveLead(p, view.room, liveTerms);
+  const liveWorkers = liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", view.room?.agents ?? []);
+  let activeTarget = view.ctxTarget || "lead";
+  let liveInfo = null;
+  if (activeTarget.startsWith("live:")) {
+    const addr = activeTarget.slice(5);
+    const hit = liveWorkers.find((w) => w.address === addr);
+    if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
+    else activeTarget = "lead";
+  }
+  return { activeTarget, liveWorkers, liveInfo, isLead: activeTarget === "lead" };
+}
+
+/** Read-only preview card rendered inside the FileBrowser preview pane when inspecting a Tool policy pattern. */
+export function renderToolInfoPreview(view, node, preview, t, liveTerms, _cx) {
+  const p = view.project;
+  const profile = normalizeContextProfile(p?.contextProfile);
+  const baseInfo = node?.data?.toolInfo ?? null;
+  const pat = baseInfo?.pattern || node?.name || "";
+  let info = baseInfo;
+  if (p && profile && pat) {
+    const { activeTarget, liveInfo } = resolveContextTarget(view, p, profile, liveTerms);
+    const effExcluded = liveInfo
+      ? liveInfo.effectiveExcludeTools
+      : (activeTarget === "lead" ? profile.lead.effectiveExcludeTools : profile.workerDefaults.effectiveExcludeTools);
+    const excluded = effExcluded.some((x) => low(x) === low(pat));
+    info = resolveToolInfo(pat, profile, {
+      target: activeTarget === "lead" ? "lead" : "worker",
+      excluded,
+      liveInfo,
+    });
+  }
+  if (!info) return null;
+
+  const badgeColor = info.excluded ? OVER : OK;
+  const sectionLabel = (text) => div().text_size(11).font_medium().text_color(t.dim).child(text);
+  const prose = (id, text) => div().id(id).text_size(13).line_height("20px").text_color(alpha(t.foreground, "de")).child(text);
+
+  const header = h_flex().id("t3-ctx-tool-pv-head").flex_none().h(34).px(8).gap(4).items_center()
+    .border_b(1).border_color(t.border)
+    .child(h_flex().id("t3-ctx-tool-pv-back").h(24).px(6).gap(4).flex_none().items_center().rounded(5)
+      .bg(alpha(t.foreground, "0a")).text_size(11).font_medium().text_color(t.foreground).cursor_pointer()
+      .role("button").accessibility_label("Close preview").tooltip("Close preview (esc)")
+      .hover((s) => s.bg(alpha(t.foreground, "14")))
+      .on_click((_e, c) => { c.stop_propagation(); view.browser.closePreview(c); })
+      .child(svg(iconPath("arrow-left")).size(12).flex_none().text_color(t.muted))
+      .child(div().child("Back")))
+    .child(div().id("t3-ctx-tool-pv-name").flex_1().min_w(0).px(4).truncate().font_family(mono()).text_size(12).font_medium().text_color(t.foreground).child(info.pattern))
+    .child(h_flex().id("t3-ctx-tool-pv-expand").size(24).flex_none().items_center().justify_center().rounded(5)
+      .cursor_pointer().role("button")
+      .accessibility_label(preview?.expanded ? "Split view" : "Expand preview")
+      .tooltip(preview?.expanded ? "Split view (f)" : "Expand preview (f)")
+      .hover((s) => s.bg(alpha(t.foreground, "10")))
+      .on_click((_e, c) => { c.stop_propagation(); view.browser.setExpanded(!preview?.expanded, c); })
+      .child(svg(iconPath(preview?.expanded ? "minimize-2" : "maximize-2")).size(12).flex_none().text_color(t.muted)));
+
+  const body = div().id("t3-ctx-tool-pv-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
+    .child(v_flex().w_full().max_w(640).px(20).py(18).gap(14)
+      .child(v_flex().gap(8)
+        .child(div().id("t3-ctx-tool-pv-pattern").font_family(mono()).text_size(16).font_semibold().text_color(t.foreground).child(info.pattern))
+        .child(h_flex().items_center().gap(6).flex_wrap()
+          .child(div().id("t3-ctx-tool-pv-status").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .font_family(mono()).text_size(11).font_semibold()
+            .bg(alpha(badgeColor, "20")).text_color(badgeColor)
+            .child(info.status))
+          .child(div().id("t3-ctx-tool-pv-target").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(t.foreground, "0e")).text_size(11).text_color(t.muted)
+            .child(info.targetLabel))
+          .when(!info.known, (el) => el.child(div().id("t3-ctx-tool-pv-custom").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(PURPLE, "22")).font_family(mono()).text_size(10).text_color(alpha(t.foreground, "c8"))
+            .child("custom pattern")))))
+      .child(v_flex().gap(4)
+        .child(sectionLabel("What it controls"))
+        .child(prose("t3-ctx-tool-pv-summary", info.summary || info.fallbackSummary)))
+      .when(Boolean(info.workerDefaultReason), (el) => el.child(v_flex().gap(4)
+        .child(sectionLabel("Why workers exclude it by default"))
+        .child(prose("t3-ctx-tool-pv-reason", info.workerDefaultReason))))
+      .when(info.envFlags.length > 0, (el) => el.child(v_flex().id("t3-ctx-tool-pv-env").gap(6)
+        .child(sectionLabel("Environment flags when excluded"))
+        .child(h_flex().flex_wrap().gap(6)
+          .children(info.envFlags.map((flag, i) => div().id(`t3-ctx-tool-pv-env-${i}`).h(22).px(8).flex().flex_none().items_center().rounded(5)
+            .border(1).border_color(alpha(t.border, "c0")).bg(alpha(t.foreground, "08"))
+            .font_family(mono()).text_size(11).text_color(t.foreground).child(flag))))))
+      .child(v_flex().gap(4)
+        .child(sectionLabel("Controlled by"))
+        .child(div().id("t3-ctx-tool-pv-field").font_family(mono()).text_size(11).text_color(t.muted).child(info.controllingField))));
+
+  return v_flex().id("t3-ctx-tool-pv").size_full().min_h(0).bg(t.background)
+    .on_mouse_down("left", (_e, c) => { view.browser?.listFocus?.focus(); c.stop_propagation(); })
+    .child(header)
+    .child(body);
 }
 
 function renderFilesSection(view, t, p) {
@@ -501,19 +651,8 @@ function renderFilesSection(view, t, p) {
 
 export function renderContextTab(view, t, p, liveTerms, cx) {
   const profile = normalizeContextProfile(p.contextProfile);
-  const lead = resolveLead(p, view.room, liveTerms);
-  const liveWorkers = liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", view.room?.agents ?? []);
+  const { activeTarget, liveWorkers, liveInfo, isLead } = resolveContextTarget(view, p, profile, liveTerms);
 
-  let activeTarget = view.ctxTarget || "lead";
-  let liveInfo = null;
-  if (activeTarget.startsWith("live:")) {
-    const addr = activeTarget.slice(5);
-    const hit = liveWorkers.find((w) => w.address === addr);
-    if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
-    else activeTarget = "lead";
-  }
-
-  const isLead = activeTarget === "lead";
   const preview = view.browser?.state?.preview ?? null;
   const pNode = preview ? view.browser?.previewNode?.() : null;
   const wide = view.width >= CONTEXT_SPLIT_WIDTH;
@@ -550,7 +689,7 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
     ? view.browser.renderPreviewPane(t, pNode, preview, cx)
     : v_flex().id("t3-ctx-preview-empty").size_full().items_center().justify_center().gap(8).px(24).text_center()
         .child(svg(iconPath("file-text")).size(20).text_color(t.dim))
-        .child(div().text_size(12).text_color(t.dim).child("Select a doc, link, skill or project file to preview and edit."));
+        .child(div().text_size(12).text_color(t.dim).child("Select a doc, link, skill, tool or project file to preview."));
 
   return h_flex().id("t3-project-context-body").flex_1().min_h(0).min_w(0).w_full().overflow_hidden()
     .child(h_flex().id("t3-ctx-split").size_full().min_h(0).min_w(0).items_stretch().overflow_hidden()
