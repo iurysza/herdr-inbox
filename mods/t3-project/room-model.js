@@ -304,6 +304,26 @@ export function normalizeResolveResult(raw, expectedSlug = "", expectedTaskId = 
   };
 }
 
+/** Normalize `proj lead <slug> --reload --focus --json` response. Fails closed on wrong project or error status. */
+export function normalizeReloadLeadResult(raw, expectedSlug = "") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Invalid reload response." };
+  }
+  if (projectMismatch(raw, expectedSlug)) {
+    return { ok: false, error: `Cross-project reload response: expected ${expectedSlug}.` };
+  }
+  const status = str(raw.status).trim();
+  if (status === "error") {
+    return { ok: false, error: str(raw.error).trim() || "Reload failed." };
+  }
+  return {
+    ok: true,
+    terminal: str(raw.terminal).trim(),
+    taskId: safeId(raw.taskId),
+    status,
+  };
+}
+
 // ---- Pagination helpers (N+1 probe capped at proj's MaxRoomLimit = 200) ----
 
 /** Limit to send to `proj room --limit` so N+1 detects whether another page exists without phantom Load More. */
@@ -418,6 +438,13 @@ export function roomResolveArgs(slug, taskId, status = "done", note = "") {
   if (n) argv.push("--note", n);
   argv.push("--json");
   return { argv };
+}
+
+/** `proj lead <slug> --reload --focus --json`. */
+export function leadReloadArgs(slug) {
+  const s = safeId(slug);
+  if (!s) return { error: "Missing or invalid project slug." };
+  return { argv: ["lead", s, "--reload", "--focus", "--json"] };
 }
 
 /**

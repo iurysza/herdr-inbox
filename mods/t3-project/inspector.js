@@ -7,14 +7,16 @@ import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
-  emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult,
-  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, isLeadAgent, isAgentLive,
+  emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
+  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isAgentLive, resolveLead,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
   encodePanelLink, resolveDelegator,
 } from "./room-model.js";
 
 const MOD = "mods/t3-project";
 const PROJ_WAIT = 15000;
+// proj lead --reload runs verifyStartup (up to 20s) before exiting.
+const PROJ_RELOAD_WAIT = 45000;
 const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1", PURPLE = "#8a82a6", ART = "#a1748f";
 
 export const STATUS_COLOR = {
@@ -26,7 +28,7 @@ export const STATUS_COLOR = {
 };
 
 const mono = () => /** @type {string} */ (settings().font_family);
-const projExec = (argv, on) => exec("proj", argv, { on, timeout: PROJ_WAIT }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
+const projExec = (argv, on, timeout = PROJ_WAIT) => exec("proj", argv, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
 const stopDown = (_e, cx) => cx.stop_propagation();
 
 // Shared in-process state between the main Project panel and its floating window overlays (same JS module context).
@@ -98,10 +100,12 @@ export function initOverlay(view, cx) {
     view.insFetchSeq = 0;
     view.insResumeSeq = 0;
     view.insResolveSeq = 0;
+    view.insReloadSeq = 0;
     view.insWantFollowUp = Boolean(p.followUp);
     view.insSession = { loading: false, data: null, error: "", kind: "", taskId: "" };
     view.insResume = { busy: false, error: "", terminal: "" };
     view.insResolve = { busy: false, error: "", resolved: false };
+    view.insReload = { busy: false, error: "" };
     view.insFollowUp = null;
     view.insCopied = "";
     const agent = currentAgent(view);
@@ -144,6 +148,7 @@ function switchInspectorTask(view, taskId, cx, tab = "overview") {
   view.insFetchSeq = (view.insFetchSeq ?? 0) + 1;
   view.insResumeSeq = (view.insResumeSeq ?? 0) + 1;
   view.insResolveSeq = (view.insResolveSeq ?? 0) + 1;
+  view.insReloadSeq = (view.insReloadSeq ?? 0) + 1;
   view.insWantFollowUp = false;
   view.insTaskId = taskId;
   view.insTab = tab;
@@ -151,6 +156,7 @@ function switchInspectorTask(view, taskId, cx, tab = "overview") {
   view.insError = "";
   view.insResume = { busy: false, error: "", terminal: "" };
   view.insResolve = { busy: false, error: "", resolved: false };
+  view.insReload = { busy: false, error: "" };
   view.insSession = { loading: false, data: null, error: "", kind: "", taskId: "" };
   const agent = currentAgent(view);
   if (!agent) refreshInspectorTask(view, cx);
@@ -301,6 +307,92 @@ function runResolveTask(view, agent, cx) {
     notify({ title: `Resolved ${agent.title}`, body: `Marked ${targetId} as ${parsed.status}.`, level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
+  });
+}
+
+function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
+  const targetId = view.insTaskId;
+  const { argv, error } = roomArgs(view.overlaySlug);
+  if (error) { refreshInspectorTask(view, cx); return; }
+  const seq = (view.insFetchSeq = (view.insFetchSeq ?? 0) + 1);
+  view.insLoading = true;
+  view.insError = "";
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const res = await projExec(argv, view.overlayMachine);
+    if (view.insFetchSeq !== seq || view.insTaskId !== targetId) return;
+    view.insLoading = false;
+    const raw = parseJson(res);
+    if (!raw) {
+      view.insError = cliError(res);
+      cx.notify();
+      return;
+    }
+    const norm = normalizeRoom(raw, view.overlaySlug);
+    if (!norm.available) {
+      view.insError = norm.error;
+      cx.notify();
+      return;
+    }
+    const liveTerms = terminals();
+    const byTerm = preferredTerminal
+      ? norm.agents.find((a) => isLeadAgent(a) && a.terminal === preferredTerminal && isAgentLive(a, liveTerms))
+        ?? norm.agents.find((a) => isLeadAgent(a) && a.terminal === preferredTerminal)
+      : null;
+    const hit = byTerm ?? resolveLead(preferredTerminal ? { lead: { terminal: preferredTerminal } } : null, norm, liveTerms)?.agent ?? null;
+    if (hit) {
+      view.insFetchedAgent = hit;
+      if (hit.taskId !== targetId) {
+        switchInspectorTask(view, hit.taskId, cx, view.insTab);
+        return;
+      }
+      if (view.insTab === "session" && hit.sessionId && view.insSession.taskId !== hit.taskId) {
+        loadInspectorSession(view, hit, cx);
+      }
+    }
+    cx.notify();
+  });
+}
+
+function runReloadLead(view, agent, cx) {
+  if (view.insReload?.busy) return;
+  const { argv, error } = leadReloadArgs(view.overlaySlug);
+  if (error) {
+    view.insReload = { busy: false, error };
+    cx.notify();
+    return;
+  }
+  const targetId = agent.taskId;
+  const seq = (view.insReloadSeq = (view.insReloadSeq ?? 0) + 1);
+  view.insReload = { busy: true, error: "" };
+  cx.notify();
+  cx.spawn(async (cx) => {
+    const res = await projExec(argv, view.overlayMachine, PROJ_RELOAD_WAIT);
+    if (view.insReloadSeq !== seq || view.insTaskId !== targetId) return;
+    const raw = parseJson(res);
+    if (!raw) {
+      view.insReload = { busy: false, error: cliError(res) };
+      cx.notify();
+      return;
+    }
+    const parsed = normalizeReloadLeadResult(raw, view.overlaySlug);
+    if (!parsed.ok) {
+      view.insReload = { busy: false, error: parsed.error };
+      cx.notify();
+      return;
+    }
+    view.insReload = { busy: false, error: "" };
+    notify({
+      title: `Reloaded ${agent.title}`,
+      body: parsed.terminal ? `Started fresh Lead in ${parsed.terminal}.` : "Started fresh Lead.",
+      level: "info",
+    });
+    run(encodePanelLink("refresh", view.overlaySlug));
+    if (parsed.taskId && parsed.taskId !== targetId) {
+      switchInspectorTask(view, parsed.taskId, cx, view.insTab);
+    } else {
+      refreshInspectorLiveLead(view, cx, parsed.terminal);
+    }
   });
 }
 
@@ -474,6 +566,11 @@ function renderInspector(view, cx) {
     .child(h_flex().items_center().gap(6).flex_wrap()
       .when(live, (el) => el.child(textBtn(view, t, "t3-ins-peek", "Peek live", "eye", () => run("terminal.peek", { terminal: agent.terminal }), { tooltip: `Peek live terminal ${agent.terminal}` })))
       .when(live, (el) => el.child(textBtn(view, t, "t3-ins-focus", "Focus", "arrow-up-right", () => run("agent.focus", { terminal: agent.terminal }), { tooltip: `Focus terminal ${agent.terminal}` })))
+      .when(live && isLeadAgent(agent), (el) => el.child(textBtn(view, t, "t3-ins-reload-lead",
+        view.insReload?.busy ? "Reloading…" : "Reload Lead",
+        view.insReload?.busy ? "loader-circle" : "refresh-cw",
+        (cx) => runReloadLead(view, agent, cx),
+        { disabled: Boolean(view.insReload?.busy), tooltip: "Reload Lead with a fresh session and environment" })))
       .child(textBtn(view, t, "t3-ins-resume", view.insResume.busy ? "Resuming…" : "Resume", view.insResume.busy ? "loader-circle" : "play",
         (cx) => runExplicitResume(view, agent, cx), { disabled: !agent.canResume || view.insResume.busy, tooltip: resumeTip }))
       .child(textBtn(view, t, "t3-ins-followup", view.insFollowUp ? "Hide follow-up" : "Follow-up", "git-branch",
@@ -483,6 +580,7 @@ function renderInspector(view, cx) {
         view.insResolve?.busy ? "Resolving…" : "Resolve", view.insResolve?.busy ? "loader-circle" : "circle-check",
         (cx) => runResolveTask(view, agent, cx),
         { disabled: Boolean(view.insResolve?.busy), tooltip: `Mark ${agent.taskId} resolved (done)` }))))
+    .when(Boolean(view.insReload?.error), (el) => el.child(div().id("t3-ins-reload-err").text_size(11).text_color(OVER).child(view.insReload.error)))
     .when(Boolean(view.insResolve?.error), (el) => el.child(div().id("t3-ins-resolve-err").text_size(11).text_color(OVER).child(view.insResolve.error)))
     .when(Boolean(view.insResume.error), (el) => el.child(div().id("t3-ins-resume-err").text_size(11).text_color(OVER).child(view.insResume.error)))
     .when(Boolean(view.insResume.terminal), (el) => el.child(h_flex().id("t3-ins-resume-ok").flex_wrap().items_center().gap(6).text_size(11).text_color(OK)

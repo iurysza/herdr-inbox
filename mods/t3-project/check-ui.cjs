@@ -207,8 +207,13 @@ const ROOM_FIXTURE = {
     overlays: [],
     closedOverlays: [],
     execs: [],
+    execOpts: [],
     notes: [],
     currentProps: {},
+    liveTerminals: [
+      { address: "t28c", title: "Lead", labels: { project: "ai" } },
+      { address: "t29a", title: "UI Worker", labels: { project: "ai" } },
+    ],
     roomResponse: () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" }),
     sessionResponse: (taskId) => {
       if (taskId === "tsk_w2") return { code: 0, stdout: JSON.stringify({ messages: [{ role: "user", text: "Audit tags" }, { role: "assistant", text: "All verified." }], truncated: true }), stderr: "" };
@@ -222,19 +227,18 @@ const ROOM_FIXTURE = {
     checking: () => false,
     spaces: () => [{ id: "sp1", name: "Agent Infra", active: true, machine: null, tabs: [{ id: "tab1" }] }],
     panes: () => [{ id: "p1", tab: "tab1", cwd: "/h/.projects/ai" }],
-    terminals: () => [
-      { address: "t28c", title: "Lead", labels: { project: "ai" } },
-      { address: "t29a", title: "UI Worker", labels: { project: "ai" } },
-    ],
+    terminals: () => env.liveTerminals,
     focused: () => ({ terminal: "t29a", pane: "p1", cwd: "/h/.projects/ai" }),
     nextCommand: () => new Promise(() => {}),
-    exec: async (cmd, args) => {
+    exec: async (cmd, args, opts) => {
       env.execs.push([cmd, args]);
+      env.execOpts.push([cmd, args, opts]);
       if (cmd === "hc") return { code: 0, stdout: "", stderr: "" };
       if (cmd === "git") return { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)", stderr: "" };
       if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
+      if (args[0] === "lead") return env.leadResponse ? env.leadResponse(args, opts) : { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t35a", taskId: "tsk_lead_2", status: "ok", woken: true }), stderr: "" };
       if (args[0] === "room" && args[1] === "resolve") return env.resolveResponse ? env.resolveResponse(args) : { code: 0, stdout: JSON.stringify({ project: args[2], taskId: args[3], previousStatus: "blocked", status: args[args.indexOf("--status") + 1] || "done", note: "" }), stderr: "" };
       if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
       if (args[0] === "room" && args.includes("--resume")) return env.resumeResponse ? env.resumeResponse(args) : { code: 0, stdout: JSON.stringify({ project: "ai", taskId: args[args.indexOf("--resume") + 1], terminal: "t30r", status: "ok" }), stderr: "" };
@@ -658,6 +662,100 @@ const ROOM_FIXTURE = {
     assert.equal(navPanel.previewReturnTab, null, "opening from Files has no return tab");
     navPanel.browser.closePreview(ncx);
     assert.equal(navPanel.tab, "files", "Back from Files preview stays on Files");
+  }
+
+  // ---- 8. Reload Lead in Agent Inspector: live Lead only, 45s timeout, busy/error states, refresh & re-point ----
+  {
+    const svgs = (node, out = []) => { if (node && typeof node === "object") { if (node.kind === "svg") out.push(node.source); (node.items ?? []).forEach((c) => svgs(c, out)); } return out; };
+
+    // Live worker: no Reload Lead button
+    env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w1", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_w1" };
+    const wIns = new Project();
+    const wcx = makeCx();
+    wIns.init({}, wcx);
+    assert.equal(find(wIns.render(wcx), "t3-ins-reload-lead"), null, "live worker does NOT show Reload Lead");
+
+    // Closed Lead (terminal not live): no Reload Lead button
+    const prevTerms = env.liveTerminals;
+    env.liveTerminals = [{ address: "t29a", title: "UI Worker", labels: { project: "ai" } }];
+    env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_lead_1", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_closed_lead" };
+    const closedLeadIns = new Project();
+    const clcx = makeCx();
+    closedLeadIns.init({}, clcx);
+    assert.equal(find(closedLeadIns.render(clcx), "t3-ins-reload-lead"), null, "closed Lead does NOT show Reload Lead");
+    env.liveTerminals = prevTerms;
+
+    // Live Lead: shows Reload Lead button with refresh-cw icon
+    env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_lead_1", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_reload_lead" };
+    const rlIns = new Project();
+    const rlcx = makeCx();
+    rlIns.init({}, rlcx);
+    const rlTree = rlIns.render(rlcx);
+    const rlBtn = find(rlTree, "t3-ins-reload-lead");
+    assert.ok(rlBtn, "live Lead shows Reload Lead button");
+    assert.ok(strings(rlBtn).includes("Reload Lead"), "button is labelled Reload Lead");
+    assert.ok(svgs(rlBtn).some((s) => s.endsWith("/refresh-cw.svg")), "button uses refresh-cw icon");
+
+    // Busy state + 45000ms timeout + error banner on failure
+    let releaseReload;
+    env.leadResponse = () => new Promise((resolve) => { releaseReload = resolve; });
+    fire(rlBtn, "on_click", {}, rlcx);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(rlIns.insReload.busy, true, "Reload Lead enters busy state");
+    const busyBtn = find(rlIns.render(rlcx), "t3-ins-reload-lead");
+    assert.ok(strings(busyBtn).includes("Reloading…"), "busy button shows Reloading…");
+    assert.ok(svgs(busyBtn).some((s) => s.endsWith("/loader-circle.svg")), "busy button shows loader-circle icon");
+    assert.equal(busyBtn.handlers?.on_click, undefined, "busy button is disabled");
+
+    const reloadCall = env.execOpts.findLast(([c, a]) => c === "proj" && a[0] === "lead");
+    assert.deepEqual(plain(reloadCall[1]), ["lead", "ai", "--reload", "--focus", "--json"], "invokes proj lead <slug> --reload --focus --json");
+    assert.ok(reloadCall[2]?.timeout >= 45000, `reload timeout is >= 45000ms (got ${reloadCall[2]?.timeout})`);
+
+    releaseReload({ code: 1, stdout: "", stderr: "Error [CONFLICT]: cannot reload Lead while 1 worker is live\nNext: close workers first" });
+    await rlcx.flush();
+    assert.equal(rlIns.insReload.busy, false, "busy clears on error");
+    const errNode = find(rlIns.render(rlcx), "t3-ins-reload-err");
+    assert.ok(errNode, "error banner renders on reload failure");
+    assert.ok(strings(errNode).includes("cannot reload Lead while 1 worker is live"), "error banner displays cleaned proj error");
+
+    // Success with new taskId: clears error, emits panel refresh, re-points inspector to new live Lead
+    const freshLead = {
+      taskId: "tsk_lead_2", title: "Lead shift #5", role: "lead", status: "running", cardId: "crd_01", cardTitle: "Control Room UI",
+      sessionId: "ses_lead_2", harness: "pi", model: "agy/gemini-4-neon", terminal: "t35a", startedAt: "2026-12-20T12:00:00Z",
+      brief: "Fresh Lead shift.", report: "", artifacts: [], learnings: [], consolidation: "none", canResume: true,
+    };
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, agents: [freshLead, ...ROOM_FIXTURE.agents] }), stderr: "" });
+    env.leadResponse = () => {
+      env.liveTerminals = [
+        { address: "t35a", title: "Lead", labels: { project: "ai" } },
+        { address: "t29a", title: "UI Worker", labels: { project: "ai" } },
+      ];
+      return { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t35a", taskId: "tsk_lead_2", status: "ok", woken: true }), stderr: "" };
+    };
+    env.runs.length = 0;
+    fire(find(rlIns.render(rlcx), "t3-ins-reload-lead"), "on_click", {}, rlcx);
+    await rlcx.flush();
+    assert.equal(find(rlIns.render(rlcx), "t3-ins-reload-err"), null, "error banner cleared after successful reload");
+    assert.ok(env.runs.some(([name]) => name === "t3-project.refresh@ai"), "successful reload triggers panel refresh");
+    assert.equal(rlIns.insTaskId, "tsk_lead_2", "inspector re-points to newly reloaded Lead taskId");
+    assert.ok(strings(find(rlIns.render(rlcx), "t3-ins-title")).includes("Lead shift #5"), "inspector renders new Lead title");
+
+    // Success without taskId (terminal only): refreshes room and re-points to live Lead matching returned terminal
+    const freshLead3 = { ...freshLead, taskId: "term:t35b", title: "Lead shift #6", terminal: "t35b" };
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, agents: [freshLead3, ...ROOM_FIXTURE.agents] }), stderr: "" });
+    env.leadResponse = () => {
+      env.liveTerminals = [{ address: "t35b", title: "Lead", labels: { project: "ai" } }];
+      return { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t35b", status: "ok", woken: true }), stderr: "" };
+    };
+    fire(find(rlIns.render(rlcx), "t3-ins-reload-lead"), "on_click", {}, rlcx);
+    await rlcx.flush();
+    assert.equal(rlIns.insTaskId, "term:t35b", "inspector resolves and re-points to live Lead by terminal when taskId omitted");
+    assert.ok(strings(find(rlIns.render(rlcx), "t3-ins-title")).includes("Lead shift #6"), "inspector renders terminal-matched Lead");
+
+    env.liveTerminals = prevTerms;
+    env.leadResponse = null;
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" });
+    env.currentProps = {};
   }
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");

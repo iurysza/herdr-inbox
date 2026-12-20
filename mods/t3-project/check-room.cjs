@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
   context,
 );
 const r = context.r;
@@ -448,6 +448,15 @@ const fullRoomRaw = {
   eq(r.normalizeResolveResult({ project: "agent-infra", taskId: "tsk_closed_blk", previousStatus: "blocked", status: "done", note: "Fixed", resolvedAt: "2026-12-19T12:00:00Z" }, "agent-infra", "tsk_closed_blk"),
     { ok: true, taskId: "tsk_closed_blk", previousStatus: "blocked", status: "done", note: "Fixed", resolvedAt: "2026-12-19T12:00:00Z" });
   assert.equal(r.normalizeResolveResult({ project: "other", taskId: "tsk_closed_blk", status: "done" }, "agent-infra", "tsk_closed_blk").ok, false, "rejects cross-project resolve");
+
+  // Reload Lead CLI argv and response normalization.
+  eq(r.leadReloadArgs("agent-infra").argv, ["lead", "agent-infra", "--reload", "--focus", "--json"]);
+  assert.ok(r.leadReloadArgs("--bad").error, "rejects flag-like slug for lead reload");
+  eq(r.normalizeReloadLeadResult({ slug: "agent-infra", terminal: "t35a", taskId: "tsk_lead_2", status: "ok" }, "agent-infra"),
+    { ok: true, terminal: "t35a", taskId: "tsk_lead_2", status: "ok" });
+  assert.equal(r.normalizeReloadLeadResult({ slug: "other", terminal: "t35a", status: "ok" }, "agent-infra").ok, false, "rejects cross-project reload response");
+  eq(r.normalizeReloadLeadResult({ slug: "agent-infra", status: "error", error: "Lead is working" }, "agent-infra"),
+    { ok: false, error: "Lead is working" });
 
   // Finished Lead replies sharing the live Lead terminal must NOT appear in Active or show as live.
   const leadWithReplies = [
