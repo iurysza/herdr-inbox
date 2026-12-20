@@ -17,7 +17,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode };",
+    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode };",
   context,
 );
 const cm = context.cm;
@@ -810,4 +810,88 @@ function applyUpdates(profile, updates) {
   assert.equal(pNode.data.mcpInfo.displaySourcePath, ".pi/mcp.json");
 }
 
-console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill, tool & MCP toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview & tool/MCP explainers)");
+// ---- 10. Harness context normalization, active role selection & read-only file nodes ----
+{
+  // Missing harnessContext (older proj) stays null cleanly
+  const older = cm.normalizeContextProfile(RAW_PROFILE);
+  assert.equal(older.harnessContext, null);
+  assert.equal(cm.activeHarnessContext(older, "lead"), null);
+  assert.equal(cm.activeHarnessContext(older, "worker"), null);
+
+  // Full harnessContext payload with skippedReason, extensions & prompts
+  const withHarness = cm.normalizeContextProfile({
+    ...RAW_PROFILE,
+    harnessContext: {
+      lead: {
+        harness: "pi",
+        totalBytes: 7400,
+        estimatedTokens: 1850,
+        files: [
+          { label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: "/h/.pi/agent/AGENTS.md", bytes: 4200, estimatedTokens: 1050, skippedReason: "" },
+          { label: "SOUL.md", kind: "persona", scope: "global", path: "/h/.agents/SOUL.md", bytes: 1800, estimatedTokens: 450, skippedReason: "budget model" },
+          { label: "agents2/AGENTS.md", kind: "repo-instructions", scope: "folder", path: "/h/dev/agents2/AGENTS.md", bytes: 3200, estimatedTokens: 800 },
+        ],
+      },
+      workerDefaults: {
+        harness: "pi",
+        files: [
+          { label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: "/h/.pi/agent/AGENTS.md", bytes: 4200 },
+          { label: "SOUL.md", kind: "persona", scope: "global", path: "/h/.agents/SOUL.md", bytes: 1800, skippedReason: "budget model" },
+        ],
+      },
+      extensions: {
+        globalSettingsPath: "/h/.pi/agent/settings.json",
+        projectSettingsPath: "/h/.projects/ai/.pi/settings.json",
+        local: [{ name: "soul", path: "/h/.pi/agent/extensions/soul.ts" }],
+        packages: [
+          { name: "pi-extensions", source: "/h/dev/pi-extensions", extensionCount: 29, enabled: true },
+          { name: "skill-diet", source: "/h/.local/share/skill-diet", extensionCount: 0, enabled: false },
+        ],
+      },
+      prompts: [
+        { name: "spawn-lead", scope: "global", path: "/h/.pi/agent/prompts/spawn-lead.md", bytes: 900, estimatedTokens: 225 },
+      ],
+    },
+  });
+
+  assert.ok(withHarness.harnessContext, "harnessContext normalized");
+  assert.equal(withHarness.harnessContext.lead.files.length, 3);
+  assert.equal(withHarness.harnessContext.lead.files[1].skippedReason, "budget model");
+  assert.equal(withHarness.harnessContext.workerDefaults.totalBytes, 4200, "derived totalBytes excludes skipped files");
+  assert.equal(withHarness.harnessContext.workerDefaults.estimatedTokens, 1050, "derived estimatedTokens excludes skipped files");
+  assert.equal(withHarness.harnessContext.extensions.globalSettingsPath, "/h/.pi/agent/settings.json");
+  assert.equal(withHarness.harnessContext.extensions.projectSettingsPath, "/h/.projects/ai/.pi/settings.json");
+  assert.equal(withHarness.harnessContext.extensions.local.length, 1);
+  assert.equal(withHarness.harnessContext.extensions.packages[0].enabled, true);
+  assert.equal(withHarness.harnessContext.extensions.packages[1].enabled, false);
+  assert.equal(withHarness.harnessContext.prompts[0].name, "spawn-lead");
+  assert.equal(withHarness.harnessContext.prompts[0].estimatedTokens, 225);
+
+  // Active role selector: lead -> lead, worker / live -> workerDefaults
+  assert.equal(cm.activeHarnessContext(withHarness, "lead").files.length, 3);
+  assert.equal(cm.activeHarnessContext(withHarness, "worker").files.length, 2);
+  assert.equal(cm.activeHarnessContext(withHarness, "live:t29a").files.length, 2);
+
+  // harnessDisplayName
+  assert.equal(cm.harnessDisplayName("pi"), "Pi");
+  assert.equal(cm.harnessDisplayName("claude"), "Claude");
+  assert.equal(cm.harnessDisplayName("opencode"), "OpenCode");
+  assert.equal(cm.harnessDisplayName("custom"), "Custom");
+  assert.equal(cm.harnessDisplayName(""), "");
+
+  // harnessFileNode builds read-only nodes for files, settings, extensions & prompts
+  const fNode = cm.harnessFileNode(withHarness.harnessContext.lead.files[0], "file");
+  assert.equal(fNode.id, "harness:file:/h/.pi/agent/AGENTS.md");
+  assert.equal(fNode.kind, "file");
+  assert.equal(fNode.editable, false);
+  assert.equal(fNode.name, "Global AGENTS.md");
+
+  const prNode = cm.harnessFileNode(withHarness.harnessContext.prompts[0], "prompt");
+  assert.equal(prNode.id, "harness:prompt:/h/.pi/agent/prompts/spawn-lead.md");
+  assert.equal(prNode.name, "/spawn-lead");
+  assert.equal(prNode.editable, false);
+
+  assert.equal(cm.harnessFileNode({ label: "No path", path: "" }, "file"), null);
+}
+
+console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill, tool & MCP toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview, tool/MCP explainers & harnessContext)");

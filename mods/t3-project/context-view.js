@@ -7,11 +7,12 @@ import { v_flex, h_flex } from "gpui-base";
 import { settings, home } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { LIMIT, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
+import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
 import { resolveLead } from "./room-model.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
+  activeHarnessContext, harnessDisplayName,
 } from "./context-model.js";
 
 const MOD = "mods/t3-project";
@@ -34,6 +35,14 @@ const stopDown = (_e, cx) => cx.stop_propagation();
 
 function iconPath(name) {
   return `${MOD}/icons/${name}.svg`;
+}
+
+function formatTokenCount(estimatedTokens, bytes) {
+  const tok = Number.isFinite(Number(estimatedTokens)) && Number(estimatedTokens) > 0
+    ? Math.round(Number(estimatedTokens))
+    : estTokens(bytes);
+  if (tok === 0) return "0 tok";
+  return tok < 1000 ? `~${tok} tok` : `~${(tok / 1000).toFixed(1)}k tok`;
 }
 
 function toggleSection(view, key, cx) {
@@ -290,10 +299,159 @@ function renderStartupSection(view, t, p, isLead) {
 
   return v_flex().id("t3-ctx-sec-start-wrap").flex_none().w_full().min_w(0).overflow_hidden()
     .child(bar)
-    .child(renderSectionHead(view, t, "start", "Loaded at startup", budgetReadout, warn, budgetTip))
+    .child(renderSectionHead(view, t, "start", "Project context", budgetReadout, warn, `Added on top by proj · ${budgetTip}`))
     .when(view.ctxOpen.has("start"), (el) => el.child(v_flex().id("t3-ctx-start-rows").pb(4).gap(1)
+      .child(div().id("t3-ctx-start-sub").px(28).pb(2).text_size(10).text_color(t.dim).child("Added on top by proj"))
       .children(rowNodes)
       .child(previewRow)));
+}
+
+function renderHarnessSection(view, t, profile, activeTarget, liveInfo) {
+  const hc = profile?.harnessContext ?? null;
+  if (!hc) return null;
+  const role = activeHarnessContext(profile, activeTarget);
+  const harnessKey = role?.harness || liveInfo?.harness || (activeTarget === "lead" ? profile.lead.harness : profile.workerDefaults.harness);
+  const hLabel = harnessDisplayName(harnessKey);
+  const title = hLabel ? `Harness context (${hLabel})` : "Harness context";
+  const totalBytes = role?.totalBytes ?? 0;
+  const totalTok = role?.estimatedTokens ?? 0;
+  const readout = formatTokenCount(totalTok, totalBytes);
+  const headTip = `Loaded automatically by ${hLabel || "the harness"} · ${formatTokensDetail(totalBytes)}`;
+  const activePreviewId = view.browser?.state?.preview?.id ?? "";
+  const files = role?.files ?? [];
+  const isLead = activeTarget === "lead";
+
+  const fileRows = files.length
+    ? files.map((f, i) => {
+        const skipped = Boolean(f.skippedReason);
+        const clickable = Boolean(f.path);
+        const nodeId = clickable ? `harness:file:${f.path}` : "";
+        const selected = clickable && activePreviewId === nodeId;
+        const tokText = skipped ? "0 tok" : formatTokenCount(f.estimatedTokens, f.bytes);
+        const rowTip = skipped
+          ? [f.path, `Skipped: ${f.skippedReason}`, f.bytes > 0 ? formatTokensDetail(f.bytes) : ""].filter(Boolean).join(" · ")
+          : [f.path, formatTokensDetail(f.bytes)].filter(Boolean).join(" · ");
+        return h_flex().id(`t3-ctx-hf-${i}`).h(28).mx(8).pl(20).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(7)
+          .when(skipped, (el) => el.opacity(0.64))
+          .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
+          .when(!selected && clickable, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08"))))
+          .when(selected && clickable, (el) => el.cursor_pointer())
+          .when(clickable, (el) => el.role("button").accessibility_label(`Preview ${f.label}`).tooltip(rowTip)
+            .on_click((_e, cx) => view.openHarnessFile(f, "file", cx)))
+          .when(!clickable && Boolean(rowTip), (el) => el.tooltip(rowTip))
+          .child(svg(iconPath("file-text")).size(12).flex_none().text_color(t.dim))
+          .child(div().min_w(0).truncate().text_size(12).text_color(skipped ? t.dim : t.foreground).child(f.label))
+          .when(Boolean(f.scope), (el) => el.child(div().id(`t3-ctx-hf-scope-${i}`).h(16).px(5).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(t.foreground, "0c")).font_family(mono()).text_size(10).text_color(t.dim).child(f.scope)))
+          .when(skipped, (el) => el.child(div().id(`t3-ctx-hf-skip-${i}`).h(16).px(5).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(WARN, "1e")).font_family(mono()).text_size(10).text_color(WARN).tooltip(f.skippedReason).child("skipped")))
+          .child(div().flex_1())
+          .child(div().id(`t3-ctx-hf-tok-${i}`).flex_none().font_family(mono()).text_size(10).text_color(t.dim)
+            .tooltip(skipped ? `Skipped (${f.skippedReason}) · ${formatTokensDetail(f.bytes)}` : formatTokensDetail(f.bytes))
+            .child(tokText));
+      })
+    : [div().id("t3-ctx-hf-empty").px(28).py(4).text_size(11).text_color(t.dim).child("No auto-loaded instruction files found.")];
+
+  const ext = hc.extensions ?? { globalSettingsPath: "", projectSettingsPath: "", local: [], packages: [] };
+  const extOpen = view.ctxOpen.has("harness:ext");
+  const extSummary = `${ext.local.length} local · ${ext.packages.length} package${ext.packages.length === 1 ? "" : "s"}`;
+  const settingsItems = [
+    ext.globalSettingsPath ? { id: "t3-ctx-harness-settings-global", label: "Global settings.json", scope: "global", path: ext.globalSettingsPath } : null,
+    ext.projectSettingsPath ? { id: "t3-ctx-harness-settings-project", label: "Project .pi/settings.json", scope: "project", path: ext.projectSettingsPath } : null,
+  ].filter(Boolean);
+  const extHasAny = settingsItems.length > 0 || ext.local.length > 0 || ext.packages.length > 0;
+
+  const extBlock = v_flex().id("t3-ctx-harness-ext-wrap").flex_none().w_full().min_w(0).overflow_hidden()
+    .child(h_flex().id("t3-ctx-harness-ext").h(28).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(7).cursor_pointer()
+      .hover((s) => s.bg(alpha(t.foreground, "08")))
+      .role("button").accessibility_label(`Extensions & packages (${extSummary})`)
+      .on_click((_e, cx) => toggleSection(view, "harness:ext", cx))
+      .child(svg(iconPath(extOpen ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child("Extensions & packages"))
+      .child(div().id("t3-ctx-harness-ext-right").flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(extSummary)))
+    .when(extOpen, (el) => el.child(v_flex().id("t3-ctx-harness-ext-body").pb(4).gap(1).min_w(0).overflow_hidden()
+      .children(settingsItems.map((s) => {
+        const nodeId = `harness:settings:${s.path}`;
+        const selected = activePreviewId === nodeId;
+        return h_flex().id(s.id).h(24).mx(8).pl(32).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(6).cursor_pointer()
+          .when(selected, (b) => b.bg(alpha(t.foreground, "14")))
+          .when(!selected, (b) => b.hover((st) => st.bg(alpha(t.foreground, "08"))))
+          .role("button").accessibility_label(`Preview ${s.label}`).tooltip(s.path)
+          .on_click((_e, cx) => view.openHarnessFile(s, "settings", cx))
+          .child(svg(iconPath("settings")).size(11).flex_none().text_color(t.dim))
+          .child(div().min_w(0).truncate().text_size(11).text_color(t.foreground).child(s.label))
+          .child(div().flex_1())
+          .child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(t.foreground, "0c")).font_family(mono()).text_size(10).text_color(t.dim).child(s.scope));
+      }))
+      .children(ext.local.map((le, i) => {
+        const clickable = Boolean(le.path);
+        const nodeId = clickable ? `harness:ext:${le.path}` : "";
+        const selected = clickable && activePreviewId === nodeId;
+        return h_flex().id(`t3-ctx-harness-ext-local-${i}`).h(24).mx(8).pl(32).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(6)
+          .when(selected, (b) => b.bg(alpha(t.foreground, "14")))
+          .when(!selected && clickable, (b) => b.cursor_pointer().hover((st) => st.bg(alpha(t.foreground, "08"))))
+          .when(selected && clickable, (b) => b.cursor_pointer())
+          .when(clickable, (b) => b.role("button").accessibility_label(`Preview extension ${le.name}`).tooltip(le.path)
+            .on_click((_e, cx) => view.openHarnessFile(le, "ext", cx)))
+          .child(svg(iconPath("code-xml")).size(11).flex_none().text_color(t.dim))
+          .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.foreground).child(le.name))
+          .child(div().flex_1())
+          .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child("local"));
+      }))
+      .children(ext.packages.map((pkg, i) => h_flex().id(`t3-ctx-harness-ext-pkg-${i}`).h(24).mx(8).pl(32).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(6)
+        .when(!pkg.enabled, (b) => b.opacity(0.64))
+        .tooltip(pkg.source || pkg.name)
+        .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(pkg.enabled ? t.foreground : t.dim).child(pkg.name))
+        .child(div().flex_1())
+        .when(pkg.enabled, (b) => b.child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(`${pkg.extensionCount} ext`)))
+        .when(!pkg.enabled, (b) => b.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+          .bg(alpha(t.foreground, "0e")).font_family(mono()).text_size(10).text_color(t.dim).child("disabled")))))
+      .when(!extHasAny, (b) => b.child(div().px(34).py(4).text_size(11).text_color(t.dim).child("No extensions or packages configured.")))));
+
+  const prompts = hc.prompts ?? [];
+  const promptsOpen = view.ctxOpen.has("harness:prompts");
+  const promptsSummary = `${prompts.length} template${prompts.length === 1 ? "" : "s"}`;
+
+  const promptsBlock = v_flex().id("t3-ctx-harness-prompts-wrap").flex_none().w_full().min_w(0).overflow_hidden()
+    .child(h_flex().id("t3-ctx-harness-prompts").h(28).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(7).cursor_pointer()
+      .hover((s) => s.bg(alpha(t.foreground, "08")))
+      .role("button").accessibility_label(`Prompt templates (${promptsSummary})`)
+      .on_click((_e, cx) => toggleSection(view, "harness:prompts", cx))
+      .child(svg(iconPath(promptsOpen ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child("Prompt templates"))
+      .child(div().id("t3-ctx-harness-prompts-right").flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(promptsSummary)))
+    .when(promptsOpen, (el) => el.child(v_flex().id("t3-ctx-harness-prompts-body").pb(4).gap(1).min_w(0).overflow_hidden()
+      .when(prompts.length === 0, (b) => b.child(div().px(34).py(4).text_size(11).text_color(t.dim).child("No prompt templates found.")))
+      .children(prompts.map((pr, i) => {
+        const displayName = pr.name.startsWith("/") ? pr.name : `/${pr.name}`;
+        const clickable = Boolean(pr.path);
+        const nodeId = clickable ? `harness:prompt:${pr.path}` : "";
+        const selected = clickable && activePreviewId === nodeId;
+        const tip = [pr.path, formatTokensDetail(pr.bytes)].filter(Boolean).join(" · ");
+        return h_flex().id(`t3-ctx-harness-prompt-${i}`).h(24).mx(8).pl(32).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(6)
+          .when(selected, (b) => b.bg(alpha(t.foreground, "14")))
+          .when(!selected && clickable, (b) => b.cursor_pointer().hover((st) => st.bg(alpha(t.foreground, "08"))))
+          .when(selected && clickable, (b) => b.cursor_pointer())
+          .when(clickable, (b) => b.role("button").accessibility_label(`Preview prompt ${displayName}`).tooltip(tip)
+            .on_click((_e, cx) => view.openHarnessFile(pr, "prompt", cx)))
+          .when(!clickable && Boolean(tip), (b) => b.tooltip(tip))
+          .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.foreground).child(displayName))
+          .when(Boolean(pr.scope), (b) => b.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(t.foreground, "0c")).font_family(mono()).text_size(10).text_color(t.dim).child(pr.scope)))
+          .child(div().flex_1())
+          .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).tooltip(formatTokensDetail(pr.bytes)).child(formatTokenCount(pr.estimatedTokens, pr.bytes)));
+      }))));
+
+  return v_flex().id("t3-ctx-sec-harness-wrap").flex_none().w_full().min_w(0).overflow_hidden()
+    .child(renderSectionHead(view, t, "harness", title, readout, false, headTip))
+    .when(view.ctxOpen.has("harness"), (el) => el.child(v_flex().id("t3-ctx-harness-body").pb(4).gap(1).min_w(0).overflow_hidden()
+      .child(div().id("t3-ctx-harness-sub").px(28).pb(2).text_size(10).text_color(t.dim).child(`Loaded automatically by ${hLabel || "the harness"}`))
+      .children(fileRows)
+      .when(!isLead, (b) => b.child(div().id("t3-ctx-harness-worker-note").px(28).pt(2).pb(2).text_size(11).text_color(t.dim)
+        .child("Plus AGENTS.md from the spawned worker repo/worktree.")))
+      .child(extBlock)
+      .child(promptsBlock)));
 }
 
 function renderLinksSection(view, t, p) {
@@ -837,11 +995,13 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
   }
 
   const banner = renderApplyBanner(view, t, p, liveTerms);
+  const harnessSection = renderHarnessSection(view, t, profile, activeTarget, liveInfo);
   const railContent = v_flex().id("t3-ctx-rail-content").w_full().min_w(0)
     .child(renderTargetBar(view, t, activeTarget, liveWorkers))
     .when(Boolean(banner), (el) => el.child(banner))
     .child(renderRoleMeta(view, t, profile, activeTarget, liveInfo))
     .child(renderStartupSection(view, t, p, isLead))
+    .when(Boolean(harnessSection), (el) => el.child(harnessSection))
     .child(renderLinksSection(view, t, p))
     .child(renderSkillsSection(view, t, profile, activeTarget, liveInfo))
     .child(renderToolsSection(view, t, profile, activeTarget, liveInfo))
@@ -859,7 +1019,7 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
     ? view.browser.renderPreviewPane(t, pNode, preview, cx)
     : v_flex().id("t3-ctx-preview-empty").size_full().items_center().justify_center().gap(8).px(24).text_center()
         .child(svg(iconPath("file-text")).size(20).text_color(t.dim))
-        .child(div().text_size(12).text_color(t.dim).child("Select a doc, link, skill, tool, MCP server or project file to preview."));
+        .child(div().text_size(12).text_color(t.dim).child("Select a doc, harness file, link, skill, tool, MCP server or project file to preview."));
 
   return h_flex().id("t3-project-context-body").flex_1().min_h(0).min_w(0).w_full().overflow_hidden()
     .child(h_flex().id("t3-ctx-split").size_full().min_h(0).min_w(0).items_stretch().overflow_hidden()

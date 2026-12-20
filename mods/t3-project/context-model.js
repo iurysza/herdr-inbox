@@ -49,6 +49,132 @@ export const UNCATEGORIZED = "uncategorized";
 const str = (v) => (typeof v === "string" ? v : "");
 const arr = (v) => (Array.isArray(v) ? v : []);
 const low = (v) => str(v).trim().toLowerCase();
+const nonNegNum = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+
+const HARNESS_DISPLAY = {
+  pi: "Pi",
+  claude: "Claude",
+  codex: "Codex",
+  opencode: "OpenCode",
+  gemini: "Gemini",
+};
+
+/** Display label for a harness id ("pi" -> "Pi", "claude" -> "Claude"). */
+export function harnessDisplayName(harness) {
+  const k = low(harness);
+  if (!k) return "";
+  return HARNESS_DISPLAY[k] ?? (k[0].toUpperCase() + k.slice(1));
+}
+
+function normalizeHarnessRole(rawRole, fallbackHarness = "") {
+  const r = rawRole && typeof rawRole === "object" && !Array.isArray(rawRole) ? rawRole : {};
+  const files = arr(r.files)
+    .filter((f) => f && typeof f === "object" && (str(f.label).trim() || str(f.path).trim()))
+    .map((f) => {
+      const path = str(f.path).trim();
+      const bytes = nonNegNum(f.bytes);
+      const skippedReason = str(f.skippedReason).trim();
+      const estimatedTokens = f.estimatedTokens != null && Number.isFinite(Number(f.estimatedTokens))
+        ? Math.max(0, Math.round(Number(f.estimatedTokens)))
+        : estTokens(bytes);
+      return {
+        label: str(f.label).trim() || basename(path),
+        kind: str(f.kind).trim(),
+        scope: str(f.scope).trim(),
+        path,
+        bytes,
+        estimatedTokens,
+        skippedReason,
+      };
+    });
+  const totalBytes = r.totalBytes != null && Number.isFinite(Number(r.totalBytes))
+    ? Math.max(0, Number(r.totalBytes))
+    : files.reduce((n, f) => n + (f.skippedReason ? 0 : f.bytes), 0);
+  const estimatedTokens = r.estimatedTokens != null && Number.isFinite(Number(r.estimatedTokens))
+    ? Math.max(0, Math.round(Number(r.estimatedTokens)))
+    : estTokens(totalBytes);
+  return {
+    harness: str(r.harness).trim() || fallbackHarness,
+    totalBytes,
+    estimatedTokens,
+    files,
+  };
+}
+
+function normalizeHarnessContext(raw, leadHarness = "", workerHarness = "") {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const re = raw.extensions && typeof raw.extensions === "object" && !Array.isArray(raw.extensions) ? raw.extensions : {};
+  const local = arr(re.local)
+    .filter((x) => x && typeof x === "object" && (str(x.name).trim() || str(x.path).trim()))
+    .map((x) => {
+      const path = str(x.path).trim();
+      return { name: str(x.name).trim() || basename(path), path };
+    });
+  const packages = arr(re.packages)
+    .filter((x) => x && typeof x === "object" && (str(x.name).trim() || str(x.source).trim()))
+    .map((x) => {
+      const source = str(x.source).trim();
+      return {
+        name: str(x.name).trim() || basename(source),
+        source,
+        extensionCount: nonNegNum(x.extensionCount),
+        enabled: x.enabled !== false,
+      };
+    });
+  const prompts = arr(raw.prompts)
+    .filter((x) => x && typeof x === "object" && (str(x.name).trim() || str(x.path).trim()))
+    .map((x) => {
+      const path = str(x.path).trim();
+      const bytes = nonNegNum(x.bytes);
+      const estimatedTokens = x.estimatedTokens != null && Number.isFinite(Number(x.estimatedTokens))
+        ? Math.max(0, Math.round(Number(x.estimatedTokens)))
+        : estTokens(bytes);
+      return {
+        name: str(x.name).trim() || basename(path).replace(/\.md$/i, ""),
+        scope: str(x.scope).trim(),
+        path,
+        bytes,
+        estimatedTokens,
+      };
+    });
+  return {
+    lead: normalizeHarnessRole(raw.lead, leadHarness),
+    workerDefaults: normalizeHarnessRole(raw.workerDefaults, workerHarness),
+    extensions: {
+      globalSettingsPath: str(re.globalSettingsPath).trim(),
+      projectSettingsPath: str(re.projectSettingsPath).trim(),
+      local,
+      packages,
+    },
+    prompts,
+  };
+}
+
+/** Pick the active role's harness context (`lead` for Lead target, `workerDefaults` for Worker defaults or live workers). */
+export function activeHarnessContext(profile, target = "lead") {
+  const hc = profile?.harnessContext;
+  if (!hc) return null;
+  return target === "lead" ? hc.lead : hc.workerDefaults;
+}
+
+/** Build a read-only FileBrowser file node for a harness instruction, settings, extension or prompt file. */
+export function harnessFileNode(item, kind = "file") {
+  const abs = str(item?.path).trim();
+  if (!abs) return null;
+  const rawName = str(item?.label || item?.name).trim() || basename(abs);
+  const name = kind === "prompt" && !rawName.startsWith("/") ? `/${rawName}` : rawName;
+  return {
+    id: `harness:${kind}:${abs}`,
+    kind: "file",
+    name,
+    path: abs,
+    rel: abs,
+    exists: true,
+    editable: false,
+    icon: "lock",
+    data: { name, abs, harnessFile: true, harnessKind: kind },
+  };
+}
 
 export function catKey(category) {
   const c = low(category);
@@ -331,6 +457,8 @@ export function normalizeContextProfile(raw) {
   const wResolvedMcps = Array.isArray(rw.resolvedMcps) ? dedupeStrings(rw.resolvedMcps) : wMcpSel.enabled;
   const wNoMcp = typeof rw.noMcp === "boolean" ? rw.noMcp : wMcpSel.noMcp;
 
+  const harnessContext = normalizeHarnessContext(raw.harnessContext, str(rl.harness).trim(), str(rw.harness).trim());
+
   return {
     skills,
     categories,
@@ -338,6 +466,7 @@ export function normalizeContextProfile(raw) {
     knownToolPatterns,
     knownTools,
     mcpServers,
+    harnessContext,
     lead: {
       harness: str(rl.harness).trim(),
       model: str(rl.model).trim(),

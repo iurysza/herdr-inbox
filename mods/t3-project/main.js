@@ -27,7 +27,7 @@ import {
   toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, resetTargetUpdates,
   liveWorkerTargets, parseWorkerArgv,
   isLeadContextDoc, leadWakeArgs,
-  captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode,
+  captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessFileNode,
   contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode, mcpInfoNode,
 } from "./context-model.js";
 import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
@@ -83,7 +83,7 @@ export default class Project extends View {
     /** @type {any} */ this.fileEdit = null;
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
     this.ctxTarget = "lead";
-    this.ctxOpen = new Set(["start", "skills"]);
+    this.ctxOpen = new Set(["start", "harness", "skills"]);
     this.ctxSaving = false;
     this.ctxError = "";
     this.ctxCompiling = false;
@@ -259,6 +259,15 @@ export default class Project extends View {
 
   openSkillFile(skill, cx) {
     const node = skillFileNode(skill, home());
+    if (!node) return;
+    this.externalPreviewNode = node;
+    this.ctxPreviewDismissed = false;
+    this.browser.openPreview(node, cx, { expanded: false });
+    cx.notify();
+  }
+
+  openHarnessFile(item, kind, cx) {
+    const node = harnessFileNode(item, kind);
     if (!node) return;
     this.externalPreviewNode = node;
     this.ctxPreviewDismissed = false;

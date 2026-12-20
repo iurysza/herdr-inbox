@@ -295,6 +295,38 @@ const CONTEXT_PROFILE_FIXTURE = {
     resolvedMcps: [],
     noMcp: true,
   },
+  harnessContext: {
+    lead: {
+      harness: "pi",
+      totalBytes: 7400,
+      estimatedTokens: 1850,
+      files: [
+        { label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: "/h/.pi/agent/AGENTS.md", bytes: 4200, estimatedTokens: 1050, skippedReason: "" },
+        { label: "SOUL.md", kind: "persona", scope: "global", path: "/h/.agents/SOUL.md", bytes: 1800, estimatedTokens: 450, skippedReason: "budget model" },
+        { label: "agents2/AGENTS.md", kind: "repo-instructions", scope: "folder", path: "/h/dev/agents2/AGENTS.md", bytes: 3200, estimatedTokens: 800 },
+      ],
+    },
+    workerDefaults: {
+      harness: "pi",
+      totalBytes: 4200,
+      estimatedTokens: 1050,
+      files: [
+        { label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: "/h/.pi/agent/AGENTS.md", bytes: 4200, estimatedTokens: 1050, skippedReason: "" },
+      ],
+    },
+    extensions: {
+      globalSettingsPath: "/h/.pi/agent/settings.json",
+      projectSettingsPath: "/h/.projects/ai/.pi/settings.json",
+      local: [{ name: "soul", path: "/h/.pi/agent/extensions/soul.ts" }],
+      packages: [
+        { name: "pi-extensions", source: "/h/dev/pi-extensions", extensionCount: 29, enabled: true },
+        { name: "skill-diet", source: "/h/.local/share/skill-diet", extensionCount: 0, enabled: false },
+      ],
+    },
+    prompts: [
+      { name: "spawn-lead", scope: "global", path: "/h/.pi/agent/prompts/spawn-lead.md", bytes: 900, estimatedTokens: 225 },
+    ],
+  },
 };
 
 const SHOW_FIXTURE = {
@@ -1019,13 +1051,82 @@ const ROOM_FIXTURE = {
     assert.ok(find(cTree, "t3-ctx-target-lead") && find(cTree, "t3-ctx-target-worker"), "Lead and Worker defaults targets present");
     assert.ok(find(cTree, "t3-ctx-target-live-t29a"), "live worker pill rendered from Herdr terminals");
     assert.ok(strings(find(cTree, "t3-ctx-preview-pane")).includes("ONBOARDING.md"), "wide Context previews ONBOARDING.md by default");
-    assert.ok(strings(find(cTree, "t3-ctx-sec-start-right")).includes("~2.0k / ~4.1k tok"), "Loaded at startup header displays estimated tokens");
-    assert.match(find(cTree, "t3-ctx-sec-start").style.tooltip, /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Loaded at startup tooltip shows exact tokens and KB");
+    assert.ok(strings(find(cTree, "t3-ctx-sec-start")).includes("Project context"), "Section 1 renamed to Project context");
+    assert.ok(strings(find(cTree, "t3-ctx-start-sub")).includes("Added on top by proj"), "Project context shows Added on top by proj subtitle");
+    assert.ok(strings(find(cTree, "t3-ctx-sec-start-right")).includes("~2.0k / ~4.1k tok"), "Project context header displays estimated tokens");
+    assert.match(find(cTree, "t3-ctx-sec-start").style.tooltip, /Added on top by proj · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
     assert.ok(strings(find(cTree, "t3-ctx-doc-contract")).includes("~1.0k tok"), "startup doc Contract displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-openWork")).includes("~250 tok"), "startup doc Open work displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-onboarding")).includes("~500 tok"), "startup doc ONBOARDING.md displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-memory")).includes("~173 tok"), "startup doc MEMORY.md displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-artifacts")).includes("0 tok"), "0-byte startup doc displays 0 tok");
+
+    // Section 2: Harness context (Pi) right below Project context — files, skipped pill, Extensions & packages, Prompt templates, role switch, missing fallback
+    assert.ok(find(cTree, "t3-ctx-sec-harness"), "Harness context section rendered");
+    assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Harness context (Pi)"), "Harness context title includes harness name");
+    assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.9k tok"), "Lead harness context header displays total tokens");
+    assert.match(find(cTree, "t3-ctx-sec-harness").style.tooltip, /7\.2 KB/, "Harness context header tooltip includes exact KB");
+    assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md") && strings(find(cTree, "t3-ctx-hf-0")).includes("global"));
+    assert.ok(strings(find(cTree, "t3-ctx-hf-1")).includes("SOUL.md") && strings(find(cTree, "t3-ctx-hf-skip-1")).includes("skipped"));
+    assert.ok(strings(find(cTree, "t3-ctx-hf-tok-1")).includes("0 tok"), "skipped harness file shows 0 tok");
+    assert.ok(strings(find(cTree, "t3-ctx-hf-2")).includes("agents2/AGENTS.md") && strings(find(cTree, "t3-ctx-hf-2")).includes("folder"));
+    assert.equal(find(cTree, "t3-ctx-harness-worker-note"), null, "Lead does not show worker repo note");
+
+    // Clicking a harness file opens read-only preview and survives refreshRoots
+    fire(find(cTree, "t3-ctx-hf-0"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "harness:file:/h/.pi/agent/AGENTS.md");
+    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "harness file opens read-only");
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("Global AGENTS.md"), "wide split previews Global AGENTS.md");
+    ctxPanel.refreshRoots(ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "harness:file:/h/.pi/agent/AGENTS.md", "harness file preview survives refreshRoots");
+
+    // Expand Extensions & packages: settings links, local extensions, packages (enabled + disabled)
+    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-right")).includes("1 local · 2 packages"));
+    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-ext"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-ctx-harness-settings-global"), "Global settings.json link rendered");
+    assert.ok(find(cTree, "t3-ctx-harness-settings-project"), "Project .pi/settings.json link rendered");
+    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-local-0")).includes("soul"));
+    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-pkg-0")).includes("pi-extensions") && strings(find(cTree, "t3-ctx-harness-ext-pkg-0")).includes("29 ext"));
+    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-pkg-1")).includes("skill-diet") && strings(find(cTree, "t3-ctx-harness-ext-pkg-1")).includes("disabled"));
+
+    fire(find(cTree, "t3-ctx-harness-settings-global"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "harness:settings:/h/.pi/agent/settings.json");
+    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "settings.json opens read-only");
+
+    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-ext-local-0"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "harness:ext:/h/.pi/agent/extensions/soul.ts");
+    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "local extension opens read-only");
+
+    // Expand Prompt templates and click /spawn-lead to open read-only preview
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-harness-prompts-right")).includes("1 template"));
+    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-prompts"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-ctx-harness-prompt-0")).includes("/spawn-lead") && strings(find(cTree, "t3-ctx-harness-prompt-0")).includes("global") && strings(find(cTree, "t3-ctx-harness-prompt-0")).includes("~225 tok"));
+    fire(find(cTree, "t3-ctx-harness-prompt-0"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "harness:prompt:/h/.pi/agent/prompts/spawn-lead.md");
+    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "prompt template opens read-only");
+    ctxPanel.refreshRoots(ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "harness:prompt:/h/.pi/agent/prompts/spawn-lead.md", "prompt template preview survives refreshRoots");
+
+    // Switching to Worker defaults swaps to workerDefaults files + shows worker repo note
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.1k tok"), "Worker defaults shows worker harness token total");
+    assert.ok(find(cTree, "t3-ctx-hf-0"), "Worker defaults shows Global AGENTS.md");
+    assert.equal(find(cTree, "t3-ctx-hf-2"), null, "Worker defaults omits Lead-only folder AGENTS.md");
+    assert.ok(strings(find(cTree, "t3-ctx-harness-worker-note")).includes("Plus AGENTS.md from the spawned worker repo/worktree."));
+
+    // Missing harnessContext (older proj) omits Harness context section cleanly
+    const savedHC = ctxPanel.project.contextProfile.harnessContext;
+    ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, harnessContext: undefined };
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-sec-harness"), null, "older proj without harnessContext renders cleanly without Harness context section");
+    ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, harnessContext: savedHC };
+
+    // Return to Lead target & ONBOARDING.md before continuing with existing assertions
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
+    ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
+    cTree = ctxPanel.render(ccx);
     // Opened on demand links also display tokens
     fire(find(cTree, "t3-ctx-sec-links"), "on_click", {}, ccx);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-link-0")).includes("~225 tok"), "Opened on demand link displays tokens");
@@ -1354,6 +1455,19 @@ const ROOM_FIXTURE = {
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context", "closing narrow SKILL.md preview returns to Context");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing SKILL.md preview");
+
+    // Narrow mode: clicking harness file and prompt template opens full-pane read-only preview and Back returns cleanly to Context
+    fire(find(ctxPanel.render(ccx), "t3-ctx-hf-0"), "on_click", {}, ccx);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-fb-preview-stub")).includes("Global AGENTS.md"), "narrow mode opens full-pane harness file preview");
+    ctxPanel.browser.closePreview(ccx);
+    assert.equal(ctxPanel.tab, "context");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing harness file preview");
+
+    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-prompt-0"), "on_click", {}, ccx);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-fb-preview-stub")).includes("/spawn-lead"), "narrow mode opens full-pane prompt template preview");
+    ctxPanel.browser.closePreview(ccx);
+    assert.equal(ctxPanel.tab, "context");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing prompt template preview");
 
     // Narrow mode: Preview prompt opens full-pane compiled markdown preview and Back returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-preview-prompt"), "on_click", {}, ccx);
