@@ -50,14 +50,53 @@ function loadMod(env, file = "") {
     if (file === "./fb/fb-view.js") {
       const stub = {
         FileBrowser: class FileBrowser {
-          constructor(opts = {}) { this.adapter = opts.adapter ?? {}; this.listFocus = { focus() {}, is_focused: () => true }; this._preview = false; }
-          setRoots() {}
-          isExpanded() { return false; }
-          isPreviewOpen() { return this._preview; }
-          closePreview(cx) { this._preview = false; this.adapter.onClosePreview?.(cx); }
-          openPreview() { this._preview = true; }
+          constructor(opts = {}) {
+            this.adapter = opts.adapter ?? {};
+            this.listFocus = { focus() {}, is_focused: () => true };
+            this.roots = [];
+            this.rows = [];
+            this.state = { preview: null, sel: null, query: "" };
+          }
+          _find(id, list = this.roots) {
+            for (const n of list ?? []) {
+              if (n.id === id) return n;
+              const hit = this._find(id, n.children);
+              if (hit) return hit;
+            }
+            return null;
+          }
+          setRoots(roots) {
+            this.roots = roots ?? [];
+            const flat = [];
+            const walk = (xs) => { for (const n of xs ?? []) { flat.push({ id: n.id, isFolder: n.kind === "folder", node: n }); walk(n.children); } };
+            walk(this.roots);
+            this.rows = flat;
+          }
+          isExpanded() { return Boolean(this.state.preview?.expanded); }
+          isPreviewOpen() { return Boolean(this.state.preview); }
+          previewNode() { return this.state.preview ? this._find(this.state.preview.id) : null; }
+          selectedNode() { return this.state.sel ? this._find(this.state.sel) : null; }
+          setExpanded(v) { if (this.state.preview) this.state.preview = { ...this.state.preview, expanded: Boolean(v) }; }
+          setPreviewMode(m) { if (this.state.preview) this.state.preview = { ...this.state.preview, mode: m }; }
+          setPreviewText() {}
+          closePreview(cx) { this.state.preview = null; this.adapter.onClosePreview?.(cx); }
+          openPreview(nodeOrId, _cx, opts = {}) {
+            const id = typeof nodeOrId === "string" ? nodeOrId : nodeOrId?.id;
+            if (!id) return;
+            this.state.sel = id;
+            this.state.preview = { id, expanded: Boolean(opts.expanded), mode: opts.mode ?? "preview" };
+          }
           focusList() {}
           key() { return false; }
+          renderFilterBar() { return el("div").id("t3-fb-filter-stub"); }
+          renderTree() { return el("div").id("t3-fb-tree-stub"); }
+          renderEmpty() { return el("div").id("t3-fb-empty-stub"); }
+          renderActionBar() { return el("div").id("t3-fb-actions-stub"); }
+          renderPreviewPane(_t, node, preview, cx) {
+            const custom = this.adapter.renderPreview?.(node, { preview }, THEME, cx);
+            if (custom) return custom;
+            return el("div").id("t3-fb-preview-stub").child(node?.name ?? "");
+          }
           render() { return el("FileBrowser"); }
         },
       };
@@ -142,13 +181,60 @@ function makeCx() {
   return cx;
 }
 
+const CONTEXT_PROFILE_FIXTURE = {
+  skills: [
+    { name: "coding-standards", dirName: "coding-standards", category: "development", manualOnly: false, projectLocal: false },
+    { name: "git-worktrees", dirName: "git-worktrees", category: "development-workflow", manualOnly: false, projectLocal: false },
+    { name: "frontend-design", dirName: "frontend-design", category: "visual-media", manualOnly: false, projectLocal: false },
+    { name: "writing", dirName: "writing", category: "writing-style", manualOnly: false, projectLocal: false },
+    { name: "hidden-dev", dirName: "hidden-dev", category: "development", manualOnly: true, projectLocal: false },
+  ],
+  categories: ["development", "development-workflow", "visual-media", "writing-style"],
+  defaultWorkerCategories: ["development", "development-workflow"],
+  knownToolPatterns: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
+  lead: {
+    harness: "pi",
+    model: "agy/gemini-4-neon",
+    skillMode: "all",
+    skillCategories: [],
+    skills: [],
+    excludeSkills: [],
+    resolvedSkills: ["coding-standards", "git-worktrees", "frontend-design", "writing"],
+    excludeTools: [],
+    allowTools: [],
+    effectiveExcludeTools: [],
+  },
+  workerDefaults: {
+    harness: "pi",
+    model: "agy/gemini-4-neon",
+    skillMode: "filtered",
+    skillCategories: [],
+    effectiveSkillCategories: ["development", "development-workflow"],
+    skills: [],
+    excludeSkills: [],
+    resolvedSkills: ["coding-standards", "git-worktrees"],
+    excludeTools: [],
+    allowTools: [],
+    effectiveExcludeTools: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
+  },
+};
+
 const SHOW_FIXTURE = {
   dir: "/h/.projects/ai",
   plannotatorProjectPath: "/h/.projects/ai",
   manifest: { slug: "ai", name: "Agent Infra", onboarding: "ONBOARDING.md", knowledge: [] },
   config: { "lead.model": "agy/gemini-4-neon", "workerDefaults.model": "agy/gemini-4-neon", "herdr.workerMode": "tab", "herdr.defaultWorktree": true, "herdr.spaceName": "Agent Infra", "policy.blockedModels": [] },
   contextBudget: { limitBytes: 16384, totalBytes: 8192, truncated: false, warnings: [], sections: { contract: 4000, openWork: 1000, onboarding: 2000, state: 500, memory: 692, inlineLinks: 0, artifacts: 0 }, links: [] },
-  files: { core: [{ name: "STATE.md", relPath: "STATE.md", absPath: "/h/.projects/ai/STATE.md", bytes: 500, exists: true, editable: true }], links: [], artifacts: [{ name: "control-room.md", relPath: "artifacts/handoffs/control-room.md", absPath: "/h/.projects/ai/artifacts/handoffs/control-room.md", bytes: 1200, exists: true, editable: true }] },
+  contextProfile: CONTEXT_PROFILE_FIXTURE,
+  files: {
+    core: [
+      { name: "ONBOARDING.md", relPath: "ONBOARDING.md", absPath: "/h/.projects/ai/ONBOARDING.md", bytes: 2000, exists: true, editable: true },
+      { name: "STATE.md", relPath: "STATE.md", absPath: "/h/.projects/ai/STATE.md", bytes: 500, exists: true, editable: true },
+      { name: "MEMORY.md", relPath: "MEMORY.md", absPath: "/h/.projects/ai/MEMORY.md", bytes: 692, exists: true, editable: true },
+    ],
+    links: [{ name: "tools.md", label: "tools.md", relPath: "/h/.agents/guides/tools.md", absPath: "/h/.agents/guides/tools.md", bytes: 900, exists: true, editable: false, load: "reference" }],
+    artifacts: [{ name: "control-room.md", relPath: "artifacts/handoffs/control-room.md", absPath: "/h/.projects/ai/artifacts/handoffs/control-room.md", bytes: 1200, exists: true, editable: true }],
+  },
   board: {
     available: true,
     boardUrl: "http://127.0.0.1:61726/#board&project=prj_ai",
@@ -211,8 +297,11 @@ const ROOM_FIXTURE = {
     notes: [],
     currentProps: {},
     liveTerminals: [
-      { address: "t28c", title: "Lead", labels: { project: "ai" } },
-      { address: "t29a", title: "UI Worker", labels: { project: "ai" } },
+      { address: "t28c", title: "Lead", labels: { project: "ai", "project.role": "lead" }, argv: ["pi", "--model", "agy/gemini-4-neon"] },
+      {
+        address: "t29a", title: "UI Worker", labels: { project: "ai", "project.role": "worker", "project.title": "UI Worker" },
+        argv: ["pi", "--model", "claude-code/claude-fable-5-2:high", "--exclude-tools", "plannotator*,ask_user", "--no-skills", "--skill", "/h/.pi/agent/skills/coding-standards", "--skill", "/h/.agents/skills/frontend-design"],
+      },
     ],
     roomResponse: () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" }),
     sessionResponse: (taskId) => {
@@ -238,6 +327,7 @@ const ROOM_FIXTURE = {
       if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
+      if (args[0] === "config" && args[1] === "set") return env.configSetResponse ? env.configSetResponse(args) : { code: 0, stdout: JSON.stringify({ slug: args[2], key: args[3], changed: true, contextProfile: SHOW_FIXTURE.contextProfile, contextBudget: SHOW_FIXTURE.contextBudget }), stderr: "" };
       if (args[0] === "lead") return env.leadResponse ? env.leadResponse(args, opts) : { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t35a", taskId: "tsk_lead_2", status: "ok", woken: true }), stderr: "" };
       if (args[0] === "room" && args[1] === "resolve") return env.resolveResponse ? env.resolveResponse(args) : { code: 0, stdout: JSON.stringify({ project: args[2], taskId: args[3], previousStatus: "blocked", status: args[args.indexOf("--status") + 1] || "done", note: "" }), stderr: "" };
       if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
@@ -276,8 +366,10 @@ const ROOM_FIXTURE = {
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
   assert.ok(find(treeCards, "t3-project-tab-cards"), "Cards tab present");
   assert.ok(find(treeCards, "t3-project-tab-agents"), "Agents tab present");
-  assert.equal(find(treeCards, "t3-project-tab-memory"), null, "no Memory tab: project memory is MEMORY.md in Files");
-  assert.ok(find(treeCards, "t3-project-tab-files"), "Files tab present");
+  assert.equal(find(treeCards, "t3-project-tab-memory"), null, "no Memory tab: project memory is MEMORY.md in Context");
+  assert.equal(find(treeCards, "t3-project-tab-files"), null, "Files tab replaced by Context");
+  assert.ok(find(treeCards, "t3-project-tab-context"), "Context tab present");
+  assert.ok(strings(find(treeCards, "t3-project-tab-context")).includes("Context"), "Context tab labelled Context");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
 
   // Expand compact budget on click
@@ -648,20 +740,21 @@ const ROOM_FIXTURE = {
     const iBrf = apText.indexOf("Brief");
     assert.ok(iArt >= 0 && iRep > iArt && iBrf > iRep, "Artifacts appear above Report and Brief in agent preview");
 
-    // Opening a file from Agents and pressing Back returns to Agents (not Files)
+    // Opening a file from Agents and pressing Back returns to Agents (not Context)
     navPanel.openFile("artifacts/handoffs/control-room.md", ncx);
-    assert.equal(navPanel.tab, "files", "openFile switches to Files preview");
+    assert.equal(navPanel.tab, "context", "openFile switches to Context preview");
     assert.equal(navPanel.previewReturnTab, "agents", "openFile remembers originating tab");
     navPanel.browser.closePreview(ncx);
     assert.equal(navPanel.tab, "agents", "Back from file preview returns to Agents");
     assert.equal(navPanel.previewReturnTab, null, "return tab cleared after Back");
 
-    // Opening a file while already on Files stays on Files when closing preview
-    navPanel.setTab("files");
+    // tab:files alias resolves cleanly to context, and opening a file while already on Context stays on Context when closing preview
+    navPanel.setTab("files", ncx);
+    assert.equal(navPanel.tab, "context", "tab:files alias maps to context");
     navPanel.openFile("artifacts/handoffs/control-room.md", ncx);
-    assert.equal(navPanel.previewReturnTab, null, "opening from Files has no return tab");
+    assert.equal(navPanel.previewReturnTab, null, "opening from Context has no return tab");
     navPanel.browser.closePreview(ncx);
-    assert.equal(navPanel.tab, "files", "Back from Files preview stays on Files");
+    assert.equal(navPanel.tab, "context", "Back from Context preview stays on Context");
   }
 
   // ---- 8. Reload Lead in Agent Inspector: live Lead only, 45s timeout, busy/error states, refresh & re-point ----
@@ -758,7 +851,162 @@ const ROOM_FIXTURE = {
     env.currentProps = {};
   }
 
-  console.log("ok: t3-project Control Room UI, floating Agent Inspector, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
+  // ---- 9. Option 2 Context tab: wide split, narrow preview, interactive Lead/Worker toggles, Apply changes & Reload Lead ----
+  {
+    let liveProfile = JSON.parse(JSON.stringify(CONTEXT_PROFILE_FIXTURE));
+    env.configSetResponse = (args) => {
+      const key = args[3];
+      const val = args[4] ? args[4].split(",").filter(Boolean) : [];
+      const [sec, field] = key.split(".");
+      liveProfile = JSON.parse(JSON.stringify(liveProfile));
+      liveProfile[sec][field] = val;
+      if (sec === "lead") {
+        const filtered = liveProfile.lead.skillCategories.length > 0 || liveProfile.lead.skills.length > 0 || liveProfile.lead.excludeSkills.length > 0;
+        liveProfile.lead.skillMode = filtered ? "filtered" : "all";
+        const exc = new Set(liveProfile.lead.excludeSkills);
+        const inc = new Set(liveProfile.lead.skills);
+        const cats = new Set(liveProfile.lead.skillCategories);
+        liveProfile.lead.resolvedSkills = liveProfile.skills
+          .filter((s) => !exc.has(s.name) && (!s.manualOnly || inc.has(s.name)) && (inc.has(s.name) || cats.size === 0 || cats.has(s.category)))
+          .map((s) => s.name);
+        liveProfile.lead.effectiveExcludeTools = liveProfile.lead.excludeTools.filter((x) => !liveProfile.lead.allowTools.includes(x));
+      } else {
+        const effCats = liveProfile.workerDefaults.skillCategories.length ? liveProfile.workerDefaults.skillCategories : liveProfile.defaultWorkerCategories;
+        liveProfile.workerDefaults.effectiveSkillCategories = effCats;
+        const exc = new Set(liveProfile.workerDefaults.excludeSkills);
+        const inc = new Set(liveProfile.workerDefaults.skills);
+        liveProfile.workerDefaults.resolvedSkills = liveProfile.skills
+          .filter((s) => !exc.has(s.name) && (!s.manualOnly || inc.has(s.name)) && (inc.has(s.name) || effCats.includes(s.category)))
+          .map((s) => s.name);
+        const base = liveProfile.workerDefaults.excludeTools.length ? liveProfile.workerDefaults.excludeTools : liveProfile.knownToolPatterns;
+        liveProfile.workerDefaults.effectiveExcludeTools = base.filter((x) => !liveProfile.workerDefaults.allowTools.includes(x));
+      }
+      return { code: 0, stdout: JSON.stringify({ slug: "ai", key, changed: true, contextProfile: liveProfile, contextBudget: SHOW_FIXTURE.contextBudget }), stderr: "" };
+    };
+
+    const ctxPanel = new Project();
+    const ccx = makeCx();
+    ctxPanel.init({}, ccx);
+    ctxPanel.width = 960;
+    ctxPanel.look(ccx);
+    await ccx.flush();
+    ctxPanel.setTab("context", ccx);
+
+    // Wide mode: 2-column split defaulting to ONBOARDING.md preview on the right
+    let cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-ctx-split"), "wide Context tab renders 2-column split");
+    assert.ok(find(cTree, "t3-ctx-target-lead") && find(cTree, "t3-ctx-target-worker"), "Lead and Worker defaults targets present");
+    assert.ok(find(cTree, "t3-ctx-target-live-t29a"), "live worker pill rendered from Herdr terminals");
+    assert.ok(strings(find(cTree, "t3-ctx-preview-pane")).includes("ONBOARDING.md"), "wide Context previews ONBOARDING.md by default");
+
+    // Expand writing-style category and toggle off `writing` skill on Lead -> writes lead.excludeSkills and opens Apply changes banner!
+    fire(find(cTree, "t3-ctx-cat-writing-style"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-ctx-skill-toggle-writing"), "expanding category reveals individual skill toggle");
+    fire(find(cTree, "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "writing", "--json"]]);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-ctx-apply-bar"), "Lead edit surfaces Apply changes banner");
+    assert.ok(strings(find(cTree, "t3-ctx-apply-text")).includes("Lead context changed"));
+    assert.ok(find(cTree, "t3-ctx-reset"), "Reset defaults link shown when Lead has custom overrides");
+
+    // Clicking Apply changes runs proj lead --reload --focus --json with 45000ms timeout; guard error shows inline, then retry succeeds!
+    let releaseApply;
+    env.leadResponse = () => new Promise((resolve) => { releaseApply = resolve; });
+    fire(find(cTree, "t3-ctx-apply"), "on_click", {}, ccx);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply")).includes("Reloading…"), "Apply changes shows Reloading… while busy");
+    const applyCall = env.execOpts.findLast(([c, a]) => c === "proj" && a[0] === "lead");
+    assert.deepEqual(plain(applyCall[1]), ["lead", "ai", "--reload", "--focus", "--json"]);
+    assert.ok(applyCall[2]?.timeout >= 45000, "Apply changes uses >= 45000ms timeout");
+
+    releaseApply({ code: 1, stdout: "", stderr: "Error [CONFLICT]: Lead is currently working" });
+    await ccx.flush();
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply-err")).includes("Lead is currently working"), "reload guard error renders inline");
+
+    env.leadResponse = () => ({ code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t38a", taskId: "tsk_lead_9", status: "ok" }), stderr: "" });
+    fire(find(ctxPanel.render(ccx), "t3-ctx-apply"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.leadContextDirty.dirty, false, "successful Apply changes clears dirty state");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Apply changes bar disappears after reload");
+
+    // Offline Lead shows "Saved · applies when Lead wakes" + Wake Lead button
+    const prevTerms2 = env.liveTerminals;
+    env.liveTerminals = [prevTerms2[1]];
+    ctxPanel.leadContextDirty = { dirty: true, items: ["ONBOARDING.md"] };
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-ctx-apply-text")).includes("Saved · applies when Lead wakes"));
+    assert.ok(find(cTree, "t3-ctx-wake-lead"), "offline Lead offers Wake Lead button");
+    env.liveTerminals = prevTerms2;
+    ctxPanel.leadContextDirty = { dirty: false, items: [] };
+
+    // Worker defaults: toggle tool pattern mpl_render -> writes workerDefaults.allowTools and shows quiet saved receipt
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-sec-tools"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-mpl_render"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "workerDefaults.allowTools", "mpl_render", "--json"]]);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-worker-saved")).includes("Saved · applies to next worker spawn"));
+
+    // Live worker pill: read-only display parsed from argv (no checkboxes)
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-live-t29a"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.equal(find(cTree, "t3-ctx-cat-toggle-development"), null, "live worker skills are read-only (no toggle checkbox)");
+    assert.ok(strings(find(cTree, "t3-ctx-live-diffs")).some((s) => s.includes("model claude-fable-5-2")));
+
+    // Project files section embeds browser filter bar + tree
+    fire(find(cTree, "t3-ctx-sec-files"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-fb-filter-stub") && find(cTree, "t3-fb-tree-stub"), "Project files embeds browser filter bar & tree");
+
+    // Narrow mode (< 620px): single column; clicking a doc opens full-width preview; Back returns to Context rail
+    ctxPanel.width = 380;
+    ctxPanel.browser.closePreview(ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.equal(find(cTree, "t3-ctx-split"), null, "narrow Context tab is single column");
+    fire(find(cTree, "t3-ctx-doc-onboarding"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-fb-preview-stub"), "clicking doc in narrow Context opens full-width preview");
+    ctxPanel.browser.closePreview(ccx);
+    assert.equal(ctxPanel.tab, "context", "closing narrow preview returns cleanly to Context rail");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back");
+
+    // Saving ONBOARDING.md via saveFileEdit marks Lead context dirty; saving an artifact does not
+    ctxPanel.leadContextDirty = { dirty: false, items: [] };
+    ctxPanel.fileEdit = {
+      id: "core:/h/.projects/ai/ONBOARDING.md",
+      file: { name: "ONBOARDING.md", abs: "/h/.projects/ai/ONBOARDING.md" },
+      original: "# Old",
+      editor: { value: () => "# Updated", release() {} },
+      dirty: true,
+      saving: false,
+      error: "",
+    };
+    ctxPanel.saveFileEdit(ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.leadContextDirty.dirty, true, "saving ONBOARDING.md marks Lead context dirty");
+    assert.ok(ctxPanel.leadContextDirty.items.includes("ONBOARDING.md"));
+
+    ctxPanel.leadContextDirty = { dirty: false, items: [] };
+    ctxPanel.fileEdit = {
+      id: "art:/h/.projects/ai/artifacts/handoffs/control-room.md",
+      file: { name: "control-room.md", abs: "/h/.projects/ai/artifacts/handoffs/control-room.md" },
+      original: "# Old",
+      editor: { value: () => "# Updated", release() {} },
+      dirty: true,
+      saving: false,
+      error: "",
+    };
+    ctxPanel.saveFileEdit(ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.leadContextDirty.dirty, false, "saving an artifact does not mark Lead context dirty");
+
+    env.configSetResponse = null;
+    env.leadResponse = null;
+  }
+
+  console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {
   console.error(e);
   process.exit(1);

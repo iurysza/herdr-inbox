@@ -62,14 +62,41 @@ function loadMod(env) {
     if (file === "./fb/fb-view.js") {
       const stub = {
         FileBrowser: class FileBrowser {
-          constructor() { this.listFocus = { focus() {}, is_focused: () => true }; this.opened = []; this.roots = []; }
-          setRoots(r) { this.roots = r; }
-          isExpanded() { return false; }
-          isPreviewOpen() { return false; }
-          closePreview() {}
-          openPreview(id) { this.opened.push(id); env.openedPreviews.push(id); }
+          constructor(opts = {}) {
+            this.adapter = opts.adapter ?? {};
+            this.listFocus = { focus() {}, is_focused: () => true };
+            this.opened = [];
+            this.roots = [];
+            this.rows = [];
+            this.state = { preview: null, sel: null, query: "" };
+          }
+          _find(id, list = this.roots) {
+            for (const n of list ?? []) {
+              if (n.id === id) return n;
+              const hit = this._find(id, n.children);
+              if (hit) return hit;
+            }
+            return null;
+          }
+          setRoots(r) { this.roots = r ?? []; }
+          isExpanded() { return Boolean(this.state.preview?.expanded); }
+          isPreviewOpen() { return Boolean(this.state.preview); }
+          previewNode() { return this.state.preview ? this._find(this.state.preview.id) : null; }
+          selectedNode() { return this.state.sel ? this._find(this.state.sel) : null; }
+          closePreview(cx) { this.state.preview = null; this.adapter.onClosePreview?.(cx); }
+          openPreview(id, _cx, opts = {}) {
+            const key = typeof id === "string" ? id : id?.id;
+            this.opened.push(key);
+            env.openedPreviews.push(key);
+            this.state.preview = { id: key, expanded: Boolean(opts.expanded), mode: opts.mode ?? "preview" };
+          }
           focusList() {}
           key() { return false; }
+          renderFilterBar() { return el("div"); }
+          renderTree() { return el("div"); }
+          renderEmpty() { return el("div"); }
+          renderActionBar() { return el("div"); }
+          renderPreviewPane() { return el("div"); }
           render() { return el("FileBrowser"); }
         },
       };
@@ -630,12 +657,12 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(panel.room.consolidator.model, "agy/gemini-4-neon");
     assert.equal(panel.room.memory.length, 3);
 
-    // Verify Cards, Agents, Memory, Files, Config render cleanly at 360px & 540px and all referenced SVGs exist.
+    // Verify Cards, Agents, Context, Config render cleanly at 360px & 540px and all referenced SVGs exist.
     const seenIcons = new Set();
     for (const width of [360, 540]) {
       panel.width = width;
-      for (const tab of ["cards", "agents", "memory", "files", "config"]) {
-        panel.setTab(tab);
+      for (const tab of ["cards", "agents", "context", "config"]) {
+        panel.setTab(tab, cx);
         collectSvgPaths(panel.render(cx), seenIcons);
       }
     }
@@ -657,7 +684,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
 
     // ---- 2. Bidirectional links: artifact without `artifacts/` prefix, Card -> Agents ----
     panel.openFile("reports/audit.md", cx);
-    assert.equal(panel.tab, "files");
+    assert.equal(panel.tab, "context");
     assert.ok(env.openedPreviews.at(-1).includes("artifacts/reports/audit.md"), "artifact without artifacts/ prefix resolves to project file");
 
     // ---- 3. Real Agent Inspector against REAL proj + REAL pilot-sessions-native ----

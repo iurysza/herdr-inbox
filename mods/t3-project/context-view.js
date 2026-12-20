@@ -1,0 +1,525 @@
+// Option 2 Context tab renderer for `t3-project`:
+// target selector (Lead | Worker defaults | live workers), Apply changes reload bar,
+// 7-part startup budget + docs, Opened on demand links, interactive Skills & Tool policy,
+// embedded Project files tree, and wide split preview/Edit/Annotate pane.
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { settings } from "herdr";
+import { button } from "./button.js";
+import { alpha } from "./color.js";
+import { LIMIT, kb, segments, budgetLevel } from "./model.js";
+import { resolveLead } from "./room-model.js";
+import {
+  normalizeContextProfile, allToolPatterns, hasCustomOverrides,
+  liveWorkerTargets, parseWorkerArgv, startupDocRows,
+} from "./context-model.js";
+
+const MOD = "mods/t3-project";
+export const CONTEXT_SPLIT_WIDTH = 620;
+const SEG = {
+  contract: "#545f6e",
+  openWork: "#a8876e",
+  onboarding: "#6e87a1",
+  state: "#99a87a",
+  memory: "#8a82a6",
+  inlineLinks: "#7ca69c",
+  artifacts: "#a1748f",
+};
+const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", PURPLE = "#8a82a6";
+
+const mono = () => /** @type {string} */ (settings().font_family);
+const low = (s) => String(s ?? "").trim().toLowerCase();
+const domKey = (s) => String(s ?? "").replace(/[^a-zA-Z0-9_-]+/g, "_");
+const stopDown = (_e, cx) => cx.stop_propagation();
+
+function iconPath(name) {
+  return `${MOD}/icons/${name}.svg`;
+}
+
+function toggleSection(view, key, cx) {
+  if (view.ctxOpen.has(key)) view.ctxOpen.delete(key);
+  else view.ctxOpen.add(key);
+  cx.notify();
+}
+
+function renderCheckbox(t, id, state, disabled, onClick, label) {
+  // state: "all" | "some" | "none"
+  const active = state !== "none";
+  return h_flex().id(id).size(16).flex_none().items_center().justify_center().rounded(4)
+    .border(1)
+    .border_color(active ? alpha(OK, "88") : alpha(t.foreground, "26"))
+    .bg(active ? alpha(OK, state === "all" ? "26" : "14") : alpha(t.foreground, "04"))
+    .when(disabled, (el) => el.opacity(0.5))
+    .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.border_color(active ? OK : alpha(t.foreground, "55"))))
+    .role("check_box").accessibility_label(label)
+    .on_mouse_down("left", stopDown)
+    .when(!disabled, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); }))
+    .when(state === "all", (el) => el.child(svg(iconPath("check")).size(11).flex_none().text_color(OK)))
+    .when(state === "some", (el) => el.child(div().w(6).h(2).rounded(1).bg(OK)));
+}
+
+function renderSectionHead(view, t, key, title, right, warn = false) {
+  const open = view.ctxOpen.has(key);
+  return h_flex().id(`t3-ctx-sec-${key}`).h(28).px(12).gap(6).flex_none().items_center().cursor_pointer()
+    .text_size(11).font_medium().text_color(t.dim)
+    .hover((s) => s.text_color(t.foreground))
+    .role("button").accessibility_label(`${title} (${right})`)
+    .on_click((_e, cx) => toggleSection(view, key, cx))
+    .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
+    .child(div().flex_1().min_w(0).truncate().child(title))
+    .child(div().flex_none().font_family(mono()).text_size(10).text_color(warn ? WARN : t.dim).child(right));
+}
+
+function renderApplyBanner(view, t, p, liveTerms) {
+  const dirty = Boolean(view.leadContextDirty?.dirty);
+  const reload = view.leadReload ?? { busy: false, error: "" };
+  const lead = resolveLead(p, view.room, liveTerms);
+  const leadLive = Boolean(lead?.live);
+  const items = view.leadContextDirty?.items ?? [];
+
+  if (dirty || reload.busy || reload.error) {
+    const dismissBtn = h_flex().id("t3-ctx-apply-dismiss").size(20).flex_none().items_center().justify_center().rounded(4)
+      .cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "10")))
+      .role("button").accessibility_label("Dismiss")
+      .tooltip("Dismiss notice")
+      .on_mouse_down("left", stopDown)
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        view.leadContextDirty = { dirty: false, items: [] };
+        view.leadReload = { busy: false, error: "" };
+        cx.notify();
+      })
+      .child(svg(iconPath("x")).size(12).flex_none());
+
+    return v_flex().id("t3-ctx-apply-bar").flex_none().mx(12).mt(6).mb(4).px(10).py(8).gap(6).rounded(8)
+      .border(1).border_color(alpha(reload.error ? OVER : WARN, "55"))
+      .bg(alpha(reload.error ? OVER : WARN, "14"))
+      .child(h_flex().items_center().gap(8)
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().id("t3-ctx-apply-text").text_size(12).font_medium().text_color(t.foreground)
+            .child(leadLive ? "Lead context changed" : "Saved · applies when Lead wakes"))
+          .when(items.length > 0 && leadLive, (el) => el.child(div().id("t3-ctx-apply-detail").truncate().text_size(10).font_family(mono()).text_color(t.dim).child(items.join(", ")))))
+        .when(leadLive, (el) => el.child(button(t, "t3-ctx-apply", {
+          text: reload.busy ? "Reloading…" : "Apply changes",
+          icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"),
+          variant: "primary",
+          size: "xs",
+          disabled: Boolean(reload.busy),
+          act: (cx) => view.reloadLeadContext(cx),
+        }).tooltip("Reload Lead with updated context")))
+        .when(!leadLive, (el) => el.child(button(t, "t3-ctx-wake-lead", {
+          text: reload.busy ? "Waking…" : "Wake Lead",
+          icon: iconPath(reload.busy ? "loader-circle" : "play"),
+          variant: "outline",
+          size: "xs",
+          surface: "card",
+          disabled: Boolean(reload.busy),
+          act: (cx) => view.wakeLeadContext(cx),
+        }).tooltip("Start Lead with updated context")))
+        .when(!reload.busy, (el) => el.child(dismissBtn)))
+      .when(Boolean(reload.error), (el) => el.child(div().id("t3-ctx-apply-err").text_size(11).text_color(OVER).child(reload.error)));
+  }
+
+  if (view.workerContextSaved) {
+    return h_flex().id("t3-ctx-worker-saved").flex_none().mx(12).mt(6).mb(4).px(10).py(6).gap(8).items_center().rounded(8)
+      .bg(alpha(OK, "14")).border(1).border_color(alpha(OK, "40"))
+      .child(div().flex_1().min_w(0).text_size(11).text_color(OK).child(view.workerContextSaved))
+      .child(h_flex().id("t3-ctx-worker-saved-dismiss").size(18).flex_none().items_center().justify_center().rounded(4)
+        .cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground))
+        .role("button").accessibility_label("Dismiss")
+        .on_click((_e, cx) => { view.workerContextSaved = ""; cx.notify(); })
+        .child(svg(iconPath("x")).size(11).flex_none()));
+  }
+
+  return null;
+}
+
+function renderTargetBar(view, t, activeTarget, liveWorkers) {
+  const segBtn = (id, key, label) => {
+    const on = activeTarget === key;
+    return h_flex().id(id).h(22).px(9).flex_none().items_center().rounded(5).cursor_pointer()
+      .text_size(11).font_medium()
+      .text_color(on ? t.foreground : t.dim)
+      .when(on, (el) => el.bg(alpha(t.foreground, "16")))
+      .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
+      .role("tab").accessibility_label(label)
+      .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; cx.notify(); })
+      .child(div().whitespace_nowrap().child(label));
+  };
+
+  return h_flex().id("t3-ctx-targets").flex_none().px(12).pt(8).pb(4).gap(6).flex_wrap().items_center()
+    .child(h_flex().id("t3-ctx-target-seg").p(2).gap(2).flex_none().items_center().rounded(7).border(1).border_color(alpha(t.border, "c0"))
+      .child(segBtn("t3-ctx-target-lead", "lead", "Lead"))
+      .child(segBtn("t3-ctx-target-worker", "worker", "Worker defaults")))
+    .when(liveWorkers.length > 0, (el) => el
+      .child(div().pl(2).text_size(11).text_color(t.dim).child("Live"))
+      .children(liveWorkers.map((w) => {
+        const key = `live:${w.address}`;
+        const on = activeTarget === key;
+        return h_flex().id(`t3-ctx-target-live-${domKey(w.address)}`).h(24).px(9).gap(6).flex_none().max_w(180).items_center().rounded(12).cursor_pointer()
+          .text_size(11).font_medium()
+          .text_color(on ? t.foreground : t.muted)
+          .when(on, (b) => b.bg(alpha(t.foreground, "16")))
+          .when(!on, (b) => b.border(1).border_color(alpha(t.border, "c0")).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "08"))))
+          .role("tab").accessibility_label(`Live worker ${w.label}`)
+          .tooltip(`${w.label} (${w.address}) · resolved at spawn`)
+          .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; cx.notify(); })
+          .child(div().size(6).flex_none().rounded_full().bg(OK))
+          .child(div().min_w(0).truncate().child(w.label));
+      })));
+}
+
+function renderRoleMeta(view, t, profile, activeTarget, liveInfo) {
+  const isLead = activeTarget === "lead";
+  const isLive = Boolean(liveInfo);
+
+  const model = isLive
+    ? (liveInfo.model || liveInfo.harness)
+    : isLead
+      ? (profile?.lead?.model || view.project?.config?.["lead.model"] || profile?.lead?.harness || "")
+      : (profile?.workerDefaults?.model || view.project?.config?.["workerDefaults.model"] || profile?.workerDefaults?.harness || "");
+
+  const summary = isLive
+    ? "resolved at spawn · read-only"
+    : isLead
+      ? (profile?.lead?.skillMode === "filtered" ? "filtered skills" : "full skill set")
+      : "applies to every proj spawn without overrides";
+
+  const showReset = !isLive && profile && hasCustomOverrides(profile, isLead ? "lead" : "worker");
+  const leadToolsNote = isLead && profile
+    ? (profile.lead.effectiveExcludeTools.length ? `, ${profile.lead.effectiveExcludeTools.length} tools excluded` : ", no tool exclusions")
+    : "";
+
+  return v_flex().id("t3-ctx-meta").flex_none().px(14).pt(4).pb(6).gap(5)
+    .child(h_flex().items_center().gap(6).flex_wrap()
+      .when(Boolean(liveInfo?.address), (el) => el.child(div().font_family(mono()).text_size(11).text_color(t.dim).child(liveInfo.address)))
+      .when(Boolean(model), (el) => el.child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.dim).child(model)))
+      .child(div().text_size(11).text_color(t.dim).child(`${summary}${leadToolsNote}`))
+      .when(Boolean(showReset), (el) => el.child(h_flex().id("t3-ctx-reset").h(20).px(6).flex_none().items_center().rounded(4)
+        .text_size(11).font_medium().text_color(t.accent)
+        .when(view.ctxSaving, (b) => b.opacity(0.5))
+        .when(!view.ctxSaving, (b) => b.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
+        .role("button").accessibility_label("Reset defaults")
+        .tooltip(`Clear custom ${isLead ? "Lead" : "worker"} skill and tool overrides`)
+        .on_click((_e, cx) => { if (!view.ctxSaving) view.resetContextTarget(isLead ? "lead" : "worker", cx); })
+        .child("Reset defaults"))))
+    .when(Boolean(liveInfo?.diffChips?.length), (el) => el.child(h_flex().id("t3-ctx-live-diffs").flex_wrap().gap(4)
+      .children(liveInfo.diffChips.map((d, i) => div().id(`t3-ctx-live-diff-${i}`).h(18).px(6).flex().flex_none().items_center().rounded(4)
+        .font_family(mono()).text_size(10).bg(alpha(WARN, "22")).text_color(WARN).child(d)))))
+    .when(Boolean(view.ctxError), (el) => el.child(div().id("t3-ctx-err").text_size(11).text_color(OVER).child(view.ctxError)));
+}
+
+function renderStartupSection(view, t, p, isLead) {
+  const b = p.budget;
+  const parts = segments(b);
+  const free = Math.max(0, 1 - parts.reduce((a, s) => a + s.share, 0));
+  const bLevel = budgetLevel(b);
+  const warn = bLevel !== "ok" || b.warnings.length > 0;
+  const rows = startupDocRows(p, isLead);
+  const activePreviewId = view.browser?.state?.preview?.id ?? "";
+
+  const bar = h_flex().id("t3-ctx-budget-bar").h(7).mx(14).mt(2).mb(6).rounded(4).overflow_hidden().bg(alpha(t.foreground, "10"))
+    .children(parts.map((s) => div().id(`t3-ctx-seg-${s.key}`).h_full()
+      .w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))
+      .bg(SEG[s.key]).tooltip(`${s.label} ${kb(s.bytes)} KB`)))
+    .when(free > 0, (el) => el.child(div().flex_1()));
+
+  const rowNodes = rows.map((r) => {
+    const file = r.file;
+    const nodeId = file ? `core:${file.abs || file.name}` : "";
+    const clickable = Boolean(file);
+    const selected = clickable && activePreviewId === nodeId;
+    const dimRow = r.bytes === 0;
+    return h_flex().id(`t3-ctx-doc-${r.key}`).h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7)
+      .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
+      .when(!selected && clickable, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08"))))
+      .when(clickable, (el) => el.role("button").accessibility_label(`Preview ${r.label}`)
+        .on_click((_e, cx) => view.openContextFile(nodeId, cx)))
+      .child(div().size(8).flex_none().rounded(2).bg(SEG[r.key] ?? t.dim).when(dimRow, (el) => el.opacity(0.38)))
+      .child(div().min_w(0).truncate().text_size(12).text_color(dimRow ? t.dim : t.foreground).child(r.label))
+      .when(Boolean(r.src), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(r.src)))
+      .child(div().flex_1())
+      .when(r.warn, (el) => el.child(div().size(5).flex_none().rounded_full().bg(WARN).tooltip("Near or over tier cap")))
+      .when(r.generated, (el) => el.child(div().h(18).px(5).flex().flex_none().items_center().rounded(4)
+        .font_family(mono()).text_size(10).font_semibold().bg(alpha(PURPLE, "28")).text_color(alpha(t.foreground, "c8")).child("generated")))
+      .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(`${kb(r.bytes)}K`));
+  });
+
+  return v_flex().id("t3-ctx-sec-start-wrap").flex_none()
+    .child(bar)
+    .child(renderSectionHead(view, t, "start", "Loaded at startup", `${kb(b.total)} / ${kb(b.limit || LIMIT)} KB`, warn))
+    .when(view.ctxOpen.has("start"), (el) => el.child(v_flex().id("t3-ctx-start-rows").pb(4).gap(1).children(rowNodes)));
+}
+
+function renderLinksSection(view, t, p) {
+  const links = p.files?.links ?? [];
+  const activePreviewId = view.browser?.state?.preview?.id ?? "";
+  const countText = `${links.length} link${links.length === 1 ? "" : "s"}`;
+
+  const rowNodes = links.length
+    ? links.map((l, i) => {
+        const nodeId = `link:${l.label || l.abs || l.url || l.name}`;
+        const selected = !l.url && activePreviewId === nodeId;
+        const sizeText = l.url ? "url" : l.broken ? "broken" : `${kb(l.bytes)}K`;
+        return h_flex().id(`t3-ctx-link-${i}`).h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
+          .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
+          .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
+          .role("button").accessibility_label(`Open ${l.label || l.name}`)
+          .tooltip(l.url || l.abs || l.rel || l.name)
+          .on_click((_e, cx) => {
+            if (l.url) view.openValidatedUrl(l.url);
+            else view.openContextFile(nodeId, cx);
+          })
+          .child(svg(iconPath(l.url ? "external-link" : "link")).size(12).flex_none().text_color(t.dim))
+          .child(div().min_w(0).truncate().text_size(12).text_color(l.broken ? t.dim : t.foreground).child(l.label || l.name))
+          .when(l.load === "inline", (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+            .font_family(mono()).text_size(10).bg(alpha(OK, "22")).text_color(OK).child("inline")))
+          .child(div().flex_1())
+          .child(div().flex_none().font_family(mono()).text_size(10).text_color(l.broken ? WARN : t.dim).child(sizeText));
+      })
+    : [div().px(28).py(4).text_size(11).text_color(t.dim).child("No knowledge links configured.")];
+
+  return v_flex().id("t3-ctx-sec-links-wrap").flex_none()
+    .child(renderSectionHead(view, t, "links", "Opened on demand", countText))
+    .when(view.ctxOpen.has("links"), (el) => el.child(v_flex().id("t3-ctx-links-rows").pb(4).gap(1).children(rowNodes)));
+}
+
+function renderSkillsSection(view, t, profile, activeTarget, liveInfo) {
+  if (!profile) {
+    return v_flex().id("t3-ctx-sec-skills-wrap").flex_none()
+      .child(renderSectionHead(view, t, "skills", "Skills", "unavailable"))
+      .when(view.ctxOpen.has("skills"), (el) => el.child(div().id("t3-ctx-skills-unavail").px(24).py(6).text_size(11).text_color(t.dim)
+        .child("Update proj for skill and tool visibility.")));
+  }
+
+  const interactive = !liveInfo;
+  const targetKey = activeTarget === "lead" ? "lead" : "worker";
+  const resolvedList = liveInfo
+    ? liveInfo.resolvedSkills
+    : (activeTarget === "lead" ? profile.lead.resolvedSkills : profile.workerDefaults.resolvedSkills);
+  const resolvedSet = new Set(resolvedList.map(low));
+  const explicitSet = new Set((liveInfo ? liveInfo.explicitSkills : (activeTarget === "lead" ? profile.lead.skills : profile.workerDefaults.skills)).map(low));
+
+  const byCat = new Map();
+  for (const cat of profile.categories) byCat.set(cat, []);
+  for (const s of profile.skills) {
+    if (!byCat.has(s.category)) byCat.set(s.category, []);
+    byCat.get(s.category).push(s);
+  }
+
+  const catGroups = [...byCat.entries()].map(([cat, list]) => {
+    const enabled = list.filter((s) => resolvedSet.has(low(s.name))).length;
+    const nonManual = list.filter((s) => !s.manualOnly);
+    const nonManualEnabled = nonManual.filter((s) => resolvedSet.has(low(s.name))).length;
+    const explicitCount = list.filter((s) => explicitSet.has(low(s.name)) && resolvedSet.has(low(s.name))).length;
+    const checkState = enabled === 0
+      ? "none"
+      : (nonManual.length === 0 ? (enabled === list.length ? "all" : "some") : (nonManualEnabled === nonManual.length ? "all" : "some"));
+    return { cat, list, enabled, total: list.length, explicitCount, checkState };
+  });
+
+  const renderCategoryBlock = (g, indent = 0) => {
+    const openKey = `cat:${g.cat}`;
+    const isOpen = view.ctxOpen.has(openKey);
+    const ratio = g.total > 0 ? Math.round((g.enabled / g.total) * 100) : 0;
+    const byNameOnly = !interactive && g.explicitCount > 0 && g.explicitCount === g.enabled;
+
+    const headerRow = h_flex().id(`t3-ctx-cat-${domKey(g.cat)}`).h(28).mx(8).pl(16 + indent).pr(10).gap(7).flex_none().items_center().rounded(7).cursor_pointer()
+      .hover((s) => s.bg(alpha(t.foreground, "08")))
+      .on_click((_e, cx) => toggleSection(view, openKey, cx))
+      .child(svg(iconPath(isOpen ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
+      .when(interactive, (el) => el.child(renderCheckbox(
+        t,
+        `t3-ctx-cat-toggle-${domKey(g.cat)}`,
+        g.checkState,
+        view.ctxSaving,
+        (cx) => view.toggleContextCategory(targetKey, g.cat, cx),
+        `Toggle category ${g.cat}`,
+      )))
+      .child(div().min_w(0).truncate().text_size(12).text_color(g.enabled > 0 ? t.foreground : t.dim).child(g.cat))
+      .when(byNameOnly, (el) => el.child(div().flex_none().font_family(mono()).text_size(10).text_color(t.accent).child("by name")))
+      .child(div().flex_1())
+      .child(h_flex().w(28).h(3).flex_none().rounded(2).overflow_hidden().bg(alpha(t.foreground, "12"))
+        .when(ratio > 0, (el) => el.child(div().h_full().w(/** @type {`${number}%`} */ (`${ratio}%`)).bg(OK))))
+      .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(`${g.enabled}/${g.total}`));
+
+    const skillRows = isOpen
+      ? v_flex().id(`t3-ctx-cat-skills-${domKey(g.cat)}`).pb(4).gap(1)
+          .children(g.list.map((s) => {
+            const on = resolvedSet.has(low(s.name));
+            const explicit = explicitSet.has(low(s.name)) && on;
+            return h_flex().id(`t3-ctx-skill-${domKey(s.name)}`).h(24).mx(8).pl(36 + indent).pr(10).gap(7).flex_none().items_center().rounded(6)
+              .when(interactive && !view.ctxSaving, (el) => el.cursor_pointer().hover((st) => st.bg(alpha(t.foreground, "08")))
+                .on_click((_e, cx) => view.toggleContextSkill(targetKey, s.name, cx)))
+              .when(interactive, (el) => el.child(renderCheckbox(
+                t,
+                `t3-ctx-skill-toggle-${domKey(s.name)}`,
+                on ? "all" : "none",
+                view.ctxSaving,
+                (cx) => view.toggleContextSkill(targetKey, s.name, cx),
+                `Toggle skill ${s.name}`,
+              )))
+              .when(!interactive, (el) => el.child(div().size(5).flex_none().rounded_full().bg(on ? (explicit ? t.accent : OK) : alpha(t.foreground, "20"))))
+              .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(on ? t.foreground : t.dim).child(s.name))
+              .when(s.manualOnly, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+                .border(1).border_color(alpha(t.border, "c0")).font_family(mono()).text_size(10).text_color(t.dim).child("manual")))
+              .when(s.projectLocal, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+                .bg(alpha(t.accent, "1c")).font_family(mono()).text_size(10).text_color(t.accent).child("local")))
+              .when(explicit && !interactive, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
+                .bg(alpha(t.accent, "20")).font_family(mono()).text_size(10).text_color(t.accent).child("--skill")));
+          }))
+      : null;
+
+    return v_flex().flex_none().child(headerRow).when(Boolean(skillRows), (el) => el.child(skillRows));
+  };
+
+  let bodyChildren;
+  if (interactive) {
+    // Keep category order stable while editing so toggling a category OFF never jumps it out from under the pointer.
+    bodyChildren = catGroups.map((g) => renderCategoryBlock(g, 0));
+  } else {
+    const onCats = catGroups.filter((g) => g.enabled > 0);
+    const offCats = catGroups.filter((g) => g.enabled === 0);
+    bodyChildren = onCats.map((g) => renderCategoryBlock(g, 0));
+    if (offCats.length > 0) {
+      const offOpen = view.ctxOpen.has("cat:__filtered");
+      const offTotal = offCats.reduce((n, g) => n + g.total, 0);
+      bodyChildren.push(
+        v_flex().flex_none()
+          .child(h_flex().id("t3-ctx-cats-filtered").h(28).mx(8).pl(16).pr(10).gap(7).flex_none().items_center().rounded(7).cursor_pointer()
+            .hover((s) => s.bg(alpha(t.foreground, "08")))
+            .on_click((_e, cx) => toggleSection(view, "cat:__filtered", cx))
+            .child(svg(iconPath(offOpen ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
+            .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(`${offCats.length} categories filtered out`))
+            .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(`0/${offTotal}`)))
+          .when(offOpen, (el) => el.children(offCats.map((g) => renderCategoryBlock(g, 14)))),
+      );
+    }
+  }
+
+  return v_flex().id("t3-ctx-sec-skills-wrap").flex_none()
+    .child(renderSectionHead(view, t, "skills", "Skills", `${resolvedList.length} of ${profile.skills.length}`))
+    .when(view.ctxOpen.has("skills"), (el) => el.child(v_flex().id("t3-ctx-skills-body").pb(6).gap(1)
+      .children(bodyChildren)
+      .when(Boolean(liveInfo), (b) => b.child(div().px(26).pt(4).text_size(11).text_color(t.dim)
+        .child(liveInfo.inferred ? "Resolved from worker defaults (terminal argv unavailable) · read-only" : "Resolved at spawn from terminal argv · read-only")))));
+}
+
+function renderToolsSection(view, t, profile, activeTarget, liveInfo) {
+  if (!profile) {
+    return v_flex().id("t3-ctx-sec-tools-wrap").flex_none()
+      .child(renderSectionHead(view, t, "tools", "Tool policy", "unavailable"));
+  }
+
+  const interactive = !liveInfo;
+  const targetKey = activeTarget === "lead" ? "lead" : "worker";
+  const effExcluded = liveInfo
+    ? liveInfo.effectiveExcludeTools
+    : (activeTarget === "lead" ? profile.lead.effectiveExcludeTools : profile.workerDefaults.effectiveExcludeTools);
+  const excludedSet = new Set(effExcluded.map(low));
+  const patterns = allToolPatterns(profile, liveInfo ? liveInfo.effectiveExcludeTools : []);
+  const readout = effExcluded.length ? `${effExcluded.length} excluded` : "nothing excluded";
+
+  const rows = patterns.map((pat) => {
+    const excluded = excludedSet.has(low(pat));
+    const badgeColor = excluded ? OVER : OK;
+    return h_flex().id(`t3-ctx-tool-${domKey(pat)}`).h(26).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(6)
+      .when(interactive && !view.ctxSaving, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
+        .role("button").accessibility_label(`${pat}: ${excluded ? "excluded" : "allowed"}`)
+        .on_click((_e, cx) => view.toggleContextTool(targetKey, pat, cx)))
+      .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(11).text_color(excluded ? t.dim : t.foreground).child(pat))
+      .child(div().id(`t3-ctx-tool-pill-${domKey(pat)}`).h(18).px(6).flex().flex_none().items_center().rounded(4)
+        .font_family(mono()).text_size(10).font_semibold()
+        .bg(alpha(badgeColor, "20")).text_color(badgeColor)
+        .when(view.ctxSaving && interactive, (el) => el.opacity(0.5))
+        .child(excluded ? "excluded" : "allowed"));
+  });
+
+  return v_flex().id("t3-ctx-sec-tools-wrap").flex_none()
+    .child(renderSectionHead(view, t, "tools", "Tool policy", readout))
+    .when(view.ctxOpen.has("tools"), (el) => el.child(v_flex().id("t3-ctx-tools-body").pb(6).gap(1)
+      .children(rows)
+      .when(Boolean(liveInfo), (b) => b.child(div().px(26).pt(4).text_size(11).text_color(t.dim).child("Resolved at spawn · read-only")))));
+}
+
+function renderFilesSection(view, t, p) {
+  const artCount = p.files?.artifacts?.length ?? 0;
+  const readout = `${artCount} artifact${artCount === 1 ? "" : "s"}`;
+  const open = view.ctxOpen.has("files");
+  const rows = view.browser?.rows ?? [];
+  const selNode = view.browser?.selectedNode?.() ?? null;
+  const selFile = selNode && selNode.kind !== "folder" ? selNode : null;
+  const treeH = Math.min(340, Math.max(96, rows.length * 26 + 8));
+
+  return v_flex().id("t3-ctx-sec-files-wrap").flex_none()
+    .child(div().h(1).mx(14).my(6).bg(alpha(t.border, "90")))
+    .child(renderSectionHead(view, t, "files", "Project files", readout))
+    .when(open, (el) => el.child(v_flex().id("t3-ctx-files-body").pb(8)
+      .when(Boolean(view.browser?.renderFilterBar), (b) => b.child(view.browser.renderFilterBar(t)))
+      .child(div().id("t3-ctx-files-tree").flex_none().w_full().h(treeH).py(4)
+        .child(rows.length && view.browser?.renderTree
+          ? view.browser.renderTree(t)
+          : view.browser?.renderEmpty
+            ? view.browser.renderEmpty(t)
+            : div().px(16).py(8).text_size(12).text_color(t.dim).child("No files")))
+      .when(Boolean(selFile && view.browser?.renderActionBar), (b) => b.child(view.browser.renderActionBar(t, selFile)))));
+}
+
+export function renderContextTab(view, t, p, liveTerms, cx) {
+  const profile = normalizeContextProfile(p.contextProfile);
+  const lead = resolveLead(p, view.room, liveTerms);
+  const liveWorkers = liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", view.room?.agents ?? []);
+
+  let activeTarget = view.ctxTarget || "lead";
+  let liveInfo = null;
+  if (activeTarget.startsWith("live:")) {
+    const addr = activeTarget.slice(5);
+    const hit = liveWorkers.find((w) => w.address === addr);
+    if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
+    else activeTarget = "lead";
+  }
+
+  const isLead = activeTarget === "lead";
+  const preview = view.browser?.state?.preview ?? null;
+  const pNode = preview ? view.browser?.previewNode?.() : null;
+  const wide = view.width >= CONTEXT_SPLIT_WIDTH;
+
+  if (preview && pNode && preview.expanded && view.browser?.renderPreviewPane) {
+    return div().id("t3-project-context-body").flex_1().min_h(0).w_full()
+      .child(view.browser.renderPreviewPane(t, pNode, preview, cx));
+  }
+
+  if (!wide && preview && pNode && view.browser?.renderPreviewPane) {
+    return div().id("t3-project-context-body").flex_1().min_h(0).w_full()
+      .child(view.browser.renderPreviewPane(t, pNode, preview, cx));
+  }
+
+  const banner = renderApplyBanner(view, t, p, liveTerms);
+  const railContent = v_flex().id("t3-ctx-rail-content").pb(14)
+    .child(renderTargetBar(view, t, activeTarget, liveWorkers))
+    .when(Boolean(banner), (el) => el.child(banner))
+    .child(renderRoleMeta(view, t, profile, activeTarget, liveInfo))
+    .child(renderStartupSection(view, t, p, isLead))
+    .child(renderLinksSection(view, t, p))
+    .child(renderSkillsSection(view, t, profile, activeTarget, liveInfo))
+    .child(renderToolsSection(view, t, profile, activeTarget, liveInfo))
+    .child(renderFilesSection(view, t, p));
+
+  if (!wide) {
+    return div().id("t3-project-context-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
+      .child(railContent);
+  }
+
+  const railW = Math.round(Math.min(400, Math.max(340, view.width * 0.38)));
+  const previewPane = preview && pNode && view.browser?.renderPreviewPane
+    ? view.browser.renderPreviewPane(t, pNode, preview, cx)
+    : v_flex().id("t3-ctx-preview-empty").size_full().items_center().justify_center().gap(8).px(24).text_center()
+        .child(svg(iconPath("file-text")).size(20).text_color(t.dim))
+        .child(div().text_size(12).text_color(t.dim).child("Select a doc, link or project file to preview and edit."));
+
+  return h_flex().id("t3-project-context-body").flex_1().min_h(0).w_full().overflow_hidden()
+    .child(h_flex().id("t3-ctx-split").size_full().min_h(0).items_stretch().overflow_hidden()
+      .child(div().id("t3-ctx-rail").w(railW).flex_none().h_full().min_h(0).overflow_y_scrollbar()
+        .child(railContent))
+      .child(view.canvas(t, "t3-ctx-preview-pane").child(previewPane)));
+}

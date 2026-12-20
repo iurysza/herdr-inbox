@@ -182,6 +182,7 @@ export function normalizeShow(raw, home = "") {
     onboardingFile: str(m.onboarding) || "ONBOARDING.md", stateFile: str(m.state) || "STATE.md", memoryFile: str(m.memory) || "MEMORY.md",
     knowledge: arr(m.knowledge).map((k) => ({ label: str(k.label), target: str(k.path) || str(k.url), url: Boolean(k.url), load: k.load === "inline" ? "inline" : "reference" })),
     config: Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]])), trust, budget: normalizeBudget(raw?.contextBudget),
+    contextProfile: raw?.contextProfile ?? null,
     lead: raw?.lead ? { terminal: str(raw.lead.terminal), status: str(raw.lead.status) } : null, workers: arr(raw?.workers).length };
 }
 

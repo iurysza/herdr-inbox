@@ -1,0 +1,851 @@
+// Pure logic for the Project Context tab (`t3-project`): contextProfile normalization,
+// Lead & Worker skill/category/tool toggle math mirroring `proj` (`internal/domain/skills.go`),
+// live worker argv parsing, startup doc rows, and Lead dirty-state tracking.
+// Zero imports so check-context.cjs loads it standalone via vm.runInContext.
+
+export const DEFAULT_WORKER_CATEGORIES = ["development", "development-workflow"];
+
+export const DEFAULT_TOOL_PATTERNS = [
+  "plannotator*",
+  "ask_user",
+  "talkto_*",
+  "cursor_cloud_*",
+  "mpl_render",
+  "create_visual_artifact",
+  "choose_visual_artifact_direction",
+  "Agent",
+  "SubagentWorkflow",
+  "get_subagent_result",
+  "steer_subagent",
+  "answer_subagent",
+];
+
+export const CONTEXT_CONFIG_KEYS = [
+  "lead.skillCategories",
+  "lead.skills",
+  "lead.excludeSkills",
+  "lead.excludeTools",
+  "lead.allowTools",
+  "workerDefaults.skillCategories",
+  "workerDefaults.skills",
+  "workerDefaults.excludeSkills",
+  "workerDefaults.excludeTools",
+  "workerDefaults.allowTools",
+];
+
+export const UNCATEGORIZED = "uncategorized";
+
+const str = (v) => (typeof v === "string" ? v : "");
+const arr = (v) => (Array.isArray(v) ? v : []);
+const low = (v) => str(v).trim().toLowerCase();
+
+export function catKey(category) {
+  const c = low(category);
+  return c || UNCATEGORIZED;
+}
+
+function dedupeStrings(items) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of arr(items)) {
+    const s = str(raw).trim();
+    if (!s) continue;
+    const k = s.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
+}
+
+function sameList(a, b) {
+  const aa = dedupeStrings(a);
+  const bb = dedupeStrings(b);
+  if (aa.length !== bb.length) return false;
+  return aa.every((x, i) => x.toLowerCase() === bb[i].toLowerCase());
+}
+
+function sameSet(a, b) {
+  const sa = new Set(dedupeStrings(a).map((x) => x.toLowerCase()));
+  const sb = new Set(dedupeStrings(b).map((x) => x.toLowerCase()));
+  if (sa.size !== sb.size) return false;
+  for (const x of sa) if (!sb.has(x)) return false;
+  return true;
+}
+
+/** Glob match supporting `*`, mirroring `proj` `domain.matchToolPattern`. */
+export function matchToolPattern(pattern, target) {
+  const p = low(pattern);
+  const t = low(target);
+  let pi = 0, ti = 0, starIdx = -1, matchIdx = 0;
+  while (ti < t.length) {
+    if (pi < p.length && p[pi] === t[ti]) {
+      pi++;
+      ti++;
+    } else if (pi < p.length && p[pi] === "*") {
+      starIdx = pi;
+      matchIdx = ti;
+      pi++;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx++;
+      ti = matchIdx;
+    } else {
+      return false;
+    }
+  }
+  while (pi < p.length && p[pi] === "*") pi++;
+  return pi === p.length;
+}
+
+function isExcludedEntryAllowed(entry, allowed) {
+  const le = low(entry);
+  for (const a of allowed) {
+    const la = low(a);
+    if (le === la || matchToolPattern(le, la) || matchToolPattern(la, le)) return true;
+  }
+  return false;
+}
+
+/** Mirror of `proj` `domain.ResolveWorkerExcludeTools`. */
+export function resolveExcludeTools(overrideExclude, allowTools, fallback = DEFAULT_TOOL_PATTERNS) {
+  const base = dedupeStrings(overrideExclude);
+  const src = base.length > 0 ? base : dedupeStrings(fallback);
+  const allowed = dedupeStrings(allowTools);
+  const out = [];
+  const seen = new Set();
+  for (const entry of src) {
+    if (isExcludedEntryAllowed(entry, allowed)) continue;
+    const k = entry.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(entry);
+  }
+  return out;
+}
+
+function skillMatchesSet(set, skill) {
+  return set.has(low(skill.name)) || (Boolean(skill.dirName) && set.has(low(skill.dirName)));
+}
+
+function skillMatchesItem(item, skill) {
+  const k = low(item);
+  return k === low(skill.name) || (Boolean(skill.dirName) && k === low(skill.dirName));
+}
+
+/**
+ * Pure mirror of `proj` `domain.SelectSkills`.
+ * @param {any[]} skills
+ * @param {{ categories?: string[], explicitSkills?: string[], excludeSkills?: string[], allCategories?: boolean, defaultCategories?: string[] }} opts
+ */
+export function selectSkills(skills, opts = {}) {
+  const defaults = dedupeStrings(opts.defaultCategories?.length ? opts.defaultCategories : DEFAULT_WORKER_CATEGORIES);
+  const rawCats = dedupeStrings(opts.categories);
+  const activeCats = new Set((rawCats.length > 0 ? rawCats : defaults).map(catKey));
+  const explicit = new Set(dedupeStrings(opts.explicitSkills).map((s) => s.toLowerCase()));
+  const excluded = new Set(dedupeStrings(opts.excludeSkills).map((s) => s.toLowerCase()));
+
+  const out = [];
+  for (const s of arr(skills)) {
+    if (skillMatchesSet(excluded, s)) continue;
+    const isExplicit = skillMatchesSet(explicit, s);
+    if (s.manualOnly && !isExplicit) continue;
+    if (s.projectLocal || isExplicit || opts.allCategories || activeCats.has(catKey(s.category))) {
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+/** Normalize `proj show --json`'s `contextProfile`; null when absent (older `proj`). */
+export function normalizeContextProfile(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const skills = arr(raw.skills)
+    .filter((s) => s && typeof s === "object" && (str(s.name).trim() || str(s.dirName).trim()))
+    .map((s) => {
+      const name = str(s.name).trim() || str(s.dirName).trim();
+      return {
+        name,
+        dirName: str(s.dirName).trim() || name,
+        category: catKey(s.category),
+        manualOnly: Boolean(s.manualOnly),
+        projectLocal: Boolean(s.projectLocal),
+      };
+    });
+  const catSet = new Set(arr(raw.categories).map(catKey));
+  for (const s of skills) catSet.add(s.category);
+  const categories = [...catSet].sort();
+  const defaultWorkerCategories = dedupeStrings(raw.defaultWorkerCategories).length
+    ? dedupeStrings(raw.defaultWorkerCategories).map(catKey)
+    : [...DEFAULT_WORKER_CATEGORIES];
+  const knownToolPatterns = dedupeStrings(raw.knownToolPatterns).length
+    ? dedupeStrings(raw.knownToolPatterns)
+    : [...DEFAULT_TOOL_PATTERNS];
+
+  const rl = raw.lead && typeof raw.lead === "object" ? raw.lead : {};
+  const leadCats = dedupeStrings(rl.skillCategories).map(catKey);
+  const leadSkills = dedupeStrings(rl.skills);
+  const leadExclude = dedupeStrings(rl.excludeSkills);
+  const leadExTools = dedupeStrings(rl.excludeTools);
+  const leadAllowTools = dedupeStrings(rl.allowTools);
+  const leadFiltered = leadCats.length > 0 || leadSkills.length > 0 || leadExclude.length > 0;
+  const leadResolved = Array.isArray(rl.resolvedSkills)
+    ? dedupeStrings(rl.resolvedSkills)
+    : selectSkills(skills, {
+        categories: leadCats,
+        explicitSkills: leadSkills,
+        excludeSkills: leadExclude,
+        allCategories: leadCats.length === 0,
+      }).map((s) => s.name);
+  const leadEffTools = Array.isArray(rl.effectiveExcludeTools)
+    ? dedupeStrings(rl.effectiveExcludeTools)
+    : (leadExTools.length ? resolveExcludeTools(leadExTools, leadAllowTools, []) : []);
+
+  const rw = raw.workerDefaults && typeof raw.workerDefaults === "object" ? raw.workerDefaults : {};
+  const wCats = dedupeStrings(rw.skillCategories).map(catKey);
+  const wEffCats = dedupeStrings(rw.effectiveSkillCategories).length
+    ? dedupeStrings(rw.effectiveSkillCategories).map(catKey)
+    : (wCats.length ? wCats : defaultWorkerCategories);
+  const wSkills = dedupeStrings(rw.skills);
+  const wExclude = dedupeStrings(rw.excludeSkills);
+  const wExTools = dedupeStrings(rw.excludeTools);
+  const wAllowTools = dedupeStrings(rw.allowTools);
+  const wResolved = Array.isArray(rw.resolvedSkills)
+    ? dedupeStrings(rw.resolvedSkills)
+    : selectSkills(skills, {
+        categories: wEffCats,
+        explicitSkills: wSkills,
+        excludeSkills: wExclude,
+        defaultCategories: defaultWorkerCategories,
+      }).map((s) => s.name);
+  const wEffTools = Array.isArray(rw.effectiveExcludeTools)
+    ? dedupeStrings(rw.effectiveExcludeTools)
+    : resolveExcludeTools(wExTools, wAllowTools, knownToolPatterns);
+
+  return {
+    skills,
+    categories,
+    defaultWorkerCategories,
+    knownToolPatterns,
+    lead: {
+      harness: str(rl.harness).trim(),
+      model: str(rl.model).trim(),
+      skillMode: rl.skillMode === "filtered" || leadFiltered ? "filtered" : "all",
+      skillCategories: leadCats,
+      skills: leadSkills,
+      excludeSkills: leadExclude,
+      resolvedSkills: leadResolved,
+      excludeTools: leadExTools,
+      allowTools: leadAllowTools,
+      effectiveExcludeTools: leadEffTools,
+    },
+    workerDefaults: {
+      harness: str(rw.harness).trim(),
+      model: str(rw.model).trim(),
+      skillMode: "filtered",
+      skillCategories: wCats,
+      effectiveSkillCategories: wEffCats,
+      skills: wSkills,
+      excludeSkills: wExclude,
+      resolvedSkills: wResolved,
+      excludeTools: wExTools,
+      allowTools: wAllowTools,
+      effectiveExcludeTools: wEffTools,
+    },
+  };
+}
+
+/** Fold `raw.contextProfile` from a `proj config set --json` response onto `project`. */
+export function withContextProfile(project, raw) {
+  if (!project || !raw?.contextProfile) return project;
+  return { ...project, contextProfile: raw.contextProfile };
+}
+
+/** Build validated `proj config set <slug> <key> <csv> --json` argv for any of the 10 skill/tool list keys. */
+export function contextConfigArgs(slug, key, list) {
+  const s = str(slug).trim();
+  if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Invalid project slug." };
+  if (!CONTEXT_CONFIG_KEYS.includes(key)) return { error: `${key} is not a skill or tool config key.` };
+  const rawItems = Array.isArray(list) ? list : str(list).split(",");
+  const clean = [];
+  const seen = new Set();
+  for (const item of rawItems) {
+    const p = str(item).trim();
+    if (!p) continue;
+    if (/[\x00-\x1f\x7f]/.test(p)) return { error: `${key} entry "${p}" contains a control character.` };
+    if (p.includes("/") || p.includes("\\") || p.includes("..")) return { error: `${key} entry "${p}" must be a name or pattern, not a path.` };
+    const k = p.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    clean.push(p);
+  }
+  return { argv: ["config", "set", s, key, clean.join(","), "--json"] };
+}
+
+// ---- Skill & category toggle transitions (exact match with proj's SelectSkills) ----
+
+function prefixOf(target) {
+  return target === "lead" ? "lead" : "workerDefaults";
+}
+
+function targetProfileOf(profile, target) {
+  return target === "lead" ? profile.lead : profile.workerDefaults;
+}
+
+function diffUpdates(prefix, before, after) {
+  const updates = [];
+  for (const field of ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools"]) {
+    if (!(field in after)) continue;
+    const prev = before[field] ?? [];
+    const next = after[field] ?? [];
+    if (!sameList(prev, next)) {
+      updates.push({ key: `${prefix}.${field}`, value: dedupeStrings(next) });
+    }
+  }
+  return updates;
+}
+
+function sortInOrder(items, order) {
+  const rank = new Map(order.map((c, i) => [catKey(c), i]));
+  return dedupeStrings(items).sort((a, b) => {
+    const ra = rank.has(catKey(a)) ? rank.get(catKey(a)) : 1e9;
+    const rb = rank.has(catKey(b)) ? rank.get(catKey(b)) : 1e9;
+    return ra - rb || a.localeCompare(b);
+  });
+}
+
+/**
+ * Compute minimal `proj config set` updates to toggle one skill ON or OFF for `"lead"` or `"worker"`.
+ * @returns {{ updates: { key: string, value: string[] }[], enabled: boolean }}
+ */
+export function toggleSkill(profile, target, skillName) {
+  if (!profile || (target !== "lead" && target !== "worker")) return { updates: [], enabled: false };
+  const skill = profile.skills.find((s) => skillMatchesItem(skillName, s));
+  if (!skill) return { updates: [], enabled: false };
+  const tp = targetProfileOf(profile, target);
+  const resolved = new Set(tp.resolvedSkills.map(low));
+  const wasOn = resolved.has(low(skill.name));
+  const wantOn = !wasOn;
+  const prefix = prefixOf(target);
+
+  let cats = [...tp.skillCategories];
+  let inc = [...tp.skills];
+  let exc = [...tp.excludeSkills];
+  const isLead = target === "lead";
+  const effCats = isLead ? cats : tp.effectiveSkillCategories;
+  const catIncluded = isLead
+    ? (cats.length === 0 || cats.some((c) => catKey(c) === skill.category))
+    : effCats.some((c) => catKey(c) === skill.category);
+
+  if (wantOn) {
+    exc = exc.filter((x) => !skillMatchesItem(x, skill));
+    if (skill.manualOnly) {
+      if (!inc.some((x) => skillMatchesItem(x, skill))) inc.push(skill.name);
+    } else if (!catIncluded && !skill.projectLocal) {
+      if (!inc.some((x) => skillMatchesItem(x, skill))) inc.push(skill.name);
+    }
+  } else {
+    inc = inc.filter((x) => !skillMatchesItem(x, skill));
+    if (!skill.manualOnly && (catIncluded || skill.projectLocal)) {
+      if (!exc.some((x) => skillMatchesItem(x, skill))) exc.push(skill.name);
+    }
+  }
+
+  return {
+    updates: diffUpdates(prefix, tp, { skillCategories: cats, skills: inc, excludeSkills: exc }),
+    enabled: wantOn,
+  };
+}
+
+/**
+ * Compute minimal `proj config set` updates to toggle an entire category ON or OFF for `"lead"` or `"worker"`.
+ * Mirrors `proj` rules:
+ * - Lead `"all"` mode toggling 1 category OFF writes `lead.skillCategories` with all other categories.
+ * - Toggling a category ON clears its skills from `excludeSkills`.
+ * - Worker defaults: empty `skillCategories` means `defaultWorkerCategories`; turning off the last active
+ *   category keeps a non-empty `skillCategories` and excludes its skills so `proj` never silently falls back.
+ * @returns {{ updates: { key: string, value: string[] }[], enabled: boolean }}
+ */
+export function toggleCategory(profile, target, category) {
+  if (!profile || (target !== "lead" && target !== "worker")) return { updates: [], enabled: false };
+  const ck = catKey(category);
+  const catSkills = profile.skills.filter((s) => s.category === ck);
+  if (!catSkills.length) return { updates: [], enabled: false };
+  const nonManual = catSkills.filter((s) => !s.manualOnly);
+  const tp = targetProfileOf(profile, target);
+  const resolved = new Set(tp.resolvedSkills.map(low));
+  const enabledCount = catSkills.filter((s) => resolved.has(low(s.name))).length;
+  const wantOn = enabledCount === 0;
+  const prefix = prefixOf(target);
+  const inCat = (item) => catSkills.some((s) => skillMatchesItem(item, s));
+
+  let cats = [...tp.skillCategories];
+  let inc = [...tp.skills];
+  let exc = [...tp.excludeSkills];
+
+  if (target === "lead") {
+    if (wantOn) {
+      exc = exc.filter((x) => !inCat(x));
+      if (nonManual.length === 0) {
+        for (const s of catSkills) {
+          if (!inc.some((x) => skillMatchesItem(x, s))) inc.push(s.name);
+        }
+      } else if (cats.length > 0) {
+        const liveCats = cats.filter((c) => {
+          if (c === ck) return true;
+          const cSkills = profile.skills.filter((s) => s.category === c && !s.manualOnly);
+          if (!cSkills.length) return true;
+          return cSkills.some((s) => !exc.some((x) => skillMatchesItem(x, s)));
+        });
+        const droppedSet = new Set(cats.filter((c) => !liveCats.includes(c)));
+        if (droppedSet.size) {
+          exc = exc.filter((x) => {
+            const sk = profile.skills.find((s) => skillMatchesItem(x, s));
+            return !sk || !droppedSet.has(sk.category) || sk.projectLocal;
+          });
+        }
+        cats = sortInOrder([...liveCats, ck], profile.categories);
+        inc = inc.filter((x) => !nonManual.some((s) => skillMatchesItem(x, s)));
+        if (sameSet(cats, profile.categories)) cats = [];
+      }
+    } else {
+      inc = inc.filter((x) => !inCat(x));
+      if (cats.length === 0) {
+        const others = profile.categories.filter((c) => c !== ck);
+        if (others.length > 0) {
+          cats = others;
+          exc = exc.filter((x) => {
+            const sk = profile.skills.find((s) => skillMatchesItem(x, s));
+            return !sk || sk.category !== ck || sk.projectLocal;
+          });
+          for (const s of catSkills.filter((x) => x.projectLocal)) {
+            if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
+          }
+        } else {
+          for (const s of catSkills.filter((x) => !x.manualOnly || x.projectLocal)) {
+            if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
+          }
+        }
+      } else {
+        const remaining = cats.filter((c) => c !== ck);
+        if (remaining.length > 0) {
+          cats = remaining;
+          exc = exc.filter((x) => {
+            const sk = profile.skills.find((s) => skillMatchesItem(x, s));
+            return !sk || sk.category !== ck || sk.projectLocal;
+          });
+          for (const s of catSkills.filter((x) => x.projectLocal)) {
+            if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
+          }
+        } else {
+          // Keep `cats` non-empty with this category and exclude its skills so Lead does not revert to AllCategories.
+          cats = [ck];
+          for (const s of catSkills.filter((x) => !x.manualOnly || x.projectLocal)) {
+            if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
+          }
+        }
+      }
+    }
+    return {
+      updates: diffUpdates(prefix, tp, { skillCategories: cats, skills: inc, excludeSkills: exc }),
+      enabled: wantOn,
+    };
+  }
+
+  // Worker defaults
+  const effCats = [...tp.effectiveSkillCategories];
+  if (wantOn) {
+    exc = exc.filter((x) => !inCat(x));
+    if (nonManual.length === 0) {
+      for (const s of catSkills) {
+        if (!inc.some((x) => skillMatchesItem(x, s))) inc.push(s.name);
+      }
+    } else {
+      // Drop any placeholder category whose non-manual skills were all excluded (from turning off the last category).
+      const liveCats = effCats.filter((c) => {
+        if (c === ck) return true;
+        const cSkills = profile.skills.filter((s) => s.category === c && !s.manualOnly);
+        if (!cSkills.length) return true;
+        return cSkills.some((s) => !exc.some((x) => skillMatchesItem(x, s)));
+      });
+      const droppedCats = effCats.filter((c) => !liveCats.includes(c));
+      if (droppedCats.length) {
+        const droppedSet = new Set(droppedCats);
+        exc = exc.filter((x) => {
+          const sk = profile.skills.find((s) => skillMatchesItem(x, s));
+          return !sk || !droppedSet.has(sk.category) || sk.projectLocal;
+        });
+      }
+      cats = sortInOrder([...liveCats, ck], profile.categories);
+      inc = inc.filter((x) => !nonManual.some((s) => skillMatchesItem(x, s)));
+      if (sameSet(cats, profile.defaultWorkerCategories)) cats = [];
+    }
+  } else {
+    inc = inc.filter((x) => !inCat(x));
+    const remaining = effCats.filter((c) => c !== ck);
+    if (remaining.length > 0) {
+      cats = sameSet(remaining, profile.defaultWorkerCategories) ? [] : sortInOrder(remaining, profile.categories);
+      for (const s of catSkills.filter((x) => x.projectLocal)) {
+        if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
+      }
+    } else {
+      // Never write empty skillCategories when 0 categories remain, or proj falls back to defaultWorkerCategories.
+      cats = [ck];
+      for (const s of catSkills.filter((x) => !x.manualOnly || x.projectLocal)) {
+        if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
+      }
+    }
+  }
+
+  return {
+    updates: diffUpdates(prefix, tp, { skillCategories: cats, skills: inc, excludeSkills: exc }),
+    enabled: wantOn,
+  };
+}
+
+/**
+ * Compute minimal `proj config set` updates to toggle a tool pattern excluded <-> allowed.
+ * @returns {{ updates: { key: string, value: string[] }[], excluded: boolean }}
+ */
+export function toggleToolPattern(profile, target, pattern) {
+  const pat = str(pattern).trim();
+  if (!profile || !pat || (target !== "lead" && target !== "worker")) return { updates: [], excluded: false };
+  const tp = targetProfileOf(profile, target);
+  const prefix = prefixOf(target);
+  const eff = tp.effectiveExcludeTools;
+  const wasExcluded = eff.some((x) => low(x) === low(pat));
+  const wantExcluded = !wasExcluded;
+
+  let ex = [...tp.excludeTools];
+  let al = [...tp.allowTools];
+
+  if (target === "lead") {
+    if (wantExcluded) {
+      al = al.filter((a) => !isExcludedEntryAllowed(pat, [a]));
+      if (!ex.some((x) => low(x) === low(pat))) ex.push(pat);
+    } else {
+      ex = ex.filter((x) => low(x) !== low(pat));
+      const stillBlocked = resolveExcludeTools(ex, al, []).some((x) => isExcludedEntryAllowed(x, [pat]));
+      if (stillBlocked && !al.some((a) => low(a) === low(pat))) al.push(pat);
+      if (ex.length === 0) al = [];
+    }
+    return { updates: diffUpdates(prefix, tp, { excludeTools: ex, allowTools: al }), excluded: wantExcluded };
+  }
+
+  // Worker defaults
+  const known = profile.knownToolPatterns;
+  if (ex.length === 0) {
+    const inKnown = known.some((x) => low(x) === low(pat));
+    if (wantExcluded) {
+      if (inKnown) {
+        al = al.filter((a) => !isExcludedEntryAllowed(pat, [a]));
+      } else {
+        ex = dedupeStrings([...eff, pat]);
+        al = [];
+      }
+    } else {
+      if (!al.some((a) => low(a) === low(pat))) al.push(pat);
+    }
+  } else {
+    if (wantExcluded) {
+      al = al.filter((a) => !isExcludedEntryAllowed(pat, [a]));
+      if (!ex.some((x) => low(x) === low(pat))) ex.push(pat);
+      if (al.length === 0 && sameSet(ex, known)) ex = [];
+    } else {
+      const remaining = ex.filter((x) => low(x) !== low(pat));
+      if (remaining.length > 0) {
+        ex = remaining;
+        const stillBlocked = resolveExcludeTools(ex, al, known).some((x) => isExcludedEntryAllowed(x, [pat]));
+        if (stillBlocked && !al.some((a) => low(a) === low(pat))) al.push(pat);
+      } else {
+        // Keep excludeTools non-empty and allow this pattern so proj doesn't fall back to all 12 built-in defaults.
+        if (!al.some((a) => low(a) === low(pat))) al.push(pat);
+      }
+    }
+  }
+
+  return { updates: diffUpdates(prefix, tp, { excludeTools: ex, allowTools: al }), excluded: wantExcluded };
+}
+
+/** True when Lead or Worker defaults has any custom skill or tool override in project.json. */
+export function hasCustomOverrides(profile, target) {
+  if (!profile || (target !== "lead" && target !== "worker")) return false;
+  const tp = targetProfileOf(profile, target);
+  return tp.skillCategories.length > 0 || tp.skills.length > 0 || tp.excludeSkills.length > 0 || tp.excludeTools.length > 0 || tp.allowTools.length > 0;
+}
+
+/** Build the `proj config set` clear list for Reset defaults on `"lead"` or `"worker"`. */
+export function resetTargetUpdates(profile, target) {
+  if (!profile || (target !== "lead" && target !== "worker")) return [];
+  const tp = targetProfileOf(profile, target);
+  const prefix = prefixOf(target);
+  return diffUpdates(prefix, tp, {
+    skillCategories: [],
+    skills: [],
+    excludeSkills: [],
+    excludeTools: [],
+    allowTools: [],
+  });
+}
+
+/** Ordered list of all tool patterns shown in Tool policy (known defaults + any custom configured entries). */
+export function allToolPatterns(profile, extra = []) {
+  return dedupeStrings([
+    ...(profile?.knownToolPatterns ?? DEFAULT_TOOL_PATTERNS),
+    ...(profile?.lead?.excludeTools ?? []),
+    ...(profile?.lead?.allowTools ?? []),
+    ...(profile?.workerDefaults?.excludeTools ?? []),
+    ...(profile?.workerDefaults?.allowTools ?? []),
+    ...extra,
+  ]);
+}
+
+// ---- Live workers & argv parsing ----
+
+function unwrapArgv(argv) {
+  if (!Array.isArray(argv) || !argv.length) return [];
+  let list = argv.filter((s) => typeof s === "string" && s.length > 0);
+  if (list.length >= 4 && /(^|\/)(zsh|bash|sh)$/.test(list[0]) && /^-[a-z]*c$/.test(list[1])) {
+    list = list.slice(4);
+  }
+  while (list.length > 1 && /(^|\/)env$/.test(list[0])) {
+    list = list.slice(1);
+    while (list.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(list[0])) list = list.slice(1);
+  }
+  return list;
+}
+
+function basename(p) {
+  const s = str(p).replace(/\/+$/, "");
+  const i = s.lastIndexOf("/");
+  return i >= 0 ? s.slice(i + 1) : s;
+}
+
+/**
+ * Live worker terminals for `project.slug`, excluding the Lead terminal.
+ * @param {any[]} liveTerms
+ * @param {string} slug
+ * @param {string} [leadTerminal]
+ * @param {any[]} [roomAgents]
+ */
+export function liveWorkerTargets(liveTerms, slug, leadTerminal = "", roomAgents = []) {
+  const s = str(slug).trim();
+  if (!s) return [];
+  const leadAddr = str(leadTerminal).trim();
+  const byAddr = new Map(arr(roomAgents).filter((a) => a?.terminal).map((a) => [a.terminal, a]));
+  const out = [];
+  for (const term of arr(liveTerms)) {
+    if (!term || typeof term !== "object") continue;
+    if (term.state && term.state !== "live") continue;
+    if (str(term.labels?.project).trim() !== s) continue;
+    const role = low(term.labels?.["project.role"]);
+    const addr = str(term.address || term.id).trim();
+    if (!addr || role === "lead" || (leadAddr && addr === leadAddr)) continue;
+    const agent = byAddr.get(addr) ?? null;
+    const label = str(term.labels?.["project.title"]).trim()
+      || str(agent?.title).trim()
+      || str(term.title).trim()
+      || str(term.name).trim()
+      || addr;
+    out.push({ address: addr, label, term, agent });
+  }
+  return out;
+}
+
+/**
+ * Parse a live worker terminal's `argv` (`--no-skills`, `--skill`, `--exclude-tools`, `--model`)
+ * against `profile.skills` for read-only display.
+ */
+export function parseWorkerArgv(term, profile, roomAgent = null) {
+  const rawArgv = Array.isArray(term?.argv) && term.argv.length
+    ? term.argv
+    : Array.isArray(term?.foreground?.argv) && term.foreground.argv.length
+      ? term.foreground.argv
+      : [];
+  const argv = unwrapArgv(rawArgv);
+  const hasArgv = argv.length > 0;
+  const exe = hasArgv ? basename(argv[0]) : "";
+  const harness = exe || str(term?.app || term?.agent || roomAgent?.harness || profile?.workerDefaults?.harness).trim();
+
+  let model = "";
+  let noSkills = false;
+  let noMcp = false;
+  const skillFlags = [];
+  const excludeTools = [];
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--no-skills") {
+      noSkills = true;
+    } else if (a === "--no-mcp") {
+      noMcp = true;
+    } else if (a === "--skill" && i + 1 < argv.length) {
+      skillFlags.push(argv[++i]);
+    } else if (a.startsWith("--skill=")) {
+      skillFlags.push(a.slice("--skill=".length));
+    } else if (a === "--exclude-tools" && i + 1 < argv.length) {
+      for (const p of argv[++i].split(",")) if (p.trim()) excludeTools.push(p.trim());
+    } else if (a.startsWith("--exclude-tools=")) {
+      for (const p of a.slice("--exclude-tools=".length).split(",")) if (p.trim()) excludeTools.push(p.trim());
+    } else if (a === "--model" && i + 1 < argv.length) {
+      model = argv[++i];
+    } else if (a.startsWith("--model=")) {
+      model = a.slice("--model=".length);
+    }
+  }
+
+  model = model || str(roomAgent?.model || profile?.workerDefaults?.model).trim();
+  const skills = profile?.skills ?? [];
+  const defaultResolved = new Set((profile?.workerDefaults?.resolvedSkills ?? []).map(low));
+
+  /** @type {string[]} */
+  let resolvedSkills = [];
+  /** @type {string[]} */
+  let explicitSkills = [];
+  let skillMode = "filtered";
+  let inferred = false;
+
+  if (!hasArgv) {
+    inferred = true;
+    resolvedSkills = [...(profile?.workerDefaults?.resolvedSkills ?? [])];
+  } else if (!noSkills && skillFlags.length === 0) {
+    skillMode = "all";
+    resolvedSkills = skills.filter((s) => !s.manualOnly).map((s) => s.name);
+  } else {
+    const picked = new Set();
+    const matchedNames = [];
+    for (const flag of skillFlags) {
+      const base = basename(flag);
+      const hit = skills.find((s) => low(s.name) === low(flag) || low(s.dirName) === low(flag)
+        || (base && (low(s.dirName) === low(base) || low(s.name) === low(base))));
+      if (hit) {
+        if (!picked.has(low(hit.name))) {
+          picked.add(low(hit.name));
+          matchedNames.push(hit.name);
+          if (!defaultResolved.has(low(hit.name))) explicitSkills.push(hit.name);
+        }
+      } else if (base && base !== "skills" && !picked.has(low(base))) {
+        picked.add(low(base));
+        matchedNames.push(base);
+        explicitSkills.push(base);
+      }
+    }
+    if (!noSkills) {
+      for (const s of skills) {
+        if (!s.manualOnly && !picked.has(low(s.name))) {
+          picked.add(low(s.name));
+          matchedNames.push(s.name);
+        }
+      }
+      skillMode = "all";
+    }
+    resolvedSkills = matchedNames;
+  }
+
+  const effectiveExcludeTools = hasArgv
+    ? dedupeStrings(excludeTools)
+    : [...(profile?.workerDefaults?.effectiveExcludeTools ?? [])];
+
+  const diffChips = [];
+  const defaultModel = str(profile?.workerDefaults?.model).trim();
+  if (model && defaultModel && model !== defaultModel) {
+    const shortM = model.split("/").at(-1)?.replace(/:(low|medium|high|xhigh)$/i, "") || model;
+    diffChips.push(`model ${shortM}`);
+  }
+  if (hasArgv && skillMode === "all") {
+    diffChips.push("--all-skills");
+  } else if (explicitSkills.length > 0) {
+    diffChips.push(`+${explicitSkills.length} skill${explicitSkills.length === 1 ? "" : "s"} by name`);
+  }
+  if (hasArgv && !sameSet(effectiveExcludeTools, profile?.workerDefaults?.effectiveExcludeTools ?? [])) {
+    diffChips.push(effectiveExcludeTools.length === 0 ? "all tools allowed" : `${effectiveExcludeTools.length} tools excluded`);
+  }
+
+  return {
+    address: str(term?.address || term?.id).trim(),
+    harness,
+    model,
+    noSkills,
+    noMcp,
+    skillMode,
+    resolvedSkills,
+    explicitSkills,
+    effectiveExcludeTools,
+    diffChips,
+    inferred,
+  };
+}
+
+// ---- Startup docs & Lead dirty tracking ----
+
+/** True when a saved file is one of the startup docs that requires Reload Lead to take effect. */
+export function isLeadContextDoc(file, project) {
+  const name = str(file?.name || basename(file?.abs || file?.rel || "")).trim();
+  if (!name) return false;
+  const targets = new Set([
+    "onboarding.md",
+    "memory.md",
+    "state.md",
+    low(project?.onboardingFile),
+    low(project?.memoryFile),
+    low(project?.stateFile),
+  ]);
+  return targets.has(low(name));
+}
+
+/** Add a dirty item label without duplicates. */
+export function addDirtyItem(state, label) {
+  const item = str(label).trim();
+  const prev = arr(state?.items);
+  const items = item && !prev.includes(item) ? [...prev, item] : prev;
+  return { dirty: true, items };
+}
+
+/** Build the startup doc rows for the "Loaded at startup" section. */
+export function startupDocRows(project, isLead = true) {
+  const b = project?.budget;
+  if (!b) return [];
+  const warnings = arr(b.warnings);
+  const hasWarn = (fileName) => warnings.some((w) => w.toLowerCase().includes(low(fileName)));
+  const findCore = (fileName) => arr(project?.files?.core).find((f) => low(f.name) === low(fileName)) ?? null;
+  const links = arr(b.links);
+  const inlinedCount = links.filter((l) => l.inlined).length;
+  const ai = b.artifactsIndex;
+  const artSrc = ai
+    ? `${ai.shown} of ${ai.totalDeliverables} listed`
+    : `${arr(project?.files?.artifacts).length} listed`;
+
+  const onbName = project.onboardingFile || "ONBOARDING.md";
+  const stateName = project.stateFile || "STATE.md";
+  const memName = project.memoryFile || "MEMORY.md";
+
+  const rows = [
+    { key: "contract", label: "Contract", src: "generated by proj", bytes: b.sections.contract ?? 0, generated: true, file: null, warn: false },
+  ];
+  if (isLead || (b.sections.openWork ?? 0) > 0) {
+    rows.push({
+      key: "openWork",
+      label: "Open work",
+      src: isLead ? "Inbox and Board" : "Lead only",
+      bytes: b.sections.openWork ?? 0,
+      generated: true,
+      file: null,
+      warn: false,
+    });
+  }
+  rows.push(
+    { key: "onboarding", label: onbName, src: "", bytes: b.sections.onboarding ?? 0, generated: false, file: findCore(onbName), fileName: onbName, warn: hasWarn(onbName) },
+    { key: "state", label: stateName, src: "", bytes: b.sections.state ?? 0, generated: false, file: findCore(stateName), fileName: stateName, warn: hasWarn(stateName) },
+    { key: "memory", label: memName, src: "", bytes: b.sections.memory ?? 0, generated: false, file: findCore(memName), fileName: memName, warn: hasWarn(memName) },
+    { key: "inlineLinks", label: "Inline links", src: `${links.length} link${links.length === 1 ? "" : "s"}, ${inlinedCount} inlined`, bytes: b.sections.inlineLinks ?? 0, generated: true, file: null, warn: false },
+    { key: "artifacts", label: "Artifacts", src: artSrc, bytes: b.sections.artifacts ?? 0, generated: true, file: null, warn: false },
+  );
+  return rows;
+}
+
+/** Build `proj lead <slug> --focus --json` argv for waking an offline Lead. */
+export function leadWakeArgs(slug) {
+  const s = str(slug).trim();
+  if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Missing or invalid project slug." };
+  return { argv: ["lead", s, "--focus", "--json"] };
+}

@@ -17,18 +17,24 @@ import {
   threadUrl,
 } from "./model.js";
 import {
-  emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, roomArgs, roomResolveArgs,
+  emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
   findProjectFile, formatDuration,
 } from "./room-model.js";
+import {
+  normalizeContextProfile, withContextProfile, contextConfigArgs,
+  toggleSkill, toggleCategory, toggleToolPattern, resetTargetUpdates,
+  isLeadContextDoc, addDirtyItem, leadWakeArgs,
+} from "./context-model.js";
+import { CONTEXT_SPLIT_WIDTH, renderContextTab } from "./context-view.js";
 import {
   STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
   initOverlay, closeOverlayView, renderOverlay,
 } from "./inspector.js";
 
 const MOD = "mods/t3-project";
-const LOOK = 1000, FRESH = 15000, LIST = 60000, PROJ_WAIT = 10000, PAGE_SIZE = 40;
+const LOOK = 1000, FRESH = 15000, LIST = 60000, PROJ_WAIT = 10000, PROJ_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
 const SPRING_SNAPPY = /** @type {const} */ ({ response: 180, damping: 0.9 });
@@ -38,7 +44,7 @@ const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1";
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
-const proj = (args, on) => exec("proj", args, { on, timeout: PROJ_WAIT }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
+const proj = (args, on, timeout = PROJ_WAIT) => exec("proj", args, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
 
 export default class Project extends View {
   init(_props, cx) {
@@ -73,6 +79,15 @@ export default class Project extends View {
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
     /** @type {any} */ this.fileEdit = null;
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
+    this.ctxTarget = "lead";
+    this.ctxOpen = new Set(["start", "skills"]);
+    this.ctxSaving = false;
+    this.ctxError = "";
+    this.ctxPreviewDismissed = false;
+    this.leadContextDirty = { dirty: false, items: [] };
+    this.leadReload = { busy: false, error: "" };
+    this.leadReloadSeq = 0;
+    this.workerContextSaved = "";
     this.hot = null; this.width = 380;
     this.inbox = { base: null, ids: null };
 
@@ -122,10 +137,12 @@ export default class Project extends View {
           this.stopFileEdit();
           const back = this.previewReturnTab;
           this.previewReturnTab = null;
-          if (back && this.tab === "files") {
-            this.setTab(back);
+          if (back && this.tab === "context") {
+            this.setTab(back, cx);
             this.handle.focus();
             cx?.notify();
+          } else if (this.tab === "context") {
+            this.ctxPreviewDismissed = true;
           }
         },
         onEscape: () => {
@@ -136,7 +153,7 @@ export default class Project extends View {
     }, cx);
 
     if (checking()) return;
-    watchPanelFocus(this, "project", cx, () => (this.tab === "files" && this.browser.listFocus ? this.browser.listFocus : this.handle));
+    watchPanelFocus(this, "project", cx, () => (this.tab === "context" && this.browser.listFocus ? this.browser.listFocus : this.handle));
     cx.timer.every(LOOK, (cx) => this.look(cx));
     cx.spawn(async (cx) => {
       for (;;) {
@@ -146,8 +163,8 @@ export default class Project extends View {
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
-        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:files" || c === "tab:config") {
-          this.setTab(c.slice(4));
+        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:context" || c === "tab:files" || c === "tab:config") {
+          this.setTab(c.slice(4), cx);
         } else {
           const link = parsePanelLink(c);
           if (link) this.handlePanelLink(link, cx);
@@ -167,13 +184,36 @@ export default class Project extends View {
     this.agentQueryInput?.release();
   }
 
-  setTab(id) {
-    this.tab = id;
-    if (id !== "config") this.lastMainTab = id;
+  setTab(id, cx = null) {
+    const next = id === "files" ? "context" : id;
+    this.tab = next;
+    if (next !== "config") this.lastMainTab = next;
     this.previewReturnTab = null;
     this.stopEdit();
     this.picking = null;
-    if (id === "files") this.browser.focusList();
+    if (next === "context") {
+      this.ctxPreviewDismissed = false;
+      this.ensureContextPreview(cx);
+    }
+  }
+
+  ensureContextPreview(cx) {
+    if (!cx || this.tab !== "context" || this.width < CONTEXT_SPLIT_WIDTH || this.ctxPreviewDismissed || !this.project) return;
+    if (this.browser.isPreviewOpen()) return;
+    const wantName = (this.project.onboardingFile || "ONBOARDING.md").toLowerCase();
+    const core = this.project.files?.core ?? [];
+    const hit = core.find((f) => f.name?.toLowerCase() === wantName && f.exists !== false)
+      ?? core.find((f) => f.exists !== false && f.name !== "project.json")
+      ?? core[0];
+    if (!hit) return;
+    this.browser.openPreview(`core:${hit.abs || hit.name}`, cx, { expanded: false });
+  }
+
+  openContextFile(nodeId, cx) {
+    if (!nodeId) return;
+    this.ctxPreviewDismissed = false;
+    this.browser.openPreview(nodeId, cx, { expanded: false });
+    cx.notify();
   }
 
   handlePanelLink(link, cx) {
@@ -202,21 +242,22 @@ export default class Project extends View {
     }
   }
 
-  // A file by name, relPath or absPath, previewed in Files.
+  // A file by name, relPath or absPath, previewed in Context.
   openFile(want, cx) {
     const p = this.project;
     if (!p) return;
     const f = findProjectFile(p, want);
     if (!f) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
-    const returnTo = this.tab !== "files" ? this.tab : null;
-    this.setTab("files");
+    const returnTo = this.tab !== "context" ? this.tab : null;
+    this.setTab("context");
     this.previewReturnTab = returnTo;
+    this.ctxPreviewDismissed = false;
     const id = f.group === "core"
       ? `core:${f.abs || f.name}`
       : f.group === "links"
         ? `link:${f.label || f.abs || f.url || f.name}`
         : `art:${f.abs || f.rel || f.name}`;
-    this.browser.openPreview(id, cx, { expanded: true });
+    this.browser.openPreview(id, cx, { expanded: Boolean(returnTo) });
     cx.notify();
   }
 
@@ -256,6 +297,14 @@ export default class Project extends View {
       this.agentFilterOpen = false;
       this.hoveredAgentId = "";
       this.budgetExpanded = false;
+      this.ctxTarget = "lead";
+      this.ctxSaving = false;
+      this.ctxError = "";
+      this.ctxPreviewDismissed = false;
+      this.leadContextDirty = { dirty: false, items: [] };
+      this.leadReload = { busy: false, error: "" };
+      this.leadReloadSeq++;
+      this.workerContextSaved = "";
       this.stopFileEdit(); this.stopEdit(); this.picking = null; this.saved = null; this.rowError = {};
       this.browser.closePreview(cx);
       this.browser.setRoots([], cx);
@@ -316,6 +365,7 @@ export default class Project extends View {
         this.project = nextProject;
         this.problem = "";
         this.refreshRoots(cx);
+        this.ensureContextPreview(cx);
       }
 
       const rawRoom = parseJson(roomRes);
@@ -443,15 +493,120 @@ export default class Project extends View {
 
   stopEdit() { this.editing?.input.release(); this.editing = null; }
 
+  applyContextUpdates(target, updates, dirtyKind, cx) {
+    if (!this.project || this.ctxSaving || !updates.length) return;
+    const slug = this.project.slug;
+    const pSeq = this.projectSeq;
+    const machine = this.machine;
+    this.ctxSaving = true;
+    this.ctxError = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let ok = true;
+      for (const u of updates) {
+        const { argv, error } = contextConfigArgs(slug, u.key, u.value);
+        if (error) { this.ctxError = error; ok = false; break; }
+        const res = await proj(argv, machine);
+        if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+        const raw = parseJson(res);
+        if (!raw) { this.ctxError = cliError(res); ok = false; break; }
+        this.project = withContextProfile(withBudget(this.project, raw), raw);
+        registerRoomSnapshot(slug, { project: this.project, room: this.room, machine });
+      }
+      this.ctxSaving = false;
+      if (ok) {
+        this.ctxError = "";
+        if (target === "lead") {
+          this.leadContextDirty = addDirtyItem(this.leadContextDirty, dirtyKind);
+        } else if (target === "worker") {
+          this.workerContextSaved = "Saved · applies to next worker spawn";
+        }
+      }
+      cx.notify();
+    });
+  }
+
+  toggleContextSkill(target, skillName, cx) {
+    const profile = normalizeContextProfile(this.project?.contextProfile);
+    if (!profile) return;
+    const { updates } = toggleSkill(profile, target, skillName);
+    this.applyContextUpdates(target, updates, "skills", cx);
+  }
+
+  toggleContextCategory(target, category, cx) {
+    const profile = normalizeContextProfile(this.project?.contextProfile);
+    if (!profile) return;
+    const { updates } = toggleCategory(profile, target, category);
+    this.applyContextUpdates(target, updates, "skills", cx);
+  }
+
+  toggleContextTool(target, pattern, cx) {
+    const profile = normalizeContextProfile(this.project?.contextProfile);
+    if (!profile) return;
+    const { updates } = toggleToolPattern(profile, target, pattern);
+    this.applyContextUpdates(target, updates, "tools", cx);
+  }
+
+  resetContextTarget(target, cx) {
+    const profile = normalizeContextProfile(this.project?.contextProfile);
+    if (!profile) return;
+    const updates = resetTargetUpdates(profile, target);
+    this.applyContextUpdates(target, updates, "defaults", cx);
+  }
+
+  runLeadCommand(argv, okTitle, okBody, cx) {
+    const slug = this.project?.slug;
+    if (!slug || this.leadReload.busy) return;
+    const pSeq = this.projectSeq;
+    const machine = this.machine;
+    const seq = ++this.leadReloadSeq;
+    this.leadReload = { busy: true, error: "" };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, machine, PROJ_RELOAD_WAIT);
+      if (this.leadReloadSeq !== seq || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+      const raw = parseJson(res);
+      if (!raw) {
+        this.leadReload = { busy: false, error: cliError(res) };
+        cx.notify();
+        return;
+      }
+      const parsed = normalizeReloadLeadResult(raw, slug);
+      if (!parsed.ok) {
+        this.leadReload = { busy: false, error: parsed.error };
+        cx.notify();
+        return;
+      }
+      this.leadReload = { busy: false, error: "" };
+      this.leadContextDirty = { dirty: false, items: [] };
+      notify({ title: okTitle, body: okBody(parsed), level: "info" });
+      this.load(cx, true);
+      cx.notify();
+    });
+  }
+
+  reloadLeadContext(cx) {
+    const { argv, error } = leadReloadArgs(this.project?.slug);
+    if (error) { this.leadReload = { busy: false, error }; cx.notify(); return; }
+    this.runLeadCommand(argv, "Reloaded Lead", (parsed) => parsed.terminal ? `Started fresh Lead in ${parsed.terminal}.` : "Started fresh Lead.", cx);
+  }
+
+  wakeLeadContext(cx) {
+    const { argv, error } = leadWakeArgs(this.project?.slug);
+    if (error) { this.leadReload = { busy: false, error }; cx.notify(); return; }
+    this.runLeadCommand(argv, "Started Lead", (parsed) => parsed.terminal ? `Lead running in ${parsed.terminal}.` : "Lead started with updated context.", cx);
+  }
+
   beginFileEdit(node, cx) {
     if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine) return;
     this.stopFileEdit();
     const edit = { id: node.id, node, file: node.data ?? { name: node.name, abs: node.path }, original: null, editor: null, loading: true, dirty: false, saving: false, error: "" };
     this.fileEdit = edit;
+    const keepSplit = this.tab === "context" && this.width >= CONTEXT_SPLIT_WIDTH && !this.browser.isExpanded();
     if (!this.browser.isPreviewOpen() || this.browser.previewNode()?.id !== node.id) {
-      this.browser.openPreview(node, cx, { expanded: true, mode: "edit" });
+      this.browser.openPreview(node, cx, { expanded: !keepSplit, mode: "edit" });
     } else {
-      this.browser.setExpanded(true, cx);
+      if (!keepSplit) this.browser.setExpanded(true, cx);
       this.browser.setPreviewMode("edit", cx);
     }
     cx.notify();
@@ -487,6 +642,9 @@ export default class Project extends View {
       try {
         await writeTextFile(s.file.abs, text, s.original);
         s.original = text; s.dirty = false; s.saving = false;
+        if (isLeadContextDoc(s.file, this.project)) {
+          this.leadContextDirty = addDirtyItem(this.leadContextDirty, s.file.name);
+        }
         this.browser.setPreviewText(text);
         this.stopFileEdit();
         this.browser.setPreviewMode("preview", cx);
@@ -552,16 +710,24 @@ export default class Project extends View {
   render(cx) {
     if (this.overlayKind) return renderOverlay(this, cx);
     const t = theme();
-    const expanded = this.tab === "files" && this.browser.isExpanded();
+    const expanded = this.tab === "context" && this.browser.isExpanded();
     const root = v_flex().id("t3-project").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .on_mouse_down("left", () => { if (!this.editing && !this.fileEdit && this.tab === "config") this.handle.focus(); })
-      .on_size_change((size, cx) => { const w = size.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } })
+      .on_size_change((size, cx) => {
+        const w = size.width / zoom();
+        if (Math.abs(w - this.width) > 1) {
+          const wasNarrow = this.width < CONTEXT_SPLIT_WIDTH;
+          this.width = w;
+          if (wasNarrow && w >= CONTEXT_SPLIT_WIDTH) this.ensureContextPreview(cx);
+          cx.notify();
+        }
+      })
       .on_key_down((e, cx) => {
         if (e.keystroke === "escape" && this.editing) { this.stopEdit(); cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "escape" && this.picking) { this.picking = null; cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
-        if (this.tab === "files" && this.browser.key(e, cx)) cx.stop_propagation();
+        if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
       });
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a proj project, or one in its folder or space."));
     const p = this.project;
@@ -572,7 +738,7 @@ export default class Project extends View {
       .when(!expanded, (el) => el.child(this.toggle(t, p, liveTerms)))
       .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
-      .when(this.tab === "files", (el) => el.child(this.browser.render(t, cx)))
+      .when(this.tab === "context", (el) => el.child(renderContextTab(this, t, p, liveTerms, cx)))
       .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
   }
 
@@ -685,7 +851,7 @@ export default class Project extends View {
       .child(this.icon(t, "t3-project-inbox", "inbox", "Open Inbox", (cx) => this.openPlannotator(cx, "inbox")))
       .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir)))
       .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
-        (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config"); cx.notify(); }, this.tab === "config"))
+        (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config"))
       .child(this.icon(t, "t3-project-refresh", this.loading ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }));
 
     return v_flex().id("t3-project-card").flex_none()
@@ -704,7 +870,7 @@ export default class Project extends View {
       .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
   }
 
-  // Primary navigation: Cards | Agents | Files on one hairline (Config lives in the header gear).
+  // Primary navigation: Cards | Agents | Context on one hairline (Config lives in the header gear).
   toggle(t, p, liveTerms) {
     const board = p.board, cardDot = cardsNeedAttention(board);
     const ac = agentCounts(this.room.agents, liveTerms);
@@ -720,7 +886,7 @@ export default class Project extends View {
         .text_color(on ? t.foreground : t.dim)
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .role("tab").accessibility_label(count != null ? `${label} (${count})` : label)
-        .on_click((_e, cx) => { this.setTab(id); cx.notify(); })
+        .on_click((_e, cx) => { this.setTab(id, cx); cx.notify(); })
         .child(div().whitespace_nowrap().child(label))
         .when(count != null, (el) => el.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(String(count))))
         .when(Boolean(dotColor), (el) => el.child(div().id(`t3-project-tab-${id}-dot`).size(5).flex_none().rounded_full().bg(dotColor).tooltip(dotTip)))
@@ -731,7 +897,7 @@ export default class Project extends View {
       .border_b(1).border_color(alpha(t.border, "b0"))
       .child(tab("cards", "Cards", openCardCount(board), cardDot ? WARN : null, "A card is stale or asks for you"))
       .child(tab("agents", "Agents", agentCount, agentDot, liveBlocked ? "An agent is blocked" : "An agent failed"))
-      .child(tab("files", "Files", null));
+      .child(tab("context", "Context", null, this.leadContextDirty.dirty ? WARN : null, "Lead context changed · apply changes to reload"));
   }
 
   // ---- Cards ----
