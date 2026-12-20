@@ -1080,23 +1080,9 @@ const ROOM_FIXTURE = {
     ctxPanel.refreshRoots(ccx);
     assert.equal(ctxPanel.browser.state.preview?.id, "harness:file:/h/.pi/agent/AGENTS.md", "harness file preview survives refreshRoots");
 
-    // Expand Extensions & packages: settings links, local extensions, packages (enabled + disabled)
-    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-right")).includes("1 local · 2 packages"));
-    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-ext"), "on_click", {}, ccx);
-    cTree = ctxPanel.render(ccx);
-    assert.ok(find(cTree, "t3-ctx-harness-settings-global"), "Global settings.json link rendered");
-    assert.ok(find(cTree, "t3-ctx-harness-settings-project"), "Project .pi/settings.json link rendered");
-    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-local-0")).includes("soul"));
-    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-pkg-0")).includes("pi-extensions") && strings(find(cTree, "t3-ctx-harness-ext-pkg-0")).includes("29 ext"));
-    assert.ok(strings(find(cTree, "t3-ctx-harness-ext-pkg-1")).includes("skill-diet") && strings(find(cTree, "t3-ctx-harness-ext-pkg-1")).includes("disabled"));
-
-    fire(find(cTree, "t3-ctx-harness-settings-global"), "on_click", {}, ccx);
-    assert.equal(ctxPanel.browser.state.preview?.id, "harness:settings:/h/.pi/agent/settings.json");
-    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "settings.json opens read-only");
-
-    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-ext-local-0"), "on_click", {}, ccx);
-    assert.equal(ctxPanel.browser.state.preview?.id, "harness:ext:/h/.pi/agent/extensions/soul.ts");
-    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "local extension opens read-only");
+    // Extensions & packages and redundant 'Loaded automatically' subtitle are omitted
+    assert.equal(find(cTree, "t3-ctx-harness-ext"), null, "Extensions & packages removed from Harness context");
+    assert.equal(find(cTree, "t3-ctx-harness-sub"), null, "Loaded automatically subtitle removed");
 
     // Expand Prompt templates and click /spawn-lead to open read-only preview
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-harness-prompts-right")).includes("1 template"));
