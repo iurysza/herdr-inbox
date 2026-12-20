@@ -81,9 +81,12 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
 | `cmd-shift-e` | `t3-tabs.files` | 打开面板并切到 Files；已在显示 Files 就关闭面板 |
 | `cmd-shift-j` | `t3-tabs.project` | 打开面板并切到 Project；已在显示 Project 就关闭面板 |
 | `cmd-shift-o` | `t3-tabs.routes` | 打开面板并切到 Routes；已在显示 Routes 就关闭面板 |
+| `alt-t` | `t3-tabs.surface-menu` | 在窗口右上角打开 + 菜单，面板显示或隐藏都可用：`1` Mentions、`2` Project、`3` Agent Chat、`4` Routes，然后是 `F` Files 和 `R` Review。字母 `M`、`P`、`C`、`O` 也能选 |
+| `alt-1` … `alt-4` | `t3-tabs.surface:<page>` | 打开面板并切到 Mentions、Project、Agent Chat 或 Routes，键盘移到该页。与切换键不同，它不会关闭面板 |
+| `alt-escape` | `t3-tabs.focus-chat` | 收起两侧侧栏和 Details，键盘回到终端；两侧仍收起时再按一次，恢复它收起的那些 |
 | Files、Review 或 Mentions 里 `ctrl-tab` / `ctrl-shift-tab` | `t3-tabs.panel-next` / `t3-tabs.panel-prev` | 下一个或上一个面板标签，首尾相接；切过去的页面拿到键盘，下一次按键接着切 |
 | Files 或 Review 里 `cmd-w`、`ctrl-alt-shift-x` | `t3-files.close`、`review.close` | 关闭活动面板标签，不关终端 |
-| Files 或 Review 里 `cmd-t` | `t3-chrome.surface-menu` | 在 + 下打开菜单，F／R 添加 Files／Review |
+| Files 或 Review 里 `cmd-t` | `t3-chrome.surface-menu` | 在 + 下打开菜单，`1`-`4` 添加 Mentions、Project、Agent Chat、Routes，F／R 添加 Files／Review |
 | 终端焦点内 `cmd-t`、`ctrl-alt-c` | `t3-tabs.new` | 新建终端标签 |
 | `ctrl-1…9`、`ctrl-alt-shift-1…9` | `t3-tabs.space:<n>` | 第 n 个 space，不算 Home |
 | `cmd-alt-]` / `cmd-alt-[`、`ctrl-alt-shift-]` / `ctrl-alt-shift-[` | `t3-tabs.space-next` / `t3-tabs.space-prev` | 下一个或上一个 space，跳过 Home |

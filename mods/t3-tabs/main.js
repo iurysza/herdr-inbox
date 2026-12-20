@@ -28,6 +28,7 @@ import { stripAt, stripWheel, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, tint as ghostTint, GROUP_GAP } from "./button.js";
 import { nameText, named as namedLabel } from "./measured-text.js";
 import { tab } from "./tab.js";
+import { openLauncher, openSurface, focusChat } from "./launcher.js";
 
 const inboxShown = () => sidebarParts(layout()).stack?.active === "inbox";
 // The tab bar's row, as layouts/herdr-inbox.json has it.
@@ -140,6 +141,13 @@ export default class Tabs extends View {
         else if (command === "chats") { if (!toggleEnter("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
         else if (command === "project") { if (!toggleEnter("project")) notify({ title: "Project unavailable", body: "This layout has no Project page.", level: "warning" }); }
         else if (command === "routes") { if (!toggleEnter("routes")) notify({ title: "Routes unavailable", body: "This layout has no Routes page.", level: "warning" }); }
+        // ⌥T, ⌥1…⌥4 and ⌥Esc (launcher.js).
+        else if (command === "surface-menu") openLauncher(globalThis.window.viewport_size?.(), Number(settings()?.zoom) || 1);
+        else if (command.startsWith("surface:")) openSurface(command.slice("surface:".length));
+        else if (command === "focus-chat") {
+          const space = spaces().find(s => s.active)?.id, atHome = Boolean(space) && space === shared(KEY.home);
+          this.zenSaved = focusChat(this.zenSaved, (hidden) => this.fitRow(window(), atHome, false, hidden));
+        }
         else if (command === "chats-open") { if (!enterPanel("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
         else if (command === "panel-close") leavePanel();
         else if (command === "panel-close-surface") closeActiveSurface();
