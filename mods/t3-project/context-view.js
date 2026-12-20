@@ -354,47 +354,12 @@ function renderHarnessSection(view, t, profile, activeTarget, liveInfo) {
       })
     : [div().id("t3-ctx-hf-empty").px(28).py(4).text_size(11).text_color(t.dim).child("No auto-loaded instruction files found.")];
 
-  const prompts = hc.prompts ?? [];
-  const promptsOpen = view.ctxOpen.has("harness:prompts");
-  const promptsSummary = `${prompts.length} template${prompts.length === 1 ? "" : "s"}`;
-
-  const promptsBlock = v_flex().id("t3-ctx-harness-prompts-wrap").flex_none().w_full().min_w(0).overflow_hidden()
-    .child(h_flex().id("t3-ctx-harness-prompts").h(28).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(7).cursor_pointer()
-      .hover((s) => s.bg(alpha(t.foreground, "08")))
-      .role("button").accessibility_label(`Prompt templates (${promptsSummary})`)
-      .on_click((_e, cx) => toggleSection(view, "harness:prompts", cx))
-      .child(svg(iconPath(promptsOpen ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child("Prompt templates"))
-      .child(div().id("t3-ctx-harness-prompts-right").flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(promptsSummary)))
-    .when(promptsOpen, (el) => el.child(v_flex().id("t3-ctx-harness-prompts-body").pb(4).gap(1).min_w(0).overflow_hidden()
-      .when(prompts.length === 0, (b) => b.child(div().px(34).py(4).text_size(11).text_color(t.dim).child("No prompt templates found.")))
-      .children(prompts.map((pr, i) => {
-        const displayName = pr.name.startsWith("/") ? pr.name : `/${pr.name}`;
-        const clickable = Boolean(pr.path);
-        const nodeId = clickable ? `harness:prompt:${pr.path}` : "";
-        const selected = clickable && activePreviewId === nodeId;
-        const tip = [pr.path, formatTokensDetail(pr.bytes)].filter(Boolean).join(" · ");
-        return h_flex().id(`t3-ctx-harness-prompt-${i}`).h(24).mx(8).pl(32).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(6)
-          .when(selected, (b) => b.bg(alpha(t.foreground, "14")))
-          .when(!selected && clickable, (b) => b.cursor_pointer().hover((st) => st.bg(alpha(t.foreground, "08"))))
-          .when(selected && clickable, (b) => b.cursor_pointer())
-          .when(clickable, (b) => b.role("button").accessibility_label(`Preview prompt ${displayName}`).tooltip(tip)
-            .on_click((_e, cx) => view.openHarnessFile(pr, "prompt", cx)))
-          .when(!clickable && Boolean(tip), (b) => b.tooltip(tip))
-          .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.foreground).child(displayName))
-          .when(Boolean(pr.scope), (b) => b.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
-            .bg(alpha(t.foreground, "0c")).font_family(mono()).text_size(10).text_color(t.dim).child(pr.scope)))
-          .child(div().flex_1())
-          .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).tooltip(formatTokensDetail(pr.bytes)).child(formatTokenCount(pr.estimatedTokens, pr.bytes)));
-      }))));
-
   return v_flex().id("t3-ctx-sec-harness-wrap").flex_none().w_full().min_w(0).overflow_hidden()
     .child(renderSectionHead(view, t, "harness", title, readout, false, headTip))
     .when(view.ctxOpen.has("harness"), (el) => el.child(v_flex().id("t3-ctx-harness-body").pb(4).gap(1).min_w(0).overflow_hidden()
       .children(fileRows)
       .when(!isLead, (b) => b.child(div().id("t3-ctx-harness-worker-note").px(28).pt(2).pb(2).text_size(11).text_color(t.dim)
-        .child("Plus AGENTS.md from the spawned worker repo/worktree.")))
-      .child(promptsBlock)));
+        .child("Plus AGENTS.md from the spawned worker repo/worktree.")))));
 }
 
 function renderLinksSection(view, t, p) {

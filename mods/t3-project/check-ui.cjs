@@ -1080,20 +1080,10 @@ const ROOM_FIXTURE = {
     ctxPanel.refreshRoots(ccx);
     assert.equal(ctxPanel.browser.state.preview?.id, "harness:file:/h/.pi/agent/AGENTS.md", "harness file preview survives refreshRoots");
 
-    // Extensions & packages and redundant 'Loaded automatically' subtitle are omitted
+    // Extensions & packages, Prompt templates, and redundant 'Loaded automatically' subtitle are omitted
     assert.equal(find(cTree, "t3-ctx-harness-ext"), null, "Extensions & packages removed from Harness context");
+    assert.equal(find(cTree, "t3-ctx-harness-prompts"), null, "Prompt templates removed from Harness context");
     assert.equal(find(cTree, "t3-ctx-harness-sub"), null, "Loaded automatically subtitle removed");
-
-    // Expand Prompt templates and click /spawn-lead to open read-only preview
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-harness-prompts-right")).includes("1 template"));
-    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-prompts"), "on_click", {}, ccx);
-    cTree = ctxPanel.render(ccx);
-    assert.ok(strings(find(cTree, "t3-ctx-harness-prompt-0")).includes("/spawn-lead") && strings(find(cTree, "t3-ctx-harness-prompt-0")).includes("global") && strings(find(cTree, "t3-ctx-harness-prompt-0")).includes("~225 tok"));
-    fire(find(cTree, "t3-ctx-harness-prompt-0"), "on_click", {}, ccx);
-    assert.equal(ctxPanel.browser.state.preview?.id, "harness:prompt:/h/.pi/agent/prompts/spawn-lead.md");
-    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "prompt template opens read-only");
-    ctxPanel.refreshRoots(ccx);
-    assert.equal(ctxPanel.browser.state.preview?.id, "harness:prompt:/h/.pi/agent/prompts/spawn-lead.md", "prompt template preview survives refreshRoots");
 
     // Switching to Worker defaults swaps to workerDefaults files + shows worker repo note
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
@@ -1442,18 +1432,12 @@ const ROOM_FIXTURE = {
     assert.equal(ctxPanel.tab, "context", "closing narrow SKILL.md preview returns to Context");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing SKILL.md preview");
 
-    // Narrow mode: clicking harness file and prompt template opens full-pane read-only preview and Back returns cleanly to Context
+    // Narrow mode: clicking harness file opens full-pane read-only preview and Back returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-hf-0"), "on_click", {}, ccx);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-fb-preview-stub")).includes("Global AGENTS.md"), "narrow mode opens full-pane harness file preview");
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing harness file preview");
-
-    fire(find(ctxPanel.render(ccx), "t3-ctx-harness-prompt-0"), "on_click", {}, ccx);
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-fb-preview-stub")).includes("/spawn-lead"), "narrow mode opens full-pane prompt template preview");
-    ctxPanel.browser.closePreview(ccx);
-    assert.equal(ctxPanel.tab, "context");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing prompt template preview");
 
     // Narrow mode: Preview prompt opens full-pane compiled markdown preview and Back returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-preview-prompt"), "on_click", {}, ccx);
