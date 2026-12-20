@@ -17,7 +17,7 @@ import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { worktreeLabel } from "./worktree.js";
-import { boardCardButton, plannotatorButton } from "./plannotator.js";
+import { boardCardButton, plannotatorButton, plannotatorCornerStamp } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
 import { chiefBadge } from "./chief-view.js";
 
@@ -205,7 +205,9 @@ export function inboxRowView(view, t, model, actions, drag) {
     const face = faceOf(a, fact.branch), branch = face.branch;
     const linked = checkouts.get(fact, !ghost);
     const inboxInfo = plannotator?.forAddress(a.address, !ghost);
-    const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
+    // A Project's own card wears its Inbox as a Corner Stamp on its mark (below), not in its marks.
+    const stamped = face.project && !groupedSpace;
+    const inboxMark = stamped ? null : plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
     const boardMark = a.mod ? null : cardMark(a.address, ghost);
     // A Project's program shows in its details: its card says the project, its state and its sub-agents.
     const pic = face.project ? null : programIcon(a.program, 14, t.muted);
@@ -336,17 +338,20 @@ export function inboxRowView(view, t, model, actions, drag) {
       // changes only the corner and nothing is held empty. A branch or detail, when it has one, goes under the name.
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       const under = branch || face.detail;
+      // The stamp's ring is the row's own fill, as the shell below draws it; the lifted copy's is the ghost's.
+      const ground = ghost || on ? t.selected : !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address) ? t.hover : t.chrome;
+      const stamp = plannotatorCornerStamp(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, ground, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
       // One line stands 48 high, so it doesn't read thinner than a two-line card; two, 10.
       return withSubs(a, ghost, shell.py(under ? 10 : 14)
-        .child(h_flex().h(20).gap(6).items_center()
-          .child(projectFrame(avatar(a.space, a.space_name, 16)))
+        .child(h_flex().h(20).gap(stamp ? 8 : 6).items_center()
+          .child(projectFrame(avatar(a.space, a.space_name, 16)).when(Boolean(stamp), (f) => f.child(stamp)))
           .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
           .child(h_flex().flex_1().min_w(0).gap(6).items_center()
             .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.name))
             .when(Boolean(foldEl), (el) => el.child(foldEl))
             .when(Boolean(marks), (el) => el.child(marks.mr(0))))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
-        .when(Boolean(under), (el) => el.child(h_flex().h(20).mt(2).pl(22).gap(6).items_center().text_size(12).text_color(t.dim)
+        .when(Boolean(under), (el) => el.child(h_flex().h(20).mt(2).pl(stamp ? 24 : 22).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
           .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(under)))))
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));

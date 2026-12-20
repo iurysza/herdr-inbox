@@ -21,7 +21,7 @@ function load() {
   };
   const files = ["store.js", "color.js", "motion.js", "tip.js", "focus.js", "button.js", "list.js", "menu-row.js", "plannotator.js"];
   const code = files.map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n")
-    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, cardFromTerm, cardUrl, boardCardButton, boardCardLabel, stopsInit };";
+    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, plannotatorCornerStamp, cornerStampColors, cardFromTerm, cardUrl, boardCardButton, boardCardLabel, stopsInit };";
   const env = {
     checking: () => false,
     exec: async (cmd, args, opts) => { execCalls.push([cmd, args, opts]); return execAnswer(cmd, args, opts); },
@@ -556,6 +556,77 @@ function load() {
     assert.deepEqual(lead.actionable, []);
     assert.equal(f2.forAddress("t2bx"), null, "a shell in the folder isn't a Lead: no mark");
     tracker.close();
+  }
+
+  // 6d. Corner Stamp: the Project card's Inbox mark, same clicks and keys as the mail mark, its ring in the row's ground
+  {
+    const env = load();
+    env.setExec(async () => ({ code: 0, stdout: "" }));
+    const t = env.theme;
+    const view = { hot: null, plannotatorMenu: null, plannotatorAt: -1, plannotatorKeys: env.cx.focus_handle() };
+    env.api.stopsInit(view, env.cx);
+    const draw = (address, info, o = {}) => env.api.plannotatorCornerStamp(view, t, { mod: "mods/t3-inbox", address, info, now: 10_000, ground: "#111111", keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick", ...o });
+    const stampOf = (ring) => ring.items.find((n) => n.style.w === 11);
+    const flapOf = (ring) => walk(ring).find((n) => n.source === "mods/t3-inbox/icons/mail-flap.svg");
+
+    assert.equal(draw("t0", null), null, "no Inbox, no stamp");
+
+    const quiet = { threads: [], actionable: [], doneCount: 0, projectName: "thoughtbox", projectInboxUrl: "http://localhost:61726/#project=prj_TB" };
+    const el = draw("t1", quiet);
+    assert.deepEqual([el.style.right, el.style.bottom], [-5.5, -5.5], "ring's outer corner 5.5 off the mark's: the stamp ends 4 past it");
+    const ring = find(el, "plannotator-t1");
+    assert.ok(ring, "quiet stamp drawn with the mail mark's id");
+    assert.deepEqual([ring.style.p, ring.style.rounded, ring.style.bg], [1.5, 3.5, "#111111"], "1.5 knockout in the given ground");
+    assert.equal(ring.style.accessibility_label, "Open thoughtbox Inbox");
+    const st = stampOf(ring);
+    assert.deepEqual([st.style.w, st.style.h, st.style.rounded, st.style.bg, st.style.border_color], [11, 9, 2, "#111111", t.muted], "quiet: 11x9, ground-filled, muted rule");
+    const flap = flapOf(ring);
+    assert.deepEqual([flap.style.left, flap.style.top, flap.style.w, flap.style.h, flap.style.text_color], [1, 1.25, 7, 4, t.muted], "the 7x4 flap at (1, 1.25)");
+    assert.equal(find(el, "plannotator-menu-t1"), null, "quiet: no popover");
+    let pressStopped = false;
+    fire(ring, "on_mouse_down:left", {}, { ...env.cx, stop_propagation: () => { pressStopped = true; } });
+    assert.ok(pressStopped, "a press stops at the stamp, so the row isn't lifted or opened");
+    let clickStopped = false;
+    fire(ring, "on_click", {}, { ...env.cx, stop_propagation: () => { clickStopped = true; } });
+    assert.ok(clickStopped, "a click stops at the stamp");
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", quiet.projectInboxUrl]], "quiet: one click opens the Inbox");
+
+    view.hot = "plannotator-t1";
+    const hotStamp = stampOf(find(draw("t1", quiet), "plannotator-t1"));
+    assert.equal(hotStamp.style.border_color, t.foreground, "hovered, the quiet stamp brightens");
+    view.hot = null;
+
+    for (const ground of [t.chrome ?? "#18181b", t.hover, t.selected]) {
+      const r = find(draw("t1", quiet, { ground }), "plannotator-t1");
+      assert.equal(r.style.bg, ground, `ring follows the row ground ${ground}`);
+      assert.equal(stampOf(r).style.bg, ground, "a quiet stamp's fill is the ground too");
+    }
+
+    const q = { id: "msg_a", subject: "Icon direction", openCount: 1, needsAttention: true, unread: false, archived: false, lastAt: 9000, url: "http://localhost:61726/#project=prj_TB&thread=msg_a" };
+    const busy = { ...quiet, threads: [q], actionable: [q] };
+    const lit = draw("t2", busy, { ground: t.hover });
+    const litRing = find(lit, "plannotator-t2");
+    const litStamp = stampOf(litRing);
+    assert.deepEqual([litStamp.style.bg, litStamp.style.border_color, flapOf(litRing).style.text_color], [t.accent, t.accent, t.hover], "waiting: accent fill, flap cut in the ground");
+    assert.equal(litRing.style.bg, t.hover);
+    fire(find(lit, "plannotator-menu-t2"), "on_open_change", true, env.cx);
+    assert.equal(view.plannotatorMenu, "t2", "waiting: the click opens the actionable popover");
+    const panel = find(draw("t2", busy), "plannotator-panel-t2");
+    assert.ok(panel && strings(panel).includes("Icon direction"));
+    assert.ok(env.boundKeys.flat().some((k) => k.action === "t3_inbox_plannotator_pick" && k.context === "InboxPlannotatorMenu"), "Enter and Space bound in the Inbox's key context");
+    const openStamp = stampOf(find(draw("t2", busy), "plannotator-t2"));
+    assert.deepEqual([openStamp.style.bg, openStamp.style.border_color], [t.foreground, t.foreground], "menu open: lit as hovered");
+    view.plannotatorAt = 0;
+    fire(panel, "on_action:t3_inbox_plannotator_pick", {}, env.cx);
+    assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", q.url]], "Enter picks the thread");
+
+    assert.deepEqual(plain(env.api.cornerStampColors(t, { lit: true, hot: false, ground: "#000000" })), { fill: t.accent, rule: t.accent, glyph: "#000000" });
+
+    const ghost = draw("t3", busy, { ghost: true, ground: t.selected });
+    assert.equal(walk(ghost).filter((n) => n.key).length, 0, "the lifted copy has no ids");
+    assert.equal(walk(ghost).filter((n) => Object.keys(n.handlers).length).length, 0, "nor handlers");
+    assert.equal(walk(ghost)[1].style.bg, t.selected, "its ring is the ghost's ground");
+    assert.equal(stampOf(walk(ghost)[1]).style.bg, t.accent, "waiting still reads on the lifted copy");
   }
 
   // 7. Board card: `card=<crd_id>` label, its URL, and the dim mark that opens it

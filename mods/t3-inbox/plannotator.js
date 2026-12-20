@@ -706,17 +706,49 @@ export function boardCardButton(view, t, { mod, address, card, delay = 150, ghos
 // actionable threads, then a hairline and the Inbox as its last row.
 export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
   if (!info?.projectInboxUrl) return null;
-  const actionable = info.actionable ?? [];
-  const lit = actionable.length > 0;
+  const lit = (info.actionable ?? []).length > 0;
   const id = `plannotator-${address}`;
   const dot = () => div().when(!ghost, (d) => d.id(`${id}-dot`)).absolute().top(0).right(0).size(5).flex_none().rounded_full().bg(t.muted);
-
   if (ghost) {
     return h_flex().relative().size(16).flex_none().items_center().justify_center()
       .child(svg(`${mod}/icons/mail.svg`).size(iconSize).flex_none().text_color(t.dim))
       .when(lit, (el) => el.child(dot()));
   }
+  return plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius: radiusOf("tiny") },
+    ({ label, hot, on }) => button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot, on })
+      .when(lit, (el) => el.relative().child(dot())));
+}
 
+/** The Corner Stamp's colors: quiet, a ground-filled envelope in `muted`; waiting, filled `accent`; hot, `foreground`. */
+export function cornerStampColors(t, { lit, hot, ground }) {
+  if (lit) return hot ? { fill: t.foreground, rule: t.foreground, glyph: ground } : { fill: t.accent, rule: t.accent, glyph: ground };
+  return { fill: ground, rule: hot ? t.foreground : t.muted, glyph: hot ? t.foreground : t.muted };
+}
+
+// The Corner Stamp: the Inbox mark as an 11x9 envelope on a Project mark's bottom right, cut out of it by a 1.5 ring in
+// `ground`, the row's own fill (rest, hover or selected): a ring can't be transparent, so the caller says which it is.
+// The caller puts it in a relative 16 square; it ends 5.5 past it, so the title stands 8 off.
+export function plannotatorCornerStamp(view, t, { mod, address, info, now, ground, delay = 150, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
+  if (!info?.projectInboxUrl) return null;
+  const lit = (info.actionable ?? []).length > 0;
+  const id = `plannotator-${address}`;
+  const stamp = (hot) => {
+    const c = cornerStampColors(t, { lit, hot, ground });
+    return div().w(11).h(9).flex_none().relative().rounded(2).border_1().border_color(c.rule).bg(c.fill)
+      .child(svg(`${mod}/icons/mail-flap.svg`).absolute().left(1).top(1.25).w(7).h(4).text_color(c.glyph));
+  };
+  const ring = () => h_flex().p(1.5).flex_none().rounded(3.5).bg(ground);
+  const at = (el) => div().absolute().right(-5.5).bottom(-5.5).child(el);
+  if (ghost) return at(ring().child(stamp(false)));
+  return at(plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius: 3.5 },
+    ({ label, hot }) => ring().id(id).role("button").accessibility_label(label).child(stamp(hot))));
+}
+
+// What the mail mark and the Corner Stamp share: the label, one click to the Inbox when quiet, else the actionable
+// popover with its keys. `face` draws the trigger, id included, for `{ label, hot, on }`.
+function plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius }, face) {
+  const actionable = info.actionable ?? [];
+  const id = `plannotator-${address}`;
   const label = plannotatorTooltip(info);
   const openUrl = (url, cx) => {
     if (justDropped?.()) return;
@@ -726,16 +758,16 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
     cx.notify();
   };
 
-  if (!lit) {
+  if (!actionable.length) {
     const hot = view.hot === id || within(view, [id]);
-    const el = button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot })
+    const el = face({ label, hot, on: false })
       .on_hover(glow(view, id))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
         openUrl(info.projectInboxUrl, cx);
       });
-    return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
+    return tip(view, t, id, label, stop(view, t, id, el, radius), { delay });
   }
 
   const inboxLabel = plannotatorInboxLabel(info);
@@ -743,9 +775,7 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
   const menu = view.plannotatorMenu === address;
   const zoom = Number(settings()?.zoom) || 1;
   const hot = menu || view.hot === id || within(view, [id]);
-  const trigger = button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot, on: menu })
-    .relative()
-    .child(dot())
+  const trigger = face({ label, hot, on: menu })
     .on_hover(glow(view, id))
     .on_mouse_down("left", (e) => {
       view.plannotatorPress = address;
@@ -783,7 +813,7 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
       }
       cx.notify();
     })
-    .trigger(stop(view, t, id, trigger, radiusOf("tiny")))
+    .trigger(stop(view, t, id, trigger, radius))
     .when(menu, (el) => el.content(
       v_flex().id(`plannotator-panel-${address}`).min_w(220).max_w(280).mt(4).p(4).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
         .opacity(view.plannotatorShown === false ? 0 : 1).transition("opacity", MOTION)
