@@ -41,6 +41,7 @@ share panel-focus mods/t3-files extras/mods/review mods/t3-project
 share terminal-context mods/t3-tabs mods/t3-actions mods/t3-files mods/t3-chrome extras/mods/pulls-review extras/mods/review mods/t3-project
 share surfaces mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review mods/t3-project
 share scroll-strip mods/t3-tabs mods/t3-chrome
+share surface-launcher mods/t3-chrome mods/t3-tabs
 share submenu mods/t3-menu mods/t3-files mods/t3-actions mods/t3-inbox mods/t3-chrome extras/mods/review
 share review-git mods/t3-actions extras/mods/pulls-review extras/mods/review
 share review-menu mods/t3-actions extras/mods/review

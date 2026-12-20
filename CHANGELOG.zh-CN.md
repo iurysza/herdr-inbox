@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-20
+
+- 右侧面板的 + 菜单先列出 **Mentions** `1`、**Project** `2`、**Agent Chat** `3` 和 **Routes** `4`，再是 Files 和 Review；按数字或字母立即打开该页（`t3-chrome`）。`alt-t` 在窗口右上角打开该菜单，面板隐藏时也可用；`alt-1` … `alt-4` 直接打开这些页，不会关闭面板（`t3-tabs`）。
+- `alt-escape` 收起两侧侧栏和 Details，键盘回到终端；两侧仍收起时再按一次，恢复它收起的那些（`t3-tabs`）。
+
 ## 2026-12-18
 
 - **Project** 的 Agents（`t3-project`）：状态和角色筛选收进搜索框旁的一个筛选按钮，与 Memory 一致；**Load more history** 在 **Active** 下不再出现，历史全部加载后也不会再出现；每行只显示标题、状态、简短副标题和带看板图标的 Board 卡片标签（点击后直接在 Plannotator Board 上打开该卡片，检查器和 Memory Dossier 中的卡片标签也一样），**pending consolidation**、**resumable**、learnings 和 artifacts 移到任务预览中。

@@ -23,6 +23,7 @@ import { alpha } from "./color.js";
 import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger, filterBody, sidebarFilterModel, filterTab } from "./filter.js";
 import { tabAction } from "./filter-mode.js";
 import { FILTER_CENTER } from "./layout-settings.js";
+import { launcherItems, launcherPick } from "./surface-launcher.js";
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
 // as the Review bar does: a review, not a git command. In its colors, so an image.
@@ -256,7 +257,7 @@ export default class WorkspaceChrome extends View {
   // + 's menu: under its press, else (the panel's cmd-t) under where + stands: the head's mod ends its padding in from the
   // window's right, + after the tabs as the strip has them scrolled. A popup's `at` is in zoomed px.
   openSurfaceMenu(press) {
-    const z = zoomOf(), pages = panelState().pages, rows = 1 + (pages.includes("mentions") ? 1 : 0) + (pages.includes("chats") ? 1 : 0) + (pages.includes("project") ? 1 : 0) + (pages.includes("routes") ? 1 : 0) + (pages.includes("review") ? 1 : 0);
+    const z = zoomOf(), rows = launcherItems(panelState().pages).length;
     let at = hang(press, 0, { align: "start", gap: 6 }).at;
     if (!at && this.headW) {
       const root = layout(), high = layoutNode(root, "panel-head")?.size?.px ?? 40;
@@ -331,14 +332,9 @@ export default class WorkspaceChrome extends View {
       { label: "Close others", disabled: s.tabs.length < 2, act: () => closeSurface(p.target, "others") },
       { label: "Close to the right", disabled: at === s.tabs.length - 1, act: () => closeSurface(p.target, "right") },
       { label: "Close all", act: () => closeSurface(p.target, "all") },
-    ] : [
-      { label: "Files", key: "f", icon: "mods/t3-chrome/icons/folder-tree.svg", act: () => enterPanel("files") },
-      ...(s.pages.includes("mentions") ? [{ label: "Mentions", key: "m", icon: "mods/t3-chrome/icons/at-sign.svg", act: () => enterPanel("mentions") }] : []),
-      ...(s.pages.includes("chats") ? [{ label: "Agent Chat", key: "c", icon: "mods/t3-chrome/icons/message-square.svg", act: () => enterPanel("chats") }] : []),
-      ...(s.pages.includes("project") ? [{ label: "Project", key: "p", icon: "mods/t3-chrome/icons/folder-kanban.svg", act: () => enterPanel("project") }] : []),
-      ...(s.pages.includes("routes") ? [{ label: "Routes", key: "o", icon: "mods/t3-chrome/icons/radio-tower.svg", act: () => enterPanel("routes") }] : []),
-      ...(s.pages.includes("review") ? [{ label: "Review", key: "r", icon: image("mods/t3-chrome/icons/pulls-review.svg").size(16), disabled: Boolean(this.reviewReason), reason: this.reviewReason, act: () => enterPanel("review") }] : []),
-    ];
+    ] : launcherItems(s.pages).map((it) => ({ label: it.label, key: it.key ?? it.alias, alias: it.alias, act: () => enterPanel(it.id),
+      icon: it.id === "review" ? image("mods/t3-chrome/icons/pulls-review.svg").size(16) : `mods/t3-chrome/icons/${SURFACE_PAGES[it.id][1]}.svg`,
+      ...(it.id === "review" ? { disabled: Boolean(this.reviewReason), reason: this.reviewReason } : {}) }));
     const choose = (i, cx) => {
       // The popup's tab can disappear or be reopened before a repaint; its path isn't its instance.
       if (context && (p.space !== spaces().find(sp => sp.active)?.id || !panelState().tabs.some(tab => tab.id === p.target && tab.born === p.born))) return finish();
@@ -357,7 +353,8 @@ export default class WorkspaceChrome extends View {
       .track_focus(this.surfaceKeys).on_mouse_down("left", () => this.surfaceKeys.focus())
       // A row's own key picks it; else list.js's menu keys over the rows that can be picked. Docked, Escape isn't this page's.
       .on_key_down((e, cx) => {
-        if (e.keystroke === e.key && items.some(it => it.key === e.key)) { choose(items.findIndex(it => it.key === e.key), cx); cx.stop_propagation(); cx.notify(); }
+        const own = context ? items.findIndex(it => it.key && e.keystroke === e.key && it.key === e.key) : launcherPick(items, e);
+        if (own >= 0) { choose(own, cx); cx.stop_propagation(); cx.notify(); }
         else if (!(empty && e.key === "escape")) menuKeys(this, items.map(it => it.label), choose, { at: "surfaceAt", close: finish, disabled: (i) => Boolean(items[i].disabled) })(e, cx);
       })
       .when(empty, el => el.child(div().text_size(14).font_medium().text_color(t.foreground).child("Open a surface")))
