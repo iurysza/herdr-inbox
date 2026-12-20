@@ -60,17 +60,27 @@ function loadMod(env, file = "") {
           _find(id, list = this.roots) {
             for (const n of list ?? []) {
               if (n.id === id) return n;
-              const hit = this._find(id, n.children);
-              if (hit) return hit;
+              if (n.children?.length) {
+                const hit = this._find(id, n.children);
+                if (hit) return hit;
+              }
             }
             return null;
           }
-          setRoots(roots) {
-            this.roots = roots ?? [];
+          rebuildRows() {
             const flat = [];
             const walk = (xs) => { for (const n of xs ?? []) { flat.push({ id: n.id, isFolder: n.kind === "folder", node: n }); walk(n.children); } };
             walk(this.roots);
             this.rows = flat;
+            if (this.state.preview && !this._find(this.state.preview.id)) {
+              this.state = { ...this.state, preview: null };
+            }
+          }
+          setRoots(roots) {
+            this.roots = roots ?? [];
+            const prevId = this.state.preview?.id ?? null;
+            this.rebuildRows();
+            if (prevId && !this.state.preview) this.adapter.onClosePreview?.();
           }
           isExpanded() { return Boolean(this.state.preview?.expanded); }
           isPreviewOpen() { return Boolean(this.state.preview); }
@@ -90,6 +100,7 @@ function loadMod(env, file = "") {
           key() { return false; }
           renderFilterBar() { return el("div").id("t3-fb-filter-stub"); }
           renderTree() { return el("div").id("t3-fb-tree-stub"); }
+          renderRow(_t, row, i) { return el("div").id(`t3-fb-row-stub-${i}`).child(row?.node?.name ?? ""); }
           renderEmpty() { return el("div").id("t3-fb-empty-stub"); }
           renderActionBar() { return el("div").id("t3-fb-actions-stub"); }
           renderPreviewPane(_t, node, preview, cx) {
@@ -183,11 +194,12 @@ function makeCx() {
 
 const CONTEXT_PROFILE_FIXTURE = {
   skills: [
-    { name: "coding-standards", dirName: "coding-standards", category: "development", manualOnly: false, projectLocal: false },
-    { name: "git-worktrees", dirName: "git-worktrees", category: "development-workflow", manualOnly: false, projectLocal: false },
-    { name: "frontend-design", dirName: "frontend-design", category: "visual-media", manualOnly: false, projectLocal: false },
-    { name: "writing", dirName: "writing", category: "writing-style", manualOnly: false, projectLocal: false },
-    { name: "hidden-dev", dirName: "hidden-dev", category: "development", manualOnly: true, projectLocal: false },
+    { name: "coding-standards", dirName: "coding-standards", category: "development", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/coding-standards/SKILL.md" },
+    { name: "git-worktrees", dirName: "git-worktrees", category: "development-workflow", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/git-worktrees/SKILL.md" },
+    { name: "frontend-design", dirName: "frontend-design", category: "visual-media", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/frontend-design/SKILL.md" },
+    { name: "writing", dirName: "writing", category: "writing-style", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/writing/SKILL.md" },
+    { name: "hidden-dev", dirName: "hidden-dev", category: "development", manualOnly: true, projectLocal: false, path: "/h/.pi/agent/skills/hidden-dev/SKILL.md" },
+    { name: "local-helper", dirName: "local-helper", category: "development", manualOnly: false, projectLocal: true, path: "/h/.projects/ai/skills/local-helper/SKILL.md" },
   ],
   categories: ["development", "development-workflow", "visual-media", "writing-style"],
   defaultWorkerCategories: ["development", "development-workflow"],
@@ -199,7 +211,7 @@ const CONTEXT_PROFILE_FIXTURE = {
     skillCategories: [],
     skills: [],
     excludeSkills: [],
-    resolvedSkills: ["coding-standards", "git-worktrees", "frontend-design", "writing"],
+    resolvedSkills: ["coding-standards", "git-worktrees", "frontend-design", "writing", "local-helper"],
     excludeTools: [],
     allowTools: [],
     effectiveExcludeTools: [],
@@ -212,7 +224,7 @@ const CONTEXT_PROFILE_FIXTURE = {
     effectiveSkillCategories: ["development", "development-workflow"],
     skills: [],
     excludeSkills: [],
-    resolvedSkills: ["coding-standards", "git-worktrees"],
+    resolvedSkills: ["coding-standards", "git-worktrees", "local-helper"],
     excludeTools: [],
     allowTools: [],
     effectiveExcludeTools: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
@@ -899,17 +911,68 @@ const ROOM_FIXTURE = {
     assert.ok(find(cTree, "t3-ctx-target-live-t29a"), "live worker pill rendered from Herdr terminals");
     assert.ok(strings(find(cTree, "t3-ctx-preview-pane")).includes("ONBOARDING.md"), "wide Context previews ONBOARDING.md by default");
 
-    // Expand writing-style category and toggle off `writing` skill on Lead -> writes lead.excludeSkills and opens Apply changes banner!
+    // Expand writing-style category and toggle off `writing` skill on Lead -> writes lead.excludeSkills and opens Apply changes + Revert banner!
     fire(find(cTree, "t3-ctx-cat-writing-style"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-ctx-skill-toggle-writing"), "expanding category reveals individual skill toggle");
+    assert.ok(find(cTree, "t3-ctx-skill-open-writing"), "skill row exposes separate click target to preview SKILL.md");
+    const previewBeforeCheckbox = ctxPanel.browser.state.preview?.id;
     fire(find(cTree, "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
     await ccx.flush();
     assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "writing", "--json"]]);
+    assert.equal(ctxPanel.browser.state.preview?.id, previewBeforeCheckbox, "clicking skill checkbox toggles without changing preview");
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-ctx-apply-bar"), "Lead edit surfaces Apply changes banner");
+    assert.ok(find(cTree, "t3-ctx-revert"), "Revert button appears beside Apply changes when Lead config differs from baseline");
     assert.ok(strings(find(cTree, "t3-ctx-apply-text")).includes("Lead context changed"));
     assert.ok(find(cTree, "t3-ctx-reset"), "Reset defaults link shown when Lead has custom overrides");
+
+    // Toggling `writing` back ON returns Lead to baseline -> Apply changes banner disappears automatically!
+    fire(find(cTree, "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "", "--json"]]);
+    assert.equal(ctxPanel.leadContextDirty.dirty, false, "toggling skill off and back on clears dirty state");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Apply changes banner disappears when diff against baseline is empty");
+
+    // Toggle `writing` off again, then click Reset defaults -> returns to baseline -> banner clears automatically!
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), "banner shown after disabling writing");
+    fire(find(ctxPanel.render(ccx), "t3-ctx-reset"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.leadContextDirty.dirty, false, "Reset defaults back to baseline clears dirty state");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Reset defaults back to baseline clears Apply changes banner");
+
+    // Toggle `writing` off again, then click Revert -> writes baseline keys back via proj config set and clears banner!
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-revert"), "Revert button shown for pending Lead skill edit");
+    fire(find(ctxPanel.render(ccx), "t3-ctx-revert"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "", "--json"]]);
+    assert.equal(ctxPanel.leadContextDirty.dirty, false, "Revert clears dirty state");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Revert clears Apply changes banner");
+
+    // Clicking skill name opens SKILL.md preview WITHOUT toggling the skill (wide mode + survives setRoots refresh)
+    const execCountBeforeSkillOpen = env.execs.length;
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-open-writing"), "on_click", {}, ccx);
+    assert.equal(env.execs.length, execCountBeforeSkillOpen, "clicking skill name does NOT invoke proj config set");
+    assert.equal(ctxPanel.browser.state.preview?.id, "skill:writing");
+    assert.equal(ctxPanel.browser.previewNode()?.editable, false, "global generated skill opens read-only");
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("writing · SKILL.md"), "wide mode previews skill SKILL.md on the right");
+    // Refreshing roots must NOT drop the external SKILL.md preview
+    ctxPanel.refreshRoots(ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "skill:writing", "SKILL.md preview survives refreshRoots/rebuildRows");
+
+    // Project-local skill opens with editable: true
+    fire(find(ctxPanel.render(ccx), "t3-ctx-cat-development"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-open-local-helper"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.browser.previewNode()?.editable, true, "project-local skill opens editable");
+
+    // Toggle `writing` off again to test Apply changes reload flow
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
+    await ccx.flush();
+    cTree = ctxPanel.render(ccx);
 
     // Clicking Apply changes runs proj lead --reload --focus --json with 45000ms timeout; guard error shows inline, then retry succeeds!
     let releaseApply;
@@ -931,15 +994,16 @@ const ROOM_FIXTURE = {
     assert.equal(ctxPanel.leadContextDirty.dirty, false, "successful Apply changes clears dirty state");
     assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Apply changes bar disappears after reload");
 
-    // Offline Lead shows "Saved · applies when Lead wakes" + Wake Lead button
+    // Offline Lead shows "Saved · applies when Lead wakes" + Wake Lead button (and hides Revert when only doc edits are pending)
     const prevTerms2 = env.liveTerminals;
     env.liveTerminals = [prevTerms2[1]];
-    ctxPanel.leadContextDirty = { dirty: true, items: ["ONBOARDING.md"] };
+    ctxPanel.leadContextDirty = { dirty: true, items: ["ONBOARDING.md"], hasConfigChanges: false, hasDocChanges: true, docs: ["ONBOARDING.md"] };
     cTree = ctxPanel.render(ccx);
     assert.ok(strings(find(cTree, "t3-ctx-apply-text")).includes("Saved · applies when Lead wakes"));
     assert.ok(find(cTree, "t3-ctx-wake-lead"), "offline Lead offers Wake Lead button");
+    assert.equal(find(cTree, "t3-ctx-revert"), null, "Revert hidden when only doc edits are pending");
     env.liveTerminals = prevTerms2;
-    ctxPanel.leadContextDirty = { dirty: false, items: [] };
+    ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
 
     // Worker defaults: toggle tool pattern mpl_render -> writes workerDefaults.allowTools and shows quiet saved receipt
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
@@ -955,16 +1019,29 @@ const ROOM_FIXTURE = {
     assert.equal(find(cTree, "t3-ctx-cat-toggle-development"), null, "live worker skills are read-only (no toggle checkbox)");
     assert.ok(strings(find(cTree, "t3-ctx-live-diffs")).some((s) => s.includes("model claude-fable-5-2")));
 
-    // Project files section embeds browser filter bar + tree
+    // Project files section renders inline rows inside the single Context rail scroll container (no nested scrollList / overflow_y_scrollbar)
     fire(find(cTree, "t3-ctx-sec-files"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
-    assert.ok(find(cTree, "t3-fb-filter-stub") && find(cTree, "t3-fb-tree-stub"), "Project files embeds browser filter bar & tree");
+    assert.ok(find(cTree, "t3-fb-filter-stub") && find(cTree, "t3-ctx-files-rows") && find(cTree, "t3-fb-row-stub-0"), "Project files embeds filter bar & inline rows");
+    assert.equal(find(cTree, "t3-fb-tree-stub"), null, "Project files does not nest renderTree/scrollList inside the rail scrollbar");
+    const railNode = find(cTree, "t3-ctx-rail");
+    assert.equal(railNode?.style?.min_h, 0, "wide Context rail preserves min_h(0)");
+    assert.ok("overflow_y_scrollbar" in (railNode?.style ?? {}), "wide Context rail is the single scroll container");
+    const countScrollbars = (node) => {
+      if (!node || typeof node !== "object") return 0;
+      const own = node.style && ("overflow_y_scrollbar" in node.style || "overflow_y_scroll" in node.style) ? 1 : 0;
+      return own + (node.items ?? []).reduce((n, c) => n + countScrollbars(c), 0);
+    };
+    assert.equal(countScrollbars(find(cTree, "t3-ctx-rail-wrap")), 1, "wide Context rail has exactly one scrollbar (no nested scroll)");
 
-    // Narrow mode (< 620px): single column; clicking a doc opens full-width preview; Back returns to Context rail
+    // Narrow mode (< 620px): single column; clicking a doc OR a skill name opens full-width preview; Back returns to Context rail
     ctxPanel.width = 380;
     ctxPanel.browser.closePreview(ccx);
     cTree = ctxPanel.render(ccx);
     assert.equal(find(cTree, "t3-ctx-split"), null, "narrow Context tab is single column");
+    const narrowBody = find(cTree, "t3-project-context-body");
+    assert.equal(narrowBody?.style?.min_h, 0, "narrow Context body preserves min_h(0)");
+    assert.equal(countScrollbars(narrowBody), 1, "narrow Context body has exactly one scrollbar (no nested scroll)");
     fire(find(cTree, "t3-ctx-doc-onboarding"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-fb-preview-stub"), "clicking doc in narrow Context opens full-width preview");
@@ -972,8 +1049,17 @@ const ROOM_FIXTURE = {
     assert.equal(ctxPanel.tab, "context", "closing narrow preview returns cleanly to Context rail");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back");
 
-    // Saving ONBOARDING.md via saveFileEdit marks Lead context dirty; saving an artifact does not
-    ctxPanel.leadContextDirty = { dirty: false, items: [] };
+    // Narrow mode: clicking skill name opens full-pane SKILL.md preview and Back returns to Context rail
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-open-writing"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-fb-preview-stub")).includes("writing · SKILL.md"), "narrow mode opens full-pane SKILL.md preview");
+    ctxPanel.browser.closePreview(ccx);
+    assert.equal(ctxPanel.tab, "context", "closing narrow SKILL.md preview returns to Context");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing SKILL.md preview");
+
+    // Saving ONBOARDING.md via saveFileEdit marks Lead context dirty (and keeps Revert hidden since only docs changed); saving an artifact does not
+    ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
     ctxPanel.fileEdit = {
       id: "core:/h/.projects/ai/ONBOARDING.md",
       file: { name: "ONBOARDING.md", abs: "/h/.projects/ai/ONBOARDING.md" },
@@ -986,9 +1072,22 @@ const ROOM_FIXTURE = {
     ctxPanel.saveFileEdit(ccx);
     await ccx.flush();
     assert.equal(ctxPanel.leadContextDirty.dirty, true, "saving ONBOARDING.md marks Lead context dirty");
+    assert.equal(ctxPanel.leadContextDirty.hasConfigChanges, false, "doc-only edit has hasConfigChanges: false");
     assert.ok(ctxPanel.leadContextDirty.items.includes("ONBOARDING.md"));
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-revert"), null, "Revert stays hidden for doc-only edit");
 
-    ctxPanel.leadContextDirty = { dirty: false, items: [] };
+    // Combined doc + skill edit: clicking Revert restores skill config, hides Revert, and keeps Apply changes for ONBOARDING.md!
+    fire(find(ctxPanel.render(ccx), "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-revert"), "Revert appears once skill config also diverges");
+    fire(find(ctxPanel.render(ccx), "t3-ctx-revert"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.leadContextDirty.dirty, true, "Apply changes stays shown for pending ONBOARDING.md edit after Revert");
+    assert.equal(ctxPanel.leadContextDirty.hasConfigChanges, false, "config diff cleared after Revert");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-revert"), null, "Revert hides once only doc edit remains");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), "Apply changes banner stays shown for ONBOARDING.md");
+
+    ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
     ctxPanel.fileEdit = {
       id: "art:/h/.projects/ai/artifacts/handoffs/control-room.md",
       file: { name: "control-room.md", abs: "/h/.projects/ai/artifacts/handoffs/control-room.md" },

@@ -10,7 +10,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8").re
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, catKey, matchToolPattern, resolveExcludeTools, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, startupDocRows, leadWakeArgs };",
+    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, catKey, matchToolPattern, resolveExcludeTools, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, startupDocRows, leadWakeArgs };",
   context,
 );
 const cm = context.cm;
@@ -20,14 +20,14 @@ const eq = (a, b, msg) => assert.deepEqual(plain(a), plain(b), msg);
 // Seed a realistic inventory matching proj's context_profile_test.go + manual-only category.
 const RAW_PROFILE = {
   skills: [
-    { name: "activity-recap", dirName: "activity-recap", category: "research", manualOnly: true, projectLocal: false },
-    { name: "coding-standards", dirName: "coding-standards", category: "development", manualOnly: false, projectLocal: false },
-    { name: "deno", dirName: "deno", category: "development", manualOnly: false, projectLocal: false },
-    { name: "frontend-design", dirName: "frontend-design", category: "visual-media", manualOnly: false, projectLocal: false },
-    { name: "git-worktrees", dirName: "git-worktrees", category: "development-workflow", manualOnly: false, projectLocal: false },
-    { name: "hidden-dev", dirName: "hidden-dev", category: "development", manualOnly: true, projectLocal: false },
-    { name: "local-helper", dirName: "local-helper", category: "uncategorized", manualOnly: false, projectLocal: true },
-    { name: "writing", dirName: "writing", category: "writing-style", manualOnly: false, projectLocal: false },
+    { name: "activity-recap", dirName: "activity-recap", category: "research", manualOnly: true, projectLocal: false, path: "/h/.pi/agent/skills/activity-recap/SKILL.md" },
+    { name: "coding-standards", dirName: "coding-standards", category: "development", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/coding-standards/SKILL.md" },
+    { name: "deno", dirName: "deno", category: "development", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/deno/SKILL.md" },
+    { name: "frontend-design", dirName: "frontend-design", category: "visual-media", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/frontend-design/SKILL.md" },
+    { name: "git-worktrees", dirName: "git-worktrees", category: "development-workflow", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/git-worktrees/SKILL.md" },
+    { name: "hidden-dev", dirName: "hidden-dev", category: "development", manualOnly: true, projectLocal: false, path: "/h/.pi/agent/skills/hidden-dev/SKILL.md" },
+    { name: "local-helper", dirName: "local-helper", category: "uncategorized", manualOnly: false, projectLocal: true, path: "/h/.projects/ai/skills/local-helper/SKILL.md" },
+    { name: "writing", dirName: "writing", category: "writing-style", manualOnly: false, projectLocal: false, path: "/h/.pi/agent/skills/writing/SKILL.md" },
   ],
   categories: ["development", "development-workflow", "research", "uncategorized", "visual-media", "writing-style"],
   defaultWorkerCategories: ["development", "development-workflow"],
@@ -400,4 +400,66 @@ function applyUpdates(profile, updates) {
   assert.ok(cm.leadWakeArgs("-bad").error);
 }
 
-console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill & tool toggles, live argv parsing, startup docs, Lead dirty tracking)");
+// ---- 7. Baseline snapshot, diffing, revert updates, and skillFileNode ----
+{
+  let p = cm.normalizeContextProfile(RAW_PROFILE);
+  assert.equal(p.skills.find((s) => s.name === "writing").path, "/h/.pi/agent/skills/writing/SKILL.md", "normalizeContextProfile preserves skill.path");
+
+  const base = cm.captureLeadBaseline(p);
+  eq(base, { skillCategories: [], skills: [], excludeSkills: [], excludeTools: [], allowTools: [] });
+  eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
+
+  // Toggle skill off -> pending skills + hasConfigChanges; toggle back on -> clean again!
+  let r = cm.toggleSkill(p, "lead", "writing");
+  p = applyUpdates(p, r.updates);
+  let pending = cm.computeLeadPending(base, p, []);
+  eq(pending, { dirty: true, items: ["skills"], hasConfigChanges: true, hasDocChanges: false, docs: [] });
+  eq(cm.revertLeadUpdates(base, p), [{ key: "lead.excludeSkills", value: [] }]);
+
+  r = cm.toggleSkill(p, "lead", "writing");
+  p = applyUpdates(p, r.updates);
+  eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
+
+  // Toggle tool + skill, then reset defaults when baseline was defaults -> clean!
+  p = applyUpdates(p, cm.toggleSkill(p, "lead", "writing").updates);
+  p = applyUpdates(p, cm.toggleToolPattern(p, "lead", "talkto_*").updates);
+  pending = cm.computeLeadPending(base, p, ["ONBOARDING.md"]);
+  eq(pending, { dirty: true, items: ["skills", "tools", "ONBOARDING.md"], hasConfigChanges: true, hasDocChanges: true, docs: ["ONBOARDING.md"] });
+  eq(cm.revertLeadUpdates(base, p), [
+    { key: "lead.excludeSkills", value: [] },
+    { key: "lead.excludeTools", value: [] },
+  ]);
+
+  // Resetting defaults brings config back to baseline, leaving only doc edit pending (hasConfigChanges: false)
+  p = applyUpdates(p, cm.resetTargetUpdates(p, "lead"));
+  eq(cm.computeLeadPending(base, p, ["ONBOARDING.md"]), {
+    dirty: true,
+    items: ["ONBOARDING.md"],
+    hasConfigChanges: false,
+    hasDocChanges: true,
+    docs: ["ONBOARDING.md"],
+  });
+  eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
+
+  // Non-default baseline: resetting defaults creates a diff back to baseline, and revert restores custom keys
+  const customProfile = applyUpdates(p, [{ key: "lead.excludeSkills", value: ["writing"] }]);
+  const customBase = cm.captureLeadBaseline(customProfile);
+  const afterReset = applyUpdates(customProfile, cm.resetTargetUpdates(customProfile, "lead"));
+  eq(cm.computeLeadPending(customBase, afterReset, []), { dirty: true, items: ["skills"], hasConfigChanges: true, hasDocChanges: false, docs: [] });
+  eq(cm.revertLeadUpdates(customBase, afterReset), [{ key: "lead.excludeSkills", value: ["writing"] }]);
+
+  // skillFileNode: global generated skill is read-only; projectLocal skill outside generated dirs is editable; missing path -> null
+  const globalNode = cm.skillFileNode(p.skills.find((s) => s.name === "writing"), "/h");
+  assert.equal(globalNode.id, "skill:writing");
+  assert.equal(globalNode.name, "writing · SKILL.md");
+  assert.equal(globalNode.path, "/h/.pi/agent/skills/writing/SKILL.md");
+  assert.equal(globalNode.editable, false, "global generated skill stays read-only");
+
+  const localNode = cm.skillFileNode(p.skills.find((s) => s.name === "local-helper"), "/h");
+  assert.equal(localNode.id, "skill:local-helper");
+  assert.equal(localNode.editable, true, "project-local skill is editable");
+
+  assert.equal(cm.skillFileNode({ name: "no-path", dirName: "no-path", path: "" }, "/h"), null, "missing path returns null");
+}
+
+console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill & tool toggles, live argv parsing, startup docs, Lead baseline/revert & skillFileNode)");

@@ -25,7 +25,8 @@ import {
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
   toggleSkill, toggleCategory, toggleToolPattern, resetTargetUpdates,
-  isLeadContextDoc, addDirtyItem, leadWakeArgs,
+  isLeadContextDoc, leadWakeArgs,
+  captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode,
 } from "./context-model.js";
 import { CONTEXT_SPLIT_WIDTH, renderContextTab } from "./context-view.js";
 import {
@@ -84,7 +85,11 @@ export default class Project extends View {
     this.ctxSaving = false;
     this.ctxError = "";
     this.ctxPreviewDismissed = false;
-    this.leadContextDirty = { dirty: false, items: [] };
+    this.ctxFilesLimit = 100;
+    /** @type {any} */ this.externalPreviewNode = null;
+    /** @type {any} */ this.leadContextBaseline = null;
+    this.refreshLeadBaselineOnLoad = false;
+    this.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
     this.leadReload = { busy: false, error: "" };
     this.leadReloadSeq = 0;
     this.workerContextSaved = "";
@@ -135,6 +140,7 @@ export default class Project extends View {
         },
         onClosePreview: (cx) => {
           this.stopFileEdit();
+          this.externalPreviewNode = null;
           const back = this.previewReturnTab;
           this.previewReturnTab = null;
           if (back && this.tab === "context") {
@@ -151,6 +157,28 @@ export default class Project extends View {
         },
       },
     }, cx);
+
+    // Keep synthetic external previews (e.g. SKILL.md outside project tree roots) alive across setRoots/rebuildRows and key actions.
+    const basePreviewNode = this.browser.previewNode.bind(this.browser);
+    this.browser.previewNode = () => {
+      const hit = basePreviewNode();
+      if (hit) return hit;
+      if (this.externalPreviewNode && this.browser.state.preview?.id === this.externalPreviewNode.id) {
+        return this.externalPreviewNode;
+      }
+      return null;
+    };
+    if (typeof this.browser.rebuildRows === "function") {
+      const baseRebuildRows = this.browser.rebuildRows.bind(this.browser);
+      this.browser.rebuildRows = () => {
+        const ext = this.externalPreviewNode;
+        const prev = ext && this.browser.state.preview?.id === ext.id ? this.browser.state.preview : null;
+        baseRebuildRows();
+        if (prev && !this.browser.state.preview) {
+          this.browser.state = { ...this.browser.state, preview: prev };
+        }
+      };
+    }
 
     if (checking()) return;
     watchPanelFocus(this, "project", cx, () => (this.tab === "context" && this.browser.listFocus ? this.browser.listFocus : this.handle));
@@ -206,13 +234,24 @@ export default class Project extends View {
       ?? core.find((f) => f.exists !== false && f.name !== "project.json")
       ?? core[0];
     if (!hit) return;
+    this.externalPreviewNode = null;
     this.browser.openPreview(`core:${hit.abs || hit.name}`, cx, { expanded: false });
   }
 
   openContextFile(nodeId, cx) {
     if (!nodeId) return;
+    this.externalPreviewNode = null;
     this.ctxPreviewDismissed = false;
     this.browser.openPreview(nodeId, cx, { expanded: false });
+    cx.notify();
+  }
+
+  openSkillFile(skill, cx) {
+    const node = skillFileNode(skill, home());
+    if (!node) return;
+    this.externalPreviewNode = node;
+    this.ctxPreviewDismissed = false;
+    this.browser.openPreview(node, cx, { expanded: false });
     cx.notify();
   }
 
@@ -252,6 +291,7 @@ export default class Project extends View {
     this.setTab("context");
     this.previewReturnTab = returnTo;
     this.ctxPreviewDismissed = false;
+    this.externalPreviewNode = null;
     const id = f.group === "core"
       ? `core:${f.abs || f.name}`
       : f.group === "links"
@@ -301,7 +341,11 @@ export default class Project extends View {
       this.ctxSaving = false;
       this.ctxError = "";
       this.ctxPreviewDismissed = false;
-      this.leadContextDirty = { dirty: false, items: [] };
+      this.ctxFilesLimit = 100;
+      this.externalPreviewNode = null;
+      this.leadContextBaseline = null;
+      this.refreshLeadBaselineOnLoad = false;
+      this.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
       this.leadReload = { busy: false, error: "" };
       this.leadReloadSeq++;
       this.workerContextSaved = "";
@@ -364,6 +408,11 @@ export default class Project extends View {
       } else {
         this.project = nextProject;
         this.problem = "";
+        if (nextProject.contextProfile && (!this.leadContextBaseline || this.refreshLeadBaselineOnLoad)) {
+          this.leadContextBaseline = captureLeadBaseline(nextProject.contextProfile);
+          this.refreshLeadBaselineOnLoad = false;
+        }
+        this.syncLeadContextDirty();
         this.refreshRoots(cx);
         this.ensureContextPreview(cx);
       }
@@ -493,8 +542,23 @@ export default class Project extends View {
 
   stopEdit() { this.editing?.input.release(); this.editing = null; }
 
-  applyContextUpdates(target, updates, dirtyKind, cx) {
+  syncLeadContextDirty(docs = null) {
+    const nextDocs = docs ?? (this.leadContextDirty?.docs ?? []);
+    this.leadContextDirty = computeLeadPending(this.leadContextBaseline, this.project?.contextProfile, nextDocs);
+  }
+
+  dismissLeadContextBanner(cx) {
+    this.leadContextBaseline = captureLeadBaseline(this.project?.contextProfile);
+    this.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
+    this.leadReload = { busy: false, error: "" };
+    cx.notify();
+  }
+
+  applyContextUpdates(target, updates, cx) {
     if (!this.project || this.ctxSaving || !updates.length) return;
+    if (target === "lead" && !this.leadContextBaseline && this.project.contextProfile) {
+      this.leadContextBaseline = captureLeadBaseline(this.project.contextProfile);
+    }
     const slug = this.project.slug;
     const pSeq = this.projectSeq;
     const machine = this.machine;
@@ -514,11 +578,12 @@ export default class Project extends View {
         registerRoomSnapshot(slug, { project: this.project, room: this.room, machine });
       }
       this.ctxSaving = false;
+      if (target === "lead") {
+        this.syncLeadContextDirty();
+      }
       if (ok) {
         this.ctxError = "";
-        if (target === "lead") {
-          this.leadContextDirty = addDirtyItem(this.leadContextDirty, dirtyKind);
-        } else if (target === "worker") {
+        if (target === "worker") {
           this.workerContextSaved = "Saved · applies to next worker spawn";
         }
       }
@@ -530,28 +595,40 @@ export default class Project extends View {
     const profile = normalizeContextProfile(this.project?.contextProfile);
     if (!profile) return;
     const { updates } = toggleSkill(profile, target, skillName);
-    this.applyContextUpdates(target, updates, "skills", cx);
+    this.applyContextUpdates(target, updates, cx);
   }
 
   toggleContextCategory(target, category, cx) {
     const profile = normalizeContextProfile(this.project?.contextProfile);
     if (!profile) return;
     const { updates } = toggleCategory(profile, target, category);
-    this.applyContextUpdates(target, updates, "skills", cx);
+    this.applyContextUpdates(target, updates, cx);
   }
 
   toggleContextTool(target, pattern, cx) {
     const profile = normalizeContextProfile(this.project?.contextProfile);
     if (!profile) return;
     const { updates } = toggleToolPattern(profile, target, pattern);
-    this.applyContextUpdates(target, updates, "tools", cx);
+    this.applyContextUpdates(target, updates, cx);
   }
 
   resetContextTarget(target, cx) {
     const profile = normalizeContextProfile(this.project?.contextProfile);
     if (!profile) return;
     const updates = resetTargetUpdates(profile, target);
-    this.applyContextUpdates(target, updates, "defaults", cx);
+    this.applyContextUpdates(target, updates, cx);
+  }
+
+  revertLeadContext(cx) {
+    const profile = normalizeContextProfile(this.project?.contextProfile);
+    if (!profile || !this.leadContextBaseline) return;
+    const updates = revertLeadUpdates(this.leadContextBaseline, profile);
+    if (!updates.length) {
+      this.syncLeadContextDirty();
+      cx.notify();
+      return;
+    }
+    this.applyContextUpdates("lead", updates, cx);
   }
 
   runLeadCommand(argv, okTitle, okBody, cx) {
@@ -578,7 +655,9 @@ export default class Project extends View {
         return;
       }
       this.leadReload = { busy: false, error: "" };
-      this.leadContextDirty = { dirty: false, items: [] };
+      this.leadContextBaseline = captureLeadBaseline(this.project?.contextProfile);
+      this.refreshLeadBaselineOnLoad = true;
+      this.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
       notify({ title: okTitle, body: okBody(parsed), level: "info" });
       this.load(cx, true);
       cx.notify();
@@ -643,7 +722,9 @@ export default class Project extends View {
         await writeTextFile(s.file.abs, text, s.original);
         s.original = text; s.dirty = false; s.saving = false;
         if (isLeadContextDoc(s.file, this.project)) {
-          this.leadContextDirty = addDirtyItem(this.leadContextDirty, s.file.name);
+          const prevDocs = this.leadContextDirty?.docs ?? [];
+          const nextDocs = prevDocs.includes(s.file.name) ? prevDocs : [...prevDocs, s.file.name];
+          this.syncLeadContextDirty(nextDocs);
         }
         this.browser.setPreviewText(text);
         this.stopFileEdit();
@@ -711,7 +792,7 @@ export default class Project extends View {
     if (this.overlayKind) return renderOverlay(this, cx);
     const t = theme();
     const expanded = this.tab === "context" && this.browser.isExpanded();
-    const root = v_flex().id("t3-project").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    const root = v_flex().id("t3-project").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .on_mouse_down("left", () => { if (!this.editing && !this.fileEdit && this.tab === "config") this.handle.focus(); })
       .on_size_change((size, cx) => {
@@ -854,7 +935,7 @@ export default class Project extends View {
         (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config"))
       .child(this.icon(t, "t3-project-refresh", this.loading ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }));
 
-    return v_flex().id("t3-project-card").flex_none()
+    return v_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden()
       .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
         .child(h_flex().items_center().gap(8).min_w(0).when(!wide, (el) => el.flex_1())
           .child(svg(`${MOD}/icons/folder-kanban.svg`).size(14).flex_none().text_color(t.accent))
@@ -893,7 +974,7 @@ export default class Project extends View {
         .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(-1).left(narrow ? 6 : 8).right(narrow ? 6 : 8).h(1).bg(t.foreground)));
     };
 
-    return h_flex().id("t3-project-toggle").flex_none().h(32).px(narrow ? 6 : 8).gap(4).items_center()
+    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(narrow ? 6 : 8).gap(4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
       .child(tab("cards", "Cards", openCardCount(board), cardDot ? WARN : null, "A card is stale or asks for you"))
       .child(tab("agents", "Agents", agentCount, agentDot, liveBlocked ? "An agent is blocked" : "An agent failed"))

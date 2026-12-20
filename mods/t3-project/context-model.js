@@ -170,6 +170,7 @@ export function normalizeContextProfile(raw) {
         category: catKey(s.category),
         manualOnly: Boolean(s.manualOnly),
         projectLocal: Boolean(s.projectLocal),
+        path: str(s.path).trim(),
       };
     });
   const catSet = new Set(arr(raw.categories).map(catKey));
@@ -799,6 +800,101 @@ export function addDirtyItem(state, label) {
   const prev = arr(state?.items);
   const items = item && !prev.includes(item) ? [...prev, item] : prev;
   return { dirty: true, items };
+}
+
+const LEAD_BASELINE_FIELDS = ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools"];
+const GENERATED_SKILL_DIRS = [".agents/", ".pi/agent/", ".codex/", ".claude/", ".config/opencode/", ".gemini/config/"];
+
+function isGeneratedPath(absPath, homeDir) {
+  const p = str(absPath).trim();
+  const h = str(homeDir).trim().replace(/\/+$/, "");
+  if (!p || !h) return false;
+  return GENERATED_SKILL_DIRS.some((g) => p.startsWith(`${h}/${g}`));
+}
+
+function asProfile(profileOrRaw) {
+  if (!profileOrRaw || typeof profileOrRaw !== "object") return null;
+  if (profileOrRaw.lead && Array.isArray(profileOrRaw.skills) && Array.isArray(profileOrRaw.categories)) {
+    return profileOrRaw;
+  }
+  return normalizeContextProfile(profileOrRaw);
+}
+
+/** Snapshot the Lead's 5 skill/tool config arrays (normalized & sorted) for baseline diffing. */
+export function captureLeadBaseline(profileOrRaw) {
+  const p = asProfile(profileOrRaw);
+  if (!p?.lead) return null;
+  const sortCI = (xs) => dedupeStrings(xs).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return {
+    skillCategories: dedupeStrings(p.lead.skillCategories).map(catKey).sort(),
+    skills: sortCI(p.lead.skills),
+    excludeSkills: sortCI(p.lead.excludeSkills),
+    excludeTools: sortCI(p.lead.excludeTools),
+    allowTools: sortCI(p.lead.allowTools),
+  };
+}
+
+/**
+ * Compute pending Lead context changes against `baseline` plus any saved startup doc edits.
+ * @returns {{ dirty: boolean, items: string[], hasConfigChanges: boolean, hasDocChanges: boolean, docs: string[] }}
+ */
+export function computeLeadPending(baseline, profileOrRaw, dirtyDocs = []) {
+  const docs = dedupeStrings(dirtyDocs);
+  const p = asProfile(profileOrRaw);
+  let skillsChanged = false;
+  let toolsChanged = false;
+  if (baseline && p?.lead) {
+    skillsChanged = !sameSet(baseline.skillCategories, p.lead.skillCategories)
+      || !sameSet(baseline.skills, p.lead.skills)
+      || !sameSet(baseline.excludeSkills, p.lead.excludeSkills);
+    toolsChanged = !sameSet(baseline.excludeTools, p.lead.excludeTools)
+      || !sameSet(baseline.allowTools, p.lead.allowTools);
+  }
+  const hasConfigChanges = skillsChanged || toolsChanged;
+  const hasDocChanges = docs.length > 0;
+  const items = [
+    ...(skillsChanged ? ["skills"] : []),
+    ...(toolsChanged ? ["tools"] : []),
+    ...docs,
+  ];
+  return { dirty: items.length > 0, items, hasConfigChanges, hasDocChanges, docs };
+}
+
+/** Build minimal `proj config set` updates to revert Lead skill/tool keys back to `baseline`. */
+export function revertLeadUpdates(baseline, profileOrRaw) {
+  const p = asProfile(profileOrRaw);
+  if (!baseline || !p?.lead) return [];
+  const updates = [];
+  for (const field of LEAD_BASELINE_FIELDS) {
+    const cur = p.lead[field] ?? [];
+    const base = baseline[field] ?? [];
+    if (!sameSet(cur, base)) {
+      updates.push({ key: `lead.${field}`, value: dedupeStrings(base) });
+    }
+  }
+  return updates;
+}
+
+/** Build a FileBrowser file node for a skill's `SKILL.md`; null when `skill.path` is absent. */
+export function skillFileNode(skill, homeDir = "") {
+  const abs = str(skill?.path).trim();
+  if (!abs) return null;
+  const name = str(skill?.name).trim() || str(skill?.dirName).trim() || "SKILL.md";
+  const dirName = str(skill?.dirName).trim() || name;
+  const editable = Boolean(skill?.projectLocal) && !isGeneratedPath(abs, homeDir);
+  const label = `${name} · SKILL.md`;
+  return {
+    id: `skill:${dirName}`,
+    kind: "file",
+    name: label,
+    path: abs,
+    rel: abs,
+    exists: true,
+    editable,
+    previewMode: "markdown",
+    icon: editable ? "file-text" : "lock",
+    data: { name: label, abs, previewMode: "markdown" },
+  };
 }
 
 /** Build the startup doc rows for the "Loaded at startup" section. */
