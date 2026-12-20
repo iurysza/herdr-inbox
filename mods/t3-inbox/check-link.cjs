@@ -1,0 +1,71 @@
+// link.js: HTML files and Tailscale/localhost URLs open in Zen; every other link passes to Herdr.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const strip = (f) => fs.readFileSync(`${__dirname}/${f}`, "utf8").replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
+
+(async () => {
+  const calls = [];
+  let zenCode = 0;
+  const context = vm.createContext({
+    home: () => "/Users/me",
+    exec: async (cmd, args) => { calls.push([cmd, ...args]); return { code: args[0] === "-b" ? zenCode : 0 }; },
+  });
+  vm.runInContext(strip("link-match.js") + "\n" + strip("link.js"), context);
+  const click = (link, source = {}) => JSON.parse(JSON.stringify({ link, source: { terminal: "t1", machine: null, cwd: "/repo", pane: null, tab: null, space: null, ...source } }));
+  const url = (u) => click({ kind: "url", raw: u, url: u });
+  const file = (p, source) => click({ kind: "file", raw: p, path: p }, source);
+  const target = (c) => context.zenTarget(c, "/Users/me");
+
+  const urls = {
+    "https://box.tail1234.ts.net:8443/a?b=1#c": "https://box.tail1234.ts.net:8443/a?b=1#c",
+    "http://BOX.Tail1234.TS.NET/": "http://BOX.Tail1234.TS.NET/",
+    "http://user@localhost:5173": "http://user@localhost:5173",
+    "http://100.64.0.1/": "http://100.64.0.1/",
+    "http://100.127.255.254:9000/x": "http://100.127.255.254:9000/x",
+    "http://localhost:3000/": "http://localhost:3000/",
+    "http://sub.localhost:8080/p": "http://sub.localhost:8080/p",
+    "http://127.0.0.1:61726/": "http://127.0.0.1:61726/",
+    "http://127.4.5.6/": "http://127.4.5.6/",
+    "http://[::1]:4000/": "http://[::1]:4000/",
+    "http://0.0.0.0:8000/": "http://0.0.0.0:8000/",
+    "file:///tmp/a%20b/report.html#top": "file:///tmp/a%20b/report.html#top",
+    "file:///tmp/page.HTM?q=1": "file:///tmp/page.HTM?q=1",
+  };
+  for (const [u, want] of Object.entries(urls)) assert.equal(target(url(u)), want, u);
+  for (const u of ["https://github.com/foo/bar", "https://google.com", "http://100.63.0.1/", "http://100.128.0.1/", "http://localhost.evil.com/",
+    "http://evil.ts.net.example.com/", "http://256.0.0.1/", "herdr-chat://a/b", "file:///tmp/notes.md", "ftp://localhost/x", "not a url", "http://localhost@evil.com/", "http://localhost.:3000/x y"])
+    assert.equal(target(url(u)), null, `${u} passes`);
+
+  const files = {
+    "/abs/path/report.html": "/abs/path/report.html",
+    "studio.html": "/repo/studio.html",
+    "./out/page.htm": "/repo/out/page.htm",
+    "~/x/page.HTML": "/Users/me/x/page.HTML",
+    "/tmp/a.html#anchor": "/tmp/a.html",
+    "/tmp/a.html?q=1": "/tmp/a.html",
+    "/tmp/a.html:12:3": "/tmp/a.html",
+    "-dash.html": "/repo/-dash.html",
+  };
+  for (const [p, want] of Object.entries(files)) assert.equal(target(file(p)), want, p);
+  for (const p of ["/tmp/notes.md", "foo.ts", "/tmp/html", "/tmp/a.html.bak"]) assert.equal(target(file(p)), null, `${p} passes`);
+  assert.equal(target(file("/tmp/a.html", { machine: "jetson" })), null, "a remote machine's file passes");
+  assert.equal(target(file("rel.html", { cwd: null })), null, "a relative path without a cwd passes");
+  assert.equal(target(click({ kind: "file", raw: "/tmp/r.html", path: null })), "/tmp/r.html", "raw stands in for a missing path");
+  assert.equal(target(null), null);
+
+  assert.equal(await context.handleLink(url("https://github.com/x")), "pass");
+  assert.equal(calls.length, 0, "a passed link runs nothing");
+  assert.equal(await context.handleLink(url("http://localhost:3000/")), "handled");
+  assert.deepEqual(calls, [["open", "-b", "app.zen-browser.zen", "http://localhost:3000/"]], "Zen opens it alone");
+  calls.length = 0;
+  zenCode = 1;
+  assert.equal(await context.handleLink(file("-dash.html")), "handled");
+  assert.deepEqual(calls, [["open", "-b", "app.zen-browser.zen", "--", "/repo/-dash.html"], ["open", "--", "/repo/-dash.html"]], "without Zen the default app opens it; -- guards the path");
+  calls.length = 0;
+  context.exec = async () => { throw new Error("no open"); };
+  assert.equal(await context.handleLink(url("http://127.0.0.1/")), "handled", "a failed launch still claims the link");
+
+  console.log("ok: Zen link routing for HTML files, Tailscale and localhost URLs");
+})().catch(e => { console.error(e); process.exitCode = 1; });

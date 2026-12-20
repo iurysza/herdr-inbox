@@ -4,6 +4,7 @@
 
 ## 2026-12-20
 
+- 在终端中按 Cmd 点击 `.html` / `.htm` 文件，或 Tailscale（`*.ts.net`、`100.64.0.0/10`）与 localhost 链接，会在 Zen Browser 中打开；未安装 Zen 时用默认应用（`t3-inbox`）。其他链接照旧。从 Files、Details 或 Project 打开 `.html` 文件也先尝试 Zen。
 - 右侧面板的 + 菜单先列出 **Mentions** `1`、**Project** `2`、**Agent Chat** `3` 和 **Routes** `4`，再是 Files 和 Review；按数字或字母立即打开该页（`t3-chrome`）。`alt-t` 在窗口右上角打开该菜单，面板隐藏时也可用；`alt-1` … `alt-4` 直接打开这些页，不会关闭面板（`t3-tabs`）。
 - `alt-tab` 收起两侧侧栏和 Details，键盘回到终端；两侧仍收起时再按一次，恢复它收起的那些（`t3-tabs`）。
 

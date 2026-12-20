@@ -163,6 +163,17 @@ is "$pages" "$layout" files,project,routes,panel-empty
 is '(.. | objects | select(.id? == "panel-body") | .active)' "$layout" panel-empty
 ok test ! -e "$app/mods/pulls-review"
 ok test ! -e "$app/mods/review"
+
+# Chats handles its own links ahead of t3-inbox's catch for HTML files and local URLs.
+is '.link_handlers' "$layout" '["t3-inbox"]'
+mkdir "$app/mods/chats" && touch "$app/mods/chats/main.js"
+update >/dev/null
+is '.link_handlers' "$layout" '["chats","t3-inbox"]'
+update >/dev/null
+is '.link_handlers' "$layout" '["chats","t3-inbox"]'
+rm -rf "$app/mods/chats"
+update >/dev/null
+is '.link_handlers' "$layout" '["t3-inbox"]'
 ok test ! -e "$app/mods/t3-theme-export"
 
 # Herdr checks nested mod references too. This one is only in the carried-over block.

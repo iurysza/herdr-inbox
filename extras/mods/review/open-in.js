@@ -36,6 +36,7 @@ export async function openTarget(name, path, isCurrent = () => true) {
     if (present?.code !== 0) { name = "Finder"; globalThis.t3OpenInTargets = null; }
   }
   if (!isCurrent()) return null;
+  if (name === "Finder" && /\.html?$/i.test(path) && (await exec("open", ["-b", "app.zen-browser.zen", "--", path]).catch(() => null))?.code === 0) return name;
   const r = await exec("open", name === "Finder" ? ["--", path] : ["-a", name, "--", path]);
   if (r.code !== 0) throw new Error(r.stderr || "The application couldn't be opened.");
   return name;

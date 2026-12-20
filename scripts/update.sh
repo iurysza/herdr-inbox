@@ -147,7 +147,7 @@ jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --a
   | (if $review_extra and $review then (.. | objects | select(.id? == "tabs-row") | .children) |= ((map(.id) | index("tabs-end")) as $i | .[0:$i] + [$review] + .[$i:]) else . end)
   | (if $theme_export and $export then (.. | objects | select(.id? == "work") | .children) |= (. + [$export]) else . end)
   | (if $mentions_extra then (.. | objects | select(.id? == "panel-body") | .children) |= (. + [$mentions // { id: "mentions", type: "block", content: { mod: "mentions" } }]) else . end)
-  | (if $chats_extra then .link_handlers = (((.link_handlers // []) + ["chats"]) | unique) | (.. | objects | select(.id? == "panel-body") | .children) |= (. + [$chats // { id: "chats", type: "block", content: { mod: "chats" } }]) else . end)
+  | (if $chats_extra then .link_handlers = (["chats"] + ((.link_handlers // []) - ["chats"])) | (.. | objects | select(.id? == "panel-body") | .children) |= (. + [$chats // { id: "chats", type: "block", content: { mod: "chats" } }]) else . end)
   | (if $review_extra then (.. | objects | select(.id? == "panel-body") | .children) |= (. + [{ id: "review", type: "block", content: { mod: "review" } }]) else . end)
   | (.. | objects | select((.id | strings) and .type == "stack")) |= (
       $active[.id] as $choice | if $choice and any(.children[]?; .id == $choice) then .active = $choice else . end

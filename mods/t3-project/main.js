@@ -1592,7 +1592,7 @@ export default class Project extends View {
 const pick = (cfg) => Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]]));
 
 /** @param {[string, string[]][]} [tries] */
-function cx_open(target, on, tries = [["open", [target]]]) {
+function cx_open(target, on, tries = /\.html?$/i.test(target) && !on ? [["open", ["-b", "app.zen-browser.zen", target]], ["open", [target]]] : [["open", [target]]]) {
   const url = /^https?:\/\//.test(target);
   (async () => {
     for (const [cmd, args] of tries) if ((await exec(cmd, args, { on: url ? null : on }).catch(() => null))?.code === 0) return;
