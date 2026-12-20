@@ -227,6 +227,39 @@ const CONTEXT_PROFILE_FIXTURE = {
       workerDefaultReason: "Rarely needed for code work; trimmed to keep the worker prompt small.",
     },
   ],
+  mcpServers: [
+    {
+      name: "cloudflare-docs",
+      namespace: "mcp__cloudflare_docs",
+      toolPattern: "mcp__cloudflare_docs__*",
+      transport: "http",
+      target: "https://docs.mcp.cloudflare.com/mcp",
+      description: "Cloudflare developer documentation",
+      exposure: "codemode",
+      source: "global",
+      sourcePath: "/h/.pi/agent/mcp.json",
+    },
+    {
+      name: "notion",
+      namespace: "mcp__notion",
+      toolPattern: "mcp__notion__*",
+      transport: "http",
+      target: "https://mcp.notion.com/mcp",
+      exposure: "codemode",
+      source: "global",
+      sourcePath: "/h/.pi/agent/mcp.json",
+    },
+    {
+      name: "tldraw",
+      namespace: "mcp__tldraw",
+      toolPattern: "mcp__tldraw__*",
+      transport: "stdio",
+      target: "npx -y @tldraw/mcp",
+      exposure: "direct",
+      source: "project",
+      sourcePath: "/h/.projects/ai/.pi/mcp.json",
+    },
+  ],
   lead: {
     harness: "pi",
     model: "agy/gemini-4-neon",
@@ -238,6 +271,11 @@ const CONTEXT_PROFILE_FIXTURE = {
     excludeTools: [],
     allowTools: [],
     effectiveExcludeTools: [],
+    mcp: "",
+    mcpServers: [],
+    excludeMcps: [],
+    resolvedMcps: ["cloudflare-docs", "notion", "tldraw"],
+    noMcp: false,
   },
   workerDefaults: {
     harness: "pi",
@@ -251,6 +289,11 @@ const CONTEXT_PROFILE_FIXTURE = {
     excludeTools: [],
     allowTools: [],
     effectiveExcludeTools: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
+    mcp: "none",
+    mcpServers: [],
+    excludeMcps: [],
+    resolvedMcps: [],
+    noMcp: true,
   },
 };
 
@@ -335,7 +378,7 @@ const ROOM_FIXTURE = {
       { address: "t28c", title: "Lead", labels: { project: "ai", "project.role": "lead" }, argv: ["pi", "--model", "agy/gemini-4-neon"] },
       {
         address: "t29a", title: "UI Worker", labels: { project: "ai", "project.role": "worker", "project.title": "UI Worker" },
-        argv: ["pi", "--model", "claude-code/claude-fable-5-2:high", "--exclude-tools", "plannotator*,ask_user", "--no-skills", "--skill", "/h/.pi/agent/skills/coding-standards", "--skill", "/h/.agents/skills/frontend-design"],
+        argv: ["pi", "--model", "claude-code/claude-fable-5-2:high", "--exclude-tools", "plannotator*,ask_user,mcp__cloudflare_docs__*", "--no-skills", "--skill", "/h/.pi/agent/skills/coding-standards", "--skill", "/h/.agents/skills/frontend-design"],
       },
     ],
     roomResponse: () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" }),
@@ -913,12 +956,29 @@ const ROOM_FIXTURE = {
   // ---- 9. Option 2 Context tab: wide split, narrow preview, interactive Lead/Worker toggles, Apply changes & Reload Lead ----
   {
     let liveProfile = JSON.parse(JSON.stringify(CONTEXT_PROFILE_FIXTURE));
+    const recomputeMcps = (role, sec) => {
+      const names = (liveProfile.mcpServers || []).map((s) => s.name);
+      const mode = sec.mcp || "";
+      const allow = sec.mcpServers || [];
+      const exc = sec.excludeMcps || [];
+      if (allow.length === 0 && (mode === "none" || (role === "worker" && mode === ""))) {
+        sec.resolvedMcps = [];
+        sec.noMcp = true;
+        return;
+      }
+      const restrictive = allow.length > 0 || exc.length > 0;
+      sec.resolvedMcps = names.filter((n) => (allow.length === 0 || allow.includes(n)) && !exc.includes(n));
+      sec.noMcp = restrictive && sec.resolvedMcps.length === 0;
+    };
     env.configSetResponse = (args) => {
       const key = args[3];
-      const val = args[4] ? args[4].split(",").filter(Boolean) : [];
       const [sec, field] = key.split(".");
       liveProfile = JSON.parse(JSON.stringify(liveProfile));
-      liveProfile[sec][field] = val;
+      if (field === "mcp") {
+        liveProfile[sec][field] = sec === "workerDefaults" && !args[4] ? "none" : (args[4] || "");
+      } else {
+        liveProfile[sec][field] = args[4] ? args[4].split(",").filter(Boolean) : [];
+      }
       if (sec === "lead") {
         const filtered = liveProfile.lead.skillCategories.length > 0 || liveProfile.lead.skills.length > 0 || liveProfile.lead.excludeSkills.length > 0;
         liveProfile.lead.skillMode = filtered ? "filtered" : "all";
@@ -929,6 +989,7 @@ const ROOM_FIXTURE = {
           .filter((s) => !exc.has(s.name) && (!s.manualOnly || inc.has(s.name)) && (inc.has(s.name) || cats.size === 0 || cats.has(s.category)))
           .map((s) => s.name);
         liveProfile.lead.effectiveExcludeTools = liveProfile.lead.excludeTools.filter((x) => !liveProfile.lead.allowTools.includes(x));
+        recomputeMcps("lead", liveProfile.lead);
       } else {
         const effCats = liveProfile.workerDefaults.skillCategories.length ? liveProfile.workerDefaults.skillCategories : liveProfile.defaultWorkerCategories;
         liveProfile.workerDefaults.effectiveSkillCategories = effCats;
@@ -939,6 +1000,7 @@ const ROOM_FIXTURE = {
           .map((s) => s.name);
         const base = liveProfile.workerDefaults.excludeTools.length ? liveProfile.workerDefaults.excludeTools : liveProfile.knownToolPatterns;
         liveProfile.workerDefaults.effectiveExcludeTools = base.filter((x) => !liveProfile.workerDefaults.allowTools.includes(x));
+        recomputeMcps("worker", liveProfile.workerDefaults);
       }
       return { code: 0, stdout: JSON.stringify({ slug: "ai", key, changed: true, contextProfile: liveProfile, contextBudget: SHOW_FIXTURE.contextBudget }), stderr: "" };
     };
@@ -1167,6 +1229,93 @@ const ROOM_FIXTURE = {
     await ccx.flush();
     assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "worker", "--write", "--json"]]);
 
+    // MCP servers section: right under Tool policy, split hit targets, Lead Apply/Revert, Worker toggles, live worker read-only, empty note, narrow preview
+    fire(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("2 of 3"), "live worker MCP summary reflects mcp__cloudflare_docs__* exclusion");
+    assert.equal(find(cTree, "t3-ctx-mcp-pill-cloudflare-docs").handlers?.on_click, undefined, "live worker MCP pill is read-only");
+    assert.ok(strings(find(cTree, "t3-ctx-mcp-pill-cloudflare-docs")).includes("disabled"));
+    assert.ok(strings(find(cTree, "t3-ctx-mcp-pill-notion")).includes("enabled"));
+    // Clicking live worker MCP server name still opens read-only explainer
+    fire(find(cTree, "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-status")).includes("disabled"));
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-target")).includes("Live worker (t29a)"));
+
+    // Switch to Worker defaults: 0 of 3 · off, pill toggles WITHOUT opening preview, name opens explainer WITHOUT toggling
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
+    ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("0 of 3 · off"), "Worker defaults MCP header shows 0 of 3 · off");
+    assert.equal(find(cTree, "t3-ctx-mcp-cloudflare-docs").handlers?.on_click, undefined, "outer MCP row does not toggle on click");
+    const previewBeforeMcpPill = ctxPanel.browser.state.preview?.id;
+    let mcpPillStopped = 0;
+    const prevStopMcp = ccx.stop_propagation;
+    ccx.stop_propagation = () => { mcpPillStopped++; };
+    fire(find(cTree, "t3-ctx-mcp-pill-cloudflare-docs"), "on_click", {}, ccx);
+    ccx.stop_propagation = prevStopMcp;
+    await ccx.flush();
+    assert.ok(mcpPillStopped >= 1, "MCP pill stops click propagation");
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "workerDefaults.mcpServers", "cloudflare-docs", "--json"]]);
+    assert.equal(ctxPanel.browser.state.preview?.id, previewBeforeMcpPill, "clicking MCP pill toggles WITHOUT opening/changing preview");
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("1 of 3"), "Worker MCP summary updates to 1 of 3");
+
+    // Clicking server name opens read-only MCP explainer WITHOUT calling proj config set
+    const execsBeforeMcpInspect = env.execs.length;
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
+    assert.equal(env.execs.length, execsBeforeMcpInspect, "clicking MCP server name does NOT call proj config set");
+    assert.equal(ctxPanel.browser.state.preview?.id, "mcp:cloudflare-docs");
+    const mcpPvTree = find(ctxPanel.render(ccx), "t3-ctx-mcp-pv");
+    assert.ok(mcpPvTree, "MCP explainer card renders in preview pane");
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-server")).includes("cloudflare-docs"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-status")).includes("enabled"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-transport")).includes("http"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-endpoint")).includes("https://docs.mcp.cloudflare.com/mcp"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-pattern")).includes("mcp__cloudflare_docs__*"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-exposure")).includes("codemode"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-desc")).some((s) => s.includes("Cloudflare developer documentation")));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-source")).includes("global"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-source-path")).includes("~/.pi/agent/mcp.json"));
+    ctxPanel.refreshRoots(ccx);
+    assert.equal(ctxPanel.browser.state.preview?.id, "mcp:cloudflare-docs", "MCP explainer preview survives refreshRoots");
+
+    // Toggling pill OFF while explainer is open updates status & --no-mcp note live!
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-pill-cloudflare-docs"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-status")).includes("disabled"), "MCP explainer updates live when toggled");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-nomcp"), "MCP explainer shows --no-mcp badge when all off");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-nomcp-note"), "MCP explainer shows --no-mcp note when all off");
+
+    // Project-local stdio MCP shows stdio transport & .pi/mcp.json sourcePath
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-open-tldraw"), "on_click", {}, ccx);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-transport")).includes("stdio"));
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-source")).includes("project"));
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-source-path")).includes(".pi/mcp.json"));
+
+    // Lead MCP toggle triggers Apply changes + Revert banner (mcps), and Revert clears it cleanly
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("3 of 3"));
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-pill-notion"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeMcps", "notion", "--json"]]);
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("2 of 3"));
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), "Lead MCP toggle shows Apply changes banner");
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply-detail")).some((s) => s.includes("mcps")));
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-revert"), "Revert shown for Lead MCP change");
+    fire(find(ctxPanel.render(ccx), "t3-ctx-revert"), "on_click", {}, ccx);
+    await ccx.flush();
+    assert.equal(ctxPanel.leadContextDirty.dirty, false, "Revert clears Lead MCP dirty state");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Revert clears Apply changes banner");
+
+    // Empty mcpServers renders calm quiet note
+    const savedMcps = ctxPanel.project.contextProfile.mcpServers;
+    ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, mcpServers: [] };
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcps-empty")).includes("No MCP servers configured in ~/.pi/agent/mcp.json"));
+    ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, mcpServers: savedMcps };
+
+    // Return to live worker target before existing Project files & narrow mode assertions
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-live-t29a"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+
     // Project files section renders inline rows inside the single Context rail scroll container (no nested scrollList / overflow_y_scrollbar)
     fire(find(cTree, "t3-ctx-sec-files"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
@@ -1222,6 +1371,14 @@ const ROOM_FIXTURE = {
     fire(find(cTree, "t3-ctx-tool-pv-back"), "on_click", {}, ccx);
     assert.equal(ctxPanel.tab, "context");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back from tool explainer");
+
+    // Narrow mode: clicking MCP server name opens full-pane MCP explainer card and its Back button returns cleanly to Context
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(find(cTree, "t3-ctx-mcp-pv"), "narrow mode renders full-pane MCP explainer card");
+    fire(find(cTree, "t3-ctx-mcp-pv-back"), "on_click", {}, ccx);
+    assert.equal(ctxPanel.tab, "context");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back from MCP explainer");
 
     // Saving ONBOARDING.md via saveFileEdit marks Lead context dirty (and keeps Revert hidden since only docs changed); saving an artifact does not
     ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };

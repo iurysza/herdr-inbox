@@ -1,17 +1,17 @@
 // Option 2 Context tab renderer for `t3-project`:
 // target selector (Lead | Worker defaults | live workers), Apply changes reload bar,
-// 7-part startup budget + docs, Opened on demand links, interactive Skills & Tool policy,
+// 7-part startup budget + docs, Opened on demand links, interactive Skills, Tool policy & MCP servers,
 // embedded Project files tree, and wide split preview/Edit/Annotate pane.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { settings } from "herdr";
+import { settings, home } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { LIMIT, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
 import { resolveLead } from "./room-model.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
-  liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo,
+  liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
 } from "./context-model.js";
 
 const MOD = "mods/t3-project";
@@ -114,7 +114,7 @@ function renderApplyBanner(view, t, p, liveTerms) {
           surface: "card",
           disabled: Boolean(reload.busy || view.ctxSaving),
           act: (cx) => view.revertLeadContext(cx),
-        }).tooltip("Undo Lead skill and tool changes")))
+        }).tooltip("Undo Lead skill, tool and MCP changes")))
         .when(leadLive, (el) => el.child(button(t, "t3-ctx-apply", {
           text: reload.busy ? "Reloading…" : "Apply changes",
           icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"),
@@ -215,7 +215,7 @@ function renderRoleMeta(view, t, profile, activeTarget, liveInfo) {
         .when(view.ctxSaving, (b) => b.opacity(0.5))
         .when(!view.ctxSaving, (b) => b.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
         .role("button").accessibility_label("Reset defaults")
-        .tooltip(`Clear custom ${isLead ? "Lead" : "worker"} skill and tool overrides`)
+        .tooltip(`Clear custom ${isLead ? "Lead" : "worker"} skill, tool and MCP overrides`)
         .on_click((_e, cx) => { if (!view.ctxSaving) view.resetContextTarget(isLead ? "lead" : "worker", cx); })
         .child("Reset defaults"))))
     .when(Boolean(liveInfo?.diffChips?.length), (el) => el.child(h_flex().id("t3-ctx-live-diffs").flex_wrap().gap(4)
@@ -521,6 +521,72 @@ function renderToolsSection(view, t, profile, activeTarget, liveInfo) {
       .when(Boolean(liveInfo), (b) => b.child(div().px(26).pt(4).text_size(11).text_color(t.dim).child("Resolved at spawn · read-only")))));
 }
 
+function renderMcpSection(view, t, profile, activeTarget, liveInfo) {
+  if (!profile) {
+    return v_flex().id("t3-ctx-sec-mcps-wrap").flex_none().w_full().min_w(0).overflow_hidden()
+      .child(renderSectionHead(view, t, "mcps", "MCP servers", "unavailable"));
+  }
+
+  const activePreviewId = view.browser?.state?.preview?.id ?? "";
+  const interactive = !liveInfo;
+  const targetKey = activeTarget === "lead" ? "lead" : "worker";
+  const servers = profile.mcpServers ?? [];
+  const resolved = liveInfo
+    ? (liveInfo.resolvedMcps ?? [])
+    : (activeTarget === "lead" ? profile.lead.resolvedMcps : profile.workerDefaults.resolvedMcps);
+  const noMcp = liveInfo
+    ? Boolean(liveInfo.noMcp)
+    : (activeTarget === "lead" ? profile.lead.noMcp : profile.workerDefaults.noMcp);
+  const resolvedSet = new Set(resolved.map(low));
+  const readout = servers.length === 0
+    ? "0 configured"
+    : `${resolved.length} of ${servers.length}${noMcp ? " · off" : ""}`;
+
+  const rows = servers.length
+    ? servers.map((srv) => {
+        const enabled = resolvedSet.has(low(srv.name));
+        const selected = activePreviewId === `mcp:${low(srv.name)}`;
+        const tipText = srv.description || [srv.transport, srv.target || srv.toolPattern].filter(Boolean).join(" · ");
+
+        const openBody = h_flex().id(`t3-ctx-mcp-open-${domKey(srv.name)}`).flex_1().min_w(0).h_full().px(4).gap(6).items_center().rounded(5)
+          .cursor_pointer()
+          .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
+          .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
+          .role("button").accessibility_label(`Inspect MCP server ${srv.name}`)
+          .tooltip(tipText)
+          .on_click((_e, cx) => view.openMcpInfo(srv.name, cx))
+          .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(enabled ? t.foreground : t.dim).child(srv.name));
+
+        const pill = h_flex().id(`t3-ctx-mcp-pill-${domKey(srv.name)}`).h(18).px(6).flex_none().items_center().rounded(4)
+          .font_family(mono()).text_size(10).font_semibold()
+          .when(enabled, (el) => el.bg(alpha(OK, "20")).text_color(OK))
+          .when(!enabled, (el) => el.bg(alpha(t.foreground, "0e")).text_color(t.dim))
+          .when(view.ctxSaving && interactive, (el) => el.opacity(0.5))
+          .when(interactive && !view.ctxSaving, (el) => el
+            .cursor_pointer()
+            .hover((s) => enabled
+              ? s.bg(alpha(OK, "36"))
+              : s.bg(alpha(t.foreground, "1c")).text_color(t.foreground))
+            .role("button").accessibility_label(`Toggle ${srv.name}: ${enabled ? "enabled" : "disabled"}`)
+            .tooltip(enabled ? `Disable ${srv.name}` : `Enable ${srv.name}`)
+            .on_mouse_down("left", stopDown)
+            .on_click((_e, cx) => { cx.stop_propagation(); view.toggleContextMcp(targetKey, srv.name, cx); }))
+          .child(enabled ? "enabled" : "disabled");
+
+        return h_flex().id(`t3-ctx-mcp-${domKey(srv.name)}`).h(26).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).items_center().rounded(6)
+          .child(openBody)
+          .child(pill);
+      })
+    : [div().id("t3-ctx-mcps-empty").px(24).py(6).text_size(11).text_color(t.dim).child("No MCP servers configured in ~/.pi/agent/mcp.json")];
+
+  return v_flex().id("t3-ctx-sec-mcps-wrap").flex_none().w_full().min_w(0).overflow_hidden()
+    .child(renderSectionHead(view, t, "mcps", "MCP servers", readout))
+    .when(view.ctxOpen.has("mcps"), (el) => el.child(v_flex().id("t3-ctx-mcps-body").pb(6).gap(1)
+      .children(rows)
+      .when(Boolean(liveInfo), (b) => b.child(div().px(26).pt(4).text_size(11).text_color(t.dim)
+        .child(liveInfo.inferred ? "Resolved from worker defaults (terminal argv unavailable) · read-only" : "Resolved at spawn · read-only")))));
+}
+
 function resolveContextTarget(view, p, profile, liveTerms) {
   const lead = resolveLead(p, view.room, liveTerms);
   const liveWorkers = liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", view.room?.agents ?? []);
@@ -615,6 +681,109 @@ export function renderToolInfoPreview(view, node, preview, t, liveTerms, _cx) {
     .child(body);
 }
 
+/** Read-only preview card rendered inside the FileBrowser preview pane when inspecting an MCP server. */
+export function renderMcpInfoPreview(view, node, preview, t, liveTerms, _cx) {
+  const p = view.project;
+  const profile = normalizeContextProfile(p?.contextProfile);
+  const baseInfo = node?.data?.mcpInfo ?? null;
+  const name = baseInfo?.name || node?.name || "";
+  let info = baseInfo;
+  if (p && profile && name) {
+    const { activeTarget, liveInfo } = resolveContextTarget(view, p, profile, liveTerms);
+    const resolved = liveInfo
+      ? (liveInfo.resolvedMcps ?? [])
+      : (activeTarget === "lead" ? profile.lead.resolvedMcps : profile.workerDefaults.resolvedMcps);
+    const noMcp = liveInfo
+      ? Boolean(liveInfo.noMcp)
+      : (activeTarget === "lead" ? profile.lead.noMcp : profile.workerDefaults.noMcp);
+    const enabled = resolved.some((x) => low(x) === low(name));
+    info = resolveMcpInfo(name, profile, {
+      target: activeTarget === "lead" ? "lead" : "worker",
+      enabled,
+      noMcp,
+      liveInfo,
+      homeDir: home(),
+      projectDir: p.dir || "",
+    });
+  }
+  if (!info) return null;
+
+  const sectionLabel = (text) => div().text_size(11).font_medium().text_color(t.dim).child(text);
+  const prose = (id, text) => div().id(id).text_size(13).line_height("20px").text_color(alpha(t.foreground, "de")).child(text);
+
+  const header = h_flex().id("t3-ctx-mcp-pv-head").flex_none().h(34).px(8).gap(4).items_center()
+    .border_b(1).border_color(t.border)
+    .child(h_flex().id("t3-ctx-mcp-pv-back").h(24).px(6).gap(4).flex_none().items_center().rounded(5)
+      .bg(alpha(t.foreground, "0a")).text_size(11).font_medium().text_color(t.foreground).cursor_pointer()
+      .role("button").accessibility_label("Close preview").tooltip("Close preview (esc)")
+      .hover((s) => s.bg(alpha(t.foreground, "14")))
+      .on_click((_e, c) => { c.stop_propagation(); view.browser.closePreview(c); })
+      .child(svg(iconPath("arrow-left")).size(12).flex_none().text_color(t.muted))
+      .child(div().child("Back")))
+    .child(div().id("t3-ctx-mcp-pv-name").flex_1().min_w(0).px(4).truncate().font_family(mono()).text_size(12).font_medium().text_color(t.foreground).child(info.name))
+    .child(h_flex().id("t3-ctx-mcp-pv-expand").size(24).flex_none().items_center().justify_center().rounded(5)
+      .cursor_pointer().role("button")
+      .accessibility_label(preview?.expanded ? "Split view" : "Expand preview")
+      .tooltip(preview?.expanded ? "Split view (f)" : "Expand preview (f)")
+      .hover((s) => s.bg(alpha(t.foreground, "10")))
+      .on_click((_e, c) => { c.stop_propagation(); view.browser.setExpanded(!preview?.expanded, c); })
+      .child(svg(iconPath(preview?.expanded ? "minimize-2" : "maximize-2")).size(12).flex_none().text_color(t.muted)));
+
+  const body = div().id("t3-ctx-mcp-pv-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
+    .child(v_flex().w_full().max_w(640).px(20).py(18).gap(14)
+      .child(v_flex().gap(8)
+        .child(div().id("t3-ctx-mcp-pv-server").font_family(mono()).text_size(16).font_semibold().text_color(t.foreground).child(info.name))
+        .child(h_flex().items_center().gap(6).flex_wrap()
+          .child(div().id("t3-ctx-mcp-pv-status").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .font_family(mono()).text_size(11).font_semibold()
+            .when(info.enabled, (el) => el.bg(alpha(OK, "20")).text_color(OK))
+            .when(!info.enabled, (el) => el.bg(alpha(t.foreground, "0e")).text_color(t.dim))
+            .child(info.status))
+          .child(div().id("t3-ctx-mcp-pv-target").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(t.foreground, "0e")).text_size(11).text_color(t.muted)
+            .child(info.targetLabel))
+          .when(info.noMcp, (el) => el.child(div().id("t3-ctx-mcp-pv-nomcp").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(WARN, "20")).font_family(mono()).text_size(10).text_color(WARN)
+            .child("--no-mcp")))))
+      .when(info.noMcp, (el) => el.child(div().id("t3-ctx-mcp-pv-nomcp-note").text_size(12).line_height("18px").text_color(t.dim)
+        .child("All MCP servers are off for this target (--no-mcp), so Pi opens zero MCP connections.")))
+      .when(Boolean(info.description), (el) => el.child(v_flex().gap(4)
+        .child(sectionLabel("Description"))
+        .child(prose("t3-ctx-mcp-pv-desc", info.description))))
+      .when(Boolean(info.transport || info.target), (el) => el.child(v_flex().gap(6)
+        .child(sectionLabel("Transport"))
+        .child(h_flex().items_center().gap(8).flex_wrap()
+          .when(Boolean(info.transport), (b) => b.child(div().id("t3-ctx-mcp-pv-transport").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .border(1).border_color(alpha(t.border, "c0")).bg(alpha(t.foreground, "08"))
+            .font_family(mono()).text_size(11).text_color(t.foreground).child(info.transport)))
+          .when(Boolean(info.target), (b) => b.child(div().id("t3-ctx-mcp-pv-endpoint").min_w(0).font_family(mono()).text_size(12).text_color(alpha(t.foreground, "de")).child(info.target))))))
+      .child(v_flex().gap(6)
+        .child(sectionLabel("Tool namespace"))
+        .child(h_flex().items_center().gap(8).flex_wrap()
+          .child(div().id("t3-ctx-mcp-pv-pattern").h(22).px(8).flex().flex_none().items_center().rounded(5)
+            .border(1).border_color(alpha(t.border, "c0")).bg(alpha(t.foreground, "08"))
+            .font_family(mono()).text_size(11).text_color(t.foreground).child(info.toolPattern))
+          .when(Boolean(info.exposure), (b) => b.child(div().id("t3-ctx-mcp-pv-exposure").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(PURPLE, "22")).font_family(mono()).text_size(10).text_color(alpha(t.foreground, "c8"))
+            .child(info.exposure)))))
+      .when(Boolean(info.source || info.displaySourcePath), (el) => el.child(v_flex().gap(6)
+        .child(sectionLabel("Source"))
+        .child(h_flex().items_center().gap(8).flex_wrap()
+          .when(Boolean(info.source), (b) => b.child(div().id("t3-ctx-mcp-pv-source").h(20).px(7).flex().flex_none().items_center().rounded(4)
+            .bg(alpha(t.foreground, "0e")).font_family(mono()).text_size(10).text_color(t.muted).child(info.source)))
+          .when(Boolean(info.displaySourcePath), (b) => b.child(div().id("t3-ctx-mcp-pv-source-path").min_w(0).font_family(mono()).text_size(11).text_color(t.muted)
+            .when(Boolean(info.sourcePath), (x) => x.tooltip(info.sourcePath))
+            .child(info.displaySourcePath))))))
+      .child(v_flex().gap(4)
+        .child(sectionLabel("Controlled by"))
+        .child(div().id("t3-ctx-mcp-pv-field").font_family(mono()).text_size(11).text_color(t.muted).child(info.controllingField))));
+
+  return v_flex().id("t3-ctx-mcp-pv").size_full().min_h(0).bg(t.background)
+    .on_mouse_down("left", (_e, c) => { view.browser?.listFocus?.focus(); c.stop_propagation(); })
+    .child(header)
+    .child(body);
+}
+
 function renderFilesSection(view, t, p) {
   const artCount = p.files?.artifacts?.length ?? 0;
   const readout = `${artCount} artifact${artCount === 1 ? "" : "s"}`;
@@ -676,6 +845,7 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
     .child(renderLinksSection(view, t, p))
     .child(renderSkillsSection(view, t, profile, activeTarget, liveInfo))
     .child(renderToolsSection(view, t, profile, activeTarget, liveInfo))
+    .child(renderMcpSection(view, t, profile, activeTarget, liveInfo))
     .child(renderFilesSection(view, t, p))
     .child(div().flex_none().h(14));
 
@@ -689,7 +859,7 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
     ? view.browser.renderPreviewPane(t, pNode, preview, cx)
     : v_flex().id("t3-ctx-preview-empty").size_full().items_center().justify_center().gap(8).px(24).text_center()
         .child(svg(iconPath("file-text")).size(20).text_color(t.dim))
-        .child(div().text_size(12).text_color(t.dim).child("Select a doc, link, skill, tool or project file to preview."));
+        .child(div().text_size(12).text_color(t.dim).child("Select a doc, link, skill, tool, MCP server or project file to preview."));
 
   return h_flex().id("t3-project-context-body").flex_1().min_h(0).min_w(0).w_full().overflow_hidden()
     .child(h_flex().id("t3-ctx-split").size_full().min_h(0).min_w(0).items_stretch().overflow_hidden()

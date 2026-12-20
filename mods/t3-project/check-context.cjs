@@ -17,7 +17,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode };",
+    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode };",
   context,
 );
 const cm = context.cm;
@@ -62,6 +62,39 @@ const RAW_PROFILE = {
       workerDefaultReason: "Rarely needed for code work; trimmed to keep the worker prompt small.",
     },
   ],
+  mcpServers: [
+    {
+      name: "cloudflare-docs",
+      namespace: "mcp__cloudflare_docs",
+      toolPattern: "mcp__cloudflare_docs__*",
+      transport: "http",
+      target: "https://docs.mcp.cloudflare.com/mcp",
+      description: "Cloudflare developer documentation",
+      exposure: "codemode",
+      source: "global",
+      sourcePath: "/h/.pi/agent/mcp.json",
+    },
+    {
+      name: "notion",
+      namespace: "mcp__notion",
+      toolPattern: "mcp__notion__*",
+      transport: "http",
+      target: "https://mcp.notion.com/mcp",
+      exposure: "codemode",
+      source: "global",
+      sourcePath: "/h/.pi/agent/mcp.json",
+    },
+    {
+      name: "tldraw",
+      namespace: "mcp__tldraw",
+      toolPattern: "mcp__tldraw__*",
+      transport: "stdio",
+      target: "npx -y @tldraw/mcp",
+      exposure: "direct",
+      source: "project",
+      sourcePath: "/h/.projects/ai/.pi/mcp.json",
+    },
+  ],
   lead: {
     harness: "pi",
     model: "agy/gemini-4-neon:high",
@@ -73,6 +106,11 @@ const RAW_PROFILE = {
     excludeTools: [],
     allowTools: [],
     effectiveExcludeTools: [],
+    mcp: "",
+    mcpServers: [],
+    excludeMcps: [],
+    resolvedMcps: ["cloudflare-docs", "notion", "tldraw"],
+    noMcp: false,
   },
   workerDefaults: {
     harness: "pi",
@@ -86,6 +124,11 @@ const RAW_PROFILE = {
     excludeTools: [],
     allowTools: [],
     effectiveExcludeTools: ["plannotator*", "ask_user", "talkto_*", "mpl_render"],
+    mcp: "none",
+    mcpServers: [],
+    excludeMcps: [],
+    resolvedMcps: [],
+    noMcp: true,
   },
 };
 
@@ -94,8 +137,13 @@ function applyUpdates(profile, updates) {
   const next = plain(profile);
   for (const { key, value } of updates) {
     const [section, field] = key.split(".");
-    next[section][field] = [...value];
+    if (field === "mcp") {
+      next[section][field] = section === "workerDefaults" && !String(value || "").trim() ? "none" : String(value || "").trim();
+    } else {
+      next[section][field] = [...value];
+    }
   }
+  const mcpNames = (next.mcpServers || []).map((s) => s.name);
   const l = next.lead;
   const leadFiltered = l.skillCategories.length > 0 || l.skills.length > 0 || l.excludeSkills.length > 0;
   l.skillMode = leadFiltered ? "filtered" : "all";
@@ -108,6 +156,9 @@ function applyUpdates(profile, updates) {
     })
     .map((s) => s.name);
   l.effectiveExcludeTools = l.excludeTools.length ? cm.resolveExcludeTools(l.excludeTools, l.allowTools, []) : [];
+  const leadMcpSel = cm.resolveMcpSelection("lead", l.mcp, l.mcpServers, l.excludeMcps, mcpNames);
+  l.resolvedMcps = leadMcpSel.enabled;
+  l.noMcp = leadMcpSel.noMcp;
 
   const w = next.workerDefaults;
   w.effectiveSkillCategories = w.skillCategories.length ? [...w.skillCategories] : [...next.defaultWorkerCategories];
@@ -120,6 +171,9 @@ function applyUpdates(profile, updates) {
     })
     .map((s) => s.name);
   w.effectiveExcludeTools = cm.resolveExcludeTools(w.excludeTools, w.allowTools, next.knownToolPatterns);
+  const wMcpSel = cm.resolveMcpSelection("worker", w.mcp, w.mcpServers, w.excludeMcps, mcpNames);
+  w.resolvedMcps = wMcpSel.enabled;
+  w.noMcp = wMcpSel.noMcp;
   return cm.normalizeContextProfile(next);
 }
 
@@ -144,11 +198,18 @@ function applyUpdates(profile, updates) {
   assert.ok(!partial.lead.resolvedSkills.includes("writing"));
   assert.ok(!partial.workerDefaults.effectiveExcludeTools.includes("mpl_render"));
 
-  // contextConfigArgs validation for all 10 keys
-  assert.equal(cm.CONTEXT_CONFIG_KEYS.length, 10);
+  // contextConfigArgs validation for all 16 keys (10 skill/tool + 6 MCP)
+  assert.equal(cm.CONTEXT_CONFIG_KEYS.length, 16);
   for (const key of cm.CONTEXT_CONFIG_KEYS) {
-    const r = cm.contextConfigArgs("ai", key, [" alpha ", "beta", "Alpha"]);
-    eq(r.argv, ["config", "set", "ai", key, "alpha,beta", "--json"]);
+    if (cm.CONTEXT_MCP_MODE_KEYS.includes(key)) {
+      for (const mode of ["", "none", "assistant", "project"]) {
+        eq(cm.contextConfigArgs("ai", key, mode).argv, ["config", "set", "ai", key, mode, "--json"]);
+      }
+      assert.ok(cm.contextConfigArgs("ai", key, "all").error, `${key} rejects invalid mode`);
+    } else {
+      const r = cm.contextConfigArgs("ai", key, [" alpha ", "beta", "Alpha"]);
+      eq(r.argv, ["config", "set", "ai", key, "alpha,beta", "--json"]);
+    }
   }
   eq(cm.contextConfigArgs("ai", "lead.excludeSkills", []).argv, ["config", "set", "ai", "lead.excludeSkills", "", "--json"]);
   assert.ok(cm.contextConfigArgs("-bad", "lead.skills", ["a"]).error);
@@ -436,7 +497,7 @@ function applyUpdates(profile, updates) {
   assert.equal(p.skills.find((s) => s.name === "writing").path, "/h/.pi/agent/skills/writing/SKILL.md", "normalizeContextProfile preserves skill.path");
 
   const base = cm.captureLeadBaseline(p);
-  eq(base, { skillCategories: [], skills: [], excludeSkills: [], excludeTools: [], allowTools: [] });
+  eq(base, { skillCategories: [], skills: [], excludeSkills: [], excludeTools: [], allowTools: [], mcp: "", mcpServers: [], excludeMcps: [] });
   eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
 
   // Toggle skill off -> pending skills + hasConfigChanges; toggle back on -> clean again!
@@ -586,4 +647,167 @@ function applyUpdates(profile, updates) {
   assert.equal(tNode.data.toolInfo.pattern, "plannotator*");
 }
 
-console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill & tool toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview & tool explainer)");
+// ---- 9. MCP servers: toggle math, Lead baseline/revert/reset, live worker argv parsing, explainer nodes ----
+{
+  let p = cm.normalizeContextProfile(RAW_PROFILE);
+  assert.equal(p.mcpServers.length, 3);
+  eq(p.lead.resolvedMcps, ["cloudflare-docs", "notion", "tldraw"]);
+  assert.equal(p.lead.noMcp, false);
+  eq(p.workerDefaults.resolvedMcps, []);
+  assert.equal(p.workerDefaults.noMcp, true);
+  assert.equal(cm.mcpNamespace("cloudflare-docs"), "mcp__cloudflare_docs");
+  assert.equal(cm.mcpToolPattern("cloudflare-docs"), "mcp__cloudflare_docs__*");
+
+  // 9a. Lead: default all-on -> exclude one -> re-enable -> all-off -> back on
+  let r = cm.toggleMcpServer(p, "lead", "cloudflare-docs");
+  assert.equal(r.enabled, false);
+  assert.equal(r.dirtyKind, "mcps");
+  eq(r.updates, [{ key: "lead.excludeMcps", value: ["cloudflare-docs"] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.lead.resolvedMcps, ["notion", "tldraw"]);
+  assert.equal(p.lead.noMcp, false);
+  assert.equal(cm.hasCustomOverrides(p, "lead"), true);
+
+  r = cm.toggleMcpServer(p, "lead", "cloudflare-docs");
+  assert.equal(r.enabled, true);
+  assert.equal(r.dirtyKind, "mcps");
+  eq(r.updates, [{ key: "lead.excludeMcps", value: [] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.lead.resolvedMcps, ["cloudflare-docs", "notion", "tldraw"]);
+  assert.equal(cm.hasCustomOverrides(p, "lead"), false);
+
+  // Exclude all 3 one by one -> noMcp becomes true; re-enable one -> noMcp becomes false
+  for (const name of ["cloudflare-docs", "notion", "tldraw"]) {
+    p = applyUpdates(p, cm.toggleMcpServer(p, "lead", name).updates);
+  }
+  eq(p.lead.resolvedMcps, []);
+  assert.equal(p.lead.noMcp, true, "all Lead MCPs excluded sets noMcp=true");
+
+  r = cm.toggleMcpServer(p, "lead", "notion");
+  assert.equal(r.enabled, true);
+  eq(r.updates, [{ key: "lead.excludeMcps", value: ["cloudflare-docs", "tldraw"] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.lead.resolvedMcps, ["notion"]);
+  assert.equal(p.lead.noMcp, false);
+
+  // Lead mcp="none" -> toggle one ON clears lead.mcp and sets lead.mcpServers=[name]
+  p = applyUpdates(cm.normalizeContextProfile(RAW_PROFILE), [{ key: "lead.mcp", value: "none" }]);
+  assert.equal(p.lead.noMcp, true);
+  r = cm.toggleMcpServer(p, "lead", "notion");
+  assert.equal(r.enabled, true);
+  eq(r.updates, [{ key: "lead.mcp", value: "" }, { key: "lead.mcpServers", value: ["notion"] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.lead.resolvedMcps, ["notion"]);
+  assert.equal(p.lead.noMcp, false);
+
+  // Lead allowlist mode: toggling the last allowed server OFF sets lead.mcp="none" and clears mcpServers (never reverts to all-on!)
+  r = cm.toggleMcpServer(p, "lead", "notion");
+  assert.equal(r.enabled, false);
+  eq(r.updates, [{ key: "lead.mcp", value: "none" }, { key: "lead.mcpServers", value: [] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.lead.resolvedMcps, []);
+  assert.equal(p.lead.noMcp, true);
+
+  // Lead allowlist mode: enabling every server normalizes mcpServers back to [] (clean default)
+  p = applyUpdates(cm.normalizeContextProfile(RAW_PROFILE), [{ key: "lead.mcpServers", value: ["cloudflare-docs", "notion"] }]);
+  r = cm.toggleMcpServer(p, "lead", "tldraw");
+  eq(r.updates, [{ key: "lead.mcpServers", value: [] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.lead.resolvedMcps, ["cloudflare-docs", "notion", "tldraw"]);
+  assert.equal(cm.hasCustomOverrides(p, "lead"), false);
+
+  // 9b. Worker defaults: default all-off -> enable one -> disable -> assistant mode -> reset
+  p = cm.normalizeContextProfile(RAW_PROFILE);
+  r = cm.toggleMcpServer(p, "worker", "cloudflare-docs");
+  assert.equal(r.enabled, true);
+  assert.equal(r.dirtyKind, "mcps");
+  eq(r.updates, [{ key: "workerDefaults.mcpServers", value: ["cloudflare-docs"] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.workerDefaults.resolvedMcps, ["cloudflare-docs"]);
+  assert.equal(p.workerDefaults.noMcp, false);
+  assert.equal(cm.hasCustomOverrides(p, "worker"), true);
+
+  r = cm.toggleMcpServer(p, "worker", "cloudflare-docs");
+  assert.equal(r.enabled, false);
+  eq(r.updates, [{ key: "workerDefaults.mcpServers", value: [] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.workerDefaults.resolvedMcps, []);
+  assert.equal(p.workerDefaults.noMcp, true);
+  assert.equal(cm.hasCustomOverrides(p, "worker"), false);
+
+  // Worker with mcp="assistant" and empty mcpServers: toggling OFF adds to excludeMcps; reset restores mcp="none"
+  p = applyUpdates(p, [{ key: "workerDefaults.mcp", value: "assistant" }]);
+  eq(p.workerDefaults.resolvedMcps, ["cloudflare-docs", "notion", "tldraw"]);
+  r = cm.toggleMcpServer(p, "worker", "tldraw");
+  eq(r.updates, [{ key: "workerDefaults.excludeMcps", value: ["tldraw"] }]);
+  p = applyUpdates(p, r.updates);
+  eq(p.workerDefaults.resolvedMcps, ["cloudflare-docs", "notion"]);
+  const wReset = cm.resetTargetUpdates(p, "worker");
+  eq(wReset, [{ key: "workerDefaults.mcp", value: "none" }, { key: "workerDefaults.excludeMcps", value: [] }]);
+  p = applyUpdates(p, wReset);
+  eq(p.workerDefaults.resolvedMcps, []);
+  assert.equal(p.workerDefaults.noMcp, true);
+  assert.equal(cm.hasCustomOverrides(p, "worker"), false);
+
+  // 9c. Lead baseline diff + Revert + Reset defaults with MCP changes
+  p = cm.normalizeContextProfile(RAW_PROFILE);
+  const base = cm.captureLeadBaseline(p);
+  p = applyUpdates(p, cm.toggleMcpServer(p, "lead", "notion").updates);
+  eq(cm.computeLeadPending(base, p, []), { dirty: true, items: ["mcps"], hasConfigChanges: true, hasDocChanges: false, docs: [] });
+  eq(cm.revertLeadUpdates(base, p), [{ key: "lead.excludeMcps", value: [] }]);
+
+  // Toggling back clears dirty automatically
+  p = applyUpdates(p, cm.toggleMcpServer(p, "lead", "notion").updates);
+  eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
+
+  // Reset defaults clears lead.mcp="none" and returns to baseline
+  p = applyUpdates(p, [{ key: "lead.mcp", value: "none" }]);
+  eq(cm.computeLeadPending(base, p, []), { dirty: true, items: ["mcps"], hasConfigChanges: true, hasDocChanges: false, docs: [] });
+  eq(cm.revertLeadUpdates(base, p), [{ key: "lead.mcp", value: "" }]);
+  p = applyUpdates(p, cm.resetTargetUpdates(p, "lead"));
+  eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
+
+  // 9d. Live worker argv parsing with --no-mcp and mcp__<sanitized>__* exclusions
+  const wNoMcp = cm.parseWorkerArgv({
+    address: "t_nm",
+    argv: ["pi", "--no-mcp", "--exclude-tools", "plannotator*,ask_user"],
+  }, p);
+  assert.equal(wNoMcp.noMcp, true);
+  eq(wNoMcp.resolvedMcps, []);
+  eq(wNoMcp.effectiveExcludeTools, ["plannotator*", "ask_user"]);
+
+  const wPartialMcp = cm.parseWorkerArgv({
+    address: "t_pm",
+    argv: ["pi", "--exclude-tools", "plannotator*,mcp__cloudflare_docs__*,mcp__tldraw__*"],
+  }, p);
+  assert.equal(wPartialMcp.noMcp, false);
+  eq(wPartialMcp.resolvedMcps, ["notion"]);
+  eq(wPartialMcp.effectiveExcludeTools, ["plannotator*"], "per-server mcp__* patterns are kept out of Tool policy list");
+  assert.ok(wPartialMcp.diffChips.includes("1 MCP"));
+
+  const wInferred = cm.parseWorkerArgv({ address: "t_inf" }, p);
+  assert.equal(wInferred.inferred, true);
+  assert.equal(wInferred.noMcp, true);
+  eq(wInferred.resolvedMcps, []);
+
+  // 9e. resolveMcpInfo & mcpInfoNode
+  const gInfo = cm.resolveMcpInfo("cloudflare-docs", p, { target: "lead", enabled: true, noMcp: false, homeDir: "/h", projectDir: "/h/.projects/ai" });
+  assert.equal(gInfo.status, "enabled");
+  assert.equal(gInfo.transport, "http");
+  assert.equal(gInfo.target, "https://docs.mcp.cloudflare.com/mcp");
+  assert.equal(gInfo.toolPattern, "mcp__cloudflare_docs__*");
+  assert.equal(gInfo.exposure, "codemode");
+  assert.equal(gInfo.source, "global");
+  assert.equal(gInfo.displaySourcePath, "~/.pi/agent/mcp.json");
+
+  const pNode = cm.mcpInfoNode("tldraw", p, { target: "worker", enabled: false, noMcp: true, homeDir: "/h", projectDir: "/h/.projects/ai" });
+  assert.equal(pNode.id, "mcp:tldraw");
+  assert.equal(pNode.kind, "url");
+  assert.equal(pNode.editable, false);
+  assert.equal(pNode.data.mcpInfo.status, "disabled");
+  assert.equal(pNode.data.mcpInfo.noMcp, true);
+  assert.equal(pNode.data.mcpInfo.source, "project");
+  assert.equal(pNode.data.mcpInfo.displaySourcePath, ".pi/mcp.json");
+}
+
+console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill, tool & MCP toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview & tool/MCP explainers)");

@@ -1,6 +1,6 @@
 // Pure logic for the Project Context tab (`t3-project`): contextProfile normalization,
-// Lead & Worker skill/category/tool toggle math mirroring `proj` (`internal/domain/skills.go`),
-// live worker argv parsing, startup doc rows, compiled prompt & tool explainer nodes, and Lead dirty-state tracking.
+// Lead & Worker skill/category/tool/MCP toggle math mirroring `proj` (`internal/domain/{skills,mcp}.go`),
+// live worker argv parsing, startup doc rows, compiled prompt & tool/MCP explainer nodes, and Lead dirty-state tracking.
 import { estTokens, formatTokens, formatTokensShort, formatTokensDetail } from "./model.js";
 export { estTokens, formatTokens, formatTokensShort, formatTokensDetail };
 
@@ -21,18 +21,28 @@ export const DEFAULT_TOOL_PATTERNS = [
   "answer_subagent",
 ];
 
+export const CONTEXT_MCP_MODE_KEYS = ["lead.mcp", "workerDefaults.mcp"];
+
 export const CONTEXT_CONFIG_KEYS = [
   "lead.skillCategories",
   "lead.skills",
   "lead.excludeSkills",
   "lead.excludeTools",
   "lead.allowTools",
+  "lead.mcp",
+  "lead.mcpServers",
+  "lead.excludeMcps",
   "workerDefaults.skillCategories",
   "workerDefaults.skills",
   "workerDefaults.excludeSkills",
   "workerDefaults.excludeTools",
   "workerDefaults.allowTools",
+  "workerDefaults.mcp",
+  "workerDefaults.mcpServers",
+  "workerDefaults.excludeMcps",
 ];
+
+const VALID_MCP_MODES = ["", "none", "assistant", "project"];
 
 export const UNCATEGORIZED = "uncategorized";
 
@@ -106,6 +116,52 @@ function isExcludedEntryAllowed(entry, allowed) {
     if (le === la || matchToolPattern(le, la) || matchToolPattern(la, le)) return true;
   }
   return false;
+}
+
+/** Mirror of `proj` `domain.MCPNamespace`: `mcp__${sanitized}`. */
+export function mcpNamespace(serverName) {
+  return "mcp__" + str(serverName).replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+/** Mirror of `proj` `domain.MCPToolPattern`: `mcp__${sanitized}__*`. */
+export function mcpToolPattern(serverName) {
+  return `${mcpNamespace(serverName)}__*`;
+}
+
+/**
+ * Pure mirror of `proj` `domain.ResolveMCPSelection`.
+ * @param {"lead"|"worker"} role
+ * @param {string} mode
+ * @param {string[]} servers
+ * @param {string[]} exclude
+ * @param {string[]} discovered
+ */
+export function resolveMcpSelection(role, mode, servers, exclude, discovered) {
+  const normMode = str(mode).trim();
+  const srvList = dedupeStrings(servers);
+  const excList = dedupeStrings(exclude);
+  const disc = dedupeStrings(discovered);
+  if (srvList.length === 0 && (normMode === "none" || (role === "worker" && normMode === ""))) {
+    return { enabled: [], disabled: [...disc], noMcp: true, excludeToolPatterns: [] };
+  }
+  const restrictive = srvList.length > 0 || excList.length > 0;
+  const enabled = [];
+  const disabled = [];
+  for (const name of disc) {
+    let on = true;
+    if (srvList.length > 0) on = srvList.some((x) => low(x) === low(name));
+    if (on && excList.some((x) => low(x) === low(name))) on = false;
+    if (on) enabled.push(name);
+    else disabled.push(name);
+  }
+  let noMcp = false;
+  const excludeToolPatterns = [];
+  if (restrictive && enabled.length === 0) {
+    noMcp = true;
+  } else if (disabled.length > 0) {
+    for (const name of disabled) excludeToolPatterns.push(mcpToolPattern(name));
+  }
+  return { enabled, disabled, noMcp, excludeToolPatterns };
 }
 
 /** Mirror of `proj` `domain.ResolveWorkerExcludeTools`. */
@@ -200,12 +256,38 @@ export function normalizeContextProfile(raw) {
     ? dedupeStrings(raw.knownToolPatterns)
     : (knownTools.length ? knownTools.map((t) => t.pattern) : [...DEFAULT_TOOL_PATTERNS]);
 
+  const mcpServers = [];
+  const seenMcps = new Set();
+  for (const item of arr(raw.mcpServers)) {
+    if (!item || typeof item !== "object") continue;
+    const name = str(item.name).trim();
+    if (!name) continue;
+    const k = name.toLowerCase();
+    if (seenMcps.has(k)) continue;
+    seenMcps.add(k);
+    mcpServers.push({
+      name,
+      namespace: str(item.namespace).trim() || mcpNamespace(name),
+      toolPattern: str(item.toolPattern).trim() || mcpToolPattern(name),
+      transport: str(item.transport).trim(),
+      target: str(item.target).trim(),
+      description: str(item.description).trim(),
+      exposure: str(item.exposure).trim(),
+      source: str(item.source).trim(),
+      sourcePath: str(item.sourcePath).trim(),
+    });
+  }
+  const mcpNames = mcpServers.map((s) => s.name);
+
   const rl = raw.lead && typeof raw.lead === "object" ? raw.lead : {};
   const leadCats = dedupeStrings(rl.skillCategories).map(catKey);
   const leadSkills = dedupeStrings(rl.skills);
   const leadExclude = dedupeStrings(rl.excludeSkills);
   const leadExTools = dedupeStrings(rl.excludeTools);
   const leadAllowTools = dedupeStrings(rl.allowTools);
+  const leadMcp = str(rl.mcp).trim();
+  const leadMcpServers = dedupeStrings(rl.mcpServers);
+  const leadExcludeMcps = dedupeStrings(rl.excludeMcps);
   const leadFiltered = leadCats.length > 0 || leadSkills.length > 0 || leadExclude.length > 0;
   const leadResolved = Array.isArray(rl.resolvedSkills)
     ? dedupeStrings(rl.resolvedSkills)
@@ -218,6 +300,9 @@ export function normalizeContextProfile(raw) {
   const leadEffTools = Array.isArray(rl.effectiveExcludeTools)
     ? dedupeStrings(rl.effectiveExcludeTools)
     : (leadExTools.length ? resolveExcludeTools(leadExTools, leadAllowTools, []) : []);
+  const leadMcpSel = resolveMcpSelection("lead", leadMcp, leadMcpServers, leadExcludeMcps, mcpNames);
+  const leadResolvedMcps = Array.isArray(rl.resolvedMcps) ? dedupeStrings(rl.resolvedMcps) : leadMcpSel.enabled;
+  const leadNoMcp = typeof rl.noMcp === "boolean" ? rl.noMcp : leadMcpSel.noMcp;
 
   const rw = raw.workerDefaults && typeof raw.workerDefaults === "object" ? raw.workerDefaults : {};
   const wCats = dedupeStrings(rw.skillCategories).map(catKey);
@@ -228,6 +313,9 @@ export function normalizeContextProfile(raw) {
   const wExclude = dedupeStrings(rw.excludeSkills);
   const wExTools = dedupeStrings(rw.excludeTools);
   const wAllowTools = dedupeStrings(rw.allowTools);
+  const wMcp = str(rw.mcp).trim() || "none";
+  const wMcpServers = dedupeStrings(rw.mcpServers);
+  const wExcludeMcps = dedupeStrings(rw.excludeMcps);
   const wResolved = Array.isArray(rw.resolvedSkills)
     ? dedupeStrings(rw.resolvedSkills)
     : selectSkills(skills, {
@@ -239,6 +327,9 @@ export function normalizeContextProfile(raw) {
   const wEffTools = Array.isArray(rw.effectiveExcludeTools)
     ? dedupeStrings(rw.effectiveExcludeTools)
     : resolveExcludeTools(wExTools, wAllowTools, knownToolPatterns);
+  const wMcpSel = resolveMcpSelection("worker", wMcp, wMcpServers, wExcludeMcps, mcpNames);
+  const wResolvedMcps = Array.isArray(rw.resolvedMcps) ? dedupeStrings(rw.resolvedMcps) : wMcpSel.enabled;
+  const wNoMcp = typeof rw.noMcp === "boolean" ? rw.noMcp : wMcpSel.noMcp;
 
   return {
     skills,
@@ -246,6 +337,7 @@ export function normalizeContextProfile(raw) {
     defaultWorkerCategories,
     knownToolPatterns,
     knownTools,
+    mcpServers,
     lead: {
       harness: str(rl.harness).trim(),
       model: str(rl.model).trim(),
@@ -257,6 +349,11 @@ export function normalizeContextProfile(raw) {
       excludeTools: leadExTools,
       allowTools: leadAllowTools,
       effectiveExcludeTools: leadEffTools,
+      mcp: leadMcp,
+      mcpServers: leadMcpServers,
+      excludeMcps: leadExcludeMcps,
+      resolvedMcps: leadResolvedMcps,
+      noMcp: leadNoMcp,
     },
     workerDefaults: {
       harness: str(rw.harness).trim(),
@@ -270,6 +367,11 @@ export function normalizeContextProfile(raw) {
       excludeTools: wExTools,
       allowTools: wAllowTools,
       effectiveExcludeTools: wEffTools,
+      mcp: wMcp,
+      mcpServers: wMcpServers,
+      excludeMcps: wExcludeMcps,
+      resolvedMcps: wResolvedMcps,
+      noMcp: wNoMcp,
     },
   };
 }
@@ -280,12 +382,19 @@ export function withContextProfile(project, raw) {
   return { ...project, contextProfile: raw.contextProfile };
 }
 
-/** Build validated `proj config set <slug> <key> <csv> --json` argv for any of the 10 skill/tool list keys. */
-export function contextConfigArgs(slug, key, list) {
+/** Build validated `proj config set <slug> <key> <value> --json` argv for any skill, tool or MCP config key. */
+export function contextConfigArgs(slug, key, value) {
   const s = str(slug).trim();
   if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Invalid project slug." };
-  if (!CONTEXT_CONFIG_KEYS.includes(key)) return { error: `${key} is not a skill or tool config key.` };
-  const rawItems = Array.isArray(list) ? list : str(list).split(",");
+  if (!CONTEXT_CONFIG_KEYS.includes(key)) return { error: `${key} is not a skill, tool or MCP config key.` };
+  if (CONTEXT_MCP_MODE_KEYS.includes(key)) {
+    const mode = Array.isArray(value) ? str(value[0]).trim() : str(value).trim();
+    if (!VALID_MCP_MODES.includes(mode)) {
+      return { error: `${key} must be none, assistant, project or empty.` };
+    }
+    return { argv: ["config", "set", s, key, mode, "--json"] };
+  }
+  const rawItems = Array.isArray(value) ? value : str(value).split(",");
   const clean = [];
   const seen = new Set();
   for (const item of rawItems) {
@@ -313,7 +422,14 @@ function targetProfileOf(profile, target) {
 
 function diffUpdates(prefix, before, after) {
   const updates = [];
-  for (const field of ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools"]) {
+  if ("mcp" in after) {
+    const prev = str(before.mcp).trim();
+    const next = str(after.mcp).trim();
+    if (prev !== next) {
+      updates.push({ key: `${prefix}.mcp`, value: next });
+    }
+  }
+  for (const field of ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools", "mcpServers", "excludeMcps"]) {
     if (!(field in after)) continue;
     const prev = before[field] ?? [];
     const next = after[field] ?? [];
@@ -586,11 +702,106 @@ export function toggleToolPattern(profile, target, pattern) {
   return { updates: diffUpdates(prefix, tp, { excludeTools: ex, allowTools: al }), excluded: wantExcluded };
 }
 
-/** True when Lead or Worker defaults has any custom skill or tool override in project.json. */
+/**
+ * Compute minimal `proj config set` updates to toggle one MCP server ON or OFF for `"lead"` or `"worker"`,
+ * mirroring `proj` `domain.ResolveMCPSelection`.
+ * @returns {{ updates: { key: string, value: string | string[] }[], enabled: boolean, dirtyKind: "mcps" }}
+ */
+export function toggleMcpServer(profile, target, serverName) {
+  if (!profile || (target !== "lead" && target !== "worker")) {
+    return { updates: [], enabled: false, dirtyKind: "mcps" };
+  }
+  const serversList = arr(profile.mcpServers);
+  const srv = serversList.find((s) => low(s.name) === low(serverName));
+  if (!srv) return { updates: [], enabled: false, dirtyKind: "mcps" };
+  const name = srv.name;
+  const discovered = serversList.map((s) => s.name);
+  const tp = targetProfileOf(profile, target);
+  const prefix = prefixOf(target);
+  const resolved = new Set(arr(tp.resolvedMcps).map(low));
+  const wasOn = resolved.has(low(name));
+  const wantOn = !wasOn;
+
+  let mcp = str(tp.mcp).trim();
+  let allow = [...arr(tp.mcpServers)];
+  let exclude = [...arr(tp.excludeMcps)];
+
+  if (target === "lead") {
+    if (wantOn) {
+      if (allow.length === 0 && mcp === "none") {
+        mcp = "";
+        exclude = [];
+        allow = [name];
+      } else if (allow.length > 0) {
+        exclude = exclude.filter((x) => low(x) !== low(name));
+        if (!allow.some((x) => low(x) === low(name))) allow.push(name);
+        if (mcp === "none") mcp = "";
+        if (exclude.length === 0 && sameSet(allow, discovered)) allow = [];
+      } else {
+        exclude = exclude.filter((x) => low(x) !== low(name));
+      }
+    } else {
+      if (allow.length > 0) {
+        allow = allow.filter((x) => low(x) !== low(name));
+        exclude = exclude.filter((x) => low(x) !== low(name));
+        if (allow.length === 0) {
+          mcp = "none";
+          exclude = [];
+        }
+      } else {
+        if (!exclude.some((x) => low(x) === low(name))) exclude.push(name);
+      }
+    }
+    return {
+      updates: diffUpdates(prefix, tp, { mcp, mcpServers: allow, excludeMcps: exclude }),
+      enabled: wantOn,
+      dirtyKind: "mcps",
+    };
+  }
+
+  // Worker defaults
+  if (wantOn) {
+    if (allow.length === 0 && (mcp === "assistant" || mcp === "project")) {
+      exclude = exclude.filter((x) => low(x) !== low(name));
+    } else {
+      exclude = exclude.filter((x) => low(x) !== low(name));
+      if (!allow.some((x) => low(x) === low(name))) allow.push(name);
+    }
+  } else {
+    if (allow.length > 0) {
+      allow = allow.filter((x) => low(x) !== low(name));
+      exclude = exclude.filter((x) => low(x) !== low(name));
+      if (allow.length === 0 && (mcp === "assistant" || mcp === "project")) {
+        mcp = "none";
+        exclude = [];
+      }
+    } else if (mcp === "assistant" || mcp === "project") {
+      if (!exclude.some((x) => low(x) === low(name))) exclude.push(name);
+    }
+  }
+
+  return {
+    updates: diffUpdates(prefix, tp, { mcp, mcpServers: allow, excludeMcps: exclude }),
+    enabled: wantOn,
+    dirtyKind: "mcps",
+  };
+}
+
+/** True when Lead or Worker defaults has any custom skill, tool or MCP override in project.json. */
 export function hasCustomOverrides(profile, target) {
   if (!profile || (target !== "lead" && target !== "worker")) return false;
   const tp = targetProfileOf(profile, target);
-  return tp.skillCategories.length > 0 || tp.skills.length > 0 || tp.excludeSkills.length > 0 || tp.excludeTools.length > 0 || tp.allowTools.length > 0;
+  const mcpCustom = target === "lead"
+    ? str(tp.mcp).trim() !== ""
+    : (str(tp.mcp).trim() !== "" && str(tp.mcp).trim() !== "none");
+  return tp.skillCategories.length > 0
+    || tp.skills.length > 0
+    || tp.excludeSkills.length > 0
+    || tp.excludeTools.length > 0
+    || tp.allowTools.length > 0
+    || mcpCustom
+    || arr(tp.mcpServers).length > 0
+    || arr(tp.excludeMcps).length > 0;
 }
 
 /** Build the `proj config set` clear list for Reset defaults on `"lead"` or `"worker"`. */
@@ -604,6 +815,9 @@ export function resetTargetUpdates(profile, target) {
     excludeSkills: [],
     excludeTools: [],
     allowTools: [],
+    mcp: target === "lead" ? "" : "none",
+    mcpServers: [],
+    excludeMcps: [],
   });
 }
 
@@ -761,9 +975,26 @@ export function parseWorkerArgv(term, profile, roomAgent = null) {
     resolvedSkills = matchedNames;
   }
 
+  const mcpServers = arr(profile?.mcpServers);
+  const isMcpServerPattern = (pat) => /^mcp__[A-Za-z0-9_]+__\*$/i.test(pat)
+    || mcpServers.some((s) => low(s.toolPattern) === low(pat));
+  const nonMcpExcludeTools = excludeTools.filter((pat) => !isMcpServerPattern(pat));
+
   const effectiveExcludeTools = hasArgv
-    ? dedupeStrings(excludeTools)
+    ? dedupeStrings(nonMcpExcludeTools)
     : [...(profile?.workerDefaults?.effectiveExcludeTools ?? [])];
+
+  if (!hasArgv) {
+    noMcp = Boolean(profile?.workerDefaults?.noMcp);
+  }
+  /** @type {string[]} */
+  const resolvedMcps = !hasArgv
+    ? [...(profile?.workerDefaults?.resolvedMcps ?? [])]
+    : noMcp
+      ? []
+      : mcpServers
+          .filter((s) => !excludeTools.some((pat) => matchToolPattern(pat, s.toolPattern)))
+          .map((s) => s.name);
 
   const diffChips = [];
   const defaultModel = str(profile?.workerDefaults?.model).trim();
@@ -779,6 +1010,9 @@ export function parseWorkerArgv(term, profile, roomAgent = null) {
   if (hasArgv && !sameSet(effectiveExcludeTools, profile?.workerDefaults?.effectiveExcludeTools ?? [])) {
     diffChips.push(effectiveExcludeTools.length === 0 ? "all tools allowed" : `${effectiveExcludeTools.length} tools excluded`);
   }
+  if (hasArgv && mcpServers.length > 0 && !sameSet(resolvedMcps, profile?.workerDefaults?.resolvedMcps ?? [])) {
+    diffChips.push(noMcp || resolvedMcps.length === 0 ? "--no-mcp" : `${resolvedMcps.length} MCP${resolvedMcps.length === 1 ? "" : "s"}`);
+  }
 
   return {
     address: str(term?.address || term?.id).trim(),
@@ -790,6 +1024,7 @@ export function parseWorkerArgv(term, profile, roomAgent = null) {
     resolvedSkills,
     explicitSkills,
     effectiveExcludeTools,
+    resolvedMcps,
     diffChips,
     inferred,
   };
@@ -820,7 +1055,7 @@ export function addDirtyItem(state, label) {
   return { dirty: true, items };
 }
 
-const LEAD_BASELINE_FIELDS = ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools"];
+const LEAD_BASELINE_FIELDS = ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools", "mcpServers", "excludeMcps"];
 const GENERATED_SKILL_DIRS = [".agents/", ".pi/agent/", ".codex/", ".claude/", ".config/opencode/", ".gemini/config/"];
 
 function isGeneratedPath(absPath, homeDir) {
@@ -832,13 +1067,13 @@ function isGeneratedPath(absPath, homeDir) {
 
 function asProfile(profileOrRaw) {
   if (!profileOrRaw || typeof profileOrRaw !== "object") return null;
-  if (profileOrRaw.lead && Array.isArray(profileOrRaw.skills) && Array.isArray(profileOrRaw.categories)) {
+  if (profileOrRaw.lead && Array.isArray(profileOrRaw.skills) && Array.isArray(profileOrRaw.categories) && Array.isArray(profileOrRaw.mcpServers)) {
     return profileOrRaw;
   }
   return normalizeContextProfile(profileOrRaw);
 }
 
-/** Snapshot the Lead's 5 skill/tool config arrays (normalized & sorted) for baseline diffing. */
+/** Snapshot the Lead's skill/tool/MCP config fields (normalized & sorted) for baseline diffing. */
 export function captureLeadBaseline(profileOrRaw) {
   const p = asProfile(profileOrRaw);
   if (!p?.lead) return null;
@@ -849,6 +1084,9 @@ export function captureLeadBaseline(profileOrRaw) {
     excludeSkills: sortCI(p.lead.excludeSkills),
     excludeTools: sortCI(p.lead.excludeTools),
     allowTools: sortCI(p.lead.allowTools),
+    mcp: str(p.lead.mcp).trim(),
+    mcpServers: sortCI(p.lead.mcpServers),
+    excludeMcps: sortCI(p.lead.excludeMcps),
   };
 }
 
@@ -861,28 +1099,36 @@ export function computeLeadPending(baseline, profileOrRaw, dirtyDocs = []) {
   const p = asProfile(profileOrRaw);
   let skillsChanged = false;
   let toolsChanged = false;
+  let mcpsChanged = false;
   if (baseline && p?.lead) {
     skillsChanged = !sameSet(baseline.skillCategories, p.lead.skillCategories)
       || !sameSet(baseline.skills, p.lead.skills)
       || !sameSet(baseline.excludeSkills, p.lead.excludeSkills);
     toolsChanged = !sameSet(baseline.excludeTools, p.lead.excludeTools)
       || !sameSet(baseline.allowTools, p.lead.allowTools);
+    mcpsChanged = str(baseline.mcp).trim() !== str(p.lead.mcp).trim()
+      || !sameSet(baseline.mcpServers, p.lead.mcpServers)
+      || !sameSet(baseline.excludeMcps, p.lead.excludeMcps);
   }
-  const hasConfigChanges = skillsChanged || toolsChanged;
+  const hasConfigChanges = skillsChanged || toolsChanged || mcpsChanged;
   const hasDocChanges = docs.length > 0;
   const items = [
     ...(skillsChanged ? ["skills"] : []),
     ...(toolsChanged ? ["tools"] : []),
+    ...(mcpsChanged ? ["mcps"] : []),
     ...docs,
   ];
   return { dirty: items.length > 0, items, hasConfigChanges, hasDocChanges, docs };
 }
 
-/** Build minimal `proj config set` updates to revert Lead skill/tool keys back to `baseline`. */
+/** Build minimal `proj config set` updates to revert Lead skill/tool/MCP keys back to `baseline`. */
 export function revertLeadUpdates(baseline, profileOrRaw) {
   const p = asProfile(profileOrRaw);
   if (!baseline || !p?.lead) return [];
   const updates = [];
+  if (str(p.lead.mcp).trim() !== str(baseline.mcp).trim()) {
+    updates.push({ key: "lead.mcp", value: str(baseline.mcp).trim() });
+  }
   for (const field of LEAD_BASELINE_FIELDS) {
     const cur = p.lead[field] ?? [];
     const base = baseline[field] ?? [];
@@ -1104,5 +1350,107 @@ export function toolInfoNode(pattern, profile, opts = {}) {
     editable: false,
     icon: "lock",
     data: { toolInfo: info },
+  };
+}
+
+function formatSourcePath(sourcePath, homeDir = "", projectDir = "") {
+  const p = str(sourcePath).trim();
+  if (!p) return "";
+  const pd = str(projectDir).trim().replace(/\/+$/, "");
+  if (pd && p.startsWith(`${pd}/`)) return p.slice(pd.length + 1);
+  const hd = str(homeDir).trim().replace(/\/+$/, "");
+  if (hd && p.startsWith(`${hd}/`)) return `~/${p.slice(hd.length + 1)}`;
+  return p;
+}
+
+/**
+ * Resolve read-only MCP server metadata and active target status for the preview explainer card.
+ * @param {string} serverName
+ * @param {any} profile
+ * @param {{ target?: string, enabled?: boolean, noMcp?: boolean, liveInfo?: any, homeDir?: string, projectDir?: string }} [opts]
+ */
+export function resolveMcpInfo(serverName, profile, opts = {}) {
+  const rawName = str(serverName).trim();
+  const key = low(rawName);
+  const srv = arr(profile?.mcpServers).find((s) => low(s?.name) === key) ?? null;
+  const name = srv?.name || rawName;
+  const namespace = srv?.namespace || mcpNamespace(name);
+  const toolPattern = srv?.toolPattern || mcpToolPattern(name);
+  const isLive = Boolean(opts.liveInfo);
+  const isLead = !isLive && opts.target === "lead";
+  const enabled = Boolean(opts.enabled);
+  const noMcp = Boolean(opts.noMcp);
+
+  let controllingField = "";
+  if (isLive) {
+    controllingField = noMcp
+      ? "spawn argv (--no-mcp)"
+      : enabled
+        ? "spawn argv (MCP enabled)"
+        : `spawn argv (--exclude-tools ${toolPattern})`;
+  } else if (isLead) {
+    const lp = profile?.lead;
+    const allow = arr(lp?.mcpServers);
+    const exclude = arr(lp?.excludeMcps);
+    const mode = str(lp?.mcp).trim();
+    if (allow.length === 0 && mode === "none") {
+      controllingField = "lead.mcp (none)";
+    } else if (allow.length > 0) {
+      controllingField = !enabled && exclude.some((x) => low(x) === key) ? "lead.excludeMcps" : "lead.mcpServers";
+    } else if (!enabled) {
+      controllingField = "lead.excludeMcps";
+    } else {
+      controllingField = "lead.excludeMcps (default: all enabled)";
+    }
+  } else {
+    const wp = profile?.workerDefaults;
+    const allow = arr(wp?.mcpServers);
+    const exclude = arr(wp?.excludeMcps);
+    const mode = str(wp?.mcp).trim() || "none";
+    if (allow.length > 0) {
+      controllingField = !enabled && exclude.some((x) => low(x) === key) ? "workerDefaults.excludeMcps" : "workerDefaults.mcpServers";
+    } else if (mode === "assistant" || mode === "project") {
+      controllingField = !enabled ? "workerDefaults.excludeMcps" : `workerDefaults.mcp (${mode})`;
+    } else {
+      controllingField = "workerDefaults.mcp (default: none · override via workerDefaults.mcpServers)";
+    }
+  }
+
+  const sourcePath = str(srv?.sourcePath).trim();
+  return {
+    name,
+    namespace,
+    toolPattern,
+    transport: str(srv?.transport).trim(),
+    target: str(srv?.target).trim(),
+    description: str(srv?.description).trim(),
+    exposure: str(srv?.exposure).trim(),
+    source: str(srv?.source).trim(),
+    sourcePath,
+    displaySourcePath: formatSourcePath(sourcePath, opts.homeDir, opts.projectDir),
+    enabled,
+    noMcp,
+    status: enabled ? "enabled" : "disabled",
+    targetKind: isLive ? "live" : (isLead ? "lead" : "worker"),
+    targetLabel: isLive
+      ? `Live worker${opts.liveInfo?.address ? ` (${opts.liveInfo.address})` : ""}`
+      : (isLead ? "Lead" : "Worker defaults"),
+    controllingField,
+  };
+}
+
+/** Build a read-only FileBrowser preview node for an MCP server explainer card (no disk I/O). */
+export function mcpInfoNode(serverName, profile, opts = {}) {
+  const rawName = str(serverName).trim();
+  if (!rawName) return null;
+  const info = resolveMcpInfo(rawName, profile, opts);
+  return {
+    id: `mcp:${low(info.name)}`,
+    kind: "url",
+    name: info.name,
+    exists: true,
+    editable: false,
+    icon: "lock",
+    data: { mcpInfo: info },
   };
 }

@@ -24,13 +24,13 @@ import {
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
-  toggleSkill, toggleCategory, toggleToolPattern, resetTargetUpdates,
+  toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, resetTargetUpdates,
   liveWorkerTargets, parseWorkerArgv,
   isLeadContextDoc, leadWakeArgs,
   captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode,
-  contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode,
+  contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode, mcpInfoNode,
 } from "./context-model.js";
-import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview } from "./context-view.js";
+import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
 import {
   STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
   initOverlay, closeOverlayView, renderOverlay,
@@ -136,6 +136,9 @@ export default class Project extends View {
           }
           if (node?.data?.toolInfo) {
             return renderToolInfoPreview(this, node, preview, t, terminals(), cx);
+          }
+          if (node?.data?.mcpInfo) {
+            return renderMcpInfoPreview(this, node, preview, t, terminals(), cx);
           }
           return null;
         },
@@ -286,6 +289,43 @@ export default class Project extends View {
       target: activeTarget === "lead" ? "lead" : "worker",
       excluded,
       liveInfo,
+    });
+    if (!node) return;
+    this.externalPreviewNode = node;
+    this.ctxPreviewDismissed = false;
+    this.browser.openPreview(node, cx, { expanded: false });
+    cx.notify();
+  }
+
+  openMcpInfo(serverName, cx) {
+    const p = this.project;
+    const profile = normalizeContextProfile(p?.contextProfile);
+    const liveTerms = terminals();
+    const lead = p ? resolveLead(p, this.room, liveTerms) : null;
+    const liveWorkers = p ? liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", this.room?.agents ?? []) : [];
+    let activeTarget = this.ctxTarget || "lead";
+    let liveInfo = null;
+    if (activeTarget.startsWith("live:")) {
+      const addr = activeTarget.slice(5);
+      const hit = liveWorkers.find((w) => w.address === addr);
+      if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
+      else activeTarget = "lead";
+    }
+    const resolved = liveInfo
+      ? (liveInfo.resolvedMcps ?? [])
+      : (activeTarget === "lead" ? (profile?.lead?.resolvedMcps ?? []) : (profile?.workerDefaults?.resolvedMcps ?? []));
+    const noMcp = liveInfo
+      ? Boolean(liveInfo.noMcp)
+      : (activeTarget === "lead" ? Boolean(profile?.lead?.noMcp) : Boolean(profile?.workerDefaults?.noMcp));
+    const srvLow = String(serverName ?? "").trim().toLowerCase();
+    const enabled = resolved.some((x) => String(x).trim().toLowerCase() === srvLow);
+    const node = mcpInfoNode(serverName, profile, {
+      target: activeTarget === "lead" ? "lead" : "worker",
+      enabled,
+      noMcp,
+      liveInfo,
+      homeDir: home(),
+      projectDir: p?.dir || "",
     });
     if (!node) return;
     this.externalPreviewNode = node;
@@ -691,6 +731,13 @@ export default class Project extends View {
     const profile = normalizeContextProfile(this.project?.contextProfile);
     if (!profile) return;
     const { updates } = toggleToolPattern(profile, target, pattern);
+    this.applyContextUpdates(target, updates, cx);
+  }
+
+  toggleContextMcp(target, serverName, cx) {
+    const profile = normalizeContextProfile(this.project?.contextProfile);
+    if (!profile) return;
+    const { updates } = toggleMcpServer(profile, target, serverName);
     this.applyContextUpdates(target, updates, cx);
   }
 
