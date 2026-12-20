@@ -1,4 +1,4 @@
-// ⌥T, ⌥1…⌥4 and ⌥Esc (keys.json layout:herdr-inbox). t3-tabs answers them: t3-chrome's panel head is hidden with the panel, and a
+// ⌥T, ⌥1…⌥4 and ⌥Tab (keys.json layout:herdr-inbox). t3-tabs answers them: t3-chrome's panel head is hidden with the panel, and a
 // hidden copy hears no command.
 import { run, layout, openOverlay, notify } from "herdr";
 import { panelState, enterPanel, leavePanel, togglePanel, focusTerminal } from "./panel.js";
@@ -19,13 +19,13 @@ export function openSurface(page) {
   return false;
 }
 
-/** ⌥Esc's next step. `shown`: which sidebars show. `saved`: what the last press put away, or null. */
+/** ⌥Tab's next step. `shown`: which sidebars show. `saved`: what the last press put away, or null. */
 export function zenStep(shown, saved) {
   if (shown.left || shown.right) return { hide: { ...shown }, show: null, saved: { ...shown } };
   return { hide: null, show: saved ?? null, saved: null };
 }
 
-/** ⌥Esc: both sidebars away, Details too, and the keyboard on the terminal; pressed again with both away, what it put away
+/** ⌥Tab: both sidebars away, Details too, and the keyboard on the terminal; pressed again with both away, what it put away
  *  comes back. `fit(hidden)` sizes the tab row as the left sidebar goes or comes (t3-tabs fitRow). Returns the next `saved`. */
 export function focusChat(saved, fit) {
   const shown = { left: !sidebarParts(layout()).rail?.hidden, right: panelState().open };

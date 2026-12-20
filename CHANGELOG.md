@@ -5,7 +5,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 ## 2026-12-20
 
 - The right panel's + menu lists **Mentions** `1`, **Project** `2`, **Agent Chat** `3` and **Routes** `4` first, then Files and Review; a number or letter opens that page at once (`t3-chrome`). `alt-t` opens the menu at the window's top right even with the panel hidden, and `alt-1` … `alt-4` open those pages directly without ever closing the panel (`t3-tabs`).
-- `alt-escape` hides both sidebars and Details and puts the keyboard on the terminal; pressed again with both still hidden, it brings back the ones it hid (`t3-tabs`).
+- `alt-tab` hides both sidebars and Details and puts the keyboard on the terminal; pressed again with both still hidden, it brings back the ones it hid (`t3-tabs`).
 
 ## 2026-12-18
 

@@ -73,7 +73,7 @@ flowchart LR
 | `cmd-shift-g` | 在右侧面板打开 Review（Review 扩展） |
 | `alt-t` | 打开右侧面板的 surface 菜单，面板隐藏时也可用（`1` Mentions、`2` Project、`3` Agent Chat、`4` Routes） |
 | `alt-1` … `alt-4` | 在右侧面板打开 Mentions、Project、Agent Chat 或 Routes |
-| `alt-escape` | 收起两侧侧栏和 Details，专注终端；再按一次恢复 |
+| `alt-tab` | 收起两侧侧栏和 Details，专注终端；再按一次恢复 |
 | `cmd-shift-z` | 撤销上次 Settle、Snooze 或 Unpin |
 | `cmd-shift-,` | 打开布局设置 |
 | `cmd-t` | 在当前位置新建标签（在 Home 时先选 space） |

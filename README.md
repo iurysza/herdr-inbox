@@ -81,7 +81,7 @@ herdr-inbox/scripts/update.sh
 | `cmd-shift-g` | Toggle Review in the right panel (Review extra) |
 | `alt-t` | Open the right-panel surface menu, even with the panel hidden (`1` Mentions, `2` Project, `3` Agent Chat, `4` Routes) |
 | `alt-1` … `alt-4` | Open Mentions, Project, Agent Chat or Routes in the right panel |
-| `alt-escape` | Hide both sidebars and Details for the terminal; again, bring them back |
+| `alt-tab` | Hide both sidebars and Details for the terminal; again, bring them back |
 | `cmd-shift-,` | Open Herdr Inbox settings |
 | `cmd-t` (in panel) | Open right-panel surface menu (`1`-`4`, `F`, `R`) |
 | `ctrl-tab` / `ctrl-shift-tab` (in panel) | Step between open right-panel tabs |

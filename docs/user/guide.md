@@ -83,7 +83,7 @@ The layout's bindings live in the `layout:herdr-inbox` section of `keys.json` an
 | `cmd-shift-o` | `t3-tabs.routes` | Opens the panel on Routes, or closes it if it's already showing Routes |
 | `alt-t` | `t3-tabs.surface-menu` | Opens + 's menu at the window's top right, with the panel shown or hidden: `1` Mentions, `2` Project, `3` Agent Chat, `4` Routes, then `F` Files and `R` Review. The letters `M`, `P`, `C` and `O` pick too |
 | `alt-1` … `alt-4` | `t3-tabs.surface:<page>` | Opens the panel on Mentions, Project, Agent Chat or Routes and puts the keyboard there. Unlike the toggles, it never closes the panel |
-| `alt-escape` | `t3-tabs.focus-chat` | Hides both sidebars and Details and puts the keyboard on the terminal. Pressed again with both still hidden, brings back the ones it hid |
+| `alt-tab` | `t3-tabs.focus-chat` | Hides both sidebars and Details and puts the keyboard on the terminal. Pressed again with both still hidden, brings back the ones it hid |
 | `ctrl-tab` / `ctrl-shift-tab` in Files, Review or Mentions | `t3-tabs.panel-next` / `t3-tabs.panel-prev` | The next or previous panel tab, going around; it takes the keyboard so the next press goes on from there |
 | `cmd-w`, `ctrl-alt-shift-x` in Files or Review | `t3-files.close`, `review.close` | Close the active panel tab, not the terminal |
 | `cmd-t` in Files or Review | `t3-chrome.surface-menu` | Open + under it; `1`-`4` add Mentions, Project, Agent Chat, Routes; F / R add Files / Review |

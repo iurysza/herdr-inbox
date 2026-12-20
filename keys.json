@@ -78,7 +78,7 @@
     "alt-2": "t3-tabs.surface:project",
     "alt-3": "t3-tabs.surface:chats",
     "alt-4": "t3-tabs.surface:routes",
-    "alt-escape": "t3-tabs.focus-chat"
+    "alt-tab": "t3-tabs.focus-chat"
   },
   "mod:t3-picker": {
     "cmd-w": "overlay.close",
