@@ -28,7 +28,7 @@ export function zenUrl(raw) {
 /** The absolute local path of an .html/.htm file link, or null. `home` expands `~`, `cwd` resolves relative paths.
  *  @param {string | null | undefined} path @param {{ home?: string | null, cwd?: string | null }} [where] */
 export function zenFile(path, { home, cwd } = {}) {
-  let p = String(path ?? "").trim().replace(/[?#].*$/, "").replace(/(:\d+){1,2}$/, "");
+  let p = String(path ?? "").trim().replace(/[?#].*$/, "").replace(/:\d+(?:[:-]\d+)?$/, "");
   if (!HTML.test(p)) return null;
   if (p === "~" || p.startsWith("~/")) {
     if (!home) return null;
@@ -46,6 +46,8 @@ export function zenTarget(click, home) {
   if (link?.kind === "url") return zenUrl(link.url || link.raw);
   if (link?.kind === "file") {
     if (click?.source?.machine) return null;
+    const raw = String(link.raw ?? "").trim();
+    if (!link.path && /^file:\/\//i.test(raw)) return zenUrl(raw);
     return zenFile(link.path || link.raw, { home, cwd: click?.source?.cwd });
   }
   return null;

@@ -54,6 +54,20 @@ const strip = (f) => fs.readFileSync(`${__dirname}/${f}`, "utf8").replace(/^impo
   assert.equal(target(file("rel.html", { cwd: null })), null, "a relative path without a cwd passes");
   assert.equal(target(click({ kind: "file", raw: "/tmp/r.html", path: null })), "/tmp/r.html", "raw stands in for a missing path");
   assert.equal(target(null), null);
+  assert.equal(target(click({ kind: "file", raw: "file:///Users/me/studio.html", path: null })), "file:///Users/me/studio.html", "an unverified file: URI opens as a URI");
+  assert.equal(target(click({ kind: "file", raw: "file:///Users/me/studio.html", path: "/Users/me/studio.html" })), "/Users/me/studio.html", "a verified file: URI opens its path");
+  for (const p of ["/tmp/a.html:5-12", "/tmp/a.html#L5", "/tmp/a.html#L5-L12", "/tmp/a.html:5:2"]) assert.equal(target(file(p)), "/tmp/a.html", p);
+
+  // mod.json rules, read as JS regexes (the patterns use only syntax Rust and JS share; herdr-app check compiles them as Rust).
+  const rules = JSON.parse(fs.readFileSync(`${__dirname}/mod.json`, "utf8")).link_handlers ?? [];
+  assert.ok(rules.length, "mod.json declares link_handlers, or Herdr never calls link.js");
+  const rx = rules.map(r => ({ kind: r.kind, re: new RegExp(r.pattern.replace(/^\(\?i\)/, ""), r.pattern.startsWith("(?i)") ? "i" : "") }));
+  const claims = (kind, s) => rx.some(r => r.kind === kind && r.re.test(s));
+  for (const p of ["/x/studio.html", "/x/page.HTM", "/x/studio.html#top", "/x/studio.html:12", "/x/studio.html:12:3", "studio.html"]) assert.ok(claims("file", p), `file rule claims ${p}`);
+  for (const p of ["/tmp/foo.md", "/x/a.html.bak", "/x/html"]) assert.ok(!claims("file", p), `file rule skips ${p}`);
+  for (const u of ["file:///Users/me/studio.html", "https://foo.ts.net:61726/#project=x", "http://100.64.0.1:8080", "http://localhost:3000", "http://127.0.0.1:5173", "http://[::1]:8080", "http://0.0.0.0:8000/"])
+    assert.ok(claims("url", u), `url rule claims ${u}`);
+  for (const u of ["https://github.com/a/b", "http://100.128.0.1/", "http://localhost.evil.com/", "file:///tmp/foo.md"]) assert.ok(!claims("url", u), `url rule skips ${u}`);
 
   assert.equal(await context.handleLink(url("https://github.com/x")), "pass");
   assert.equal(calls.length, 0, "a passed link runs nothing");
