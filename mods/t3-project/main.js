@@ -8,6 +8,7 @@ import { closeSurface } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { markdownProse } from "./prose.js";
 import { FileBrowser } from "./fb/fb-view.js";
 import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
@@ -1481,7 +1482,7 @@ export default class Project extends View {
     ].filter(Boolean);
     const section = (label) => div().text_size(11).font_medium().text_color(t.dim).child(label);
     const badge = (id, text, color) => div().id(id).h(18).px(6).flex().items_center().rounded(5).text_size(10).bg(alpha(color, "14")).text_color(color).child(text);
-    const prose = (id, text) => div().id(id).text_size(13).line_height("21px").text_color(alpha(t.foreground, "d9")).child(text);
+    const prose = (id, text) => markdownProse(id, text, { color: alpha(t.foreground, "d9") });
     const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline") => button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
       .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
       .on_hover((over, cx) => { this.hot = over ? id : this.hot === id ? null : this.hot; cx.notify(); });

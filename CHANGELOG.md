@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-21
+
+- **Project** Agents (`t3-project`): the Brief, Report and Resolution in an agent's preview and the Agent Inspector render as formatted Markdown (headings, bold, inline code, code blocks, lists, quotes, links) instead of raw `##`, `**` and backticks.
+
 ## 2026-12-20
 
 - Cmd-click on an `.html` / `.htm` file or a Tailscale (`*.ts.net`, `100.64.0.0/10`) or localhost URL in a terminal opens it in Zen Browser, or the default app without Zen (`t3-inbox`); other links open as before. Opening an `.html` file from Files, Details or Project tries Zen first too.

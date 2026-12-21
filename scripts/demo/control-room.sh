@@ -244,7 +244,7 @@ const state = {
       model: "agy/gemini-4-neon",
       terminal: leadT,
       startedAt: minsAgo(140),
-      brief: "Coordinate v2.4 offline sync replay, auth TTL decision, and release readiness handoff.",
+      brief: "Coordinate **v2.4** offline sync replay, auth TTL decision, and release readiness handoff.\n\n## Streams\n1. Sync queue: bounded backoff in `SyncQueue.kt`.\n   - **Blocker:** replay must stay idempotent by event UUID.\n2. Auth TTL audit, see [the handoff](artifacts/handoffs/release-readiness.md).\n\n> Ask before changing the TTL default.\n\n```kotlin\nval delay = min(base * 2.0.pow(n), cap)\n```",
       report: "Coordinated 3 worker streams across sync queue, auth TTL audit, and cold-start perf profiling.\n\nCurrent focus: awaiting human sign-off on auth token TTL conflict (crd_auth) while sync-queue finishes replay tests.",
       artifacts: ["artifacts/handoffs/release-readiness.md"],
       learnings: [

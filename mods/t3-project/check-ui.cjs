@@ -39,6 +39,7 @@ function loadMod(env, file = "") {
       Input: { new: (state) => el("Input", state) },
       EditorState: { new: makeInput },
       Editor: { new: (state) => el("Editor", state) },
+      TextView: { markdown: (id, text) => el("markdown", text).id(id) },
     },
     herdr: env.herdr,
   };
@@ -639,6 +640,7 @@ const ROOM_FIXTURE = {
   const insTree = ins.render(icx);
   assert.ok(find(insTree, "t3-ins-overview"), "Overview tab rendered");
   assert.equal(find(insTree, "t3-ins-tab-learnings"), null, "Learnings tab removed");
+  assert.equal(find(insTree, "t3-ins-brief-body-md")?.kind, "markdown", "Inspector Brief renders through TextView.markdown");
   assert.ok(find(insTree, "t3-ins-resume"), "Resume action rendered");
   assert.equal(find(insTree, "t3-ins-peek"), null, "non-live terminal has no Peek live button");
 
@@ -876,6 +878,29 @@ const ROOM_FIXTURE = {
     const iRep = apText.indexOf("Report");
     const iBrf = apText.indexOf("Brief");
     assert.ok(iArt >= 0 && iRep > iArt && iBrf > iRep, "Artifacts appear above Report and Brief in agent preview");
+
+    // Brief and Report are Markdown drawn by TextView, never raw `##` / `**` / backtick text in a plain div
+    const md = ["## Reference", "1. Read `specs/plannotator.ts`.", "   - **CRITICAL BUG FIX:** keep `<hc from=\"x\">` literal",
+      "> quoted", "```ts", "const a = 1;", "```", "[link](https://example.com)"].join("\r\n");
+    navPanel.room = { ...navPanel.room, agents: navPanel.room.agents.map((a) => (a.taskId === "tsk_lead_1" ? { ...a, brief: md, report: "**Done**" } : a)) };
+    const mdTree = find(navPanel.render(ncx), "t3-agent-preview-tsk_lead_1");
+    const briefMd = find(mdTree, "t3-ap-brief-md");
+    assert.equal(briefMd?.kind, "markdown", "Brief renders through TextView.markdown");
+    assert.equal(briefMd.source, md.replace(/\r\n/g, "\n"), "the whole brief reaches the Markdown renderer");
+    assert.equal(briefMd.style.raw_html, false, "raw HTML in a brief stays literal");
+    assert.equal(briefMd.style.scrollable, false, "the brief scrolls with the pane, not on its own");
+    assert.ok(!strings(find(mdTree, "t3-ap-brief")).some((s) => /##|\*\*|`/.test(s)), "no raw Markdown text in the Brief");
+    assert.equal(find(mdTree, "t3-ap-report-md")?.source, "**Done**", "Report renders through TextView.markdown");
+    assert.equal(find(navPanel.render(ncx), "t3-ap-brief-md").source, briefMd.source, "a re-render hands TextView the same source");
+
+    // The Markdown source is kept per text, so repeated renders don't prepare it again
+    const prose = loadMod(env, "./prose.js");
+    const s1 = prose.markdownSource(md);
+    const before = prose.markdownSourceStats().misses;
+    for (let i = 0; i < 5; i++) assert.equal(prose.markdownSource(md), s1);
+    assert.equal(prose.markdownSourceStats().misses, before, "same brief is prepared once");
+    for (let i = 0; i < 70; i++) prose.markdownSource(`brief ${i}`);
+    assert.ok(prose.markdownSourceStats().size <= 64, "the cache stays bounded");
 
     // Opening a file from Agents and pressing Back returns to Agents (not Context)
     navPanel.openFile("artifacts/handoffs/control-room.md", ncx);

@@ -51,6 +51,7 @@ function loadMod(env) {
       Input: { new: (state) => el("Input", state) },
       EditorState: { new: makeInput },
       Editor: { new: (state) => el("Editor", state) },
+      TextView: { markdown: (id, text) => el("markdown", text).id(id) },
     },
     herdr: env.herdr,
   };

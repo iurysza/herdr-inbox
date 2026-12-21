@@ -5,6 +5,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay, notify } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { markdownProse } from "./prose.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
@@ -726,7 +727,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
     .when(Boolean(agent.brief), (el) => el.child(v_flex().gap(4)
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Brief"))
       .child(div().id("t3-ins-brief").p(10).rounded(8).border(1).border_color(t.border).bg(t.background)
-        .text_size(12).line_height("18px").child(agent.brief))));
+        .child(markdownProse("t3-ins-brief-body", agent.brief, { size: 12, lineHeight: "18px" })))));
 }
 
 function renderReportTab(view, t, agent, _cx) {
@@ -745,7 +746,7 @@ function renderReportTab(view, t, agent, _cx) {
         cx.notify();
       })))
     .child(div().id("t3-ins-report-body").p(10).rounded(8).border(1).border_color(t.border).bg(t.background)
-      .text_size(12).line_height("18px").child(agent.report));
+      .child(markdownProse("t3-ins-report-md", agent.report, { size: 12, lineHeight: "18px" })));
 }
 
 function renderArtifactsTab(view, t, agent, _cx) {

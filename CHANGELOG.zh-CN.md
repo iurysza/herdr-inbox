@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-21
+
+- **Project** 的 Agents（`t3-project`）：agent 预览和 Agent 检查器中的 Brief、Report 与 Resolution 以格式化的 Markdown 显示（标题、粗体、行内代码、代码块、列表、引用、链接），不再显示原始的 `##`、`**` 和反引号。
+
 ## 2026-12-20
 
 - 在终端中按 Cmd 点击 `.html` / `.htm` 文件，或 Tailscale（`*.ts.net`、`100.64.0.0/10`）与 localhost 链接，会在 Zen Browser 中打开；未安装 Zen 时用默认应用（`t3-inbox`）。其他链接照旧。从 Files、Details 或 Project 打开 `.html` 文件也先尝试 Zen。
