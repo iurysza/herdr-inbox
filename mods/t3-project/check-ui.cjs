@@ -97,6 +97,7 @@ function loadMod(env, file = "") {
             this.state.preview = { id, expanded: Boolean(opts.expanded), mode: opts.mode ?? "preview" };
           }
           focusList() {}
+          release() {}
           key() { return false; }
           renderFilterBar() { return el("div").id("t3-fb-filter-stub"); }
           renderTree() { return el("div").id("t3-fb-tree-stub"); }
@@ -424,6 +425,7 @@ const ROOM_FIXTURE = {
 
   env.herdr = {
     checking: () => false,
+    layout: () => env.layout ?? null,
     spaces: () => [{ id: "sp1", name: "Agent Infra", active: true, machine: null, tabs: [{ id: "tab1" }] }],
     panes: () => [{ id: "p1", tab: "tab1", cwd: "/h/.projects/ai" }],
     terminals: () => env.liveTerminals,
@@ -432,6 +434,7 @@ const ROOM_FIXTURE = {
     exec: async (cmd, args, opts) => {
       env.execs.push([cmd, args]);
       env.execOpts.push([cmd, args, opts]);
+      if (cmd === "proj" && env.gate) await env.gate;
       if (cmd === "hc") return { code: 0, stdout: "", stderr: "" };
       if (cmd === "git") return { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)", stderr: "" };
       if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
@@ -1509,6 +1512,86 @@ const ROOM_FIXTURE = {
 
     env.configSetResponse = null;
     env.leadResponse = null;
+  }
+
+  // Reads only while the page is in front, one at a time, and an unchanged answer is neither re-parsed nor redrawn.
+  {
+    const layoutWith = (hidden, active) => ({ id: "root", children: [{ id: "work" }, { id: "panel", hidden, children: [{ id: "panel-body", active, children: [{ id: "panel-empty" }, { id: "project" }, { id: "review" }] }] }] });
+    const svgs = (node, out = []) => { if (node && typeof node === "object") { if (node.kind === "svg") out.push(node.source); (node.items ?? []).forEach((c) => svgs(c, out)); } return out; };
+    const projReads = () => env.execs.filter(([c, a]) => c === "proj" && (a[0] === "show" || (a[0] === "room" && !a.includes("--session")))).length;
+    const pp = new Project();
+    let notifies = 0;
+    const pcx = { ...makeCx(), notify: () => { notifies++; } };
+    pcx.spawn = (fn) => { Promise.resolve().then(() => fn(pcx)); };
+    pp.init({}, pcx);
+    env.layout = layoutWith(true, "project");
+    pp.look(pcx); await pcx.flush();
+    assert.equal(pp.at, null, "hidden: not even the project is worked out");
+    const r0 = projReads();
+    env.layout = layoutWith(false, "review");
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0, "another page in front: no proj reads");
+    env.layout = layoutWith(false, "project");
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0 + 2, "in front: proj show and proj room once");
+    assert.ok(pp.project, "project loaded");
+
+    // Hidden again for long past the refresh interval: still nothing; the last answer stays.
+    env.layout = layoutWith(true, "project");
+    pp.shownAt = 0;
+    for (let i = 0; i < 5; i++) pp.look(pcx);
+    await pcx.flush();
+    assert.equal(projReads(), r0 + 2, "hidden while overdue: no reads");
+    assert.ok(pp.project, "hidden keeps the last answer");
+    env.layout = layoutWith(false, "project");
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0 + 4, "shown again while overdue: one refresh at once");
+
+    // Same bytes as on screen: no new project object and no redraw.
+    const projectWas = pp.project, roomWas = pp.room, n0 = notifies;
+    pp.shownAt = 0; pp.sameStreak = 0;
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0 + 6, "poll ran");
+    assert.equal(pp.project, projectWas, "unchanged proj show keeps the project");
+    assert.equal(pp.room, roomWas, "unchanged proj room keeps the room");
+    assert.equal(notifies, n0, "unchanged poll doesn't redraw");
+
+    // Unchanged answers back off: due at 15 s at first, then 30 s.
+    pp.shownAt = Date.now() - 20000;
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0 + 6, "after an unchanged answer, 20 s is not yet due");
+    pp.shownAt = Date.now() - 31000;
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0 + 8, "31 s is due");
+
+    // Refresh clicked five times while a read is running: one more read after it, not five.
+    let open;
+    env.gate = new Promise((r) => { open = r; });
+    pp.load(pcx, true);
+    await pcx.flush();
+    assert.equal(projReads(), r0 + 10, "first Refresh reads");
+    for (let i = 0; i < 4; i++) pp.load(pcx, true);
+    await pcx.flush();
+    assert.equal(projReads(), r0 + 10, "Refresh during a read waits for it");
+    assert.ok(svgs(find(pp.render(pcx), "t3-project-refresh")).some((x) => x.endsWith("/loader-circle.svg")), "Refresh shows it's working");
+    env.gate = null; open();
+    await pcx.flush();
+    assert.equal(projReads(), r0 + 12, "one queued read runs after");
+    assert.ok(svgs(find(pp.render(pcx), "t3-project-refresh")).some((x) => x.endsWith("/refresh-cw.svg")), "spinner ends with the reads");
+
+    // A background poll doesn't spin the Refresh icon.
+    env.gate = new Promise((r) => { open = r; });
+    pp.shownAt = 0; pp.sameStreak = 0;
+    pp.look(pcx); await pcx.flush();
+    assert.ok(svgs(find(pp.render(pcx), "t3-project-refresh")).some((x) => x.endsWith("/refresh-cw.svg")), "background poll stays quiet");
+    env.gate = null; open(); await pcx.flush();
+
+    // Closed: a late answer and the timer do nothing.
+    pp.close();
+    pp.shownAt = 0;
+    pp.look(pcx); await pcx.flush();
+    assert.equal(projReads(), r0 + 14, "closed: no reads");
+    env.layout = null;
   }
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");

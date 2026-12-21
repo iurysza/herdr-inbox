@@ -187,6 +187,10 @@ function applyUpdates(profile, updates) {
   eq(p.workerDefaults.effectiveSkillCategories, ["development", "development-workflow"]);
   assert.equal(cm.hasCustomOverrides(p, "lead"), false);
   assert.equal(cm.hasCustomOverrides(p, "worker"), false);
+  assert.equal(cm.normalizeContextProfile(RAW_PROFILE), p, "the same answer is normalized once");
+  const edited = cm.normalizeContextProfile({ ...RAW_PROFILE, skills: RAW_PROFILE.skills.slice(1) });
+  assert.equal(edited.skills.length, 7, "a new answer is normalized again");
+  assert.notEqual(cm.normalizeContextProfile(RAW_PROFILE), edited, "switching back recomputes");
 
   // Older/partial payload without resolvedSkills computes them accurately
   const partial = cm.normalizeContextProfile({

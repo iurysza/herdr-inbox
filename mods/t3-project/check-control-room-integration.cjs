@@ -93,6 +93,7 @@ function loadMod(env) {
             this.state.preview = { id: key, expanded: Boolean(opts.expanded), mode: opts.mode ?? "preview" };
           }
           focusList() {}
+          release() {}
           key() { return false; }
           renderFilterBar() { return el("div"); }
           renderTree() { return el("div"); }

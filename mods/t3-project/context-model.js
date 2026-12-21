@@ -340,9 +340,19 @@ export function selectSkills(skills, opts = {}) {
   return out;
 }
 
-/** Normalize `proj show --json`'s `contextProfile`; null when absent (older `proj`). */
+// Render asks for the same profile several times a frame; an answer from proj is a new object, so its identity is the key.
+let lastProfileRaw = null, lastProfile = null;
+
+/** Normalize `proj show --json`'s `contextProfile`; null when absent (older `proj`). The result is shared: don't mutate it. */
 export function normalizeContextProfile(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (raw === lastProfileRaw) return lastProfile;
+  lastProfile = normalizeProfile(raw);
+  lastProfileRaw = raw;
+  return lastProfile;
+}
+
+function normalizeProfile(raw) {
   const skills = arr(raw.skills)
     .filter((s) => s && typeof s === "object" && (str(s.name).trim() || str(s.dirName).trim()))
     .map((s) => {

@@ -3,7 +3,7 @@
 // Project memory is MEMORY.md, read and edited in Files.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState } from "gpui-base";
-import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify, props } from "herdr";
+import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify, props, layout } from "herdr";
 import { closeSurface } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
@@ -37,7 +37,7 @@ import {
 } from "./inspector.js";
 
 const MOD = "mods/t3-project";
-const LOOK = 1000, FRESH = 15000, LIST = 60000, PROJ_WAIT = 10000, PROJ_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
+const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, PROJ_WAIT = 10000, PROJ_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
 const SPRING_SNAPPY = /** @type {const} */ ({ response: 180, damping: 0.9 });
@@ -48,6 +48,26 @@ const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1";
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
 const proj = (args, on, timeout = PROJ_WAIT) => exec("proj", args, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
+
+const findNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? findNode(c, id), null);
+/** The page is in front: the panel shown with this slot active. A layout without the slot (or none) counts as shown. */
+function pageShown() {
+  const root = typeof layout === "function" ? layout() : null, body = findNode(root, "panel-body");
+  if (!body?.children?.some((c) => c.id === "project")) return true;
+  return !findNode(root, "panel")?.hidden && body.active === "project";
+}
+/** `fn`'s last value, recomputed only when one of its first `n` arguments changes (by ===); the rest ride along. */
+function memo(fn, n) {
+  let keys = null, value;
+  return (...args) => {
+    const next = args.slice(0, n);
+    if (keys && keys.every((k, i) => k === next[i])) return value;
+    keys = next; value = fn(...args);
+    return value;
+  };
+}
+/** A string that changes when the set of live terminals does; the room helpers scan the list once per agent. */
+const liveKey = (liveTerms) => liveTerms.map((k) => `${k?.address ?? ""}/${k?.id ?? ""}/${k?.state ?? ""}`).join(",");
 
 export default class Project extends View {
   init(_props, cx) {
@@ -100,6 +120,12 @@ export default class Project extends View {
     this.workerContextSaved = "";
     this.hot = null; this.width = 380;
     this.inbox = { base: null, ids: null };
+
+    // Render reads these every frame; they change only with a new answer, the live terminals or the filter.
+    this.roomView = memo((agents, _live, terms) => ({ counts: agentCounts(agents, terms), liveBlocked: hasActiveBlocked(agents, terms) }), 2);
+    this.agentGroups = memo((agents, _live, query, status, role, cardId, terms) =>
+      groupAgents(filterAgents(agents, { query, status, role, cardId }, terms), terms).filter((g) => g.agents.length > 0), 6);
+    this.cardGroups = memo((board) => groupCards(board).filter((g) => g.cards.length), 1);
 
     this.agentQueryInput = InputState.new({ placeholder: "Search tasks, cards, roles, models…" });
     this.agentQueryInput.on("change", (_e, cx) => cx.notify());
@@ -218,9 +244,12 @@ export default class Project extends View {
       closeOverlayView(this);
       return;
     }
+    this.closed = true;
+    this.loadSeq++; this.listSeq++;
     this.stopEdit();
     this.stopFileEdit();
     this.agentQueryInput?.release();
+    this.browser?.release();
   }
 
   setTab(id, cx = null) {
@@ -435,11 +464,16 @@ export default class Project extends View {
 
   // The project this page follows: the focused terminal's label, its space or its folder (model.js detectProject).
   look(cx) {
+    if (this.closed) return;
+    // Hidden, it reads nothing: the next look once it's in front catches up (the last answer stays on screen meanwhile).
+    if (!pageShown()) { this.hidden = true; return; }
+    const reshown = this.hidden;
+    this.hidden = false;
     const f = focused(), sp = spaces().find((s) => s.active);
     if (!sp) return;
     const machine = sp.machine ?? null;
     if (machine !== this.machine) {
-      this.machine = machine; this.projects = []; this.listAt = 0; this.listing = false; this.listSeq++;
+      this.machine = machine; this.projects = []; this.listText = null; this.listAt = 0; this.listing = false; this.listSeq++;
       this.inbox = { base: null, ids: null };
     }
     const term = f?.terminal ? terminals().find((k) => k.address === f.terminal || k.id === f.terminal) : null;
@@ -454,6 +488,8 @@ export default class Project extends View {
     if ((at?.slug ?? null) !== (this.at?.slug ?? null)) {
       this.projectSeq++;
       this.loadSeq++;
+      this.inflight = 0; this.reloadQueued = false; this.spinning = false; this.forceApply = false; this.sameStreak = 0;
+      this.showText = null; this.roomText = null;
       this.at = at; this.project = null; this.problem = "";
       this.loading = false; this.roomLoading = false; this.loadingMore = false;
       this.busy.clear();
@@ -484,8 +520,12 @@ export default class Project extends View {
       this.browser.closePreview(cx);
       this.browser.setRoots([], cx);
       if (at) this.load(cx, true); else cx.notify();
-    } else if (at && Date.now() - this.shownAt > FRESH && !this.loading && !this.fileEdit?.dirty) {
-      this.load(cx);
+    } else if (at && !this.loading && !this.fileEdit?.dirty) {
+      // Unchanged answers back off (15 s, 30 s, 60 s); a terminal that starts, ends or changes status brings it back to 15 s.
+      const activity = terminals().map((k) => `${k?.address ?? ""}:${k?.state ?? ""}:${k?.status ?? ""}`).join(",");
+      if (activity !== this.activity) { this.activity = activity; this.sameStreak = 0; }
+      const every = reshown ? FRESH : Math.min(IDLE_MAX, FRESH * 2 ** Math.min(this.sameStreak, 2));
+      if (Date.now() - this.shownAt > every) this.load(cx);
     }
   }
 
@@ -494,21 +534,34 @@ export default class Project extends View {
     const seq = ++this.listSeq;
     this.listing = true;
     cx.spawn(async (cx) => {
-      const raw = parseJson(await proj(LIST_ARGS, machine));
-      if (this.listSeq !== seq || this.machine !== machine) return;
+      const res = await proj(LIST_ARGS, machine);
+      if (this.closed || this.listSeq !== seq || this.machine !== machine) return;
       this.listing = false; this.listAt = Date.now();
-      if (raw) { this.projects = normalizeList(raw); cx.notify(); }
+      if (res.code === 0 && res.stdout === this.listText) return;
+      const raw = parseJson(res);
+      if (raw) { this.projects = normalizeList(raw); this.listText = res.stdout; cx.notify(); }
     });
   }
 
+  // One read in flight per project: a load asked for meanwhile runs once after it, so it still sees any write that asked.
   load(cx, fresh = false) {
     const slug = this.at?.slug;
     if (!slug) return;
+    // Refresh, a write or a project change applies the answer whole; only the background poll may skip an unchanged one.
+    if (fresh) { this.spinning = true; this.forceApply = true; }
+    if (this.inflight) {
+      this.reloadQueued = true;
+      if (fresh) cx.notify();
+      return;
+    }
     const machine = this.machine;
     const pSeq = this.projectSeq;
     const seq = ++this.loadSeq;
     const desiredLimit = this.roomLimit;
     const pageSeq = this.pageSeq;
+    this.inflight = seq;
+    const force = Boolean(this.forceApply);
+    this.forceApply = false;
     this.loading = true; this.roomLoading = true; this.shownAt = Date.now();
     if (fresh) cx.notify();
     cx.spawn(async (cx) => {
@@ -517,10 +570,32 @@ export default class Project extends View {
         proj(showArgs(slug), machine),
         rArgs.argv ? proj(rArgs.argv, machine) : Promise.resolve({ code: 1, stdout: "", stderr: rArgs.error }),
       ]);
-      const stale = () => this.loadSeq !== seq || this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine;
+      const stale = () => {
+        if (!(this.closed || this.loadSeq !== seq || this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine)) return false;
+        if (this.inflight === seq) this.inflight = 0;
+        return true;
+      };
       if (stale()) return;
+      const settle = (changed) => {
+        this.inflight = 0;
+        const spun = this.spinning;
+        if (this.reloadQueued) { this.reloadQueued = false; this.load(cx); }
+        else this.spinning = false;
+        this.sameStreak = changed ? 0 : (this.sameStreak ?? 0) + 1;
+        if (changed || spun) cx.notify();
+      };
 
-      const rawShow = parseJson(showRes);
+      // The same bytes as the answer on screen: nothing to parse, rebuild or draw (proj show is ~280 KB on a busy project).
+      const roomKey = `${desiredLimit}\n${roomRes.stdout ?? ""}`;
+      const showSame = !force && showRes.code === 0 && showRes.stdout === this.showText && this.project === this.showFor && !this.problem && !this.refreshLeadBaselineOnLoad;
+      const roomSame = !force && roomRes.code === 0 && roomKey === this.roomText && this.room === this.roomFor && !this.roomStaleError && this.pageSeq === pageSeq;
+      if (showSame && roomSame) {
+        this.loading = false; this.roomLoading = false;
+        settle(false);
+        return;
+      }
+
+      const rawShow = showSame ? null : parseJson(showRes);
       let nextProject = this.project;
       let showProblem = "";
       if (!rawShow) {
@@ -534,8 +609,11 @@ export default class Project extends View {
 
       this.loading = false;
       this.roomLoading = false;
-      if (!rawShow) {
+      if (showSame) {
+        // Unchanged: the project, its roots and preview stay as they are.
+      } else if (!rawShow) {
         this.problem = showProblem;
+        this.showText = null;
       } else {
         this.project = nextProject;
         this.problem = "";
@@ -546,12 +624,13 @@ export default class Project extends View {
         this.syncLeadContextDirty();
         this.refreshRoots(cx);
         this.ensureContextPreview(cx);
+        this.showText = showRes.stdout; this.showFor = this.project;
       }
 
-      const rawRoom = parseJson(roomRes);
+      const rawRoom = roomSame ? null : parseJson(roomRes);
       // A Load more that landed meanwhile holds a longer list than this page-0 request asked for: keep it.
-      if (this.pageSeq !== pageSeq) {
-        cx.notify();
+      if (roomSame || this.pageSeq !== pageSeq) {
+        // Kept as it is.
       } else if (!rawRoom) {
         const info = classifyRoomError(roomRes);
         if (this.roomLoaded && this.room.available) {
@@ -571,13 +650,14 @@ export default class Project extends View {
           this.roomLoaded = true;
           this.roomStaleError = "";
           this.roomHasMore = paged.hasMore && !this.roomExhausted;
+          this.roomText = roomKey; this.roomFor = this.room;
         }
       }
 
       if (this.project) {
         registerRoomSnapshot(slug, { project: this.project, room: this.room, machine });
       }
-      cx.notify();
+      settle(true);
     });
   }
 
@@ -952,6 +1032,7 @@ export default class Project extends View {
     const p = this.project;
     if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));
     const liveTerms = terminals();
+    this.liveKey = liveKey(liveTerms);
     return root
       .child(this.headerChrome(t, p, liveTerms))
       .when(!expanded, (el) => el.child(this.toggle(t, p, liveTerms)))
@@ -1076,7 +1157,7 @@ export default class Project extends View {
       .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir)))
       .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
         (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config"))
-      .child(this.icon(t, "t3-project-refresh", this.loading ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }));
+      .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }));
 
     return v_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden()
       .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
@@ -1097,9 +1178,8 @@ export default class Project extends View {
   // Primary navigation: Cards | Agents | Context on one hairline (Config lives in the header gear).
   toggle(t, p, liveTerms) {
     const board = p.board, cardDot = cardsNeedAttention(board);
-    const ac = agentCounts(this.room.agents, liveTerms);
+    const { counts: ac, liveBlocked } = this.roomView(this.room.agents, this.liveKey ?? liveKey(liveTerms), liveTerms);
     const agentCount = this.room.available ? ac.total : p.workers;
-    const liveBlocked = hasActiveBlocked(this.room.agents, liveTerms);
     const agentDot = liveBlocked ? WARN : ac.failed > 0 ? OVER : null;
     const narrow = this.width < 400;
 
@@ -1153,7 +1233,7 @@ export default class Project extends View {
     const withFooter = (el) => footer ? el.child(footer) : el;
     if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer proj. Cards come back when it does.", "inbox")));
     if (b.legacy) return withFooter(body.child(note("legacy", "No card details from this proj", "Update proj for cards here; the Board still opens from the header.")));
-    const groups = groupCards(b).filter((g) => g.cards.length);
+    const groups = this.cardGroups(b);
     if (!groups.length) return withFooter(body.child(note("none", "No open cards", "Nothing on this project's Board is open.")));
     const now = Date.now();
     const groupNode = (g) => v_flex().id(`t3-project-cards-${g.key}`).flex_none().gap(2).pb(8)
@@ -1220,9 +1300,10 @@ export default class Project extends View {
 
   agentsTab(t, p, liveTerms) {
     const query = this.agentQueryInput.value();
-    const counts = agentCounts(this.room.agents, liveTerms);
-    const filtered = filterAgents(this.room.agents, { ...this.agentFilter, query }, liveTerms);
-    const groups = groupAgents(filtered, liveTerms).filter((g) => g.agents.length > 0);
+    const live = this.liveKey ?? liveKey(liveTerms);
+    const counts = this.roomView(this.room.agents, live, liveTerms).counts;
+    const { status, role, cardId } = this.agentFilter;
+    const groups = this.agentGroups(this.room.agents, live, query, status, role, cardId, liveTerms);
     const hasFilter = Boolean(query.trim() || this.agentFilter.status !== "all" || this.agentFilter.role !== "all" || this.agentFilter.cardId);
 
     const f = this.agentFilter;
