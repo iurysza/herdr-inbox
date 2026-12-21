@@ -21,7 +21,7 @@ function load() {
   };
   const files = ["store.js", "color.js", "motion.js", "tip.js", "focus.js", "button.js", "list.js", "menu-row.js", "plannotator.js"];
   const code = files.map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n")
-    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, plannotatorCornerStamp, cornerStampColors, cardFromTerm, cardUrl, boardCardButton, boardCardLabel, stopsInit };";
+    + "\nglobalThis.api = { sessionFromTerm, parsePresenceLsof, propagatePidParents, plannotatorBaseUrl, normalizePlannotatorThreads, resolvePlannotatorProject, projectInboxUrl, inboxInfoFor, openPlannotatorUrl, plannotatorTracker, plannotatorButton, plannotatorCornerStamp, cornerStampColors, opaqueOver, cardFromTerm, cardUrl, boardCardButton, boardCardLabel, stopsInit };";
   const env = {
     checking: () => false,
     exec: async (cmd, args, opts) => { execCalls.push([cmd, args, opts]); return execAnswer(cmd, args, opts); },
@@ -565,7 +565,7 @@ function load() {
     const t = env.theme;
     const view = { hot: null, plannotatorMenu: null, plannotatorAt: -1, plannotatorKeys: env.cx.focus_handle() };
     env.api.stopsInit(view, env.cx);
-    const draw = (address, info, o = {}) => env.api.plannotatorCornerStamp(view, t, { mod: "mods/t3-inbox", address, info, now: 10_000, ground: "#111111", keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick", ...o });
+    const draw = (address, info, o = {}) => env.api.plannotatorCornerStamp(view, o.theme ?? t, { mod: "mods/t3-inbox", address, info, now: 10_000, ground: "#111111", keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick", ...o });
     const stampOf = (ring) => ring.items.find((n) => n.style.w === 11);
     const flapOf = (ring) => walk(ring).find((n) => n.source === "mods/t3-inbox/icons/mail-flap.svg");
 
@@ -621,6 +621,25 @@ function load() {
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", q.url]], "Enter picks the thread");
 
     assert.deepEqual(plain(env.api.cornerStampColors(t, { lit: true, hot: false, ground: "#000000" })), { fill: t.accent, rule: t.accent, glyph: "#000000" });
+
+    // Herdr's hover and selected are translucent washes over chrome: the stamp composites them, never paints them see-through.
+    const { opaqueOver, cornerStampColors } = env.api;
+    assert.equal(opaqueOver("#ffffff14", "#111317"), "#242629");
+    assert.equal(opaqueOver("#ffffff24", "#111317"), "#333438");
+    assert.equal(opaqueOver("#00000014", "#f4f4f5"), "#e1e1e2");
+    assert.equal(opaqueOver("#202024", "#111317"), "#202024", "opaque stays as it is");
+    assert.equal(opaqueOver("#ffffff14", undefined), "#ffffff14", "no base, nothing to composite over");
+    for (const chrome of ["#111317", "#f4f4f5"]) {
+      const th = { ...t, chrome };
+      for (const ground of [chrome, "#ffffff14", "#ffffff24"]) {
+        const solid = opaqueOver(ground, chrome);
+        assert.match(solid, /^#[0-9a-f]{6}$/, `${ground} over ${chrome} is opaque`);
+        assert.equal(cornerStampColors(th, { lit: false, hot: false, ground }).fill, solid, "quiet fill is the composited ground");
+        for (const hot of [false, true]) assert.equal(cornerStampColors(th, { lit: true, hot, ground }).glyph, chrome, "waiting flap stays cut in chrome on rest, hover and selected");
+        const r = find(draw("t1", quiet, { ground, theme: th }), "plannotator-t1");
+        assert.equal(r.style.bg, solid, "the knockout ring is the composited ground");
+      }
+    }
 
     const ghost = draw("t3", busy, { ghost: true, ground: t.selected });
     assert.equal(walk(ghost).filter((n) => n.key).length, 0, "the lifted copy has no ids");

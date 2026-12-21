@@ -719,10 +719,22 @@ export function plannotatorButton(view, t, { mod, address, info, now, delay = 15
       .when(lit, (el) => el.relative().child(dot())));
 }
 
+/** `fg` (`#rrggbbaa`) laid over opaque `bg` (`#rrggbb`) as one opaque `#rrggbb`; anything else comes back as `fg`. */
+export function opaqueOver(fg, bg) {
+  const f = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(fg ?? ""), b = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(bg ?? "");
+  if (!f || !b) return fg;
+  const a = parseInt(f[2], 16) / 255;
+  const ch = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
+  return "#" + [0, 2, 4].map((i) => Math.round(ch(f[1], i) * a + ch(b[1], i) * (1 - a)).toString(16).padStart(2, "0")).join("");
+}
+
 /** The Corner Stamp's colors: quiet, a ground-filled envelope in `muted`; waiting, filled `accent`; hot, `foreground`. */
+// `hover` and `selected` are translucent washes over `chrome`: the ring and fill take them composited, or the Project mark
+// shows through, and the waiting flap is cut in `chrome` so it keeps its contrast on every row state.
 export function cornerStampColors(t, { lit, hot, ground }) {
-  if (lit) return hot ? { fill: t.foreground, rule: t.foreground, glyph: ground } : { fill: t.accent, rule: t.accent, glyph: ground };
-  return { fill: ground, rule: hot ? t.foreground : t.muted, glyph: hot ? t.foreground : t.muted };
+  const base = t.chrome ?? t.background, solid = opaqueOver(ground, base), cut = base ?? solid;
+  if (lit) return hot ? { fill: t.foreground, rule: t.foreground, glyph: cut } : { fill: t.accent, rule: t.accent, glyph: cut };
+  return { fill: solid, rule: hot ? t.foreground : t.muted, glyph: hot ? t.foreground : t.muted };
 }
 
 // The Corner Stamp: the Inbox mark as an 11x9 envelope on a Project mark's bottom right, cut out of it by a 1.5 ring in
@@ -737,7 +749,7 @@ export function plannotatorCornerStamp(view, t, { mod, address, info, now, groun
     return div().w(11).h(9).flex_none().relative().rounded(2).border_1().border_color(c.rule).bg(c.fill)
       .child(svg(`${mod}/icons/mail-flap.svg`).absolute().left(1).top(1.25).w(7).h(4).text_color(c.glyph));
   };
-  const ring = () => h_flex().p(1.5).flex_none().rounded(3.5).bg(ground);
+  const ring = () => h_flex().p(1.5).flex_none().rounded(3.5).bg(opaqueOver(ground, t.chrome ?? t.background));
   const at = (el) => div().absolute().right(-5.5).bottom(-5.5).child(el);
   if (ghost) return at(ring().child(stamp(false)));
   return at(plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius: 3.5 },

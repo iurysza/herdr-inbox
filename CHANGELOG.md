@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-21
 
+- A Project card's Corner Stamp keeps its look when the card is hovered or selected: a waiting stamp's envelope flap stays crisp on the accent fill, and the cut-out ring around the stamp no longer lets the project's mark show through (`t3-inbox`).
 - **Project** Agents (`t3-project`): the Brief, Report and Resolution in an agent's preview and the Agent Inspector render as formatted Markdown (headings, bold, inline code, code blocks, lists, quotes, links) instead of raw `##`, `**` and backticks.
 
 ## 2026-12-20
