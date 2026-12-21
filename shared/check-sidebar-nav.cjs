@@ -114,6 +114,20 @@ const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus,
   stopSidebarFocus(view);
 }
 
+// 1b. Idle, with no request and the keyboard elsewhere, a tick doesn't call visible() (a whole layout() copy, 10 a second).
+{
+  let calls = 0;
+  const view = { fs: { me: "inbox", keyboard: false, last: null } };
+  initSidebarNav(view, cx, { visible: () => { calls++; return true; }, mode: "inbox", targetId: () => "card-a1" });
+  for (let i = 0; i < 5; i++) runTick();
+  assert.equal(calls, 0, "idle ticks read no layout");
+  now += 10;
+  requestSidebarFocus("inbox");
+  runTick();
+  assert.ok(calls > 0, "a request for this list reads it");
+  stopSidebarFocus(view);
+}
+
 // 2. cmd-k filter grace suppresses focus when opening sidebar for Filter popover.
 {
   let vis = false;

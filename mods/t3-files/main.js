@@ -100,11 +100,11 @@ export default class Files extends View {
     this.awake = null; this.gen = 0;
     if (!checking()) cx.spawn(async () => { await exec("rm", ["-rf", `${appHome()}/${CACHE}`]).catch(() => null); });
     // A hidden copy isn't drawn, so this is what sees it go out of view. One that has shown nothing has nothing to see go.
-    cx.timer.every(1000, (cx) => { if (!this.states.size) return; this.sync(cx); this.poll(cx); });
+    if (!checking()) cx.timer.every(1000, (cx) => { if (!this.states.size) return; this.sync(cx); this.poll(cx); });
     // `t3-files.open:<path from the space's folder>` and `t3-files.search:<words>`, for keys and scripts (the demo's);
     // `t3-files.close`, cmd-w while it has the keyboard, closes the active surface, never the terminal behind it. `pick:<path>`
     // is a breadcrumb menu's file (menus.js): the person's own pick, so the tree takes the keyboard.
-    cx.spawn(async (cx) => {
+    if (!checking()) cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand(), at = c.indexOf(":"), [what, arg] = [c.slice(0, at), c.slice(at + 1)];
         // The terminal's pane-close keys only dismiss menus while Files has the keyboard.

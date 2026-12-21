@@ -66,16 +66,26 @@ export default class Agents extends View {
     });
     this.listScroll = ScrollHandle.new();
     // pane.go onto this list (mod.json's "focusable"): the keyboard starts at the first visible stop.
-    cx.spawn(async (cx) => {
+    if (!checking()) cx.spawn(async (cx) => {
       for (;;) if (await nextCommand() === "focus" && this.firstStop) enter(this, cx, this.firstStop);
     });
     this.folded = readLocal("folded", {});
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = readLocal("changes", {});
+    if (!checking()) this.startTimers(cx);
+    // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
+    if (shared(KEY.pins) == null && localStorage.getItem("pins")) {
+      const legacy = readLocal("pins", null);
+      if (Array.isArray(legacy)) setPinned(legacy);
+    }
+  }
+
+  startTimers(cx) {
     // Behind the Inbox nothing is drawn or published, so nothing is sorted or grouped: only what outlives the tick is kept.
     cx.timer.every(1000, () => {
       const parts = sidebarParts(layout());
-      if (parts.stack?.active !== "inbox") return this.compute(parts);
+      // In view, render computes on every change Herdr reports; the tick covers only a list no one draws.
+      if (parts.stack?.active !== "inbox") return revealVisible(parts) ? undefined : this.compute(parts);
       this.observe();
       this.agentOrder = null;
     });
@@ -85,11 +95,6 @@ export default class Agents extends View {
       this.plannotator?.tick(cx);
       this.sessionTitles?.tick(cx);
     });
-    // Older installs kept pins in this list's storage; move them over once, before the inbox writes any.
-    if (shared(KEY.pins) == null && localStorage.getItem("pins")) {
-      const legacy = readLocal("pins", null);
-      if (Array.isArray(legacy)) setPinned(legacy);
-    }
   }
 
   cancelReveal() {

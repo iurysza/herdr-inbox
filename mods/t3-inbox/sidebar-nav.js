@@ -84,6 +84,13 @@ function checkFocusTrigger(view, { visible, mode }) {
   return { closed: false, want: vis && (view.navWantUntil ?? 0) > Date.now() };
 }
 
+function pendingFor(view, mode) {
+  const req = shared(KEY.sidebarFocus);
+  return Boolean(req && req.target === mode && req.n !== view.navReqSeen && Date.now() - (req.at ?? req.n ?? 0) <= FOCUS_FRESH);
+}
+
+const engaged = (view) => (view.navWantUntil ?? 0) > Date.now() || Boolean(view.navFocusedWas) || Boolean(view.navHandle?.is_focused()) || Boolean(onStop(view));
+
 function attemptFocus(view, cx, targetId) {
   if (isFilterRecent()) { view.navWantUntil = 0; return false; }
   const id = pickTargetId(view, targetId, view.navWantEdge);
@@ -107,6 +114,8 @@ export function initSidebarNav(view, cx, { visible, mode, targetId }) {
   view.navWantEdge = "default";
   if (checking()) return;
   view.navWatch = cx.timer.every(WATCH_TICK, (cx) => {
+    // visible() copies the whole layout: read it only with a request for this list or the list holding the keyboard.
+    if (!pendingFor(view, mode) && !engaged(view)) return;
     const vis = Boolean(visible());
     const { closed, want } = checkFocusTrigger(view, { visible: vis, mode });
     if (closed) {

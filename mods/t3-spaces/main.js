@@ -53,7 +53,7 @@ export default class Spaces extends View {
       },
     });
     // pane.go onto this list (mod.json's "focusable"): the keyboard starts at the heading's button.
-    cx.spawn(async (cx) => {
+    if (!checking()) cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "focus") enter(this, cx, "space-new");
@@ -82,6 +82,7 @@ export default class Spaces extends View {
     this.machinesRefreshedAt = -Infinity;
     this.wasInView = listInView();
     if (this.wasInView) this.refreshMachines(cx);
+    if (checking()) return;
     cx.timer.every(15000, cx => {
       if (listInView()) this.refreshMachines(cx);
     });

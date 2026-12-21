@@ -301,7 +301,14 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     return !leads || leads.length < 2 || leads[0].address === address;
   };
 
+  // Per snapshot: a card's title is asked for by compute, its card and each tab peer's collision check.
+  const bases = new WeakMap(), partsMemo = new WeakMap();
   const baseOf = (x) => {
+    let b = bases.get(x);
+    if (b === undefined) { b = baseOfUncached(x); bases.set(x, b); }
+    return b;
+  };
+  const baseOfUncached = (x) => {
     if (x.mod) return shared(`${x.mod}.titles`)?.[x.tab] || x.title;
     const address = x.address ?? x.terminal;
     const k = term.get(address);
@@ -343,6 +350,11 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
   };
 
   const parts = (x) => {
+    let r = partsMemo.get(x);
+    if (!r) { r = partsUncached(x); partsMemo.set(x, r); }
+    return r;
+  };
+  const partsUncached = (x) => {
     const title = baseOf(x);
     if (x.mod) return { title, tag: null, full: title };
     const address = x.address ?? x.terminal;
@@ -354,7 +366,7 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     const colliding = [];
     let sawSelf = false;
     for (const p of peers) {
-      const candidate = p.address === address ? { ...p, ...x, address } : p;
+      const candidate = p.address === address ? (p === x ? p : { ...p, ...x, address }) : p;
       if (p.address === address) sawSelf = true;
       if (baseOf(candidate).toLowerCase() === key) colliding.push(candidate);
     }

@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, terminals, run, openOverlay, closeOverlay, focused, notify, theme, window, layout, settings, props, shared, setShared, nextCommand } from "herdr";
+import { spaces, panes, agents, terminals, run, openOverlay, closeOverlay, focused, notify, theme, window, layout, settings, props, shared, setShared, nextCommand, checking } from "herdr";
 import { modStatus, namer, programOf } from "./name.js";
 import { notNews, ownStatus, stillSettled, subAgents, terminalByAddress, treeStatus } from "./tree.js";
 import { statusMark } from "./status-mark.js";
@@ -100,7 +100,7 @@ export default class Tabs extends View {
     if (part !== "measure" && part !== "keys") stopsInit(this, cx);
     // A close may ask first: the dialog covers the strip, and nothing reports the pointer's leaving until it moves, so the
     // strip, which hears the commands too, clears its hover then. Herdr's own wait, so a reload ends it.
-    if (!part) cx.spawn(async (cx) => {
+    if (!part && !checking()) cx.spawn(async (cx) => {
       for (;;) {
         if (!(await nextCommand()).startsWith("close-")) continue;
         this.overTab = this.hot = null;

@@ -193,6 +193,20 @@ const t = { background: "#000000", dim: "DIM" };
     await Promise.resolve();
     assert.equal(lookCalls, 2, "clearing t3ProjectLooked triggers a fresh lookup after render");
   }
+  // A draw's lookups, in flight together, land in one t3.spaceIcons write: each write re-renders every mod.
+  {
+    const sharedState = {}, writes = [];
+    const sps = [0, 1, 2, 3].map((i) => ({ id: `s${i}`, name: `S${i}`, folder: `/p${i}`, machine: null, tabs: [] }));
+    const { projectMark } = load({
+      spaces: () => sps, appHome: () => "/app", readTextFile: async () => null,
+      shared: (k) => sharedState[k], setShared: (k, v) => { writes.push(k); sharedState[k] = v; },
+      exec: async () => { await new Promise((r) => setTimeout(r, 1)); return { code: 1, stdout: "" }; },
+    });
+    for (const s of sps) projectMark("mods/t3-x", s, 16, t, []);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(writes, ["t3.spaceIcons"], "one write for the draw's four looks");
+    assert.equal(Object.keys(sharedState["t3.spaceIcons"]).length, 4, "all four answers in it");
+  }
 
   console.log("ok: a space's monogram, icon and place, read once for a draw's list of panes.");
 })().catch((e) => { console.error(e); process.exitCode = 1; });

@@ -148,6 +148,19 @@ const lastIcon = new Map(); // space -> its icon where it last had an answer
 const iconKey = (s, ps) => JSON.stringify([s.machine ?? null, placeOf(s, ps)]);
 const iconsOf = (ps) => (ps ? drawOf(ps).icons ??= shared(KEY.spaceIcons) ?? {} : shared(KEY.spaceIcons) ?? {});
 const fontOf = (ps) => (ps ? drawOf(ps).font ??= settings().font_family ?? "JetBrains Mono" : settings().font_family ?? "JetBrains Mono");
+// Answers not yet written. Every mod re-renders on a setShared, so a draw's lookups, in flight together, land in one write once
+// no local one is left; a lookup on another machine never holds the rest back.
+const answers = () => (globalThis.t3ProjectAnswers ??= new Map());
+function writeIcons() {
+  const got = answers();
+  if (!got.size || [...inFlight()].some((k) => JSON.parse(k)[0] === null)) return;
+  const all = shared(KEY.spaceIcons) ?? {}, fresh = [...got].filter(([k, found]) => all[k] !== found);
+  got.clear();
+  if (!fresh.length) return;
+  // Each folder a terminal passes through would otherwise stay listed as having none.
+  const ps = panes(), used = new Set(spaces().map((x) => iconKey(x, ps)));
+  setShared(KEY.spaceIcons, { ...Object.fromEntries(Object.entries(all).filter(([k, icon]) => icon || used.has(k))), ...Object.fromEntries(fresh) });
+}
 function projectIcon(s, ps, follow) {
   const folder = placeOf(s, ps);
   if (!folder) return null;
@@ -161,13 +174,8 @@ function projectIcon(s, ps, follow) {
     busy.add(key);
     const on = s.machine ?? null;
     // Defer out of render() so host exec/readTextFile never starts synchronously during a draw.
-    Promise.resolve().then(() => lookUp(on, folder)).then((found) => {
-      const all = shared(KEY.spaceIcons) ?? {};
-      if (all[key] === found) return;
-      // Each folder a terminal passes through would otherwise stay listed as having none.
-      const ps = panes(), used = new Set(spaces().map((x) => iconKey(x, ps)));
-      setShared(KEY.spaceIcons, { ...Object.fromEntries(Object.entries(all).filter(([k, icon]) => icon || used.has(k))), [key]: found });
-    }, () => {}).finally(() => { busy.delete(key); }); // a machine away, no sh: the next look tries again
+    Promise.resolve().then(() => lookUp(on, folder)).then((found) => { answers().set(key, found); }, () => {})
+      .finally(() => { busy.delete(key); writeIcons(); }); // a machine away, no sh: the next look tries again
   }
   // Until a place new to it answers (a cd), the space keeps the icon it had, not a flash of its letter.
   if (!(key in icons)) return lastIcon.get(s.id) ?? null;

@@ -64,7 +64,7 @@ export default class WorkspaceChrome extends View {
       if (props()?.part !== "surface-context") this.probeReview(cx);
     }
     // The panel's cmd-t (keys.json mod:t3-files and mod:review): + 's menu, under +. Only the head's copy listens.
-    if (props()?.part === "panel") cx.spawn(async () => { for (;;) if (await nextCommand() === "surface-menu") this.openSurfaceMenu(null); });
+    if (props()?.part === "panel" && !checking()) cx.spawn(async () => { for (;;) if (await nextCommand() === "surface-menu") this.openSurfaceMenu(null); });
     this.listenTab(cx);
     if (props()?.part === "filter") {
       initSidebarFilter(this, cx);
@@ -75,12 +75,13 @@ export default class WorkspaceChrome extends View {
       initSidebarFilter(this, cx);
       this.alignLayout(cx);
       // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom or the name's width changes the file.
-      this.alignTimer = cx.timer.every(1000, cx => this.alignLayout(cx));
+      if (!checking()) this.alignTimer = cx.timer.every(1000, cx => this.alignLayout(cx));
     }
   }
 
   // Tab in mod:t3-chrome (keys.json): every copy hears it, one acts (filter-mode.js tabAction).
   listenTab(cx) {
+    if (checking()) return;
     cx.spawn(async () => {
       for (;;) {
         const command = await nextCommand();

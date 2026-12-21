@@ -209,6 +209,8 @@ export default class Inbox extends View {
     cx.bind_keys(SEARCH_KEYS);
     // Takes the keyboard while a row is lifted, so Esc can put it back.
     this.keys = cx.focus_handle();
+    // A check keeps no timers or command loop: one left running would never settle (herdr-app check).
+    if (checking()) return;
     // A Working time is drawn again once it reads differently (`clockAt`, list-view.js).
     // Render says when again each time, so a list hidden meanwhile draws nothing.
     this.clockTimer = cx.timer.every(1000, (cx) => {
@@ -221,7 +223,9 @@ export default class Inbox extends View {
         return;
       }
       if (props()?.home) {
-        if (inboxMode) this.compute(cx, true, parts);
+        // In view, a change in what Herdr reports redraws it and render publishes; hidden, nothing does, so the tick does.
+        if (inboxMode && !inboxVisible(parts)) this.compute(cx, true, parts);
+        else if (inboxMode) return;
         else this.agentOrder = null;
       }
     });
