@@ -4,6 +4,7 @@
 
 ## 2026-12-21
 
+- `scripts/update.sh` 会读取 Herdr App 目录下的 `keys.local.json`：其中的绑定在仓库的按键之后写入，所以你改过的布局按键（比如 `cmd-1`）每次更新后都保留，不再被替换。已安装的 mod 如果是指向本仓库自身目录的链接，更新会跳过它，不再删掉该目录里的检查文件。在 git 链接 worktree 中运行 `scripts/sync.sh` 只做 `shared/` 的拷贝就停下，不再更新已安装的应用和独立仓库（需要时用 `HERDR_SYNC_INSTALL=1`）。
 - Inbox 中 Project 卡片的角标在卡片悬停或选中时保持原样：有待处理线程时，强调色信封上的封口依旧清晰，角标周围的镂空环也不再透出项目图标（`t3-inbox`）。
 - **Project** 的 Agents（`t3-project`）：agent 预览和 Agent 检查器中的 Brief、Report 与 Resolution 以格式化的 Markdown 显示（标题、粗体、行内代码、代码块、列表、引用、链接），不再显示原始的 `##`、`**` 和反引号。
 

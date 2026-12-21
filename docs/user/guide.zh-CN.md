@@ -122,6 +122,7 @@ git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/script
 
 - 覆盖：`mods/t3-*` 和 `layouts/herdr-inbox.*`（并删掉已移除的文件），以及你已安装的 Review、主题导出扩展和附带主题。没安装的扩展不会被装上。
 - 合并 `keys.json`：仓库的按键写进你的 `layout:herdr-inbox` 分区和弹窗的 `mod:…` 分区，相同的键被替换，并逐条打印被替换的，方便你改回去；其他按键和分区不动。你的分区里有、仓库没有的键也会打印出来：旧键（比如 `"cmd-shift-a": "t3-tabs.view"`）可以删掉。
+- 想保留对仓库某个按键的改动，把它写进 `keys.json` 旁边的 `keys.local.json`，分区相同（`{"layout:herdr-inbox": {"cmd-1": "t3-tabs.toggle-sidebar"}}`）。每次更新都会在最后写入这些绑定。
 - 会保留的内容包括置顶、折叠、排序、Agents 的机器筛选、布局的设置、Settled 收纳区和已 Settle 的 agent、New 记住的项目，以及你的动作。已安装布局里的主题、当前侧栏、聚焦边框颜色、面板的 Review 位，以及仍已安装的 Review 栏和主题导出块配置也会保留。扩展卸载后，下次更新会移除它的布局块。
 - 会丢掉：你对被覆盖文件的其他修改，需要重新改。Settle 后跳到下一张卡片现在是一项设置，不用再改文件。
 - 如果首次安装时因为重名改过名字，脚本并不知道：它会装上原来的名字，你可以让布局改回指向自己那份，或者删掉那份。

@@ -85,6 +85,12 @@ for icon in finder vscode vscodium cursor zed app-window; do cp "$src/mods/t3-ac
 # Review's shared path menu draws the same artwork from its own folder, including the standalone extra.
 for icon in finder vscode vscodium cursor zed app-window external-link folder-open copy at-sign check arrow-left refresh-cw; do cp "$src/mods/t3-files/icons/$icon.svg" "$src/extras/mods/review/icons/$icon.svg"; done
 
+# A linked worktree holds unfinished work: it gets the copies above and stops, so it never reaches the installed app
+# (whose mods may be this repo's main checkout) or the standalone repos. HERDR_SYNC_INSTALL=1 goes on regardless.
+if [ -z "${HERDR_SYNC_INSTALL:-}" ] && [ "$(git -C "$src" rev-parse --git-dir 2>/dev/null)" != "$(git -C "$src" rev-parse --git-common-dir 2>/dev/null)" ]; then
+  echo "sync: copies made; a linked worktree doesn't update the installed app or the standalone repos (HERDR_SYNC_INSTALL=1 to do it)"
+  exit 0
+fi
 # Only sync into optional standalone sibling repos when those checkouts exist locally.
 if [ -d "$inbox/.git" ]; then
   # mod.json stays per repo: here the layout places it ("none"), alone it docks left.

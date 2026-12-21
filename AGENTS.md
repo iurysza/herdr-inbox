@@ -53,7 +53,7 @@ The most common defect is a change that works where you tried it and is missing 
 ## Finishing a change
 
 1. Both changelogs and, where they describe it, both READMEs and `docs/user/` say the new behaviour, in both languages. `RECIPE.md` and `RECIPE.zh-CN.md` change only when what a rebuild produces changes; a value or detail goes in `t3-tokens.md` or the surface's spec, or the briefs grow back.
-2. Run `scripts/sync.sh`. It also writes outside this repo: the installed `~/.config/herdr-app` and the working trees of `herdr-t3-inbox`, `herdr-t3-actions` and `herdr-pulls-review`, which then need their own commits.
+2. Run `scripts/sync.sh`. From a linked worktree it only makes the `shared/` copies. From the main checkout it also writes outside this repo: the installed `~/.config/herdr-app` and the working trees of `herdr-t3-inbox`, `herdr-t3-actions` and `herdr-pulls-review`, which then need their own commits.
 3. `scripts/check.sh` prints `all checks passed`.
 4. Anything visible is seen whole in a screenshot of the demo window, at the default sidebar width. A check passing or one word showing doesn't show a layout fits.
 

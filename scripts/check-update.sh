@@ -119,6 +119,29 @@ is '.["layout:herdr-inbox"]["cmd-x"]' "$app/keys.json" mine
 is '.["mod:t3-picker"]["cmd-w"]' "$app/keys.json" overlay.close
 case "$out" in *"replaced: cmd-p = old"*) ;; *) echo "FAIL check-update: no word of the replaced key"; exit 1 ;; esac
 case "$out" in *"kept, not in the repo: cmd-x = mine"*) ;; *) echo "FAIL check-update: no word of the kept key"; exit 1 ;; esac
+# An installed mod that links to this checkout's own folder is left alone: the source keeps its checks.
+linked="$tmp/linked"
+mkdir -p "$linked/mods/workspace-status" "$linked/layouts"
+touch "$linked/mods/workspace-status/main.js"
+for d in "$src"/mods/t3-*/; do ln -s "${d%/}" "$linked/mods/$(basename "$d")"; done
+checks_before=$(find "$src/mods" -name 'check-*.cjs' | wc -l)
+HERDR_APP_HOME="$linked" "$src/scripts/update.sh" >/dev/null
+if [ "$(find "$src/mods" -name 'check-*.cjs' | wc -l)" != "$checks_before" ]; then
+  echo 'FAIL check-update: updating a home linked to this checkout deleted its checks'
+  fail=1
+fi
+# keys.local.json is the person's own: its bindings win over the repo's on every update, and aren't reported as replaced.
+echo '{"layout:herdr-inbox":{"cmd-p":"my-picker"},"mod:mine":{"x":"y"}}' > "$app/keys.local.json"
+out=$(update)
+is '.["layout:herdr-inbox"]["cmd-p"]' "$app/keys.json" my-picker
+is '.["mod:mine"].x' "$app/keys.json" y
+is '.["layout:herdr-inbox"]["cmd-x"]' "$app/keys.json" mine
+out=$(update)
+is '.["layout:herdr-inbox"]["cmd-p"]' "$app/keys.json" my-picker
+case "$out" in *"replaced: cmd-p"*) echo "FAIL check-update: a keys.local.json binding was reported replaced"; exit 1 ;; esac
+rm "$app/keys.local.json"
+update >/dev/null
+is '.["layout:herdr-inbox"]["cmd-p"]' "$app/keys.json" mod.open:t3-picker
 
 # The Review extra's review is the space panel's page, after Files; no id twice.
 pages='[.. | objects | select(.id? == "panel-body") | .children[].id] | join(",")'

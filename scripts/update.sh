@@ -11,6 +11,11 @@ keys="$app/keys.json"
 
 # The checks run from the repo: they aren't sent, and -s lets --delete take an older update's copies.
 copy_mod() {
+  # An installed mod that is a link to this checkout's own folder is already current: copying it onto itself would
+  # delete the checks from the source.
+  from= to=
+  for arg; do from=$to; to=$arg; done
+  [ ! -d "$from" ] || [ ! -d "$to" ] || [ "$(cd "$from" && pwd -P)" != "$(cd "$to" && pwd -P)" ] || return 0
   rsync -a --delete --exclude gpui-kit.d.ts --exclude jsconfig.json '--filter=-s_check*.cjs' "$@"
 }
 
@@ -84,11 +89,19 @@ if ! jq -e --slurpfile new "$src/keys.json" '
   printf '%s\n' "cannot merge bindings, nothing changed: $keys" >&2
   exit 1
 fi
-key_changes=$(jq -r --slurpfile new "$src/keys.json" '
+# keys.local.json in the app home is the person's own: its bindings go on last, so a remap survives every update.
+snapshot "$app/keys.local.json" "$staging/keys.local"
+if [ -f "$staging/keys.local" ]; then
+  jq -e --slurpfile mine "$staging/keys.local" '
+    reduce ($mine[0] | to_entries[]) as $e (.; .[$e.key] = ((.[$e.key] // {}) + $e.value))
+  ' "$staging/keys.new" > "$staging/keys.mine" || { printf '%s\n' "cannot merge keys.local.json, nothing changed: $keys" >&2; exit 1; }
+  mv "$staging/keys.mine" "$staging/keys.new"
+fi
+key_changes=$(jq -r --slurpfile new "$src/keys.json" --slurpfile final "$staging/keys.new" '
   . as $old | $new[0] | to_entries[] | .key as $s | .value as $n | ($old[$s] // {}) | to_entries[]
-  | .key as $k | .value as $v
+  | .key as $k | .value as $v | $final[0][$s][$k] as $f
   | if $n | has($k) | not then "kept, not in the repo: \($k) = \($v) in \($s)"
-    elif $n[$k] != $v then "replaced: \($k) = \($v), now \($n[$k]) in \($s)"
+    elif $f != $v then "replaced: \($k) = \($v), now \($f) in \($s)"
     else empty end
 ' "$keys_input")
 
