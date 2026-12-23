@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const modelSrc = fs.readFileSync(path.join(__dirname, "fb-model.js"), "utf8").replace(/^export /gm, "");
 const ctx = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map });
 vm.runInContext(
-  modelSrc + "\nglobalThis.fb = { sortKey, naturalCompare, extOf, codeFenceLang, previewKind, isTextKind, htmlTitle, humanBytes, canAnnotateNode, extractPlannotatorUrl, parsePlannotatorResult, shortPath, buildTreeFromPaths, buildRows, findNodeById, leafRows, initialState, keyIntent, reduce, previewGroupOf, previewSequence };",
+  modelSrc + "\nglobalThis.fb = { sortKey, naturalCompare, extOf, codeFenceLang, previewKind, isTextKind, htmlTitle, humanBytes, canAnnotateNode, extractPlannotatorUrl, parsePlannotatorResult, feedbackTargetLine, withFeedbackTarget, shortPath, buildTreeFromPaths, buildRows, findNodeById, leafRows, initialState, keyIntent, reduce, previewGroupOf, previewSequence };",
   ctx,
 );
 const fb = ctx.fb;
@@ -220,6 +220,74 @@ const eq = (a, b, msg) => (msg ? assert.deepEqual(plain(a), plain(b), msg) : ass
   assert.equal(fb.shortPath("/Users/iury/dev/x.md", "/Users/iury"), "~/dev/x.md");
   assert.equal(fb.codeFenceLang("project.json"), "json");
   assert.equal(fb.codeFenceLang("Makefile"), "makefile");
+}
+
+// 5b. Delivered feedback names what it is on: `plannotator --json` returns bare feedback, so the runner adds the target.
+{
+  eq(fb.parsePlannotatorResult(JSON.stringify({ decision: "annotated", feedback: "# File Feedback\n\nfix", target: "/p/a.md" })),
+    { shouldSend: true, decision: "annotated", message: "# File Feedback\n\nfix", target: "/p/a.md" });
+  eq(fb.parsePlannotatorResult('{"decision":"annotated","feedback":"fix","target":["/p/a.md","/p/b.md"]}').target, ["/p/a.md", "/p/b.md"]);
+  eq(fb.parsePlannotatorResult('{"decision":"dismissed","target":"/p/a.md"}'), { shouldSend: false, decision: "dismissed", message: "" });
+
+  assert.equal(fb.feedbackTargetLine({ recordTarget: "/rec/a.md", target: "/start/a.md" }), "File: /rec/a.md");
+  assert.equal(fb.feedbackTargetLine({ target: "/start/a.md" }), "File: /start/a.md");
+  assert.equal(fb.feedbackTargetLine({ target: "/start/dir", isFolder: true }), "Folder: /start/dir");
+  assert.equal(fb.feedbackTargetLine({ recordTarget: ["/a.md", "/b.md"] }), "Files: /a.md, /b.md");
+  assert.equal(fb.feedbackTargetLine({ target: "https://x.dev/p" }), "URL: https://x.dev/p");
+  assert.equal(fb.feedbackTargetLine({ mode: "review", target: "ignored", commit: "abc1234", cwd: "/repo" }), "Commit: abc1234 in /repo");
+  assert.equal(fb.feedbackTargetLine({}), "");
+
+  assert.equal(fb.withFeedbackTarget("# File Feedback\n\n## 1. fix", "File: /a.md"), "# File Feedback\n\nFile: /a.md\n\n## 1. fix");
+  assert.equal(fb.withFeedbackTarget("just words", "File: /a.md"), "File: /a.md\n\njust words");
+  assert.equal(fb.withFeedbackTarget("# Markdown Annotations\n\nFile: /a.md\n\nx", "File: /a.md"), "# Markdown Annotations\n\nFile: /a.md\n\nx", "named once");
+  assert.equal(fb.withFeedbackTarget("Target: Q3", "File: /a.md"), "File: /a.md\n\nTarget: Q3", "the person's own words never hide the path");
+  assert.equal(fb.withFeedbackTarget("x", ""), "x");
+}
+
+// 5c. The runner end to end: the message `hc send` gets. A temp HOME puts the fake `plannotator` and `hc` first on the runner's PATH.
+{
+  const os = require("node:os");
+  const { spawnSync } = require("node:child_process");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fb-plannotator-"));
+  const bin = path.join(tmp, ".local", "bin");
+  fs.mkdirSync(bin, { recursive: true });
+  const sentFile = path.join(tmp, "sent.txt");
+  const outFile = path.join(tmp, "plannotator-out.txt");
+  fs.writeFileSync(path.join(bin, "plannotator"), `#!/bin/sh\ncat >/dev/null 2>&1 <&0 || true\ncat "${outFile}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "hc"), `#!/bin/sh\n[ "$1" = send ] && printf '%s' "$3" > "${sentFile}"\n`, { mode: 0o755 });
+  const doc = path.join(tmp, "notes.md");
+  fs.writeFileSync(doc, "# Notes\n");
+  const repo = path.join(tmp, "repo");
+  fs.mkdirSync(repo);
+  const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: repo, encoding: "utf8" });
+  git("init", "-q");
+  fs.writeFileSync(path.join(repo, "a.txt"), "a\n");
+  git("add", "a.txt");
+  git("commit", "-qm", "a");
+  const sha = git("rev-parse", "HEAD").stdout.trim();
+  const script = path.join(__dirname, "plannotator-session.mjs");
+  const run = (stdout, extra) => {
+    fs.writeFileSync(outFile, stdout);
+    fs.rmSync(sentFile, { force: true });
+    const r = spawnSync(process.execPath, [script, "run", "--id", "t", "--state", path.join(tmp, "state.json"), "--terminal", "w/1", ...extra], {
+      encoding: "utf8",
+      timeout: 20000,
+      env: { ...process.env, HOME: tmp },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return fs.existsSync(sentFile) ? fs.readFileSync(sentFile, "utf8") : null;
+  };
+  const feedback = "# File Feedback\n\n## 1. Feedback on: \"x\"\n> fix it";
+  assert.equal(run(JSON.stringify({ decision: "annotated", feedback, target: "/rec/notes.md" }), ["--target", doc]),
+    `# File Feedback\n\nFile: /rec/notes.md\n\n## 1. Feedback on: "x"\n> fix it`, "JSON with target: the record's target");
+  assert.equal(run(JSON.stringify({ decision: "annotated", feedback }), ["--target", doc]),
+    `# File Feedback\n\nFile: ${doc}\n\n## 1. Feedback on: "x"\n> fix it`, "JSON without target: the started target");
+  assert.equal(run(JSON.stringify({ decision: "annotated", feedback }), ["--target", tmp]).split("\n")[2], `Folder: ${tmp}`);
+  assert.equal(run("fix the intro", ["--target", doc]), `File: ${doc}\n\nfix the intro`, "plaintext output");
+  assert.equal(run(JSON.stringify({ decision: "annotated", message: "# Code Review\n\nnit" }), ["--mode", "review", "--commit", sha, "--cwd", repo]),
+    `# Code Review\n\nCommit: ${sha} in ${repo}\n\nnit`, "review mode names the commit");
+  assert.equal(run(JSON.stringify({ decision: "dismissed", target: doc }), ["--target", doc]), null, "dismissed sends nothing");
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 // 6. Contract check on fb-actions.js: Preview is primary, and no Herdr Files button exists.
