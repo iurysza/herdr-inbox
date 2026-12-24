@@ -309,7 +309,7 @@ const ROOM_FIXTURE = {
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
-  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Agents", "Context"], "the page's tabs, in order");
+  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Agents", "Crew", "Context"], "the page's tabs, in order");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
   assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
   assert.match(find(treeCards, "t3-project-budget-head").style.tooltip, /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
