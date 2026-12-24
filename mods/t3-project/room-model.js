@@ -529,13 +529,14 @@ export const crewRunArgs = (slug, id) => crewArgs("run", slug, id, ["--trigger",
 /** `proj crew pause|resume <slug> <id>`. */
 export const crewPauseArgs = (slug, id) => crewArgs("pause", slug, id);
 export const crewResumeArgs = (slug, id) => crewArgs("resume", slug, id);
-/** `proj crew sync <slug> --apply`: writes the project's Clockwork jobs; a new one starts disabled. */
+/** `proj crew enable <slug> <id> --yes --json`: starts unattended runs, so only a person's click may run it. */
+export const crewEnableArgs = (slug, id) => crewArgs("enable", slug, id, ["--yes", "--json"]);
+export const crewDisableArgs = (slug, id) => crewArgs("disable", slug, id, ["--json"]);
+/** `proj crew sync <slug> --apply --json`: writes the project's Clockwork jobs; a new one starts disabled. */
 export function crewSyncArgs(slug) {
   const s = safeId(slug);
-  return s ? { argv: ["crew", "sync", s, "--apply"] } : { error: "Missing or invalid project slug." };
+  return s ? { argv: ["crew", "sync", s, "--apply", "--json"] } : { error: "Missing or invalid project slug." };
 }
-/** What a person types to enable a scheduled crew's job: shown, never run from here. */
-export const crewEnableHint = (slug, id) => `proj crew enable ${slug} ${id} --yes`;
 
 /** How a run came to be, for its badge. */
 export const crewTriggerBadge = (trigger) => ({ lead: "↳ lead", schedule: "⟳ sched", flow: "◇ flow", manual: "manual", event: "event" })[trigger] ?? "";
@@ -568,19 +569,36 @@ export const crewRunning = (crew) => arr(crew).reduce((n, c) => n + count(c.runn
 export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
   .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
 export const crewEvents = (events, id) => arr(events).filter((e) => id && e.scope === `crew:${id}`);
+/** Whether it runs by itself. "drift" doesn't say, but only a job that's on has a next run. */
+export const crewScheduleOn = (c) => crewIsScheduled(c) && (c.clockworkState === "enabled" || (c.clockworkState === "drift" && Boolean(c.nextRunAt)));
+/** The line under Automatic runs. */
+export function crewScheduleText(c, now = Date.now()) {
+  const on = crewScheduleOn(c), next = untilText(c.nextRunAt, now), expr = c.schedule ? ` (${c.schedule})` : "";
+  if (c.clockworkState === "unavailable") return "Scheduler unavailable";
+  if (c.clockworkState === "drift") return on ? "Schedule in role.json changed · Update schedule applies it" : "Schedule in role.json changed · toggle on to update and enable";
+  if (!on) return c.paused ? "Off · resume first to run" : "Off · you can still click Run now anytime";
+  if (c.paused) return `Paused${ts(c.pausedUntil) ? ` until ${localTime(c.pausedUntil)}` : ""}${expr}`;
+  const when = [c.schedule, next && `next ${next}`].filter(Boolean).join(" · ");
+  return `Runs on schedule${when ? ` (${when})` : ""}`;
+}
+/** "2026-12-24 21:00", on this machine's clock. */
+function localTime(iso) {
+  const d = new Date(ts(iso)), two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
 /** What its schedule is doing; null for one with neither a schedule nor a pause. */
 export function crewClock(c) {
   if (c?.paused) return { text: "Paused", tone: "warn", tip: c.pausedUntil ? `Paused until ${c.pausedUntil}` : "Paused until resumed" };
   if (!crewIsScheduled(c)) return null;
   return {
     enabled: { text: "Scheduled", tone: "good", tip: "Runs automatically on schedule" },
-    disabled: { text: "Schedule off", tone: "dim", tip: "Automatic runs are off. Click Run now anytime, or turn on the schedule in a terminal." },
-    drift: { text: "Schedule outdated", tone: "warn", tip: "role.json changed. Click Update schedule to apply it." },
+    disabled: { text: "Schedule off", tone: "dim", tip: "Automatic runs are off. Click Run now anytime, or turn on Automatic runs." },
+    drift: { text: "Schedule outdated", tone: "warn", tip: `role.json changed. ${crewScheduleOn(c) ? "Click Update schedule" : "Turn on Automatic runs"} to apply it.` },
     unavailable: { text: "Schedule unknown", tone: "dim", tip: "Couldn't read the background scheduler" },
-  }[c.clockworkState] ?? { text: "Not scheduled", tone: "dim", tip: "Schedule is not registered yet. Click Set up schedule to register it (starts off)." };
+  }[c.clockworkState] ?? { text: "Not scheduled", tone: "dim", tip: "Schedule is not registered yet. Turn on Automatic runs to register and start it." };
 }
-/** The button that registers its schedule, only while there's something to apply; else "". */
-export const crewSyncLabel = (c) => (!crewIsScheduled(c) ? "" : { drift: "Update schedule", none: "Set up schedule" }[c.clockworkState] ?? "");
+/** On, but on an older schedule than role.json's; one that's off is updated as it's turned on. */
+export const crewCanSync = (c) => crewScheduleOn(c) && c.clockworkState === "drift";
 /** Whether a role.json's text asks for a schedule itself; one it inherits shows only in proj's answer. */
 export function roleJsonSchedules(text) {
   try { return arr(JSON.parse(text)?.triggers).some((x) => (x?.kind ?? x) === "schedule"); } catch { return false; }

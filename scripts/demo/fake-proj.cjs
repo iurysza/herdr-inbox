@@ -270,7 +270,7 @@ if (cmd === "memory") {
   }
 }
 
-if (cmd === "crew" && ["run", "pause", "resume", "sync"].includes(args[1])) {
+if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].includes(args[1])) {
   const s = readState(), c = s.crew.find((x) => x.id === args[3]);
   if (args[2] !== s.slug || (args[1] !== "sync" && !c)) {
     console.error(`Error [NOT_FOUND]: no crew "${args[3]}" in "${args[2]}"`);
@@ -278,6 +278,16 @@ if (cmd === "crew" && ["run", "pause", "resume", "sync"].includes(args[1])) {
   }
   if (args[1] === "run") c.running += 1;
   if (args[1] === "pause" || args[1] === "resume") c.paused = args[1] === "pause";
+  if (args[1] === "sync") for (const x of s.crew) if (x.schedule && ["none", "drift"].includes(x.clockworkState)) x.clockworkState = x.nextRunAt ? "scheduled" : "disabled";
+  if (args[1] === "enable" && ["none", "drift"].includes(c.clockworkState)) {
+    console.error(`Error [USAGE]: the job must be synced first\nhint: proj crew sync ${s.slug} --apply`);
+    process.exit(1);
+  }
+  if (args[1] === "enable" || args[1] === "disable") {
+    c.clockworkState = args[1] === "enable" ? "scheduled" : "disabled";
+    c.nextRunAt = args[1] === "enable" ? new Date(Date.now() + 6 * 3600000).toISOString() : null;
+    console.log(JSON.stringify({ project: s.slug, id: c.id, clockworkState: c.clockworkState, nextRunAt: c.nextRunAt, changed: true }));
+  }
   writeState(s);
   process.exit(0);
 }

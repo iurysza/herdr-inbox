@@ -1477,17 +1477,17 @@ const ROOM_FIXTURE = {
     for (const word of ["Reviewer", "approve"]) assert.ok(strings(find(tree, "t3-crew-row-reviewer")).includes(word), `the rail says ${word}`);
     const janitor = find(tree, "t3-crew-detail-janitor"), said = strings(janitor);
     for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
-    assert.equal(find(janitor, "t3-crew-enable-command").items.map((w) => strings(w).join("")).join(" "), "proj crew enable ai janitor --yes", "off: the command, for a person");
+    const toggleOf = (node) => find(node, "t3-crew-schedule-toggle");
+    assert.equal(toggleOf(janitor).style.tooltip, "Turn automatic schedule on");
+    assert.ok(said.includes("Off · resume first to run"));
     assert.ok(!find(janitor, "t3-crew-sync") && !find(janitor, "t3-crew-pause"), "its schedule is registered and off: nothing to apply or pause");
-    fire(find(janitor, "t3-crew-enable-copy"), "on_click", {}, c2);
-    assert.equal(c2.copied, "proj crew enable ai janitor --yes");
-    assert.equal(find(p2.render(c2), "t3-crew-enable-copy").style.tooltip, "Copied");
     assert.ok(find(janitor, "t3-crew-runs-none") && find(janitor, "t3-crew-memory-md-missing"));
     assert.equal(find(janitor, "t3-crew-actions-MEMORY.md"), null, "no file, no controls");
     assert.equal(find(tree, "t3-crew-row-reviewer-result").style.tooltip, "Last run · Verdict: approved (no must-fix findings)");
     const room = p2.room, withState = (clockworkState) => { p2.room = { ...room, crew: room.crew.map((c) => (c.id === "janitor" ? { ...c, clockworkState, paused: false } : c)) }; return find(p2.render(c2), "t3-crew-detail-janitor"); };
-    assert.ok(strings(find(withState("none"), "t3-crew-sync")).includes("Set up schedule"));
-    assert.ok(strings(find(withState("drift"), "t3-crew-sync")).includes("Update schedule"));
+    for (const s of ["none", "drift", "disabled"]) assert.ok(toggleOf(withState(s)).handlers.on_click && !find(withState(s), "t3-crew-sync"), `${s}: the switch alone`);
+    assert.equal(toggleOf(withState("enabled")).style.tooltip, "Turn automatic schedule off");
+    assert.equal(toggleOf(withState("unavailable")).handlers.on_click, undefined, "no scheduler, no switch to press");
     assert.ok(!find(withState("enabled"), "t3-crew-sync") && find(withState("enabled"), "t3-crew-pause"));
     assert.ok(!find(withState("disabled"), "t3-crew-pause"));
     p2.room = room;
@@ -1498,7 +1498,7 @@ const ROOM_FIXTURE = {
     tree = p2.render(c2);
     const page = find(tree, "t3-crew-detail-reviewer"), words = strings(page);
     for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB", "Recent context edits · 1"]) assert.ok(words.includes(word), `its page says ${word}`);
-    assert.ok(!find(page, "t3-crew-sync") && !find(page, "t3-crew-enable"), "no schedule, nothing about one");
+    assert.ok(!find(page, "t3-crew-sync") && !find(page, "t3-crew-schedule-toggle"), "no schedule, nothing about one");
     assert.deepEqual(prose(page), ["- Seeded jitter", "Review **read-only**."]);
 
     // Folded until asked for, and folds again.
@@ -1605,7 +1605,7 @@ const ROOM_FIXTURE = {
     fire(find(tree, "t3-crew-back"), "on_click", {}, c2);
     assert.ok(find(p2.render(c2), "t3-crew-rail"));
 
-    // Each action runs its one command; enabling is never run.
+    // Each action runs its one command.
     env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
     const crewCalls = () => plain(env.execs.filter(([cmd, a]) => cmd === "proj" && a[0] === "crew").map(([, a]) => a));
     for (const [who, act] of [["reviewer", "run"], ["reviewer", "pause"], ["janitor", "resume"]]) {
@@ -1627,7 +1627,7 @@ const ROOM_FIXTURE = {
     await save("janitor", "ROLE.md", "Tidy up.");
     assert.equal(syncs(), 0);
     await save("janitor", "role.json", '{"id":"janitor","model":"x"}');
-    assert.deepEqual(crewCalls().at(-1), ["crew", "sync", "ai", "--apply"]);
+    assert.deepEqual(crewCalls().at(-1), ["crew", "sync", "ai", "--apply", "--json"]);
     let synced;
     env.crewResponse = () => new Promise((done) => { synced = () => done({ code: 0, stdout: "", stderr: "" }); });
     p2.crewAction("sync", "janitor", c2);
@@ -1638,7 +1638,38 @@ const ROOM_FIXTURE = {
     synced();
     await c2.flush();
     assert.equal(syncs(), 3);
-    assert.equal(find(p2.render(c2), "t3-crew-enable").handlers.on_click, undefined, "the enable hint is only text");
+
+    // The Automatic runs switch: one click either way, syncing first what proj wouldn't enable.
+    const ENABLE = ["crew", "enable", "ai", "janitor", "--yes", "--json"], DISABLE = ["crew", "disable", "ai", "janitor", "--json"], SYNC = ["crew", "sync", "ai", "--apply", "--json"];
+    const flip = async (state, answer = () => ({ code: 0, stdout: "{}", stderr: "" })) => {
+      crewRoom.crew[1].clockworkState = state;
+      p2.load(c2, true);
+      await c2.flush();
+      env.crewResponse = answer;
+      const n = crewCalls().length;
+      fire(toggleOf(p2.render(c2)), "on_click", {}, c2);
+      const during = toggleOf(p2.render(c2));
+      assert.deepEqual([during.style.tooltip, during.handlers.on_click], ["Updating schedule…", undefined], "locked while it runs");
+      p2.toggleCrewSchedule(p2.room.crew.find((c) => c.id === "janitor"), c2);
+      await c2.flush();
+      assert.ok(toggleOf(p2.render(c2)).handlers.on_click, "free again");
+      return crewCalls().slice(n);
+    };
+    const refuse = (stderr) => ({ code: 2, stdout: "", stderr });
+    assert.deepEqual(await flip("disabled"), [ENABLE]);
+    for (const s of ["none", "drift"]) assert.deepEqual(await flip(s), [SYNC, ENABLE], `${s}: synced, then on`);
+    for (const s of ["scheduled", "running", "enabled"]) assert.deepEqual(await flip(s), [DISABLE], `${s}: off`);
+    assert.deepEqual(await flip("none", () => refuse("Error [RUNTIME]: clockwork is down")), [SYNC], "a failed sync enables nothing");
+    assert.match(strings(find(p2.render(c2), "t3-crew-err")).join(""), /clockwork is down/);
+    let refused = false;
+    assert.deepEqual(await flip("disabled", (a) => {
+      if (a[1] !== "enable" || refused) return { code: 0, stdout: "{}", stderr: "" };
+      refused = true;
+      return refuse("Error [USAGE]: job schedule differs from role.json\nhint: proj crew sync ai --apply");
+    }), [ENABLE, SYNC, ENABLE], "off and out of date, which only proj's refusal says");
+    assert.equal(find(p2.render(c2), "t3-crew-err"), null);
+    assert.deepEqual(await flip("disabled", () => refuse("Error [RUNTIME]: no")), [ENABLE], "any other refusal just shows");
+    env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
     p2.pickCrew("reviewer", c2);
 
     // A second press while one runs does nothing; a refusal shows under its row and leaves it free.

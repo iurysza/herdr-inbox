@@ -9,7 +9,7 @@ import { relAge } from "./model.js";
 import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
 import { ageText, crewBadges, cycle, eventRow, pill, resultPill, TONE } from "./crew-view.js";
-import { crewClock, crewEnableHint, crewEvents, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewSyncLabel, isAgentLive, untilText } from "./room-model.js";
+import { crewCanSync, crewClock, crewEvents, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, isAgentLive, untilText } from "./room-model.js";
 
 const MOD = "mods/t3-project";
 const RUNS = 6, EDITS = 5;
@@ -111,13 +111,28 @@ function docActions(view, t, c, name) {
     ].filter(Boolean));
 }
 
+function scheduleRow(view, t, c, scheduling, busy) {
+  const on = crewScheduleOn(c), unavailable = c.clockworkState === "unavailable", locked = unavailable || busy;
+  const tip = scheduling ? "Updating schedule…" : unavailable ? "Scheduler unavailable" : busy ? "Working…" : `Turn automatic schedule ${on ? "off" : "on"}`;
+  return h_flex().id("t3-crew-schedule").min_w(0).gap(12).px(10).py(8).items_center().rounded(8).bg(alpha(t.foreground, "08"))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(div().text_size(12).font_medium().text_color(t.foreground).child("Automatic runs"))
+      .child(div().id("t3-crew-schedule-text").text_size(11).text_color(t.dim).child(crewScheduleText(c))))
+    .child(h_flex().id("t3-crew-schedule-toggle").w(34).h(20).px(3).flex_none().rounded_full().items_center()
+      .bg(on ? TONE.good : alpha(t.foreground, "1c")).when(on, (el) => el.justify_end()).when(!on, (el) => el.justify_start())
+      .when(locked, (el) => el.opacity(0.55))
+      .role("switch").accessibility_label(`${tip}: ${c.title}`).tooltip(tip)
+      .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); view.toggleCrewSchedule(c, cx); }))
+      .child(div().size(14).flex_none().rounded_full().bg(on ? "#ffffff" : t.foreground)));
+}
+
 function detail(view, t, p, c, liveTerms, back) {
-  const key = `crew:${c.id}`, busy = view.busy.has(key), syncing = view.busy.has("crew:"), err = view.rowError[key] || view.rowError["crew:"];
+  const key = `crew:${c.id}`, busy = view.busy.has(key), syncing = view.busy.has("crew:"), scheduling = view.busy.has(`crew-schedule:${c.id}`), err = view.rowError[key] || view.rowError["crew:"];
   const scheduled = crewIsScheduled(c), clock = clockPill(t, "t3-crew-d-clock", c), next = c.paused || c.clockworkState !== "enabled" ? "" : untilText(c.nextRunAt);
   const act = (name, text, icon, tip, verb, disabled, /** @type {"primary" | "outline"} */ variant = "outline") => button(t, `t3-crew-${name}`, {
     text, icon: `${MOD}/icons/${icon}.svg`, label: `${text}: ${c.title}`, size: "xs", variant, surface: "card", disabled, act: (cx) => view.crewAction(verb, c.id, cx),
   }).tooltip(tip);
-  const off = scheduled && c.clockworkState === "disabled", syncLabel = crewSyncLabel(c), enable = crewEnableHint(p.slug, c.id), copied = view.crewCopied === enable;
+  const off = scheduled && c.clockworkState === "disabled", working = busy && !scheduling;
   const configured = view.crewDocs?.id === c.id && typeof view.crewDocs["role.json"] === "string";
   const runs = crewRunsOf(view.room.agents, c.id), edits = crewEvents(view.room.contextEvents, c.id);
   const cadence = scheduled ? [c.schedule || "scheduled", next && `next ${next}`].filter(Boolean).join(" · ") : c.triggers.includes("event") ? "on events" : "on demand";
@@ -134,22 +149,12 @@ function detail(view, t, p, c, liveTerms, back) {
         .child(h_flex().id("t3-crew-d-cadence").gap(4).items_center().when(scheduled, (el) => el.child(cycle(t.dim, 12))).child(cadence))
         .when(Boolean(c.model), (el) => el.child(div().id("t3-crew-d-model").font_family(mono()).text_size(11).text_color(t.dim).child(c.model))))
       .child(h_flex().gap(6).flex_wrap().items_center()
-        .child(act("run", busy ? "Working…" : "Run now", busy ? "loader-circle" : "play", "Run it once now", "run", busy, "primary"))
+        .child(act("run", working ? "Working…" : "Run now", working ? "loader-circle" : "play", "Run it once now", "run", busy, "primary"))
         .when(c.paused, (el) => el.child(act("resume", "Resume", "play", "Let it run again", "resume", busy)))
         .when(!c.paused && !off, (el) => el.child(act("pause", "Pause", "pause", "Hold its runs until resumed", "pause", busy)))
-        .when(Boolean(syncLabel), (el) => el.child(act("sync", syncing ? "Applying…" : syncLabel, syncing ? "loader-circle" : "refresh-cw",
-          "Apply the schedule from role.json to the background scheduler (starts off until enabled)", "sync", syncing))))
-      // Enabling is a person's to do, in a terminal: shown, never run from here.
-      .when(off, (el) => el.child(v_flex().id("t3-crew-enable").gap(4).px(10).py(8).rounded(8).bg(alpha(t.foreground, "08"))
-        .child(div().text_size(12).text_color(t.muted)
-          // proj refuses a run while it's paused.
-          .child(`Automatic runs are off${c.paused ? "" : " (you can still click Run now anytime)"}. To turn the schedule on, run in a terminal:`))
-        .child(h_flex().gap(6).min_w(0).items_center().child(h_flex().id("t3-crew-enable-command").min_w(0).gap_x(7).flex_wrap().font_family(mono()).text_size(12)
-          .children(enable.split(" ").map((word) => h_flex().flex_none()
-            // The mono font joins "--" and draws it over the gap before it: one dash at a time.
-            .children(word.startsWith("--") ? ["-", "-", word.slice(2)].map((part) => div().child(part)) : [word]))))
-          .child(button(t, "t3-crew-enable-copy", { icon: copied ? `${MOD}/icons/check.svg` : `${MOD}/icons/copy.svg`, label: "Copy command", size: "micro", surface: "card",
-            act: (cx) => view.copyCrewCommand(enable, cx) }).tooltip(copied ? "Copied" : "Copy command")))))
+        .when(crewCanSync(c), (el) => el.child(act("sync", syncing ? "Applying…" : "Update schedule", syncing ? "loader-circle" : "refresh-cw",
+          "Apply the schedule from role.json to the background scheduler", "sync", syncing || busy))))
+      .when(scheduled, (el) => el.child(scheduleRow(view, t, c, scheduling, busy || syncing)))
       .when(Boolean(err), (el) => el.child(div().id("t3-crew-err").text_size(12).text_color(TONE.bad).child(err))))
     .child(section("t3-crew-runs", heading(t, "Recent runs"), runs.length
       ? v_flex().min_w(0).children(runs.slice(0, RUNS).map((a) => runRow(view, t, p, a, liveTerms)))

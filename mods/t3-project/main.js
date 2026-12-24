@@ -21,7 +21,7 @@ import {
   emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewPicked, crewRunning, crewIsScheduled, roleJsonSchedules,
+  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewScheduleOn, crewPicked, crewRunning, crewIsScheduled, roleJsonSchedules,
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
@@ -102,8 +102,8 @@ export default class Project extends View {
     /** Wide Agents tab: the task whose preview stands beside the list. */ this.selectedAgentId = "";
     /** Crew tab: whose page is open ("": the rail, or its first when wide), and that one's files as last read (null: none). */ this.selectedCrewId = "";
     /** @type {any} */ this.crewDocs = null;
-    /** Crew page: the folds that are open, the files shown as source (`<id>/<name>`), whose Copy or Annotate the browser is on, the command just copied. */
-    this.crewOpen = new Set(); this.crewSource = new Set(); this.crewActed = { copy: "", annotate: "" }; this.crewCopied = "";
+    /** Crew page: the folds that are open, the files shown as source (`<id>/<name>`), whose Copy or Annotate the browser is on. */
+    this.crewOpen = new Set(); this.crewSource = new Set(); this.crewActed = { copy: "", annotate: "" };
     /** @type {any} */ this.editing = null;
     /** @type {string | null} */ this.picking = null;
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
@@ -382,14 +382,6 @@ export default class Project extends View {
     this.browser.focusList();
   }
 
-  copyCrewCommand(text, cx) {
-    const seq = this.crewCopySeq = (this.crewCopySeq ?? 0) + 1;
-    cx.write_to_clipboard(text);
-    this.crewCopied = text;
-    cx.notify();
-    cx.timer.after(1200, (cx) => { if (this.crewCopySeq === seq) { this.crewCopied = ""; cx.notify(); } });
-  }
-
   // A saved role.json reaches its background job by itself; proj leaves a new job off and one that's on, on.
   syncSavedRole(file, text, cx) {
     const c = this.room.crew.find((x) => file.abs === this.crewDocNode(x.id, "role.json")?.path);
@@ -427,6 +419,42 @@ export default class Project extends View {
       this.busy.delete(key);
       if (res.code !== 0) this.rowError[key] = cliError(res);
       if (verb === "sync" && this.crewSyncAgain) this.crewAction("sync", id, cx);
+      this.load(cx, true);
+      cx.notify();
+    });
+  }
+
+  // The Automatic runs switch. proj won't enable a job that's missing or out of date, so that one is synced first; turning on holds the project's sync.
+  toggleCrewSchedule(c, cx) {
+    const slug = this.project?.slug, key = `crew:${c.id}`;
+    if (!slug || this.busy.has(key) || this.busy.has("crew:") || c.clockworkState === "unavailable") return;
+    const on = crewScheduleOn(c), sync = !on && (c.clockworkState === "none" || c.clockworkState === "drift");
+    const { argv, error } = on ? crewDisableArgs(slug, c.id) : crewEnableArgs(slug, c.id);
+    if (error) { this.rowError[key] = error; cx.notify(); return; }
+    const pSeq = this.projectSeq, machine = this.machine, held = [key, `crew-schedule:${c.id}`, ...(on ? [] : ["crew:"])];
+    const moved = () => this.closed || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine;
+    for (const k of held) this.busy.add(k);
+    if (!on) this.crewSyncAgain = false;
+    delete this.rowError[key];
+    delete this.rowError["crew:"];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const flip = () => proj(argv, machine, PROJ_RELOAD_WAIT);
+      const syncThenFlip = async () => {
+        const synced = await proj(crewSyncArgs(slug).argv, machine, PROJ_RELOAD_WAIT);
+        return synced.code !== 0 || moved() ? synced : flip();
+      };
+      let res = await (sync ? syncThenFlip() : flip());
+      // The room says "disabled" even when role.json has changed since; only proj's refusal, by its hint, tells.
+      if (!on && !sync && res.code !== 0 && !moved() && /^hint: proj crew sync /m.test(res.stderr ?? "")) res = await syncThenFlip();
+      // Another project cleared `busy`: what's in it now isn't this one's.
+      if (this.projectSeq === pSeq) for (const k of held) this.busy.delete(k);
+      if (moved()) return;
+      if (res.code !== 0) this.rowError[key] = cliError(res);
+      // Shown at once: until the reload lands, the old state would ask for a second press.
+      else this.room = { ...this.room, crew: this.room.crew.map((x) => (x.id === c.id
+        ? { ...x, clockworkState: on ? "disabled" : "enabled", nextRunAt: on ? "" : String(parseJson(res)?.nextRunAt ?? "") } : x)) };
+      if (!on && this.crewSyncAgain) this.crewAction("sync", c.id, cx);
       this.load(cx, true);
       cx.notify();
     });
