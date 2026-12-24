@@ -1449,6 +1449,8 @@ const ROOM_FIXTURE = {
     assert.ok(find(tree, "t3-agent-tsk_c1") && !find(tree, "t3-agent-tsk_w1"), "the Crew role keeps crew alone");
     assert.ok(strings(find(tree, "t3-agent-filter-btn")).includes("Crew"));
     assert.equal(strings(find(tree, "t3-agent-tsk_c1-crew-result")).join(""), "approve");
+    assert.equal(find(tree, "t3-agent-tsk_c1-crew-result").style.tooltip, "Verdict: approved (no must-fix findings)");
+    assert.equal(find(tree, "t3-agent-tsk_c1-crew-trigger").style.tooltip, "Triggered by Lead");
 
     // Context keeps the log of edits, and no roster.
     p2.setTab("context", c2);
@@ -1462,7 +1464,7 @@ const ROOM_FIXTURE = {
     p2.browser.closePreview(c2);
 
     // Crew, wide: the rail by kind and the first one's page.
-    const files = { "/h/.projects/ai/crew/reviewer/ROLE.md": "Review **read-only**.", "/h/.projects/ai/crew/reviewer/MEMORY.md": "- Seeded jitter", "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy." };
+    const files = { "/h/.projects/ai/crew/reviewer/ROLE.md": "Review **read-only**.", "/h/.projects/ai/crew/reviewer/MEMORY.md": "- Seeded jitter", "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy.", "/h/.projects/ai/crew/reviewer/role.json": '{"id":"reviewer"}', "/h/.projects/ai/crew/janitor/role.json": '{"id":"janitor"}' };
     env.readFile = async (file) => { if (!(file in files)) throw new Error("ENOENT"); return files[file]; };
     const prose = (node) => (node?.kind === "markdown" ? [node.source] : (node?.items ?? []).flatMap(prose));
     p2.width = 1100;
@@ -1474,18 +1476,87 @@ const ROOM_FIXTURE = {
     for (const word of ["Janitor", "Paused", "every 1d"]) assert.ok(strings(find(tree, "t3-crew-row-janitor")).includes(word), `the rail says ${word}`);
     for (const word of ["Reviewer", "approve"]) assert.ok(strings(find(tree, "t3-crew-row-reviewer")).includes(word), `the rail says ${word}`);
     const janitor = find(tree, "t3-crew-detail-janitor"), said = strings(janitor);
-    for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "Sync Clockwork", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
+    for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
     assert.equal(find(janitor, "t3-crew-enable-command").items.map((w) => strings(w).join("")).join(" "), "proj crew enable ai janitor --yes", "off: the command, for a person");
-    assert.ok(find(janitor, "t3-crew-runs-none") && find(janitor, "t3-crew-edits-none") && find(janitor, "t3-crew-memory-md-missing"));
+    assert.ok(!find(janitor, "t3-crew-sync") && !find(janitor, "t3-crew-pause"), "its schedule is registered and off: nothing to apply or pause");
+    fire(find(janitor, "t3-crew-enable-copy"), "on_click", {}, c2);
+    assert.equal(c2.copied, "proj crew enable ai janitor --yes");
+    assert.equal(find(p2.render(c2), "t3-crew-enable-copy").style.tooltip, "Copied");
+    assert.ok(find(janitor, "t3-crew-runs-none") && find(janitor, "t3-crew-memory-md-missing"));
+    assert.equal(find(janitor, "t3-crew-actions-MEMORY.md"), null, "no file, no controls");
+    assert.equal(find(tree, "t3-crew-row-reviewer-result").style.tooltip, "Last run · Verdict: approved (no must-fix findings)");
+    const room = p2.room, withState = (clockworkState) => { p2.room = { ...room, crew: room.crew.map((c) => (c.id === "janitor" ? { ...c, clockworkState, paused: false } : c)) }; return find(p2.render(c2), "t3-crew-detail-janitor"); };
+    assert.ok(strings(find(withState("none"), "t3-crew-sync")).includes("Set up schedule"));
+    assert.ok(strings(find(withState("drift"), "t3-crew-sync")).includes("Update schedule"));
+    assert.ok(!find(withState("enabled"), "t3-crew-sync") && find(withState("enabled"), "t3-crew-pause"));
+    assert.ok(!find(withState("disabled"), "t3-crew-pause"));
+    p2.room = room;
     assert.deepEqual(prose(janitor), ["Tidy."], "its role, as Markdown");
 
     fire(find(tree, "t3-crew-row-reviewer"), "on_click", {}, c2);
     await c2.flush();
     tree = p2.render(c2);
     const page = find(tree, "t3-crew-detail-reviewer"), words = strings(page);
-    for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB", "Added the solid bg() rule"]) assert.ok(words.includes(word), `its page says ${word}`);
-    assert.ok(!words.includes("Sync Clockwork") && !find(page, "t3-crew-enable"), "no schedule, nothing of Clockwork");
+    for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB", "Recent context edits · 1"]) assert.ok(words.includes(word), `its page says ${word}`);
+    assert.ok(!find(page, "t3-crew-sync") && !find(page, "t3-crew-enable"), "no schedule, nothing about one");
     assert.deepEqual(prose(page), ["- Seeded jitter", "Review **read-only**."]);
+
+    // Folded until asked for, and folds again.
+    const fold = (key) => { fire(find(p2.render(c2), `t3-crew-fold-${key}`), "on_click", {}, c2); return find(p2.render(c2), "t3-crew-detail-reviewer"); };
+    assert.equal(find(page, "t3-crew-edit-row-0"), null);
+    assert.equal(find(page, "t3-crew-fold-edits").style.tooltip, "Show recent edits to this role's files");
+    assert.ok(strings(fold("edits")).includes("Added the solid bg() rule"));
+    assert.equal(find(fold("edits"), "t3-crew-edit-row-0"), null);
+    fold("edits");
+    assert.deepEqual(prose(fold("config")).at(-1), '```json\n{"id":"reviewer"}\n```');
+    fold("config");
+
+    // Each file has the preview header's controls, each for that file.
+    const dir = "/h/.projects/ai/crew/reviewer/", tipOf = (id) => find(p2.render(c2), id)?.style.tooltip;
+    for (const name of ["MEMORY.md", "ROLE.md", "role.json"]) {
+      assert.deepEqual(find(page, `t3-crew-actions-${name}`).items.map((n) => n.style.tooltip), [`Edit crew/reviewer/${name}`, ...(name === "role.json" ? [] : ["View source"]),
+        "Annotate in Plannotator", "Open in Neovim", "Open in Default app", "Copy path", "Expand preview"]);
+      env.actions = [];
+      for (const act of ["annotate", "nvim", "open", "copy"]) fire(find(page, `t3-crew-${act}-${name}`), "on_click", {}, c2);
+      assert.deepEqual(env.actions, ["annotate", "nvim", "open", "copy"].map((act) => [act, dir + name]));
+    }
+    p2.browser.copied = true;
+    assert.deepEqual([tipOf("t3-crew-copy-role.json"), tipOf("t3-crew-copy-MEMORY.md")], ["Copied", "Copy path"], "only the one copied says so");
+    p2.browser.copied = false;
+
+    // Source is per file, whole even with a fence of its own inside.
+    files[`${dir}MEMORY.md`] = "```js\nx\n```";
+    p2.readCrewDocs(c2);
+    await c2.flush();
+    fire(find(p2.render(c2), "t3-crew-source-MEMORY.md"), "on_click", {}, c2);
+    assert.deepEqual(prose(find(p2.render(c2), "t3-crew-detail-reviewer")), ["````markdown\n```js\nx\n```\n````", "Review **read-only**."]);
+    assert.equal(tipOf("t3-crew-source-MEMORY.md"), "Rendered preview");
+    fire(find(p2.render(c2), "t3-crew-source-MEMORY.md"), "on_click", {}, c2);
+    files[`${dir}MEMORY.md`] = "- Seeded jitter";
+    p2.readCrewDocs(c2);
+    await c2.flush();
+    assert.equal(prose(find(p2.render(c2), "t3-crew-detail-reviewer"))[0], "- Seeded jitter");
+
+    // Expanded, a file fills the page; closing it comes back to the same crew, keyboard and all.
+    fire(find(p2.render(c2), "t3-crew-expand-role.json"), "on_click", {}, c2);
+    assert.deepEqual([p2.tab, p2.browser.isExpanded(), p2.browser.previewNode()?.path], ["context", true, `${dir}role.json`]);
+    let focused = 0;
+    const handle = p2.handle;
+    p2.handle = { focus: () => { focused++; } };
+    p2.browser.closePreview(c2);
+    await c2.flush();
+    assert.ok(focused > 0 && find(p2.render(c2), "t3-crew-detail-reviewer"));
+    focused = 0;
+    p2.browser.closePreview(c2);
+    assert.equal(focused, 0, "with nothing open, closing leaves the keyboard alone");
+    p2.handle = handle;
+
+    // On another machine only what works from here is left.
+    p2.machine = "box";
+    const remote = find(p2.render(c2), "t3-crew-actions-MEMORY.md");
+    assert.deepEqual(remote.items.map((n) => n.key), ["edit", "source", "copy", "expand"].map((x) => `t3-crew-${x}-MEMORY.md`));
+    assert.equal(remote.items[0].handlers.on_click, undefined);
+    p2.machine = null;
 
     // A finished run opens the inspector, a live one peeks.
     const opened = env.overlays.length;
@@ -1537,12 +1608,36 @@ const ROOM_FIXTURE = {
     // Each action runs its one command; enabling is never run.
     env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
     const crewCalls = () => plain(env.execs.filter(([cmd, a]) => cmd === "proj" && a[0] === "crew").map(([, a]) => a));
-    for (const [who, act] of [["reviewer", "run"], ["reviewer", "pause"], ["janitor", "resume"], ["janitor", "sync"]]) {
+    for (const [who, act] of [["reviewer", "run"], ["reviewer", "pause"], ["janitor", "resume"]]) {
       p2.pickCrew(who, c2);
       fire(find(p2.render(c2), `t3-crew-${act}`), "on_click", {}, c2);
       await c2.flush();
     }
-    assert.deepEqual(crewCalls(), [["crew", "run", "ai", "reviewer", "--trigger", "manual"], ["crew", "pause", "ai", "reviewer"], ["crew", "resume", "ai", "janitor"], ["crew", "sync", "ai", "--apply"]]);
+    assert.deepEqual(crewCalls(), [["crew", "run", "ai", "reviewer", "--trigger", "manual"], ["crew", "pause", "ai", "reviewer"], ["crew", "resume", "ai", "janitor"]]);
+    // Saving a scheduled role's role.json applies it; any other save doesn't. One saved while that runs is applied after it.
+    const save = async (who, name, text) => {
+      p2.editCrewDoc(who, name, c2);
+      await c2.flush();
+      p2.fileEdit.editor.set_value(text);
+      p2.saveFileEdit(c2);
+      await c2.flush();
+    };
+    const syncs = () => crewCalls().filter((a) => a[1] === "sync").length;
+    await save("reviewer", "role.json", '{"id":"reviewer","model":"x"}');
+    await save("janitor", "ROLE.md", "Tidy up.");
+    assert.equal(syncs(), 0);
+    await save("janitor", "role.json", '{"id":"janitor","model":"x"}');
+    assert.deepEqual(crewCalls().at(-1), ["crew", "sync", "ai", "--apply"]);
+    let synced;
+    env.crewResponse = () => new Promise((done) => { synced = () => done({ code: 0, stdout: "", stderr: "" }); });
+    p2.crewAction("sync", "janitor", c2);
+    await c2.flush();
+    p2.crewAction("sync", "janitor", c2);
+    assert.equal(syncs(), 2);
+    env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
+    synced();
+    await c2.flush();
+    assert.equal(syncs(), 3);
     assert.equal(find(p2.render(c2), "t3-crew-enable").handlers.on_click, undefined, "the enable hint is only text");
     p2.pickCrew("reviewer", c2);
 

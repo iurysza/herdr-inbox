@@ -1,15 +1,15 @@
 // The Crew tab: the project's crew on a rail, and beside it the picked one's state, actions, runs, memory and instructions.
 // Narrow, the rail comes first and a picked one takes its place, with a way back.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, settings } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { relAge } from "./model.js";
-import { markdownProse } from "./prose.js";
+import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
 import { ageText, crewBadges, cycle, eventRow, pill, resultPill, TONE } from "./crew-view.js";
-import { crewClock, crewEnableHint, crewEvents, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, isAgentLive, untilText } from "./room-model.js";
+import { crewClock, crewEnableHint, crewEvents, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewSyncLabel, isAgentLive, untilText } from "./room-model.js";
 
 const MOD = "mods/t3-project";
 const RUNS = 6, EDITS = 5;
@@ -23,7 +23,7 @@ function clockPill(t, id, c) {
 
 function railRow(view, t, c, picked) {
   const id = `t3-crew-row-${c.id}`, scheduled = crewIsScheduled(c), next = c.paused || c.clockworkState !== "enabled" ? "" : untilText(c.nextRunAt);
-  const clock = clockPill(t, `${id}-clock`, c), result = c.lastRun && resultPill(t, `${id}-result`, c.lastRun);
+  const clock = clockPill(t, `${id}-clock`, c), result = c.lastRun && resultPill(t, `${id}-result`, c.lastRun, { last: true });
   const line = scheduled ? [c.schedule || "scheduled", next && `next ${next}`] : [c.lastRun ? ageText(c.lastRun.at) : "never run", c.lastRun?.target];
   return view.rowShell(t, id, picked).gap(3).cursor_pointer()
     .role("button").accessibility_label(`${c.title}${c.running ? `, ${c.running} running` : ""}`)
@@ -39,10 +39,19 @@ function railRow(view, t, c, picked) {
       .child(div().id(`${id}-line`).min_w(0).truncate().child(line.filter(Boolean).join(" · "))));
 }
 
-const section = (t, id, title, body, side = null) => v_flex().id(id).w_full().min_w(0).gap(6)
-  .child(h_flex().h(22).gap(8).items_center()
-    .child(div().flex_1().min_w(0).text_size(11).font_medium().text_color(t.dim).child(title)).when(Boolean(side), (el) => el.child(side)))
-  .child(body);
+// `side` wraps under the title where both don't fit.
+const section = (id, head, body, side = null) => v_flex().id(id).w_full().min_w(0).gap(6)
+  .child(h_flex().min_h(24).gap_x(8).gap_y(2).flex_wrap().items_center().child(head).when(Boolean(side), (el) => el.child(side.ml_auto())))
+  .when(Boolean(body), (el) => el.child(body));
+const heading = (t, title) => div().flex_none().text_size(11).font_medium().text_color(t.dim).child(title);
+function foldHeading(view, t, key, title, what) {
+  const open = view.crewOpen.has(key);
+  return h_flex().id(`t3-crew-fold-${key}`).h(24).gap(4).flex_none().items_center().cursor_pointer().text_size(11).font_medium().text_color(t.dim).hover((s) => s.text_color(t.foreground))
+    .role("button").accessibility_label(title).tooltip(`${open ? "Hide" : "Show"} ${what}`)
+    .on_click((_e, cx) => { if (open) view.crewOpen.delete(key); else view.crewOpen.add(key); cx.notify(); })
+    .child(svg(open ? `${MOD}/icons/chevron-down.svg` : `${MOD}/icons/chevron-right.svg`).size(12).flex_none().text_color(t.dim))
+    .child(title);
+}
 const none = (t, id, text) => div().id(id).text_size(12).text_color(t.dim).child(text);
 
 function runRow(view, t, p, a, liveTerms) {
@@ -70,7 +79,36 @@ function doc(view, t, c, name, id) {
   const docs = view.crewDocs?.id === c.id ? view.crewDocs : null, text = docs?.[name];
   if (!docs || text === undefined) return none(t, `${id}-loading`, "Reading…");
   if (text === null) return none(t, `${id}-missing`, `No crew/${c.id}/${name} yet.`);
-  return text.trim() ? markdownProse(`${id}-${c.id}`, text, { color: alpha(t.foreground, "d9") }) : none(t, `${id}-empty`, "Empty so far.");
+  if (!text.trim()) return none(t, `${id}-empty`, "Empty so far.");
+  return name.endsWith(".json") || view.crewSource.has(`${c.id}/${name}`) ? codeSource(`${id}-${c.id}-source`, text, name.endsWith(".json") ? "json" : "markdown", mono())
+    : markdownProse(`${id}-${c.id}`, text, { color: alpha(t.foreground, "d9") });
+}
+
+// The file preview header's controls (fb-view.js `renderPreviewPane`), for one of the crew's files; none until it's read, or if it isn't there.
+function docActions(view, t, c, name) {
+  const text = view.crewDocs?.id === c.id ? view.crewDocs[name] : null, node = view.crewDocNode(c.id, name), b = view.browser;
+  if (typeof text !== "string" || !node) return null;
+  const icon = (id, glyph, tip, act) => h_flex().id(`t3-crew-${id}-${name}`).size(24).flex_none().items_center().justify_center().rounded(5)
+    .role("button").accessibility_label(`${tip}: ${name}`).tooltip(tip).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "10")))
+    .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+    .child(svg(`${MOD}/icons/${glyph}.svg`).size(12).flex_none().text_color(t.muted));
+  const file = (id, glyph, tip) => b.canAct(id, node) && icon(id, glyph, tip, (cx) => view.crewDocAction(id, node, cx));
+  const key = `${c.id}/${name}`, source = view.crewSource.has(key);
+  const copied = b.copied && view.crewActed.copy === node.id, annotating = b.annotating && view.crewActed.annotate === node.id;
+  return h_flex().id(`t3-crew-actions-${name}`).flex_none().gap(4).items_center()
+    .child(button(t, `t3-crew-edit-${name}`, { text: "Edit", icon: `${MOD}/icons/pencil.svg`, label: `Edit ${name}`, size: "micro", variant: "outline", surface: "card",
+      disabled: !b.canAct("edit", node), act: (cx) => view.editCrewDoc(c.id, name, cx) }).tooltip(view.machine ? "On another machine: edit it there" : `Edit crew/${c.id}/${name}`))
+    .children([
+      name.endsWith(".md") && text.trim() && icon("source", source ? "eye" : "code-xml", source ? "Rendered preview" : "View source", (cx) => {
+        if (source) view.crewSource.delete(key); else view.crewSource.add(key);
+        cx.notify();
+      }),
+      file("annotate", annotating ? "loader-circle" : "plannotator", "Annotate in Plannotator"),
+      file("nvim", "square-pen", "Open in Neovim"),
+      file("open", "app-window", "Open in Default app"),
+      file("copy", copied ? "check" : "copy", copied ? "Copied" : "Copy path"),
+      icon("expand", "maximize-2", "Expand preview", (cx) => view.expandCrewDoc(c.id, name, cx)),
+    ].filter(Boolean));
 }
 
 function detail(view, t, p, c, liveTerms, back) {
@@ -79,11 +117,8 @@ function detail(view, t, p, c, liveTerms, back) {
   const act = (name, text, icon, tip, verb, disabled, /** @type {"primary" | "outline"} */ variant = "outline") => button(t, `t3-crew-${name}`, {
     text, icon: `${MOD}/icons/${icon}.svg`, label: `${text}: ${c.title}`, size: "xs", variant, surface: "card", disabled, act: (cx) => view.crewAction(verb, c.id, cx),
   }).tooltip(tip);
-  const edit = (name) => {
-    const has = view.crewDocs?.id === c.id && typeof view.crewDocs[name] === "string";
-    return button(t, `t3-crew-edit-${name}`, { text: "Edit", icon: `${MOD}/icons/pencil.svg`, label: `Edit ${name}`, size: "micro", variant: "outline", surface: "card",
-      disabled: !has || Boolean(view.machine), act: (cx) => view.editCrewDoc(c.id, name, cx) }).tooltip(view.machine ? "On another machine: edit it there" : `Edit crew/${c.id}/${name}`);
-  };
+  const off = scheduled && c.clockworkState === "disabled", syncLabel = crewSyncLabel(c), enable = crewEnableHint(p.slug, c.id), copied = view.crewCopied === enable;
+  const configured = view.crewDocs?.id === c.id && typeof view.crewDocs["role.json"] === "string";
   const runs = crewRunsOf(view.room.agents, c.id), edits = crewEvents(view.room.contextEvents, c.id);
   const cadence = scheduled ? [c.schedule || "scheduled", next && `next ${next}`].filter(Boolean).join(" · ") : c.triggers.includes("event") ? "on events" : "on demand";
   return v_flex().id(`t3-crew-detail-${c.id}`).w_full().min_w(0).max_w(760).px(back ? 16 : 24).pt(back ? 10 : 20).pb(28).gap(20)
@@ -100,27 +135,35 @@ function detail(view, t, p, c, liveTerms, back) {
         .when(Boolean(c.model), (el) => el.child(div().id("t3-crew-d-model").font_family(mono()).text_size(11).text_color(t.dim).child(c.model))))
       .child(h_flex().gap(6).flex_wrap().items_center()
         .child(act("run", busy ? "Working…" : "Run now", busy ? "loader-circle" : "play", "Run it once now", "run", busy, "primary"))
-        .child(c.paused ? act("resume", "Resume", "play", "Let it run again", "resume", busy) : act("pause", "Pause", "pause", "Hold its runs until resumed", "pause", busy))
-        .when(scheduled, (el) => el.child(act("sync", syncing ? "Syncing…" : "Sync Clockwork", syncing ? "loader-circle" : "refresh-cw",
-          "Bring the project's Clockwork jobs up to date; a new one starts disabled", "sync", syncing))))
+        .when(c.paused, (el) => el.child(act("resume", "Resume", "play", "Let it run again", "resume", busy)))
+        .when(!c.paused && !off, (el) => el.child(act("pause", "Pause", "pause", "Hold its runs until resumed", "pause", busy)))
+        .when(Boolean(syncLabel), (el) => el.child(act("sync", syncing ? "Applying…" : syncLabel, syncing ? "loader-circle" : "refresh-cw",
+          "Apply the schedule from role.json to the background scheduler (starts off until enabled)", "sync", syncing))))
       // Enabling is a person's to do, in a terminal: shown, never run from here.
-      .when(scheduled && c.clockworkState === "disabled", (el) => el.child(v_flex().id("t3-crew-enable").gap(4).px(10).py(8).rounded(8).bg(alpha(t.foreground, "08"))
-        .child(div().text_size(12).text_color(t.muted).child("Its schedule is off. To turn it on, run this in a terminal:"))
-        .child(h_flex().id("t3-crew-enable-command").gap_x(7).flex_wrap().font_family(mono()).text_size(12)
-          .children(crewEnableHint(p.slug, c.id).split(" ").map((word) => h_flex().flex_none()
+      .when(off, (el) => el.child(v_flex().id("t3-crew-enable").gap(4).px(10).py(8).rounded(8).bg(alpha(t.foreground, "08"))
+        .child(div().text_size(12).text_color(t.muted)
+          // proj refuses a run while it's paused.
+          .child(`Automatic runs are off${c.paused ? "" : " (you can still click Run now anytime)"}. To turn the schedule on, run in a terminal:`))
+        .child(h_flex().gap(6).min_w(0).items_center().child(h_flex().id("t3-crew-enable-command").min_w(0).gap_x(7).flex_wrap().font_family(mono()).text_size(12)
+          .children(enable.split(" ").map((word) => h_flex().flex_none()
             // The mono font joins "--" and draws it over the gap before it: one dash at a time.
-            .children(word.startsWith("--") ? ["-", "-", word.slice(2)].map((part) => div().child(part)) : [word]))))))
+            .children(word.startsWith("--") ? ["-", "-", word.slice(2)].map((part) => div().child(part)) : [word]))))
+          .child(button(t, "t3-crew-enable-copy", { icon: copied ? `${MOD}/icons/check.svg` : `${MOD}/icons/copy.svg`, label: "Copy command", size: "micro", surface: "card",
+            act: (cx) => view.copyCrewCommand(enable, cx) }).tooltip(copied ? "Copied" : "Copy command")))))
       .when(Boolean(err), (el) => el.child(div().id("t3-crew-err").text_size(12).text_color(TONE.bad).child(err))))
-    .child(section(t, "t3-crew-runs", "Recent runs", runs.length
+    .child(section("t3-crew-runs", heading(t, "Recent runs"), runs.length
       ? v_flex().min_w(0).children(runs.slice(0, RUNS).map((a) => runRow(view, t, p, a, liveTerms)))
       : none(t, "t3-crew-runs-none", c.lastRun ? `Last ran ${ageText(c.lastRun.at)}; that run isn't among the loaded agents.` : "It hasn't run yet."),
     runs.length > RUNS && button(t, "t3-crew-runs-all", { text: `All ${runs.length}`, label: "Its runs in Agents", size: "micro", act: (cx) => view.showCrewRuns(c.id, cx) })))
-    .child(section(t, "t3-crew-memory", "Memory", doc(view, t, c, "MEMORY.md", "t3-crew-memory-md"), h_flex().gap(10).items_center().child(meter(t, c)).child(edit("MEMORY.md"))))
-    .child(section(t, "t3-crew-edits", "Recent context edits", edits.length
+    .child(section("t3-crew-memory", h_flex().flex_none().gap(10).items_center().child(heading(t, "Memory")).child(meter(t, c)), doc(view, t, c, "MEMORY.md", "t3-crew-memory-md"), docActions(view, t, c, "MEMORY.md")))
+    .child(section("t3-crew-edits", foldHeading(view, t, "edits", `Recent context edits · ${edits.length}`, "recent edits to this role's files"), !view.crewOpen.has("edits") ? null : edits.length
       ? v_flex().min_w(0).mx(-8).children(edits.slice(0, EDITS).map((e, i) => eventRow(view, t, e, `t3-crew-edit-row-${i}`, { px: 8, scope: false })))
       : none(t, "t3-crew-edits-none", "No edits to its files recorded yet.")))
-    // Last, as the longest: what changes from run to run stays above it.
-    .child(section(t, "t3-crew-role", "Role instructions", doc(view, t, c, "ROLE.md", "t3-crew-role-md"), edit("ROLE.md")));
+    // Last, as the longest and the setup: what changes from run to run stays above.
+    .child(section("t3-crew-role", heading(t, "Role instructions"), doc(view, t, c, "ROLE.md", "t3-crew-role-md"), docActions(view, t, c, "ROLE.md")))
+    // proj's own crew has no role.json: nothing to configure.
+    .when(configured, (el) => el.child(section("t3-crew-config", foldHeading(view, t, "config", "Role config · role.json", "its schedule, model and limits"),
+      view.crewOpen.has("config") ? doc(view, t, c, "role.json", "t3-crew-config-json") : null, docActions(view, t, c, "role.json"))));
 }
 
 export function renderCrewTab(view, t, p, liveTerms, wide, cx) {

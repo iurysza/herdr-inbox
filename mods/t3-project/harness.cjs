@@ -96,6 +96,8 @@ function loadMod(env, file = "") {
             this.state.sel = id;
             this.state.preview = { id, expanded: Boolean(opts.expanded), mode: opts.mode ?? "preview" };
           }
+          canAct(id, node) { return this.adapter.canAct?.(id, node) ?? resolve("./fb/fb-actions.js").defaultCanAct(id, node, { machine: this.adapter.machine?.() ?? null }); }
+          runAction(id, node) { if (this.canAct(id, node)) (env.actions ??= []).push([id, node.path]); }
           focusList() {}
           release() {}
           key() { return false; }

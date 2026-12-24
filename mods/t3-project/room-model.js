@@ -11,7 +11,9 @@ export const MEMORY_STATES = ["proposed", "current", "superseded", "conflict", "
 export const CREW_VERDICTS = ["approve", "changes", "reject"];
 export const CREW_OUTCOMES = ["noop", "changes", "findings", "violated"];
 export const CREW_TRIGGERS = ["lead", "schedule", "flow", "manual", "event"];
-export const CLOCKWORK_STATES = ["enabled", "disabled", "drift", "none"];
+export const CLOCKWORK_STATES = ["enabled", "disabled", "drift", "none", "unavailable"];
+// proj passes on Clockwork's own word for a job that's on.
+const CLOCKWORK_ON = ["scheduled", "running"];
 export const MAX_CONTEXT_EVENTS = 50;
 export const CONSOLIDATOR_STATUSES = ["idle", "processing", "failed", "unavailable"];
 
@@ -193,7 +195,7 @@ function normalizeCrew(c, expectedSlug) {
     writes: str(c.writes).trim() || "none",
     triggers: arr(c.triggers).map((t) => oneOf(CREW_TRIGGERS, typeof t === "string" ? t : t?.kind)).filter(Boolean),
     schedule: str(c.schedule).trim(),
-    clockworkState: oneOf(CLOCKWORK_STATES, c.clockworkState) || "none",
+    clockworkState: oneOf(CLOCKWORK_ON, c.clockworkState) ? "enabled" : oneOf(CLOCKWORK_STATES, c.clockworkState) || "none",
     nextRunAt: str(c.nextRunAt).trim(),
     model: str(c.model).trim(),
     memoryBytes: count(c.memoryBytes),
@@ -540,6 +542,19 @@ export const crewTriggerBadge = (trigger) => ({ lead: "↳ lead", schedule: "⟳
 /** The one word a run ended on: a broken rule over its verdict, else its outcome. */
 export const crewResult = (run) => (run?.outcome === "violated" ? "violated" : run?.verdict || run?.outcome || "");
 export const crewResultTone = (word) => ({ approve: "good", changes: "warn", findings: "warn", reject: "bad", violated: "bad" })[word] ?? "dim";
+const VERDICT_TIPS = {
+  approve: "Verdict: approved (no must-fix findings)", changes: "Verdict: changes requested (has must-fix findings)", reject: "Verdict: rejected (approach needs rework)",
+};
+const OUTCOME_TIPS = {
+  changes: "Outcome: made changes", findings: "Outcome: findings reported, no files changed", noop: "Outcome: nothing to fix (no changes needed)",
+  violated: "Violation: broke its write rules, which pauses the role", failed: "Run failed", error: "Run failed",
+};
+/** What crewResult's word means; "changes" is a reviewer's verdict or a run's own outcome. */
+export function crewResultTip(run) {
+  const word = crewResult(run);
+  return !word ? "" : (word === run.verdict ? VERDICT_TIPS : OUTCOME_TIPS)[word] ?? `Result: ${word}`;
+}
+export const crewTriggerTip = (trigger) => ({ lead: "Triggered by Lead", schedule: "Triggered on schedule", flow: "Triggered by a flow", manual: "Triggered manually", event: "Triggered by an event" })[trigger] ?? "";
 export const crewIsScheduled = (c) => Boolean(c?.schedule) || arr(c?.triggers).includes("schedule");
 /** The rail's groups, none empty: on a schedule, called in, or started by an event alone. */
 export function crewGroups(crew) {
@@ -558,10 +573,17 @@ export function crewClock(c) {
   if (c?.paused) return { text: "Paused", tone: "warn", tip: c.pausedUntil ? `Paused until ${c.pausedUntil}` : "Paused until resumed" };
   if (!crewIsScheduled(c)) return null;
   return {
-    enabled: { text: "Enabled", tone: "good", tip: "Its Clockwork job runs on schedule" },
-    disabled: { text: "Disabled", tone: "dim", tip: "Its Clockwork job is off until you enable it" },
-    drift: { text: "Drift", tone: "warn", tip: "Its Clockwork job no longer matches role.json: Sync" },
-  }[c.clockworkState] ?? { text: "Not synced", tone: "dim", tip: "It has no Clockwork job yet: Sync" };
+    enabled: { text: "Scheduled", tone: "good", tip: "Runs automatically on schedule" },
+    disabled: { text: "Schedule off", tone: "dim", tip: "Automatic runs are off. Click Run now anytime, or turn on the schedule in a terminal." },
+    drift: { text: "Schedule outdated", tone: "warn", tip: "role.json changed. Click Update schedule to apply it." },
+    unavailable: { text: "Schedule unknown", tone: "dim", tip: "Couldn't read the background scheduler" },
+  }[c.clockworkState] ?? { text: "Not scheduled", tone: "dim", tip: "Schedule is not registered yet. Click Set up schedule to register it (starts off)." };
+}
+/** The button that registers its schedule, only while there's something to apply; else "". */
+export const crewSyncLabel = (c) => (!crewIsScheduled(c) ? "" : { drift: "Update schedule", none: "Set up schedule" }[c.clockworkState] ?? "");
+/** Whether a role.json's text asks for a schedule itself; one it inherits shows only in proj's answer. */
+export function roleJsonSchedules(text) {
+  try { return arr(JSON.parse(text)?.triggers).some((x) => (x?.kind ?? x) === "schedule"); } catch { return false; }
 }
 /** "in 5m", "in 3h", "in 2d"; "now" once due; "" without a time. */
 export function untilText(iso, now = Date.now()) {

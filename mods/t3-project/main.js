@@ -21,7 +21,7 @@ import {
   emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewPicked, crewRunning,
+  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewPicked, crewRunning, crewIsScheduled, roleJsonSchedules,
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
@@ -102,6 +102,8 @@ export default class Project extends View {
     /** Wide Agents tab: the task whose preview stands beside the list. */ this.selectedAgentId = "";
     /** Crew tab: whose page is open ("": the rail, or its first when wide), and that one's files as last read (null: none). */ this.selectedCrewId = "";
     /** @type {any} */ this.crewDocs = null;
+    /** Crew page: the folds that are open, the files shown as source (`<id>/<name>`), whose Copy or Annotate the browser is on, the command just copied. */
+    this.crewOpen = new Set(); this.crewSource = new Set(); this.crewActed = { copy: "", annotate: "" }; this.crewCopied = "";
     /** @type {any} */ this.editing = null;
     /** @type {string | null} */ this.picking = null;
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
@@ -149,6 +151,8 @@ export default class Project extends View {
         localPath: async (node) => (this.machine ? null : node.path),
         canAct: (actionId, node) => {
           if (actionId === "edit") return Boolean(node?.editable && node.exists !== false && node.kind === "file" && !this.machine && !node.data?.bundle);
+          // localPath brings nothing over from another machine, so these would act on this one's path.
+          if (this.machine && node?.kind === "file" && (actionId === "annotate" || actionId === "open")) return false;
           return undefined;
         },
         extraActions: [
@@ -201,6 +205,13 @@ export default class Project extends View {
     }, cx);
 
     // Keep synthetic external previews (e.g. SKILL.md outside project tree roots) alive across setRoots/rebuildRows and key actions.
+    const baseClosePreview = this.browser.closePreview.bind(this.browser);
+    this.browser.closePreview = (cx) => {
+      const open = this.browser.isPreviewOpen();
+      baseClosePreview(cx);
+      // It leaves the keyboard on its list, which the tab gone back to doesn't draw.
+      if (open && this.tab !== "context" && !this.fileEdit) this.handle.focus();
+    };
     const basePreviewNode = this.browser.previewNode.bind(this.browser);
     this.browser.previewNode = () => {
       const hit = basePreviewNode();
@@ -311,7 +322,7 @@ export default class Project extends View {
   }
 
   // A file of the project by its path there: a crew's ROLE.md or MEMORY.md, or what a context event names.
-  openProjectPath(rel, cx) {
+  openProjectPath(rel, cx, { expanded = false, node = projectFileNode(this.project?.dir, rel) } = {}) {
     if (this.tab !== "context") {
       const back = this.tab;
       this.tab = this.lastMainTab = "context";
@@ -319,11 +330,10 @@ export default class Project extends View {
     }
     const listed = this.project?.files?.core?.find((f) => f.rel === rel || f.name === rel);
     if (listed) return this.openContextFile(`core:${listed.abs || listed.name}`, cx);
-    const node = projectFileNode(this.project?.dir, rel);
     if (!node) return;
     this.externalPreviewNode = node;
     this.ctxPreviewDismissed = false;
-    this.browser.openPreview(node, cx, { expanded: false });
+    this.browser.openPreview(node, cx, { expanded });
     cx.notify();
   }
 
@@ -333,23 +343,57 @@ export default class Project extends View {
     cx.notify();
   }
 
-  // The open crew's ROLE.md and MEMORY.md, read off the draw; what's shown stays until the new text is in.
+  // The open crew's files, read off the draw; what's shown stays until the new text is in.
   readCrewDocs(cx) {
     const id = crewPicked(this.room.crew, this.selectedCrewId, this.width >= SPLIT_WIDTH)?.id;
     if (!cx || !id || !this.project?.dir) return;
     const dir = this.project.dir, on = this.machine, seq = this.crewDocsSeq = (this.crewDocsSeq ?? 0) + 1;
     if (this.crewDocs?.id !== id) this.crewDocs = { id };
     cx.spawn(async (cx) => {
-      const [role, memory] = await Promise.all(["ROLE.md", "MEMORY.md"].map((f) => readTextFile(`${dir}/crew/${id}/${f}`, { on }).catch(() => null)));
+      const docs = await Promise.all(["ROLE.md", "MEMORY.md", "role.json"].map(async (f) => [f, (await readTextFile(`${dir}/crew/${id}/${f}`, { on }).catch(() => null)) ?? null]));
       if (this.closed || this.crewDocsSeq !== seq) return;
-      this.crewDocs = { id, "ROLE.md": role ?? null, "MEMORY.md": memory ?? null };
+      this.crewDocs = { id, ...Object.fromEntries(docs) };
       cx.notify();
     });
   }
 
+  crewDocNode(id, name) {
+    const node = projectFileNode(this.project?.dir, `crew/${id}/${name}`), previewMode = name.endsWith(".json") ? "json" : "markdown";
+    return node && { ...node, editable: true, previewMode, data: { ...node.data, previewMode } };
+  }
+
   editCrewDoc(id, name, cx) {
-    const node = projectFileNode(this.project?.dir, `crew/${id}/${name}`);
-    if (node) this.beginFileEdit({ ...node, editable: true }, cx, true);
+    const node = this.crewDocNode(id, name);
+    if (node) this.beginFileEdit(node, cx, true);
+  }
+
+  // The browser keeps one "copied" and one "annotating": which file they're for is kept here.
+  crewDocAction(action, node, cx) {
+    this.crewActed[action] = node.id;
+    this.browser.runAction(action, node, cx);
+  }
+
+  // In the file browser's full preview; closing it comes back to this crew's page.
+  expandCrewDoc(id, name, cx) {
+    const node = this.crewDocNode(id, name);
+    if (!node) return;
+    this.selectedCrewId = id;
+    this.openProjectPath(node.rel, cx, { expanded: true, node });
+    this.browser.focusList();
+  }
+
+  copyCrewCommand(text, cx) {
+    const seq = this.crewCopySeq = (this.crewCopySeq ?? 0) + 1;
+    cx.write_to_clipboard(text);
+    this.crewCopied = text;
+    cx.notify();
+    cx.timer.after(1200, (cx) => { if (this.crewCopySeq === seq) { this.crewCopied = ""; cx.notify(); } });
+  }
+
+  // A saved role.json reaches its background job by itself; proj leaves a new job off and one that's on, on.
+  syncSavedRole(file, text, cx) {
+    const c = this.room.crew.find((x) => file.abs === this.crewDocNode(x.id, "role.json")?.path);
+    if (c && (crewIsScheduled(c) || roleJsonSchedules(text))) this.crewAction("sync", c.id, cx);
   }
 
   showCrewRuns(id, cx) {
@@ -362,7 +406,13 @@ export default class Project extends View {
   // `proj crew` from its page: one at a time per crew, its error under the actions. Sync is the whole project's.
   crewAction(verb, id, cx) {
     const slug = this.project?.slug, key = `crew:${verb === "sync" ? "" : id}`;
-    if (!slug || this.busy.has(key)) return;
+    if (!slug) return;
+    if (this.busy.has(key)) {
+      // The sync under way may have read role.json before this save.
+      if (verb === "sync") this.crewSyncAgain = true;
+      return;
+    }
+    if (verb === "sync") this.crewSyncAgain = false;
     const { argv, error } = verb === "run" ? crewRunArgs(slug, id) : verb === "pause" ? crewPauseArgs(slug, id)
       : verb === "resume" ? crewResumeArgs(slug, id) : crewSyncArgs(slug);
     if (error) { this.rowError[key] = error; cx.notify(); return; }
@@ -376,6 +426,7 @@ export default class Project extends View {
       if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
       this.busy.delete(key);
       if (res.code !== 0) this.rowError[key] = cliError(res);
+      if (verb === "sync" && this.crewSyncAgain) this.crewAction("sync", id, cx);
       this.load(cx, true);
       cx.notify();
     });
@@ -1042,6 +1093,7 @@ export default class Project extends View {
           this.browser.focusList();
         }
         this.load(cx);
+        this.syncSavedRole(s.file, text, cx);
       } catch (e) {
         s.error = /stale|match|changed/i.test(String(e?.message ?? e))
           ? "It changed on disk since it opened. Close and open it again."
@@ -1142,7 +1194,7 @@ export default class Project extends View {
       .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
       .when(this.tab === "crew", (el) => el.child(renderCrewTab(this, t, p, liveTerms, this.width >= SPLIT_WIDTH, cx)))
-      .when(this.tab === "context", (el) => el.child(renderContextTab(this, t, p, liveTerms, cx)))
+      .when(this.tab === "context", (el) => el.child(renderContextTab(this, t, p, liveTerms, cx).track_focus(this.browser.listFocus)))
       .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
   }
 

@@ -160,6 +160,9 @@ EOF
   printf -- '- `README.md` install steps were checked against v2.4.\n' > "$pdir/crew/project-janitor/MEMORY.md"
   printf 'Fold what finished work taught into the project memory.\n' > "$pdir/crew/memory-consolidator/ROLE.md"
 
+  printf '{\n  "schemaVersion": 1,\n  "id": "reviewer",\n  "title": "Reviewer",\n  "writes": "none",\n  "triggers": [{ "kind": "lead" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/reviewer/role.json"
+  printf '{\n  "schemaVersion": 1,\n  "id": "project-janitor",\n  "title": "Project janitor",\n  "writes": "branch",\n  "triggers": [{ "kind": "schedule", "expr": "every 1d" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/project-janitor/role.json"
+
   echo "full" > "$D/proj-mode"
 }
 

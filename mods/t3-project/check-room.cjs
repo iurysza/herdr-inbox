@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, crewEvents, crewClock, untilText };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, crewEvents, crewClock, untilText, crewResultTip, crewSyncLabel, roleJsonSchedules };",
   context,
 );
 const r = context.r;
@@ -510,6 +510,7 @@ const fullRoomRaw = {
   eq([ids("crew"), ids("worker"), ids("lead"), ids("all").length], [["tsk_c", "tsk_x"], ["tsk_w"], ["tsk_l"], 4], "crew is neither Lead nor worker");
   eq(room.agents.slice(0, 3).map(r.roleLabel), ["Lead", "worker", "Crew"]);
   eq([r.crewResult({ outcome: "violated", verdict: "approve" }), r.crewResult({ outcome: "findings", verdict: "approve" }), r.crewResult({ outcome: "noop" }), r.crewResult({})], ["violated", "approve", "noop", ""], "a broken rule outranks its verdict");
+  eq([r.crewResultTip({ verdict: "changes", outcome: "findings" }), r.crewResultTip({ outcome: "changes" }), r.crewResultTip({})], ["Verdict: changes requested (has must-fix findings)", "Outcome: made changes", ""], "a reviewer's changes aren't a run's own");
   eq(["approve", "changes", "reject", "violated", "noop"].map(r.crewResultTone), ["good", "warn", "bad", "bad", "dim"]);
 
   const evented = { id: "mind", triggers: ["event"] }, both = { id: "both", triggers: ["event", "lead"] }, roster = [evented, ...room.crew.slice().reverse(), both];
@@ -522,7 +523,12 @@ const fullRoomRaw = {
   eq([r.crewEvents(room.contextEvents, "reviewer").map((e) => e.id), r.crewEvents(room.contextEvents, "review").length], [["ctx_2"], 0], "its own scope only");
   const clock = (o) => r.crewClock({ triggers: ["schedule"], ...o })?.text ?? null;
   eq([clock({ clockworkState: "enabled" }), clock({ clockworkState: "disabled" }), clock({ clockworkState: "drift" }), clock({ clockworkState: "none" }), clock({ clockworkState: "enabled", paused: true }), clock({ triggers: ["lead"], clockworkState: "none" })],
-    ["Enabled", "Disabled", "Drift", "Not synced", "Paused", null]);
+    ["Scheduled", "Schedule off", "Schedule outdated", "Not scheduled", "Paused", null]);
+  const state = (clockworkState) => r.normalizeRoom({ version: 1, crew: [{ id: "j", triggers: ["schedule"], clockworkState }] }, "ai").crew[0];
+  eq(["scheduled", "running", "disabled", "drift", "none", "unavailable"].map((s) => [r.crewClock(state(s)).text, r.crewSyncLabel(state(s))]),
+    [["Scheduled", ""], ["Scheduled", ""], ["Schedule off", ""], ["Schedule outdated", "Update schedule"], ["Not scheduled", "Set up schedule"], ["Schedule unknown", ""]], "proj's own words, and a button only with something to apply");
+  eq(r.crewSyncLabel({ triggers: ["lead"], clockworkState: "none" }), "", "no schedule, nothing to set up");
+  eq(['{"triggers":[{"kind":"schedule"}]}', '{"triggers":[{"kind":"lead"}]}', "{"].map(r.roleJsonSchedules), [true, false, false]);
   const noon = Date.parse("2026-12-24T12:00:00Z"), until = (iso) => r.untilText(iso, noon);
   eq([until("2026-12-24T12:05:00Z"), until("2026-12-24T15:00:00Z"), until("2026-12-27T12:00:00Z"), until("2026-12-24T11:00:00Z"), until("")], ["in 5m", "in 3h", "in 3d", "now", ""]);
 

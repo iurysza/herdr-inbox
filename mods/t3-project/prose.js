@@ -36,3 +36,10 @@ export function markdownProse(id, text, { size = 13, lineHeight = "21px", color 
     .when(color != null, (el) => el.text_color(color))
     .child(TextView.markdown(`${id}-md`, markdownSource(text)).selectable(true).scrollable(false).raw_html(false).text_size(size));
 }
+
+/** `text` as it is in the file, in a code block; its fence is longer than any inside, so Markdown's own can't end it. @param {string} font */
+export function codeSource(id, text, lang, font) {
+  const fence = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return div().id(id).w_full().min_w(0).text_size(12).font_family(font)
+    .child(TextView.markdown(`${id}-md`, `${fence}${lang}\n${text.trimEnd()}\n${fence}`).selectable(true).scrollable(false));
+}
