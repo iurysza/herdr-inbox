@@ -290,15 +290,6 @@ const eq = (a, b, msg) => (msg ? assert.deepEqual(plain(a), plain(b), msg) : ass
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-// 6. Contract check on fb-actions.js: Preview is primary, and no Herdr Files button exists.
-{
-  const actionsSrc = fs.readFileSync(path.join(__dirname, "fb-actions.js"), "utf8");
-  assert.ok(!/Herdr Files|t3-files\.open|openInFiles/i.test(actionsSrc), "fb-actions must never include a Herdr Files button");
-  assert.match(actionsSrc, /id:\s*"preview".*primary:\s*true/, "Preview must be the primary action");
-  const viewSrc = fs.readFileSync(path.join(__dirname, "fb-view.js"), "utf8");
-  assert.ok(!/Herdr Files|t3-files\.open/i.test(viewSrc), "fb-view must never render a Herdr Files button");
-}
-
 // 7. previewMode, HTML titles and sizes: a consumer's mode wins; binaries are never text.
 {
   const k = (name, previewMode) => fb.previewKind({ name, path: `/a/${name}`, kind: "file", previewMode });
@@ -388,10 +379,8 @@ const viewCheck = (() => {
       assert.equal(kit.find(pane, "fbt-pv-code"), null, `${n.name}: no text body`);
     }
     assert.deepEqual(reads, [], "no binary went through readTextFile");
-    const mp4 = browser.renderPreviewPane(t, nodes[0], browser.state.preview, cx);
     browser.openPreview(nodes[0].id, cx); await Promise.all(spawned.splice(0));
     assert.ok(kit.strings(browser.renderPreviewPane(t, nodes[0], browser.state.preview, cx)).includes("Video · 2.0 MB"), "the card says what and how big");
-    assert.ok(mp4);
 
     const html = nodes[3];
     browser.openPreview(html.id, cx); await Promise.all(spawned.splice(0));
@@ -411,6 +400,20 @@ const viewCheck = (() => {
     assert.ok(kit.find(pane, "fbt-pv-code"), "View source shows the text");
     assert.ok(kit.find(pane, "fbt-pv-back"), "Back pill closes the preview");
     assert.equal(kit.find(pane, "fbt-pv-pos"), null, "no Prev/Next for a lone HTML file");
+
+    // The selected file's actions: these and no others (no way into Herdr's own Files), Preview the one filled button.
+    const lt = new Proxy({}, { get: (_o, key) => key === "solid" ? "#ffffff" : "#888888" });
+    const md = node("notes.md");
+    const ab = new vctx.FileBrowser({ mod: "mods/x", id: "fba", adapter: { localPath: async (n) => n.path } }, cx);
+    ab.setRoots([md], cx);
+    ab.state = { ...ab.state, sel: md.id };
+    const buttons = kit.walk(kit.find(ab.render(lt, cx), "fba-action-btns")).filter((n) => n.key?.startsWith("fba-act-"));
+    eq(buttons.map((b) => b.key.slice("fba-act-".length)), ["preview", "annotate", "nvim", "open", "copy"]);
+    eq(buttons.filter((b) => b.style.bg === "#ffffff").map((b) => b.key), ["fba-act-preview"], "Preview is the primary action");
+    kit.fire(buttons[0], "on_click", {}, cx); await Promise.all(spawned.splice(0));
+    assert.equal(ab.state.preview?.id, md.id, "and opens the preview");
+    const head = kit.walk(ab.renderPreviewPane(lt, md, ab.state.preview, cx)).filter((n) => n.style.role === "button").map((n) => n.key);
+    eq(head, ["fba-pv-back", "fba-pv-source", "fba-pv-annotate", "fba-pv-nvim", "fba-pv-open", "fba-pv-copy", "fba-pv-expand"], "the preview's buttons");
 
     // 9. Images: linked under appHome() once and shown by that relative path; Prev/Next over images only.
     const imgs = [node("a.png"), node("b.svg"), node("c.jpg"), node("broken.png")];

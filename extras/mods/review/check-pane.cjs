@@ -2190,13 +2190,13 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
     // Only the three spaces shown last keep their whole review. An older one keeps what it was reading - its page, group, file
     // and folds - and a run going; its diff, rows, lists and scroll go, and a read out for it is dropped when it lands. Shown
     // again, it's read anew. Nothing watches a folder: the host can't end a watchFolder, and unseen nothing is to go on.
-    assert.ok(!/watchFolder\s*\(|import[^;]*watchFolder/.test(source("main.js")), "no folder watch");
-    const ids = ["a", "b", "c", "d"], asked = [], late = [], wasShown = sharedStore.get("review.shown"), wasStatus = sharedStore.get("review.status");
+    const ids = ["a", "b", "c", "d"], asked = [], late = [], watched = [], wasShown = sharedStore.get("review.shown"), wasStatus = sharedStore.get("review.status");
     let active = "a", holding = false;
     const two = { ...review, files: [...review.files, file("d.ts")], groups: [...review.groups, { key: "h", label: "H", category: "core", critical: false, missing: [], files: ["d.ts"], notes: {}, children: [] }] };
     sharedStore.set("review.shown", Object.fromEntries(ids.map(id => [id, { root: "/repo", page: id === "a" ? "/commit/c1" : "/branch/fix", base: "/branch/fix" }])));
     pageShown = "review"; windowActive = true;
     const scope = load("main.js", { ...env,
+      watchFolder: (dir) => { watched.push(dir); return new Promise(() => {}); },
       spaces: () => ids.map(id => ({ id, folder: "/repo", machine: null, active: id === active, tabs: [] })),
       review: async (_root, route, body) => {
         if (route === "/api/review/status") return { running: false };
@@ -2260,6 +2260,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
     // Spaces closed: nothing of them stays.
     ids.splice(0, 2); active = "d"; wake(cx); await wait();
     assert.deepEqual([...view.bySpace.keys()], ["c", "d"]);
+    assert.deepEqual(watched, [], "no folder watched, shown or not");
     assert.ok(a.evicted && !a.review && !a.scroll);
     sharedStore.set("review.shown", wasShown); sharedStore.set("review.status", wasStatus);
   }
