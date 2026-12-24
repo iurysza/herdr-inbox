@@ -1,184 +1,26 @@
 // Cross-repo integration check: real t3-project UI (main.js + inspector.js + room-model.js + model.js)
-// driven against a temporary `proj` binary built from the control-room-integrate worktree AND the real
-// Pilot `pilot-sessions-native` binary, using only isolated synthetic projects & stub hc/herdr-app/plannotator.
+// driven against the real `proj` and Pilot's real `pilot-sessions-native`, using only isolated synthetic projects & stub hc/herdr-app/plannotator.
 // Zero live config, zero live projects, zero network, zero model calls, zero live Herdr/Pilot state.
 const assert = require("node:assert/strict");
 const { execFile, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const vm = require("node:vm");
-const { elements, find, strings, fire } = require("../../shared/check-kit.js");
+const { find, strings, fire } = require("../../shared/check-kit.js");
+const { loadMod, makeCx, THEME } = require("./harness.cjs");
 
 const dir = __dirname;
 const repoRoot = path.resolve(dir, "../..");
 
-const PROJ_SRC = process.env.CONTROL_ROOM_PROJ_DIR || "/Users/iurysouza/dev/worktrees/proj/control-room-integrate";
-const PILOT_BIN = process.env.CONTROL_ROOM_PILOT_BIN || "/Users/iurysouza/dev/worktrees/pilot/control-room/bin/pilot-sessions-native";
+// The installed tools, else what these name: CONTROL_ROOM_PROJ_DIR is a proj checkout to build, CONTROL_ROOM_PILOT_BIN a binary.
+const onPath = (name) => (process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, name)).find((p) => fs.existsSync(p));
+const PROJ_SRC = process.env.CONTROL_ROOM_PROJ_DIR;
+const PROJ_BIN = PROJ_SRC ? null : onPath("proj");
+const PILOT_BIN = process.env.CONTROL_ROOM_PILOT_BIN || onPath("pilot-sessions-native");
 
-if (!fs.existsSync(path.join(PROJ_SRC, "cmd/proj/main.go")) || !fs.existsSync(PILOT_BIN)) {
-  console.log(`skip: cross-repo integration check skipped (proj=${PROJ_SRC}, pilot=${PILOT_BIN} not both present)`);
+if (!(PROJ_SRC || PROJ_BIN) || !PILOT_BIN) {
+  console.log("skipped: needs proj and pilot-sessions-native on PATH, or CONTROL_ROOM_PROJ_DIR and CONTROL_ROOM_PILOT_BIN");
   process.exit(0);
-}
-
-// Minimal ESM-to-CJS loader matching check-ui.cjs so real main.js + inspector.js run under render-guard.cjs.
-function loadMod(env) {
-  const cache = new Map();
-  const el = elements();
-  const makeInput = (opts = {}) => {
-    let val = opts.value ?? "";
-    const handlers = {};
-    return {
-      value: () => val,
-      set_value: (v) => { val = String(v ?? ""); },
-      on: (ev, fn) => { handlers[ev] = fn; },
-      emit: (ev, cx) => handlers[ev]?.({}, cx),
-      focus: () => {},
-      release: () => {},
-    };
-  };
-  const builtins = {
-    "gpui-kit": {
-      View: class View {},
-      div: () => el("div"),
-      svg: (src) => el("svg", src),
-    },
-    "gpui-base": {
-      v_flex: () => el("v_flex"),
-      h_flex: () => el("h_flex"),
-      Popover: { new: (id) => el("Popover").id(id) },
-      InputState: { new: makeInput },
-      Input: { new: (state) => el("Input", state) },
-      EditorState: { new: makeInput },
-      Editor: { new: (state) => el("Editor", state) },
-      TextView: { markdown: (id, text) => el("markdown", text).id(id) },
-    },
-    herdr: env.herdr,
-  };
-
-  function resolve(file) {
-    if (file in builtins) return builtins[file];
-    const abs = path.resolve(dir, file);
-    if (cache.has(abs)) return cache.get(abs);
-    if (file === "./fb/fb-view.js") {
-      const stub = {
-        FileBrowser: class FileBrowser {
-          constructor(opts = {}) {
-            this.adapter = opts.adapter ?? {};
-            this.listFocus = { focus() {}, is_focused: () => true };
-            this.opened = [];
-            this.roots = [];
-            this.rows = [];
-            this.state = { preview: null, sel: null, query: "" };
-          }
-          _find(id, list = this.roots) {
-            for (const n of list ?? []) {
-              if (n.id === id) return n;
-              if (n.children?.length) {
-                const hit = this._find(id, n.children);
-                if (hit) return hit;
-              }
-            }
-            return null;
-          }
-          setRoots(r) { this.roots = r ?? []; }
-          isExpanded() { return Boolean(this.state.preview?.expanded); }
-          isPreviewOpen() { return Boolean(this.state.preview); }
-          previewNode() { return this.state.preview ? this._find(this.state.preview.id) : null; }
-          selectedNode() { return this.state.sel ? this._find(this.state.sel) : null; }
-          closePreview(cx) { this.state.preview = null; this.adapter.onClosePreview?.(cx); }
-          openPreview(id, _cx, opts = {}) {
-            const key = typeof id === "string" ? id : id?.id;
-            this.opened.push(key);
-            env.openedPreviews.push(key);
-            this.state.preview = { id: key, expanded: Boolean(opts.expanded), mode: opts.mode ?? "preview" };
-          }
-          focusList() {}
-          release() {}
-          key() { return false; }
-          renderFilterBar() { return el("div"); }
-          renderTree() { return el("div"); }
-          renderEmpty() { return el("div"); }
-          renderActionBar() { return el("div"); }
-          renderPreviewPane(_t, node, preview, cx) {
-            const custom = this.adapter.renderPreview?.(node, { preview }, THEME, cx);
-            if (custom) return custom;
-            return el("div").id("t3-fb-preview-stub").child(node?.name ?? "");
-          }
-          render() { return el("FileBrowser"); }
-        },
-      };
-      cache.set(abs, stub);
-      return stub;
-    }
-    if (file === "./panel-focus.js") {
-      const stub = { watchPanelFocus() {} };
-      cache.set(abs, stub);
-      return stub;
-    }
-    if (file === "./panel.js") {
-      const stub = { closeSurface: () => env.runs.push(["closeSurface", {}]) };
-      cache.set(abs, stub);
-      return stub;
-    }
-
-    let code = fs.readFileSync(abs, "utf8");
-    const exportedFns = [];
-    code = code
-      .replace(/import\s+default\s+(\w+)\s+from\s+["']([^"']+)["'];?/g, 'const $1 = __req("$2").default;')
-      .replace(/import\s+\{([\s\S]*?)\}\s+from\s+["']([^"']+)["'];?/g, (_, names, mod) => {
-        const mapped = names.split(",").map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/\s+as\s+/, ": ")).join(", ");
-        return `const { ${mapped} } = __req("${mod}");`;
-      })
-      .replace(/export\s+default\s+class\s+(\w+)/g, "class $1")
-      .replace(/export\s+(async\s+)?function\s+(\w+)/g, (_, a, name) => { exportedFns.push(name); return `${a || ""}function ${name}`; })
-      .replace(/export\s+const\s+(\w+)/g, "const $1 = exports.$1")
-      .replace(/export\s+\{([^}]+)\};?/g, (_, names) =>
-        names.split(",").map((s) => s.trim()).filter(Boolean).map((n) => `exports.${n} = ${n};`).join("\n"),
-      );
-    if (exportedFns.length) code += "\n" + exportedFns.map((n) => `exports.${n} = ${n};`).join("\n");
-    if (/class Project extends View/.test(code)) code += "\nexports.default = Project;";
-
-    const exports = {};
-    cache.set(abs, exports);
-    const fn = vm.runInNewContext(`(function(exports, __req) {\n${code}\n})`, {
-      console, Date, Math, Number, String, Array, Object, JSON, RegExp, Boolean, Set, Map, Promise, encodeURIComponent,
-      setTimeout, clearTimeout,
-    }, { filename: abs });
-    fn(exports, (req) => {
-      if (req in builtins) return builtins[req];
-      const next = path.relative(dir, path.resolve(path.dirname(abs), req));
-      return resolve("./" + next);
-    });
-    return exports;
-  }
-
-  return resolve("./main.js").default;
-}
-
-const THEME = {
-  background: "#17191d", popover: "#1d2026", chrome: "#111315", foreground: "#eeeeee",
-  muted: "#aaaaaa", dim: "#777777", border: "#2a2e38", input: "#232730",
-  accent: "#5e9eff", working: "#5e9eff", solid: "#eeeeee", solid_foreground: "#111111", raised: "#252932",
-};
-
-function makeCx(waitExecs) {
-  const cx = {
-    focus_handle: () => ({ focus() {}, is_focused: () => true }),
-    timer: { every: () => {} },
-    spawn: (fn) => { Promise.resolve().then(() => fn(cx)); },
-    notify: () => {},
-    stop_propagation: () => {},
-    write_to_clipboard: (text) => { cx.copied = text; },
-    copied: "",
-    drain: async () => {
-      for (let i = 0; i < 16; i++) {
-        await waitExecs();
-        await new Promise((r) => setImmediate(r));
-      }
-    },
-  };
-  return cx;
 }
 
 function collectSvgPaths(node, out = new Set()) {
@@ -251,7 +93,7 @@ if (cmd === "run") {
   }
   const sep = args.indexOf("--");
   const argv = sep >= 0 ? args.slice(sep + 1) : [];
-  const app = argv[0] || "pi";
+  const app = argv.find((a, i) => !(i === 0 && a === "env") && !/^[A-Z_][A-Z0-9_]*=/.test(a)) || "pi";
   s.terminals.push({
     address: addr, name: name || addr, parent, state: "live", status: "working", statusState: "working",
     app, agent: app, cwd, labels, argv, created_ms: Date.now(),
@@ -306,7 +148,7 @@ if (args[0] === "do" && (args[1] === "tab.new" || args[1] === "space.new")) {
     else if (args[i] === "--space") space = args[++i] || space;
     else if (args[i] === "--argv") { try { argv = JSON.parse(args[++i] || "[]"); } catch {} }
   }
-  const app = argv[0] || "pi";
+  const app = argv.find((a, i) => !(i === 0 && a === "env") && !/^[A-Z_][A-Z0-9_]*=/.test(a)) || "pi";
   s.terminals.push({
     address: addr, name, parent: "", state: "live", status: "working", statusState: "working",
     app, agent: app, cwd: folder, labels: {}, argv, created_ms: Date.now(),
@@ -424,11 +266,16 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const stateFile = path.join(tmpDir, "fake-herdr.json");
     const binDir = setupIsolatedStubs(tmpDir, stateFile, alphaDir, betaDir);
 
-    // 1. Build temporary `proj` binary from control-room-integrate worktree (unset GOROOT so Homebrew Go matches).
+    // 1. The `proj` under test, first on the isolated PATH (GOROOT unset so the Go on PATH matches its own).
     const projBin = path.join(binDir, "proj");
-    const buildEnv = { ...process.env };
-    delete buildEnv.GOROOT;
-    execFileSync("go", ["-C", PROJ_SRC, "build", "-o", projBin, "./cmd/proj"], { env: buildEnv, stdio: "pipe" });
+    if (PROJ_SRC) {
+      const buildEnv = { ...process.env };
+      delete buildEnv.GOROOT;
+      execFileSync("go", ["-C", PROJ_SRC, "build", "-o", projBin, "./cmd/proj"], { env: buildEnv, stdio: "pipe" });
+    } else {
+      fs.copyFileSync(PROJ_BIN, projBin);
+      fs.chmodSync(projBin, 0o755);
+    }
 
     // 2. Seed synthetic transcripts and index them with the REAL `pilot-sessions-native` binary into isolated XDG_CACHE_HOME.
     const piDir = path.join(fakeHome, ".pi", "agent", "sessions", "--work-alpha--");
@@ -655,7 +502,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const cx = makeCx(waitExecs);
     panel.init({}, cx);
     panel.look(cx);
-    await cx.drain();
+    await cx.flush();
 
     assert.equal(panel.project.slug, "alpha");
     assert.equal(panel.room.available, true);
@@ -685,7 +532,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       panel.width = 960;
       panel.setTab("context", cx);
       fire(find(panel.render(cx), "t3-ctx-preview-prompt"), "on_click", {}, cx);
-      await cx.drain();
+      await cx.flush();
       const pNode = panel.browser.previewNode();
       assert.equal(pNode?.id, "prompt:lead", "real proj context --role lead --write opened compiled prompt preview");
       assert.equal(pNode?.editable, false, "compiled prompt preview is read-only");
@@ -701,7 +548,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const page1Tree = panel.render(cx);
     assert.ok(find(page1Tree, "t3-agents-more"), "Load more history button shown on page 1");
     fire(find(page1Tree, "t3-agents-more"), "on_click", {}, cx);
-    await cx.drain();
+    await cx.flush();
     assert.equal(panel.room.agents.length, 45, "Load more fetches remaining 5 historical tasks");
     assert.equal(panel.roomHasMore, false, "roomHasMore clears once all 45 tasks are loaded");
     assert.equal(panel.roomExhausted, true, "final short page marks history exhausted");
@@ -709,7 +556,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
 
     // Refresh preserves all 45 loaded tasks and keeps roomHasMore=false.
     panel.load(cx, true);
-    await cx.drain();
+    await cx.flush();
     assert.equal(panel.room.agents.length, 45, "refresh preserves loaded 45-task window");
     assert.equal(panel.roomHasMore, false, "refresh does not resurrect phantom Load more");
 
@@ -733,7 +580,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
 
     // Tab: Session -> real `proj room alpha --session tsk_w2 --json` -> real `pilot-sessions-native`!
     fire(find(w2Overview, "t3-ins-tab-session"), "on_click", {}, icx);
-    await icx.drain();
+    await icx.flush();
     const w2SessionTree = ins.render(icx);
     assert.ok(find(w2SessionTree, "t3-ins-session"), "real Pilot session dialogue rendered");
     const sesText = strings(w2SessionTree).join(" ");
@@ -744,7 +591,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
 
     // Explicit Resume -> real `proj room alpha --resume tsk_w2 --json` -> real Pilot resumeArgv validation + stub hc!
     fire(find(w2SessionTree, "t3-ins-resume"), "on_click", {}, icx);
-    await icx.drain();
+    await icx.flush();
     const w2ResumedTree = ins.render(icx);
     assert.ok(find(w2ResumedTree, "t3-ins-resume-ok"), "real proj --resume succeeded and rendered visible terminal confirmation");
     assert.ok(find(w2ResumedTree, "t3-ins-resume-peek"), "Peek button rendered for resumed terminal");
@@ -756,7 +603,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(find(fuForm, "t3-fu-mode-none"), null, "No card pill hidden when parent has a card");
     ins.insFollowUp.taskInput.set_value("Verify follow-up lineage from integration test");
     fire(find(ins.render(icx), "t3-fu-submit"), "on_click", {}, icx);
-    await icx.drain();
+    await icx.flush();
     const fuDone = ins.render(icx);
     assert.ok(find(fuDone, "t3-fu-ok"), "real proj follow-up succeeded");
     assert.ok(find(fuDone, "t3-fu-peek"), "real nested spawn.terminal renders Peek button");
@@ -770,10 +617,10 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const expIns = new Project();
     const ecx = makeCx(waitExecs);
     expIns.init({}, ecx);
-    await ecx.drain();
+    await ecx.flush();
     assert.ok(find(expIns.render(ecx), "t3-ins-session"), "expired session dialogue remains readable");
     fire(find(expIns.render(ecx), "t3-ins-resume"), "on_click", {}, ecx);
-    await ecx.drain();
+    await ecx.flush();
     assert.ok(find(expIns.render(ecx), "t3-ins-resume-err"), "resuming expired session fails closed with honest error");
     assert.match(expIns.insResume.error, /cannot be resumed|expired|unresumable/i);
 
@@ -782,7 +629,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const crossIns = new Project();
     const ccx = makeCx(waitExecs);
     crossIns.init({}, ccx);
-    await ccx.drain();
+    await ccx.flush();
     const crossTree = crossIns.render(ccx);
     assert.ok(find(crossTree, "t3-ins-session-err"), "cross-project session rejected");
     assert.equal(crossIns.insSession.kind, "isolated", "real proj/pilot cross-project rejection classified as isolated");
@@ -793,10 +640,10 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const legIns = new Project();
     const lcx = makeCx(waitExecs);
     legIns.init({}, lcx);
-    await lcx.drain();
+    await lcx.flush();
     assert.ok(find(legIns.render(lcx), "t3-ins-session-none"), "sessionless task shows No session attached without auto-fetching");
     fire(find(legIns.render(lcx), "t3-ins-session-probe"), "on_click", {}, lcx);
-    await lcx.drain();
+    await lcx.flush();
     assert.equal(legIns.insSession.kind, "none", "real proj sessionless error classified as none");
 
     // ---- 6. Stale project switch (alpha -> beta mid-flight) + exact-40 pagination boundary on beta ----
@@ -816,7 +663,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     // Switch focused terminal/space to beta BEFORE alpha resolves.
     activeProject = "beta";
     panel.look(cx);
-    await cx.drain();
+    await cx.flush();
 
     assert.equal(panel.project.slug, "beta", "panel switched cleanly to beta");
     assert.equal(panel.agentQueryInput.value(), "", "search query cleared on project switch");
@@ -826,7 +673,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     // Now release stale alpha in-flight responses and verify beta is completely untouched!
     execHook = null;
     for (const resume of heldAlpha) resume();
-    await cx.drain();
+    await cx.flush();
     assert.equal(panel.project.slug, "beta", "stale alpha show response discarded");
     assert.ok(panel.room.agents.every((a) => a.taskId.startsWith("tsk_beta_")), "stale alpha room agents never leaked into beta");
     assert.ok(panel.room.memory.every((m) => m.id === "mem_b1"), "stale alpha memory never leaked into beta");
@@ -850,7 +697,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       assert.ok(fs.existsSync(path.join(repoRoot, relSvg)), `rendered icon exists on disk: ${relSvg}`);
     }
 
-    console.log("ok: cross-repo integration verified real t3-project UI against real proj (control-room-integrate) + real pilot-sessions-native (pagination, stale switches, links, session/resume/follow-up/consolidate)");
+    console.log("ok: cross-repo integration verified real t3-project UI against real proj + real pilot-sessions-native (pagination, stale switches, links, session/resume/follow-up/consolidate)");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
