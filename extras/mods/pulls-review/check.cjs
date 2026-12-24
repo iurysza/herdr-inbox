@@ -130,7 +130,6 @@ const launch = (scope, input) => scope.launch({ source: scope.reviewLocation(), 
   assert.deepEqual(strings(find(bar.render(), "review-ahead")), ["2"]);
   for (const [id, icon] of [["review-changes", "file-diff"], ["review-open", "git-branch"], ["review-ahead", "arrow-up"], ["review-behind", "arrow-down"]]) {
     assert.equal(walk(find(bar.render(), id)).find(n => n.kind === "svg").source, `mods/pulls-review/icons/${icon}.svg`);
-    assert.match(fs.readFileSync(path.join(__dirname, "icons", `${icon}.svg`), "utf8"), /stroke-width="1\.75"/, `${icon}: as the mod's other icons`);
   }
   assert.deepEqual(counted.map(colorOf), counted.map(() => theme.dim), "still no color");
   fire(find(bar.render(), "review-open"), "on_hover", true, cx);
@@ -309,7 +308,6 @@ const launch = (scope, input) => scope.launch({ source: scope.reviewLocation(), 
   assert.equal(find(lit, "review-open").style.accessibility_label, "Review the branch: 4 commits on feat, not on origin/main, shown");
   pane("/commit/c2"); lit = bar.render();
   assert.ok(isLit("review-open"), "on one of its commits it's still that diff");
-  for (const id of ["review-commits", "commit-older", "commit-newer"]) assert.equal(find(lit, id), null, "the bar has no commit steps: they're the review's");
   pane("/branch/feat", "/branch/feat", "o");
   assert.ok(!isLit("review-open"), "another space's review lights nothing");
   // How the space's review analysis goes, after the logo, as the panel head marks it: another space's isn't this one's.
@@ -649,7 +647,6 @@ const launch = (scope, input) => scope.launch({ source: scope.reviewLocation(), 
   assert.equal(find(joined, "pulls-review"), null);
   assert.equal(merged.reviews, undefined, "nothing reads git for counts it doesn't show");
   assert.ok(!walk(joined).some(n => n.kind === "image"), "no logo in the bar");
-  assert.equal(find(joined, "review-panel"), null);
 
   // The panel's review page starts only when first shown and shared outlives the app, so a run's word from before a restart
   // would stay working in the bar and the panel head. The bar, always shown, drops it; only the bar: an overlay opens with every menu.

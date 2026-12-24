@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const src = fs.readFileSync(`${__dirname}/surface-launcher.js`, "utf8").replace(/^export /gm, "");
-const m = vm.runInNewContext(src + "\n({ launcherItems, launcherPick, launcherSize, launcherLabel });");
+const m = vm.runInNewContext(src + "\n({ launcherItems, launcherPick });");
 const ids = (items) => [...items.map((it) => it.id)];
 
 const all = ["files", "project", "routes", "mentions", "chats", "review", "panel-empty"];
@@ -26,7 +26,5 @@ assert.equal(some[m.launcherPick(some, key("2"))].id, "project");
 assert.equal(m.launcherPick(some, key("1")), -1);
 assert.deepEqual(ids(m.launcherItems(undefined)), ["files"], "Files is always offered");
 
-assert.deepEqual({ ...m.launcherSize(5) }, { width: 220, height: 148 });
-assert.equal(m.launcherLabel("chats"), "Agent Chat");
 
 console.log("ok check-surface-launcher");

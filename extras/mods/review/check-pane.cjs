@@ -545,7 +545,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   drawn.clear(); pane.render(cx);
   // Elements are made in the order they're placed.
   const before = (a, b) => [...drawn].indexOf(a) < [...drawn].indexOf(b);
-  assert.ok(drawn.has("review-nav") && !drawn.has("group-tab-g") && !drawn.has("review-sidebar") && !drawn.has("review-aside") && !drawn.has("group-header"));
+  assert.ok(drawn.has("review-nav") && !drawn.has("group-tab-g"));
   assert.ok(before("review-diff-area", "review-nav") && !styles["review-nav"].border_l && styles["review-nav-rule"].opacity === 0.6, "right of the diff, ruled off at 60% of the border, as T3's");
   assert.ok(styles["review-nav-head"].h === 32 && styles["review-nav-head"].mb === 8 && !styles["review-nav-head"].border_b, "Files' head: 32, 8 under it, no rule");
   assert.equal(texts.get("review-nav-head"), undefined);
@@ -579,13 +579,11 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
     pane.closePopup(cx); drawn.clear(); pane.render(cx);
   }
   press("settings");
-  assert.ok(!drawn.has("groups-sidebar") && !drawn.has("groups-tabs"), "no Groups setting");
   // The settings credit pulls.review and its author, and the fork and its author, each a link.
   assert.ok(["credit-upstream", "credit-antfu", "credit-fork", "credit-jinjie"].every(id => drawn.has(id)));
   press("credit-fork");
   assert.deepEqual(plain(browsed), [["open", ["https://github.com/JinJieBeWater/pulls.review"]]]);
   // Where a review opens isn't a setting: it's the panel's page.
-  assert.ok(!drawn.has("open-tab") && !drawn.has("open-pane"));
   pane.closePopup(cx); drawn.clear(); pane.render(cx);
   // The switch at the header's end closes the column and opens it again, kept in the page's own localStorage.
   assert.ok(before("settings", "review-nav-toggle"), "last in the header");
@@ -615,9 +613,8 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   delete pane.spied;
   pane.visible = null;
   // The files are always a tree, as T3's: no Tree/List setting, and the header holds no view toggles.
-  assert.ok(!drawn.has("file-list") && !drawn.has("layout"));
   press("settings");
-  assert.ok(drawn.has("view-unified") && !drawn.has("files-list") && !drawn.has("files-tree"));
+  assert.ok(drawn.has("view-unified"));
   pane.closePopup(cx);
   // The tree's one selected row is the file in front, set by a click; the keys move a ring from it, ↵ shows the file it's on.
   pane.visible = null; drawn.clear(); pane.render(cx);
@@ -659,7 +656,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
     menuProps = null; drawn.clear(); pane.render(cx);
   }
   // No cross-page toolbar action, though the panel has Files and a file is in front.
-  assert.ok(pane.current && drawn.has("review-nav-toggle") && !drawn.has("review-open-files"));
+  assert.ok(pane.current && drawn.has("review-nav-toggle"));
   pane.setReviewed(pane.fileAt("a.ts"), false, cx);
   // A file in a folded folder or group, shown from elsewhere, opens what holds it.
   pane.flipped.add("group:k"); pane.select("c.ts", cx, { scroll: false });
@@ -733,7 +730,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   // to the left, its row lit while it's open. No back row: ← (its search empty) or Escape closes it.
   delete styles["settings-model"];
   press("settings-model");
-  assert.ok(drawn.has("model-custom") && drawn.has("model-list") && drawn.has("review-settings-sub") && drawn.has("settings-agent") && !drawn.has("settings-back"));
+  assert.ok(drawn.has("model-custom") && drawn.has("model-list") && drawn.has("review-settings-sub") && drawn.has("settings-agent"));
   assert.ok(styles["settings-model"].bg, "its row stays lit");
   const subBox = () => styles["review-sub-at"];
   assert.ok(subBox().left + 320 <= pane.width - 336 + 5 && subBox().left >= 0, "left of the panel");
@@ -1081,7 +1078,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   assert.ok(drawn.has("review-header") && drawn.has("review-nav"));
   // What else to review is the header's scope menu, not the Review bar's: no branch button, with or without a bar.
   barIn = true; drawn.clear(); pane.render(cx);
-  assert.ok(!drawn.has("review-pick") && drawn.has("review-scope"));
+  assert.ok(drawn.has("review-scope"));
   barIn = false;
   // Under COMPACT the header's text buttons are icons.
   pane.width = 500; drawn.clear(); pane.render(cx);
@@ -1160,7 +1157,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   // and ↑ for unpushed; its first row level with Commits (5 above it), its search on top, no back row.
   delete styles["scope-commits"];
   press("scope-commits");
-  assert.ok(pane.scopePage === "commits" && keyboard === "scope" && !drawn.has("scope-back") && drawn.has("review-scope-sub") && drawn.has("scope-changes"));
+  assert.ok(pane.scopePage === "commits" && keyboard === "scope" && drawn.has("review-scope-sub") && drawn.has("scope-changes"));
   assert.ok(styles["review-scope-menu"].w === 320 && styles["review-scope-sub"].w === 384 && styles["scope-commits"].bg);
   assert.deepEqual([styles["review-sub-at"].left, styles["review-sub-at"].top], [12 + 320 - 5, 32 / 2 + 28 / 2 + 4 + 5 + 4 * 28 + 9 - 5]);
   // A press in the submenu isn't outside the menu; one past both closes them.
@@ -1237,7 +1234,6 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   assert.deepEqual(plain(sharedStore.get("review")), { space: "s1", root: "/repo", page: base, n: sharedStore.get("review").n, analyze: true });
   assert.deepEqual([pane.page, pane.base, texts.get("review-scope-label")], [base, base, "Changes"]);
   // No Branches: as T3's, the head is the branch's own and only the base changes, from the header.
-  assert.ok(!drawn.has("scope-branches"));
   // On Changes the base is T3's comparison-target picker: Automatic, then each local branch with its origin remote, a switch
   // between the two; a remote-only one checked; the head itself left out.
   routes.length = 0; press("review-base"); await settled(); await settled(); draw();

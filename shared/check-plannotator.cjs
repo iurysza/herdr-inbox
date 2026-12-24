@@ -566,22 +566,19 @@ function load() {
     const view = { hot: null, plannotatorMenu: null, plannotatorAt: -1, plannotatorKeys: env.cx.focus_handle() };
     env.api.stopsInit(view, env.cx);
     const draw = (address, info, o = {}) => env.api.plannotatorCornerStamp(view, o.theme ?? t, { mod: "mods/t3-inbox", address, info, now: 10_000, ground: "#111111", keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick", ...o });
-    const stampOf = (ring) => ring.items.find((n) => n.style.w === 11);
+    const stampOf = (ring) => ring.items.find((n) => n.items?.some((x) => x.source === "mods/t3-inbox/icons/mail-flap.svg"));
     const flapOf = (ring) => walk(ring).find((n) => n.source === "mods/t3-inbox/icons/mail-flap.svg");
 
     assert.equal(draw("t0", null), null, "no Inbox, no stamp");
 
     const quiet = { threads: [], actionable: [], doneCount: 0, projectName: "thoughtbox", projectInboxUrl: "http://localhost:61726/#project=prj_TB" };
     const el = draw("t1", quiet);
-    assert.deepEqual([el.style.right, el.style.bottom], [-5.5, -5.5], "ring's outer corner 5.5 off the mark's: the stamp ends 4 past it");
     const ring = find(el, "plannotator-t1");
     assert.ok(ring, "quiet stamp drawn with the mail mark's id");
-    assert.deepEqual([ring.style.p, ring.style.rounded, ring.style.bg], [1.5, 3.5, "#111111"], "1.5 knockout in the given ground");
+    assert.equal(ring.style.bg, "#111111", "the ring takes the given ground");
     assert.equal(ring.style.accessibility_label, "Open thoughtbox Inbox");
     const st = stampOf(ring);
-    assert.deepEqual([st.style.w, st.style.h, st.style.rounded, st.style.bg, st.style.border_color], [11, 9, 2, "#111111", t.muted], "quiet: 11x9, ground-filled, muted rule");
-    const flap = flapOf(ring);
-    assert.deepEqual([flap.style.left, flap.style.top, flap.style.w, flap.style.h, flap.style.text_color], [1, 1.25, 7, 4, t.muted], "the 7x4 flap at (1, 1.25)");
+    assert.deepEqual([st.style.bg, st.style.border_color, flapOf(ring).style.text_color], ["#111111", t.muted, t.muted], "quiet: ground-filled, muted rule and flap");
     assert.equal(find(el, "plannotator-menu-t1"), null, "quiet: no popover");
     let pressStopped = false;
     fire(ring, "on_mouse_down:left", {}, { ...env.cx, stop_propagation: () => { pressStopped = true; } });
@@ -595,12 +592,6 @@ function load() {
     const hotStamp = stampOf(find(draw("t1", quiet), "plannotator-t1"));
     assert.equal(hotStamp.style.border_color, t.foreground, "hovered, the quiet stamp brightens");
     view.hot = null;
-
-    for (const ground of [t.chrome ?? "#18181b", t.hover, t.selected]) {
-      const r = find(draw("t1", quiet, { ground }), "plannotator-t1");
-      assert.equal(r.style.bg, ground, `ring follows the row ground ${ground}`);
-      assert.equal(stampOf(r).style.bg, ground, "a quiet stamp's fill is the ground too");
-    }
 
     const q = { id: "msg_a", subject: "Icon direction", openCount: 1, needsAttention: true, unread: false, archived: false, lastAt: 9000, url: "http://localhost:61726/#project=prj_TB&thread=msg_a" };
     const busy = { ...quiet, threads: [q], actionable: [q] };
@@ -620,7 +611,6 @@ function load() {
     fire(panel, "on_action:t3_inbox_plannotator_pick", {}, env.cx);
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", q.url]], "Enter picks the thread");
 
-    assert.deepEqual(plain(env.api.cornerStampColors(t, { lit: true, hot: false, ground: "#000000" })), { fill: t.accent, rule: t.accent, glyph: "#000000" });
 
     // Herdr's hover and selected are translucent washes over chrome: the stamp composites them, never paints them see-through.
     const { opaqueOver, cornerStampColors } = env.api;

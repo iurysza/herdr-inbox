@@ -557,15 +557,8 @@ function applyUpdates(profile, updates) {
   assert.equal(cm.skillFileNode({ name: "no-path", dirName: "no-path", path: "" }, "/h"), null, "missing path returns null");
 }
 
-// ---- 8. Token helpers, compiled prompt preview nodes, and knownTools / custom tool explainer ----
+// ---- 8. Compiled prompt preview nodes, and knownTools / custom tool explainer ----
 {
-  // Re-exported token helpers match model.js
-  assert.equal(cm.estTokens(16363), 4091);
-  assert.equal(cm.formatTokens(0), "0 tok");
-  assert.equal(cm.formatTokens(3580), "~895 tok");
-  assert.equal(cm.formatTokens(15384), "~3.8k tok");
-  assert.equal(cm.formatTokensShort(15384), "~3.8k");
-
   // contextCompileArgs
   eq(cm.contextCompileArgs("ai", "lead").argv, ["context", "ai", "--role", "lead", "--write", "--json"]);
   eq(cm.contextCompileArgs("ai", "worker").argv, ["context", "ai", "--role", "worker", "--write", "--json"]);

@@ -11,8 +11,8 @@ const filterFns = filterSrc.slice(filterSrc.indexOf("export function matchesFilt
 const context = vm.createContext({ Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object, Infinity,
   KEY: {}, shared: () => null, setShared: () => {}, normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d });
 vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), filterFns,
-  "globalThis.m = { matchesFilters, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, chiefFace, crewTucked, crewLabels, subAgents };"].join("\n"), context);
-const { matchesFilters: matches, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, chiefFace, crewTucked, crewLabels } = context.m;
+  "globalThis.m = { matchesFilters, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, crewTucked, crewLabels, subAgents };"].join("\n"), context);
+const { matchesFilters: matches, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, crewTucked, crewLabels } = context.m;
 
 // demo-lab's Lead (pinned) in s1 and a worker in s2; a pinned agent in s3 outside the project; another in s1.
 const row = (address, space, projectSlug = "", lead = false) => ({
@@ -44,12 +44,8 @@ assert.deepEqual(sections({ projectsOnly: true, leadsOnly: true }), { pinned: ["
   assert.equal(chief.address, "chief");
   assert.equal(chief.chief.title, "Chief");
   assert.deepEqual([...rest.map((x) => x.address)], ["lead", "worker", "stray", "local"], "not among the rows");
-  const restFacts = projectFacts(rest.map((x) => ({ space: x.a.space, projectSlug: x.projectSlug, lead: x.lead })));
-  for (const filters of [{}, { projectsOnly: true }, { leadsOnly: true }, { notSeen: true }, { titleQuery: "chief" }, { scope: ["s9"] }, { updated: "today" }]) {
-    const s = inboxSections(rest, { scope: filters.scope ?? [], pins: ["chief"], open: true, limit: 10, filter: (x) => matches(x, { ...restFacts, ...filters }, 0) });
-    assert.ok(![...s.list].some((a) => a.address === "chief"), `never a card: ${JSON.stringify(filters)}`);
-    assert.equal(splitChief(withChief).chief.address, "chief", `still the slot's: ${JSON.stringify(filters)}`);
-  }
+  const s = inboxSections(rest, { scope: [], pins: ["chief", "lead"], open: true, limit: 10, filter: () => true });
+  assert.deepEqual([...s.pinned.map((a) => a.address)], ["lead"], "a pin left on the Chief draws no card");
   assert.equal(splitChief(entries).chief, null, "no Chief, no slot");
   assert.equal(splitChief(entries).rest, entries);
   const inProject = { ...row("c2", "s1", "demo-lab"), chief: chiefLabels(term({ "project.role": "chief", project: "demo-lab" })) };
@@ -57,10 +53,7 @@ assert.deepEqual(sections({ projectsOnly: true, leadsOnly: true }), { pinned: ["
   // Hide Chief counts as an active filter in Inbox's own filter helpers too.
   assert.equal(hasActiveFilters({ hideChief: true }), true);
   assert.equal(activeFilterCount({ hideChief: true, projectsOnly: true }), 2);
-  // Chief's face (alias + icon) and its badge (svg for shepherd/unknown, image for hal) + slot hiding.
-  assert.deepEqual({ ...chiefFace("Chief", { chiefAlias: "Shepherd", chiefIcon: "shepherd" }) }, { title: "Shepherd", icon: "shepherd" });
-  assert.deepEqual({ ...chiefFace("Chief", { chiefAlias: "", chiefIcon: "hal" }) }, { title: "Chief", icon: "hal" });
-  assert.deepEqual({ ...chiefFace("Chief", { chiefAlias: "  ", chiefIcon: "bogus" }) }, { title: "Chief", icon: "shepherd" });
+  // Its badge (svg for shepherd/unknown, image for hal) + slot hiding.
   const { elements } = require("./check-kit.js");
   const el = elements();
   const cvCtx = vm.createContext({

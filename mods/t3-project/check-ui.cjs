@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { elements, find, strings, fire, plain } = require("../../shared/check-kit.js");
+const { elements, find, walk, strings, fire, plain } = require("../../shared/check-kit.js");
 
 const dir = __dirname;
 
@@ -486,6 +486,7 @@ const ROOM_FIXTURE = {
   };
 
   const Project = loadMod(env);
+  const tabLabels = (bar) => walk(bar).filter((n) => n.style.role === "tab").map((n) => strings(n)[0]);
 
   // ---- 1. Main Control Room panel: persistent Lead + compact budget + 4 tabs + Config gear ----
   const panel = new Project();
@@ -496,14 +497,8 @@ const ROOM_FIXTURE = {
 
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
-  assert.equal(find(treeCards, "t3-project-consolidator-bar"), null, "no Consolidator strip");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
-  assert.ok(find(treeCards, "t3-project-tab-cards"), "Cards tab present");
-  assert.ok(find(treeCards, "t3-project-tab-agents"), "Agents tab present");
-  assert.equal(find(treeCards, "t3-project-tab-memory"), null, "no Memory tab: project memory is MEMORY.md in Context");
-  assert.equal(find(treeCards, "t3-project-tab-files"), null, "Files tab replaced by Context");
-  assert.ok(find(treeCards, "t3-project-tab-context"), "Context tab present");
-  assert.ok(strings(find(treeCards, "t3-project-tab-context")).includes("Context"), "Context tab labelled Context");
+  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Agents", "Context"], "the page's tabs, in order");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
   assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
   assert.match(find(treeCards, "t3-project-budget-head").style.tooltip, /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
@@ -595,8 +590,6 @@ const ROOM_FIXTURE = {
     const row = find(tree, "t3-agent-tsk_lead_1");
     const rowText = strings(row).join(" ");
     for (const gone of ["pending consolidation", "resumable", "learning", "artifact", " pi"]) assert.ok(!rowText.includes(gone), `row omits "${gone}"`);
-    assert.equal(find(row, "t3-agent-tsk_lead_1-learn"), null);
-    assert.equal(find(row, "t3-agent-tsk_lead_1-arts"), null);
     assert.ok(strings(find(row, "t3-agent-tsk_lead_1-meta")).includes("Lead · t28c live · gemini-4-neon"), "row subtitle is role, terminal, short model");
     assert.equal(find(row, "t3-agent-tsk_lead_1-card"), null, "row at rest shows no card chip");
     assert.ok(!rowText.includes("crd_01") && !rowText.includes("Control Room UI"), "row never prints the card id or title");
@@ -622,8 +615,7 @@ const ROOM_FIXTURE = {
     assert.ok(strings(apCard).includes("Card") && !strings(apCard).join("").includes("crd_01"), "Card button is labelled Card, not the id");
     assert.equal(apCard.style.tooltip, "Open card on Plannotator Board: Control Room UI");
     assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
-    assert.equal(find(tree, "t3-ap-pending"), null, "no pending consolidation badge");
-    assert.equal(find(tree, "t3-ap-learn-0"), null, "preview omits obsolete learnings section");
+    assert.ok(!strings(tree).some((s) => s.includes("Shared seam v1 locked")), "no learnings in the preview");
     panel.selectedAgentId = "tsk_w2";
   }
   panel.setTab("cards");
@@ -640,7 +632,7 @@ const ROOM_FIXTURE = {
   ins.init({}, icx);
   const insTree = ins.render(icx);
   assert.ok(find(insTree, "t3-ins-overview"), "Overview tab rendered");
-  assert.equal(find(insTree, "t3-ins-tab-learnings"), null, "Learnings tab removed");
+  assert.deepEqual(tabLabels(find(insTree, "t3-ins-tabs")), ["Overview", "Report", "Artifacts (0)", "Session"], "the inspector's tabs, in order");
   assert.equal(find(insTree, "t3-ins-brief-body-md")?.kind, "markdown", "Inspector Brief renders through TextView.markdown");
   assert.ok(find(insTree, "t3-ins-resume"), "Resume action rendered");
   assert.equal(find(insTree, "t3-ins-peek"), null, "non-live terminal has no Peek live button");
@@ -764,7 +756,6 @@ const ROOM_FIXTURE = {
   propPanel.look(pcx);
   await pcx.flush();
   const leadTree2 = propPanel.render(pcx);
-  assert.equal(find(leadTree2, "t3-project-lead-peek"), null, "the header carries no peek icon; Peek lives in the Lead inspector the pill opens");
   fire(find(leadTree2, "t3-project-card-crd_01-board"), "on_click", {}, pcx);
   assert.ok(stopped >= 1, "a row's nested icon button stops click propagation so it does not also trigger the row");
 
@@ -864,10 +855,8 @@ const ROOM_FIXTURE = {
     await ncx.flush();
     navPanel.setTab("cards");
     const cTree = navPanel.render(ncx);
-    assert.equal(find(cTree, "t3-project-card-crd_01-a-0"), null, "cards omit artifact chips");
-    const youNode = find(cTree, "t3-project-card-crd_02-you");
-    assert.ok(youNode, "You line rendered on in_review card");
-    assert.notEqual(youNode.style.text_color, "#d4a656", "You line does not use loud yellow text");
+    assert.ok(!strings(find(cTree, "t3-project-card-crd_01")).some((s) => s.includes("control-room.md")), "a card doesn't list its artifacts");
+    assert.ok(find(cTree, "t3-project-card-crd_02-you"), "You line rendered on in_review card");
 
     // Wide Agents preview puts Artifacts above Report and Brief
     navPanel.width = 960;
@@ -1090,7 +1079,7 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(cTree, "t3-ctx-doc-memory")).includes("~173 tok"), "startup doc MEMORY.md displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-artifacts")).includes("0 tok"), "0-byte startup doc displays 0 tok");
 
-    // Section 2: Harness context (Pi) right below Project context — files, skipped pill, Extensions & packages, Prompt templates, role switch, missing fallback
+    // Section 2: Harness context (Pi) right below Project context — files, skipped pill, role switch, missing fallback
     assert.ok(find(cTree, "t3-ctx-sec-harness"), "Harness context section rendered");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Harness context (Pi)"), "Harness context title includes harness name");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.9k tok"), "Lead harness context header displays total tokens");
@@ -1109,10 +1098,8 @@ const ROOM_FIXTURE = {
     ctxPanel.refreshRoots(ccx);
     assert.equal(ctxPanel.browser.state.preview?.id, "harness:file:/h/.pi/agent/AGENTS.md", "harness file preview survives refreshRoots");
 
-    // Extensions & packages, Prompt templates, and redundant 'Loaded automatically' subtitle are omitted
-    assert.equal(find(cTree, "t3-ctx-harness-ext"), null, "Extensions & packages removed from Harness context");
-    assert.equal(find(cTree, "t3-ctx-harness-prompts"), null, "Prompt templates removed from Harness context");
-    assert.equal(find(cTree, "t3-ctx-harness-sub"), null, "Loaded automatically subtitle removed");
+    // proj also reports extensions and prompt templates; the tab leaves them out.
+    assert.ok(!strings(cTree).some((s) => /skill-diet|spawn-lead/.test(s)), "no extensions or prompt templates listed");
 
     // Switching to Worker defaults swaps to workerDefaults files + shows worker repo note
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);

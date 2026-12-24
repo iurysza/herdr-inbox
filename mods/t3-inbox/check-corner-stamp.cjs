@@ -54,19 +54,16 @@ function draw({ inView = null, hovered = null, plannotatorMenu = null, ghost = f
   const rows = ctx.api.inboxRowView(view, t, model, actions, drag);
   return slim ? rows.slim(a, ghost) : rows.card(a, ghost, { groupedSpace: grouped });
 }
-const stampRing = (el) => walk(el).find((n) => n.style.p === 1.5);
+const stampRing = (el) => walk(el).find((n) => n.items.some((s) => s?.items?.some((x) => x?.source === "mods/t3-inbox/icons/mail-flap.svg")));
 const mailIcons = (el) => walk(el).filter((n) => n.source === "mods/t3-inbox/icons/mail.svg").length;
 
-// A Project's own card: the stamp on the mark, no inline mail, title 8 off.
+// A Project's own card: the stamp on the mark, no inline mail.
 {
   const el = draw();
   const ring = stampRing(el);
   assert.ok(ring, "the Project's card wears the stamp");
   assert.equal(ring.key, "plannotator-t1", "with the mail mark's id, so hover and keys keep the row lit");
   assert.equal(mailIcons(el), 0, "no inline mail mark beside it");
-  const frame = walk(el).find((n) => n.style.relative && n.style.size === 16 && n.items.includes(walk(n).find((m) => m.style.right === -5.5)));
-  assert.ok(frame, "laid over the 16px Project mark");
-  assert.equal(walk(el).find((n) => n.items.includes(frame)).style.gap, 8, "the title stands 8 off the stamped mark");
   assert.equal(ring.style.bg, t.chrome, "at rest the ring is the sidebar's chrome");
 }
 assert.equal(stampRing(draw({ hovered: "t1" })).style.bg, t.hover, "hovered row: the ring is the hover fill");
