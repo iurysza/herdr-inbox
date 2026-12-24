@@ -1,5 +1,5 @@
 // The space panel's Project Control Room (`t3-project`, docs/internals/specs/project.md):
-// compact Inbox-grade header chrome, then Cards, Agents, Files, Config and the draggable floating Agent Inspector.
+// compact Inbox-grade header chrome, then Cards, Agents, Crew, Context, Config and the draggable floating Agent Inspector.
 // Project memory is MEMORY.md, read and edited in Files.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState } from "gpui-base";
@@ -21,7 +21,7 @@ import {
   emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration,
+  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewPicked, crewRunning,
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
@@ -29,8 +29,10 @@ import {
   liveWorkerTargets, parseWorkerArgv,
   isLeadContextDoc, leadWakeArgs,
   captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessFileNode,
-  contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode, mcpInfoNode,
+  contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode, mcpInfoNode, projectFileNode,
 } from "./context-model.js";
+import { crewBadges } from "./crew-view.js";
+import { renderCrewTab } from "./crew-tab.js";
 import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
 import {
   STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
@@ -98,13 +100,15 @@ export default class Project extends View {
     this.hoveredAgentId = "";
     this.resolvingTaskId = "";
     /** Wide Agents tab: the task whose preview stands beside the list. */ this.selectedAgentId = "";
+    /** Crew tab: whose page is open ("": the rail, or its first when wide), and that one's files as last read (null: none). */ this.selectedCrewId = "";
+    /** @type {any} */ this.crewDocs = null;
     /** @type {any} */ this.editing = null;
     /** @type {string | null} */ this.picking = null;
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
     /** @type {any} */ this.fileEdit = null;
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
     this.ctxTarget = "lead";
-    this.ctxOpen = new Set(["start", "harness", "skills"]);
+    this.ctxOpen = new Set(["start", "harness", "skills", "events"]);
     this.ctxSaving = false;
     this.ctxError = "";
     this.ctxCompiling = false;
@@ -177,7 +181,7 @@ export default class Project extends View {
           return false;
         },
         onClosePreview: (cx) => {
-          this.stopFileEdit();
+          if (!this.fileEdit?.inPlace) this.stopFileEdit();
           this.externalPreviewNode = null;
           const back = this.previewReturnTab;
           this.previewReturnTab = null;
@@ -229,7 +233,7 @@ export default class Project extends View {
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
-        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:context" || c === "tab:files" || c === "tab:config") {
+        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:crew" || c === "tab:context" || c === "tab:files" || c === "tab:config") {
           this.setTab(c.slice(4), cx);
         } else {
           const link = parsePanelLink(c);
@@ -260,6 +264,7 @@ export default class Project extends View {
     this.previewReturnTab = null;
     this.stopEdit();
     this.picking = null;
+    if (next === "crew") this.readCrewDocs(cx);
     if (next === "context") {
       this.ctxPreviewDismissed = false;
       this.ensureContextPreview(cx);
@@ -303,6 +308,77 @@ export default class Project extends View {
     this.ctxPreviewDismissed = false;
     this.browser.openPreview(node, cx, { expanded: false });
     cx.notify();
+  }
+
+  // A file of the project by its path there: a crew's ROLE.md or MEMORY.md, or what a context event names.
+  openProjectPath(rel, cx) {
+    if (this.tab !== "context") {
+      const back = this.tab;
+      this.tab = this.lastMainTab = "context";
+      this.previewReturnTab = back;
+    }
+    const listed = this.project?.files?.core?.find((f) => f.rel === rel || f.name === rel);
+    if (listed) return this.openContextFile(`core:${listed.abs || listed.name}`, cx);
+    const node = projectFileNode(this.project?.dir, rel);
+    if (!node) return;
+    this.externalPreviewNode = node;
+    this.ctxPreviewDismissed = false;
+    this.browser.openPreview(node, cx, { expanded: false });
+    cx.notify();
+  }
+
+  pickCrew(id, cx) {
+    this.selectedCrewId = id;
+    this.readCrewDocs(cx);
+    cx.notify();
+  }
+
+  // The open crew's ROLE.md and MEMORY.md, read off the draw; what's shown stays until the new text is in.
+  readCrewDocs(cx) {
+    const id = crewPicked(this.room.crew, this.selectedCrewId, this.width >= SPLIT_WIDTH)?.id;
+    if (!cx || !id || !this.project?.dir) return;
+    const dir = this.project.dir, on = this.machine, seq = this.crewDocsSeq = (this.crewDocsSeq ?? 0) + 1;
+    if (this.crewDocs?.id !== id) this.crewDocs = { id };
+    cx.spawn(async (cx) => {
+      const [role, memory] = await Promise.all(["ROLE.md", "MEMORY.md"].map((f) => readTextFile(`${dir}/crew/${id}/${f}`, { on }).catch(() => null)));
+      if (this.closed || this.crewDocsSeq !== seq) return;
+      this.crewDocs = { id, "ROLE.md": role ?? null, "MEMORY.md": memory ?? null };
+      cx.notify();
+    });
+  }
+
+  editCrewDoc(id, name, cx) {
+    const node = projectFileNode(this.project?.dir, `crew/${id}/${name}`);
+    if (node) this.beginFileEdit({ ...node, editable: true }, cx, true);
+  }
+
+  showCrewRuns(id, cx) {
+    this.agentQueryInput.set_value(id);
+    this.agentFilter = { status: "all", role: "crew", cardId: "" };
+    this.setTab("agents", cx);
+    cx.notify();
+  }
+
+  // `proj crew` from its page: one at a time per crew, its error under the actions. Sync is the whole project's.
+  crewAction(verb, id, cx) {
+    const slug = this.project?.slug, key = `crew:${verb === "sync" ? "" : id}`;
+    if (!slug || this.busy.has(key)) return;
+    const { argv, error } = verb === "run" ? crewRunArgs(slug, id) : verb === "pause" ? crewPauseArgs(slug, id)
+      : verb === "resume" ? crewResumeArgs(slug, id) : crewSyncArgs(slug);
+    if (error) { this.rowError[key] = error; cx.notify(); return; }
+    const pSeq = this.projectSeq, machine = this.machine;
+    this.busy.add(key);
+    delete this.rowError[key];
+    delete this.rowError["crew:"];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, machine, PROJ_RELOAD_WAIT);
+      if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+      this.busy.delete(key);
+      if (res.code !== 0) this.rowError[key] = cliError(res);
+      this.load(cx, true);
+      cx.notify();
+    });
   }
 
   openToolInfo(pattern, cx) {
@@ -501,6 +577,9 @@ export default class Project extends View {
       this.agentFilter = { status: "all", role: "all", cardId: "" };
       this.agentFilterOpen = false;
       this.hoveredAgentId = "";
+      this.selectedCrewId = "";
+      this.crewDocs = null;
+      this.crewDocsSeq = (this.crewDocsSeq ?? 0) + 1;
       this.budgetExpanded = false;
       this.ctxTarget = "lead";
       this.ctxSaving = false;
@@ -582,6 +661,7 @@ export default class Project extends View {
         const spun = this.spinning;
         if (this.reloadQueued) { this.reloadQueued = false; this.load(cx); }
         else this.spinning = false;
+        if (changed && this.tab === "crew") this.readCrewDocs(cx);
         this.sameStreak = changed ? 0 : (this.sameStreak ?? 0) + 1;
         if (changed || spun) cx.notify();
       };
@@ -895,13 +975,20 @@ export default class Project extends View {
     this.runLeadCommand(argv, "Started Lead", (parsed) => parsed.terminal ? `Lead running in ${parsed.terminal}.` : "Lead started with updated context.", cx);
   }
 
-  beginFileEdit(node, cx) {
+  // `inPlace`: the editor stands in the Crew page itself, not in the file browser's preview.
+  beginFileEdit(node, cx, inPlace = false) {
     if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine) return;
+    if (this.fileEdit?.dirty && this.fileEdit.id !== node.id && (inPlace || this.fileEdit.inPlace)) {
+      notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" });
+      return;
+    }
     this.stopFileEdit();
-    const edit = { id: node.id, node, file: node.data ?? { name: node.name, abs: node.path }, original: null, editor: null, loading: true, dirty: false, saving: false, error: "" };
+    const edit = { id: node.id, node, file: node.data ?? { name: node.name, abs: node.path }, original: null, editor: null, loading: true, dirty: false, saving: false, error: "", inPlace };
     this.fileEdit = edit;
     const keepSplit = this.tab === "context" && this.width >= CONTEXT_SPLIT_WIDTH && !this.browser.isExpanded();
-    if (!this.browser.isPreviewOpen() || this.browser.previewNode()?.id !== node.id) {
+    if (inPlace) {
+      // Nothing of the browser's to open.
+    } else if (!this.browser.isPreviewOpen() || this.browser.previewNode()?.id !== node.id) {
       this.browser.openPreview(node, cx, { expanded: !keepSplit, mode: "edit" });
     } else {
       if (!keepSplit) this.browser.setExpanded(true, cx);
@@ -945,10 +1032,15 @@ export default class Project extends View {
           const nextDocs = prevDocs.includes(s.file.name) ? prevDocs : [...prevDocs, s.file.name];
           this.syncLeadContextDirty(nextDocs);
         }
-        this.browser.setPreviewText(text);
         this.stopFileEdit();
-        this.browser.setPreviewMode("preview", cx);
-        this.browser.focusList();
+        if (s.inPlace) {
+          this.readCrewDocs(cx);
+          this.handle.focus();
+        } else {
+          this.browser.setPreviewText(text);
+          this.browser.setPreviewMode("preview", cx);
+          this.browser.focusList();
+        }
         this.load(cx);
       } catch (e) {
         s.error = /stale|match|changed/i.test(String(e?.message ?? e))
@@ -961,7 +1053,9 @@ export default class Project extends View {
   }
 
   cancelFileEdit(cx) {
+    const inPlace = this.fileEdit?.inPlace;
     this.stopFileEdit();
+    if (inPlace) { this.handle.focus(); cx.notify(); return; }
     this.browser.setPreviewMode("preview", cx);
     this.browser.focusList();
     cx.notify();
@@ -1017,8 +1111,9 @@ export default class Project extends View {
       .on_size_change((size, cx) => {
         const w = size.width / zoom();
         if (Math.abs(w - this.width) > 1) {
-          const wasNarrow = this.width < CONTEXT_SPLIT_WIDTH;
+          const wasNarrow = this.width < CONTEXT_SPLIT_WIDTH, wasList = this.width < SPLIT_WIDTH;
           this.width = w;
+          if (this.tab === "crew" && wasList && w >= SPLIT_WIDTH) this.readCrewDocs(cx);
           if (wasNarrow && w >= CONTEXT_SPLIT_WIDTH) this.ensureContextPreview(cx);
           cx.notify();
         }
@@ -1027,6 +1122,13 @@ export default class Project extends View {
         if (e.keystroke === "escape" && this.editing) { this.stopEdit(); cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "escape" && this.picking) { this.picking = null; cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
+        if (e.keystroke === "escape" && this.tab === "crew") {
+          if (this.fileEdit?.inPlace) this.cancelFileEdit(cx);
+          else if (this.selectedCrewId && this.width < SPLIT_WIDTH) this.pickCrew("", cx);
+          else return;
+          cx.stop_propagation();
+          return;
+        }
         if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
       });
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a proj project, or one in its folder or space."));
@@ -1039,6 +1141,7 @@ export default class Project extends View {
       .when(!expanded, (el) => el.child(this.toggle(t, p, liveTerms)))
       .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
+      .when(this.tab === "crew", (el) => el.child(renderCrewTab(this, t, p, liveTerms, this.width >= SPLIT_WIDTH, cx)))
       .when(this.tab === "context", (el) => el.child(renderContextTab(this, t, p, liveTerms, cx)))
       .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
   }
@@ -1176,13 +1279,13 @@ export default class Project extends View {
       .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
   }
 
-  // Primary navigation: Cards | Agents | Context on one hairline (Config lives in the header gear).
+  // Primary navigation: Cards | Agents | Crew | Context on one hairline (Config lives in the header gear).
   toggle(t, p, liveTerms) {
     const board = p.board, cardDot = cardsNeedAttention(board);
     const { counts: ac, liveBlocked } = this.roomView(this.room.agents, this.liveKey ?? liveKey(liveTerms), liveTerms);
     const agentCount = this.room.available ? ac.total : p.workers;
     const agentDot = liveBlocked ? WARN : ac.failed > 0 ? OVER : null;
-    const narrow = this.width < 400;
+    const narrow = this.width < 400, crewN = crewRunning(this.room.crew);
 
     const tab = (id, label, count, dotColor = null, dotTip = "") => {
       const on = this.tab === id;
@@ -1202,6 +1305,8 @@ export default class Project extends View {
       .border_b(1).border_color(alpha(t.border, "b0"))
       .child(tab("cards", "Cards", openCardCount(board), cardDot ? WARN : null, "A card is stale or asks for you"))
       .child(tab("agents", "Agents", agentCount, agentDot, liveBlocked ? "An agent is blocked" : "An agent failed"))
+      .child(tab("crew", "Crew", null).when(crewN > 0, (el) => el.child(div().id("t3-project-tab-crew-running").h(16).px(5).flex().flex_none().items_center().rounded(8)
+        .bg(alpha(BLUE, "2e")).text_size(10).font_family(mono()).text_color(t.muted).tooltip(`${crewN} running`).child(String(crewN)))))
       .child(tab("context", "Context", null, this.leadContextDirty.dirty ? WARN : null, "Lead context changed · apply changes to reload"));
   }
 
@@ -1262,7 +1367,7 @@ export default class Project extends View {
   cardRow(t, p, c, now, liveTerms) {
     const id = `t3-project-card-${c.id}`, col = COL[c.column] ?? t.dim, age = relAge(c.heardAt, now);
     const highlighted = this.highlightCard === c.id;
-    const roomAgents = agentsForCard(this.room.agents, c.id);
+    const roomAgents = agentsForCard(this.room.agents, c.id), crewRuns = roomAgents.filter(isCrewAgent);
 
     return this.rowShell(t, id, highlighted).gap(4)
       .when(highlighted, (el) => el.bg(alpha(t.accent, "18")).border(1).border_color(alpha(t.accent, "66")))
@@ -1294,7 +1399,14 @@ export default class Project extends View {
             this.agentFilter = { status: "all", role: "all", cardId: c.id };
             this.setTab("agents");
             cx.notify();
-          }, BLUE)))));
+          }, BLUE)))))
+      .when(crewRuns.length > 0, (el) => el.child(v_flex().id(`${id}-crew`).pl(14).pt(2).gap(2)
+        .children(crewRuns.map((a) => h_flex().id(`${id}-crew-${a.taskId}`).h(22).px(4).gap(6).min_w(0).items_center().rounded(5).cursor_pointer()
+          .hover((s) => s.bg(alpha(t.foreground, "08"))).role("button").accessibility_label(`Inspect ${a.title}`)
+          .on_click((_e, cx) => { cx.stop_propagation(); openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: this.machine }); })
+          .child(div().size(6).flex_none().rounded_full().bg(STATUS_COLOR[a.status] ?? t.dim))
+          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(a.title))
+          .child(crewBadges(t, `${id}-crew-${a.taskId}`, a))))));
   }
 
   // ---- Agents Tab ----
@@ -1319,7 +1431,7 @@ export default class Project extends View {
       .when(active, (el) => el.child(svg(`${MOD}/icons/check.svg`).size(12).flex_none().text_color(t.accent)));
     const statusRow = (key, label, count) => filterRow(`t3-af-${key}`, `${label} (${count})`, f.status === key, () => { f.status = key; });
     const roleRow = (key, label) => filterRow(`t3-ar-${key}`, label, f.role === key, () => { f.role = key; });
-    const summary = [f.status !== "all" ? f.status : "", f.role === "lead" ? "Lead" : f.role === "worker" ? "Workers" : ""].filter(Boolean).join(" · ");
+    const summary = [f.status !== "all" ? f.status : "", f.role === "lead" ? "Lead" : f.role === "worker" ? "Workers" : f.role === "crew" ? "Crew" : ""].filter(Boolean).join(" · ");
 
     const filterOn = activeFilters > 0 || this.agentFilterOpen;
     const filterTrigger = h_flex().id("t3-agent-filter-btn").h(30).min_w(30).px(9).gap(5).flex_none().items_center().justify_center().rounded(8).cursor_pointer()
@@ -1346,6 +1458,7 @@ export default class Project extends View {
         .child(roleRow("all", "All roles"))
         .child(roleRow("lead", "Lead"))
         .child(roleRow("worker", "Workers"))
+        .child(roleRow("crew", "Crew"))
         .when(activeFilters > 0, (el) => el
           .child(div().h(1).my(2).mx(4).bg(t.border))
           .child(filterRow("t3-af-reset", "Reset filters", false, () => { f.status = "all"; f.role = "all"; }))));
@@ -1494,7 +1607,8 @@ export default class Project extends View {
           .child(h_flex().items_center().gap(6)
             .child(div().size(6).flex_none().rounded_full().bg(col))
             .child(div().font_medium().text_color(col).child(a.status)))
-          .child(div().text_color(t.muted).child(isLeadAgent(a) ? "Lead" : a.role))
+          .child(div().text_color(t.muted).child(roleLabel(a)))
+          .when(isCrewAgent(a), (el) => el.child(crewBadges(t, "t3-ap-crew", a)))
           .children(meta.map((m, i) => div().id(`t3-ap-meta-${i}`).font_family(mono()).text_size(11).text_color(t.dim).child(m)))
           .when(a.canResume, (el) => el.child(badge("t3-ap-resumable", "resumable", OK)))))
       .child(h_flex().gap(6).flex_wrap().items_center()
@@ -1551,7 +1665,9 @@ export default class Project extends View {
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, tab: "session", machine: this.machine })))
           .child(this.icon(t, `${id}-fu`, "git-branch", "Spawn follow-up",
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, followUp: true, machine: this.machine }))))))
-      .when(Boolean(meta), (el) => el.child(div().id(`${id}-meta`).pl(14).min_w(0).truncate().text_size(11).text_color(t.dim).child(meta)));
+      .when(Boolean(meta) || isCrewAgent(a), (el) => el.child(h_flex().pl(14).gap(6).min_w(0).items_center()
+        .when(isCrewAgent(a), (e) => e.child(crewBadges(t, `${id}-crew`, a)))
+        .child(div().id(`${id}-meta`).flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(meta))));
   }
 
   // The reading surface beside a list rail: one raised panel, told apart by its background instead of a rule.

@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, crewEvents, crewClock, untilText };",
   context,
 );
 const r = context.r;
@@ -470,6 +470,67 @@ const fullRoomRaw = {
   const leadGroups = r.groupAgents(leadWithReplies, leadLive);
   eq(leadGroups[0].agents.map((a) => a.taskId), ["term:t28c"], "Active contains only the single live Lead shift");
   eq(leadGroups[1].agents.map((a) => a.taskId), ["talkto-3way-auto-reply", "talkto-grokbot-fix"], "finished Lead replies go to Recent & former");
+}
+
+// ---- proj crew: the roster, a run's fields, the context edits, and what an older proj leaves out ----
+{
+  const old = r.normalizeRoom({ version: 1, agents: [{ taskId: "tsk_1", role: "worker" }] }, "ai");
+  eq([old.available, old.crew, old.contextEvents], [true, [], []], "an older proj: no crew, no events, still a room");
+  eq([old.agents[0].crew, old.agents[0].verdict, old.agents[0].outcome], ["", "", ""]);
+  eq([r.emptyRoom().crew, r.emptyRoom().contextEvents], [[], []]);
+  eq([r.normalizeRoom({ version: 1, crew: null, contextEvents: {} }, "ai").crew.length, r.normalizeRoom({ version: 1, contextEvents: {} }, "ai").contextEvents.length], [0, 0]);
+
+  const room = r.normalizeRoom({
+    version: 1,
+    agents: [
+      { taskId: "tsk_l", role: "lead", title: "Lead" }, { taskId: "tsk_w", role: "worker", title: "W" },
+      { taskId: "tsk_c", role: "crew", title: "reviewer-tags", crew: "reviewer", crewTarget: "tags", crewTrigger: "lead", crewRun: "crun_1", verdict: "approve", outcome: "findings" },
+      { taskId: "tsk_x", role: "crew", crew: "reviewer", crewTrigger: "moon", verdict: "maybe", outcome: "?" },
+    ],
+    crew: [
+      { id: "janitor", title: "Janitor", writes: "branch", triggers: ["schedule", { kind: "lead" }, "moon"], schedule: "every 1d", clockworkState: "disabled", memoryBytes: 1434, memoryMaxBytes: 4096, paused: true, running: 1, lastRun: { runId: "crun_2", outcome: "noop", at: "2026-12-24T10:00:00Z" } },
+      { id: "reviewer", triggers: ["lead"], schedule: null, clockworkState: "weird", lastRun: null },
+      { id: "../../etc" }, { id: "--yes" }, { title: "no id" }, { id: "theirs", project: "other" },
+    ],
+    contextEvents: [
+      { id: "ctx_1", ts: "2026-12-24T10:00:00Z", scope: "project", path: "MEMORY.md", action: "edit", actor: { role: "lead" }, summary: "Older" },
+      { id: "ctx_2", ts: "2026-12-24T12:00:00Z", scope: "crew:reviewer", path: "crew/reviewer/MEMORY.md", actor: { role: "crew", crew: "reviewer", target: "tags" }, summary: "Newer", linesAdded: 2, linesRemoved: 0 },
+      { ts: "2026-12-24T13:00:00Z", path: "no-id.md" },
+    ],
+  }, "ai");
+  eq(room.agents.slice(2).map((a) => [a.crew, a.crewTarget, a.crewTrigger, a.crewRun, a.verdict, a.outcome]), [["reviewer", "tags", "lead", "crun_1", "approve", "findings"], ["reviewer", "", "", "", "", ""]], "unknown words are dropped");
+  eq(room.crew.map((c) => c.id), ["janitor", "reviewer"], "an id that isn't a folder name, a flag or another project's goes");
+  eq([room.crew[0].triggers, room.crew[0].clockworkState, room.crew[1].clockworkState, room.crew[1].title, room.crew[1].lastRun], [["schedule", "lead"], "disabled", "none", "reviewer", null]);
+  eq([r.crewMemoryText(room.crew[0]), r.crewIsScheduled(room.crew[0]), r.crewIsScheduled(room.crew[1])], ["1.4 / 4.0 KB", true, false]);
+  eq(room.contextEvents.map((e) => [e.id, e.actor, e.linesAdded, e.linesRemoved]), [["ctx_2", "reviewer-tags", 2, 0], ["ctx_1", "lead", 0, 0]], "newest first");
+  const many = Array.from({ length: 60 }, (_, i) => ({ id: `ctx_${i}`, path: "a.md", ts: new Date(1e12 + i).toISOString() }));
+  eq(r.normalizeRoom({ version: 1, contextEvents: many }, "ai").contextEvents.length, r.MAX_CONTEXT_EVENTS);
+
+  const ids = (role) => r.filterAgents(room.agents, { role }).map((a) => a.taskId);
+  eq([ids("crew"), ids("worker"), ids("lead"), ids("all").length], [["tsk_c", "tsk_x"], ["tsk_w"], ["tsk_l"], 4], "crew is neither Lead nor worker");
+  eq(room.agents.slice(0, 3).map(r.roleLabel), ["Lead", "worker", "Crew"]);
+  eq([r.crewResult({ outcome: "violated", verdict: "approve" }), r.crewResult({ outcome: "findings", verdict: "approve" }), r.crewResult({ outcome: "noop" }), r.crewResult({})], ["violated", "approve", "noop", ""], "a broken rule outranks its verdict");
+  eq(["approve", "changes", "reject", "violated", "noop"].map(r.crewResultTone), ["good", "warn", "bad", "bad", "dim"]);
+
+  const evented = { id: "mind", triggers: ["event"] }, both = { id: "both", triggers: ["event", "lead"] }, roster = [evented, ...room.crew.slice().reverse(), both];
+  eq(r.crewGroups(roster).map((g) => [g.key, g.crew.map((c) => c.id)]), [["scheduled", ["janitor"]], ["specialist", ["reviewer", "both"]], ["event", ["mind"]]]);
+  eq(r.crewGroups([evented]).map((g) => g.title), ["Event-driven"], "an empty group isn't drawn");
+  eq([r.crewPicked(roster, "mind", false)?.id, r.crewPicked(roster, "gone", true)?.id, r.crewPicked(roster, "gone", false), r.crewPicked([], "", true)], ["mind", "janitor", null, null], "wide falls to the rail's first, narrow to the rail");
+  eq(r.crewRunning(roster), 1);
+  const runs = [{ taskId: "old", crew: "x", finishedAt: "2026-12-24T09:00:00Z" }, { taskId: "new", crew: "x", finishedAt: "2026-12-24T11:00:00Z" }, { taskId: "on", crew: "x", startedAt: "2026-12-24T08:00:00Z" }, { taskId: "y", crew: "y" }, { taskId: "w", crew: "" }];
+  eq([r.crewRunsOf(runs, "x").map((a) => a.taskId), r.crewRunsOf(runs, "").length], [["on", "new", "old"], 0], "running first, then newest");
+  eq([r.crewEvents(room.contextEvents, "reviewer").map((e) => e.id), r.crewEvents(room.contextEvents, "review").length], [["ctx_2"], 0], "its own scope only");
+  const clock = (o) => r.crewClock({ triggers: ["schedule"], ...o })?.text ?? null;
+  eq([clock({ clockworkState: "enabled" }), clock({ clockworkState: "disabled" }), clock({ clockworkState: "drift" }), clock({ clockworkState: "none" }), clock({ clockworkState: "enabled", paused: true }), clock({ triggers: ["lead"], clockworkState: "none" })],
+    ["Enabled", "Disabled", "Drift", "Not synced", "Paused", null]);
+  const noon = Date.parse("2026-12-24T12:00:00Z"), until = (iso) => r.untilText(iso, noon);
+  eq([until("2026-12-24T12:05:00Z"), until("2026-12-24T15:00:00Z"), until("2026-12-27T12:00:00Z"), until("2026-12-24T11:00:00Z"), until("")], ["in 5m", "in 3h", "in 3d", "now", ""]);
+
+  eq(r.crewRunArgs("ai", "reviewer").argv, ["crew", "run", "ai", "reviewer", "--trigger", "manual"]);
+  eq(r.crewPauseArgs("ai", "reviewer").argv, ["crew", "pause", "ai", "reviewer"]);
+  eq(r.crewResumeArgs("ai", "reviewer").argv, ["crew", "resume", "ai", "reviewer"]);
+  eq(r.crewSyncArgs("ai").argv, ["crew", "sync", "ai", "--apply"]);
+  for (const bad of [r.crewRunArgs("ai", "--yes"), r.crewPauseArgs("", "reviewer"), r.crewResumeArgs("ai", "a/b"), r.crewSyncArgs("-x")]) assert.ok(bad.error && !bad.argv, "unsafe argv is refused");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Agents views");

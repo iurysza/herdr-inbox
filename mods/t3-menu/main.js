@@ -9,7 +9,7 @@ import { menuRow, menuRule, menuHint, MENU_ROW } from "./menu-row.js";
 import { hoverRow, subLeft } from "./submenu.js";
 import { openBeside, closeSub, subGone, closeChain, menuClosed } from "./popup-menu.js";
 import { presets } from "./snooze-presets.js";
-import { agentKids, kidStatus, ownStatus, stillSettled, subAgents, treeStatus } from "./tree.js";
+import { crewLabels, agentKids, kidStatus, ownStatus, stillSettled, subAgents, treeStatus } from "./tree.js";
 import { isSubAgent, namer, programOf, subAgentName } from "./name.js";
 import { programIcon } from "./program.js";
 import { statusMark, took } from "./status-mark.js";
@@ -273,10 +273,10 @@ function spaceSwitchEntries(spaceId, now) {
     const busy = new Set();
     busyByAddress.set(address, busy);
     for (const k of childrenOf(address)) {
-      const st = kidStatus(k, listed);
-      if (st === "working") busy.add("working");
+      const st = kidStatus(k, listed), hushed = crewLabels(k).crewQuiet;
+      if (st === "working" && !hushed) busy.add("working");
       if (st === "blocked" || st === "error") busy.add("blocked");
-      for (const word of busyBelow(k.address)) busy.add(word);
+      for (const word of busyBelow(k.address)) if (word === "blocked" || !hushed) busy.add(word);
     }
     return busy;
   };

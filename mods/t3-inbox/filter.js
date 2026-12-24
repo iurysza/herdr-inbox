@@ -20,10 +20,12 @@ import { GROUPING_OPTIONS, ORDERING_OPTIONS, groupingLabel, orderingLabel } from
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, fold, matchQuality, formatIsoDate, parseDateRange,
   matchesUpdated, normalizeMachines, inScope, visibleUpdatedOptions, visibleProjects,
+  matchesCrew, pickCrew, crewFilterRows, crewFilterLabel,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
-const QUICK_ICON = { leadsOnly: "mods/t3-inbox/icons/crown.svg", projectsOnly: "mods/t3-inbox/icons/folder-kanban.svg", hideChief: "mods/t3-inbox/icons/chief-shepherd.svg" };
+const QUICK_ICON = { leadsOnly: "mods/t3-inbox/icons/crown.svg", projectsOnly: "mods/t3-inbox/icons/folder-kanban.svg", hideChief: "mods/t3-inbox/icons/chief-shepherd.svg",
+  crew: "mods/t3-inbox/icons/refresh-cw.svg", crewKind: "mods/t3-inbox/icons/refresh-cw.svg" };
 const FILTER_MAX_H = 480;
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
@@ -53,6 +55,9 @@ export function matchesFilters(entry, filters, now, omit = null) {
   if (omit !== "notSeen" && notSeen && !entry.notSeen) return false;
   if (omit !== "lead" && filters.leadsOnly && !entry.lead) return false;
   if (omit !== "project" && filters.projectsOnly && !entry.projectSlug) return false;
+  // Crew a card already holds, or that has nothing to say (row-model.js crewTucked), is a card only when asked for.
+  if (filters.crew !== "only" && entry.crewTucked) return false;
+  if (omit !== "crew" && !matchesCrew(entry, filters)) return false;
   if (omit !== "updated" && updated && !matchesUpdated(entry.activityAt, updated, customRange, now)) return false;
   if (omit !== "agent" && agentFilter.length && !agentFilter.includes(entry.programKey)) return false;
   if (omit !== "scope" && scope.length && !inScope(entry.a.space, entry.projectSlug, scope, filters.spaceSlugs)) return false;
@@ -61,7 +66,7 @@ export function matchesFilters(entry, filters, now, omit = null) {
 
 export function hasActiveFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.hideChief || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.hideChief || filters.crew || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeFilterCount(filters) {
@@ -71,6 +76,7 @@ export function activeFilterCount(filters) {
     + (filters.leadsOnly ? 1 : 0)
     + (filters.projectsOnly ? 1 : 0)
     + (filters.hideChief ? 1 : 0)
+    + (filters.crew ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)
@@ -136,6 +142,7 @@ export function visibleFilterSections(view, model) {
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
+  quick.push(...crewFilterRows(model.crew ?? [], filters));
   // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
   if (model.chief || filters.hideChief) {
     quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
@@ -236,6 +243,15 @@ export function toggleHideChief(view, cx) {
   cx.notify();
 }
 
+export function toggleCrew(view, item, cx) {
+  const next = pickCrew(view, item);
+  view.crew = next.crew;
+  view.crewKind = next.crewKind;
+  localStorage.setItem("filter.crew", JSON.stringify(next));
+  view.limit = FIRST;
+  cx.notify();
+}
+
 export function pickGrouping(view, value, cx) {
   const next = view.grouping === value ? "none" : value;
   view.grouping = next;
@@ -313,6 +329,8 @@ export function clearAllFilters(view, cx) {
   view.leadsOnly = false;
   view.projectsOnly = false;
   view.hideChief = false;
+  view.crew = null;
+  view.crewKind = null;
   view.updated = null;
   view.customRange = null;
   view.customOpen = false;
@@ -325,6 +343,7 @@ export function clearAllFilters(view, cx) {
   localStorage.setItem("filter.leads", "false");
   localStorage.setItem("filter.projects", "false");
   localStorage.setItem("filter.chief", "false");
+  localStorage.setItem("filter.crew", "null");
   localStorage.setItem("filter.updated", "");
   localStorage.setItem("filter.range", "null");
   localStorage.setItem("filter.agents", "[]");
@@ -347,6 +366,7 @@ export function activateFilterItem(view, item, cx) {
   if (item.kind === "leadsOnly") return toggleLeadsOnly(view, cx);
   if (item.kind === "projectsOnly") return toggleProjectsOnly(view, cx);
   if (item.kind === "hideChief") return toggleHideChief(view, cx);
+  if (item.kind === "crew" || item.kind === "crewKind") return toggleCrew(view, item, cx);
   if (item.kind === "updated") return pickUpdated(view, item.value, cx);
   if (item.kind === "agent") return toggleAgentFilter(view, item.value, cx);
   if (item.kind === "machine") return pickInboxMachine(view, item.machine, cx);
@@ -360,6 +380,7 @@ function filterSummary(filters, sp, agents) {
   if (filters.leadsOnly) parts.push("Leads only");
   if (filters.projectsOnly) parts.push("Projects only");
   if (filters.hideChief) parts.push("Chief hidden");
+  if (filters.crew) parts.push(crewFilterLabel(filters));
   if (filters.updated) {
     if (filters.updated === "custom" && filters.customRange) parts.push(`${filters.customRange.fromText}..${filters.customRange.toText}`);
     else parts.push(UPDATED_OPTIONS.find((o) => o.id === filters.updated)?.label ?? filters.updated);

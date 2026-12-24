@@ -16,13 +16,14 @@ import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
 import { modStatus, programOf, namer } from "./name.js";
 import { choiceLabel, machineOf, machineChoices } from "./machine.js";
-import { descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { crewAgents, crewLabels, crewRuns, descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, orderingLabel } from "./view-order.js";
 import {
   FILTER_DAY, PROJECT_KEY_PREFIX, UPDATED_OPTIONS, formatIsoDate, parseDateRange, matchesUpdated, entryProgram,
   readListsFilter, writeListsFilter, clearListsFilter, effectiveListsFilter, chiefLabels,
   matchesAgentFilters, hasActiveListsFilters, activeListsFilterCount, projectLabels, projectFacts, inScope, visibleUpdatedOptions, visibleProjects,
+  pickCrew, crewFilterRows, crewFilterLabel,
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
@@ -233,7 +234,8 @@ function sidebarEntries(sp, ps, now) {
   const homeSpace = shared(KEY.home);
   const pinSet = new Set(Array.isArray(pins) ? pins : []);
   const nested = new Set(runs.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
-  const topRuns = runs.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
+  // Crew alone lists every crew there is, each on its own, not under who it works for.
+  const topRuns = readListsFilter().crew === "only" ? crewAgents(runs, all) : runs.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
   const modPanes = new Map();
   for (const p of ps) if (p.mod) { const xs = modPanes.get(p.tab); if (xs) xs.push(p); else modPanes.set(p.tab, [p]); }
   const modCards = sp.filter((s) => s.id !== homeSpace).flatMap((s) => (s.tabs ?? []).flatMap((c) =>
@@ -274,6 +276,7 @@ function sidebarEntries(sp, ps, now) {
       notSeen: visibleSt === "blocked" || visibleSt === "done",
       activityAt,
       ...projectLabels(term),
+      ...crewLabels(term),
     };
   });
 }
@@ -347,6 +350,7 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
+  quick.push(...crewFilterRows(crewRuns(agents(), terminals()), filters));
   // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
   if (filters.hideChief || terminals().some((k) => k.state === "live" && chiefLabels(k))) {
     quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
@@ -470,6 +474,11 @@ export function activateSidebarFilterItem(view, item, cx) {
     cx.notify();
     return;
   }
+  if (item.kind === "crew" || item.kind === "crewKind") {
+    writeListsFilter(pickCrew(cur, item));
+    cx.notify();
+    return;
+  }
   if (item.kind === "updated") {
     if (item.value === "custom") {
       view.customOpen = !view.customOpen;
@@ -520,6 +529,7 @@ function filterSummary(filters, sp, agentsList) {
   if (filters.leadsOnly) parts.push("Leads only");
   if (filters.projectsOnly) parts.push("Projects only");
   if (filters.hideChief) parts.push("Chief hidden");
+  if (filters.crew) parts.push(crewFilterLabel(filters));
   if (filters.updated) {
     if (filters.updated === "custom" && filters.customRange) parts.push(`${filters.customRange.fromText}..${filters.customRange.toText}`);
     else parts.push(UPDATED_OPTIONS.find((o) => o.id === filters.updated)?.label ?? filters.updated);
@@ -804,7 +814,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     addSection(() => {
       for (const item of quick) {
         addChild(filterRow(item, {
-          iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-chrome/icons/crown.svg" : item.kind === "projectsOnly" ? "mods/t3-chrome/icons/folder-kanban.svg" : item.kind === "hideChief" ? "mods/t3-chrome/icons/chief-shepherd.svg" : "mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
+          iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-chrome/icons/crown.svg" : item.kind === "projectsOnly" ? "mods/t3-chrome/icons/folder-kanban.svg" : item.kind === "hideChief" ? "mods/t3-chrome/icons/chief-shepherd.svg" : item.kind === "crew" || item.kind === "crewKind" ? "mods/t3-chrome/icons/refresh-cw.svg" : "mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
           label: item.label,
           rowCount: item.rowCount,
           checked: item.checked,

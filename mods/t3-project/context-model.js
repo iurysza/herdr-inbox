@@ -176,6 +176,19 @@ export function harnessFileNode(item, kind = "file") {
   };
 }
 
+/**
+ * FileBrowser file node for a crew's ROLE.md or MEMORY.md, or whatever file a context event names, given relative to the
+ * project's folder. Null for a path that isn't under it.
+ */
+export function projectFileNode(projectDir, relPath) {
+  const dir = str(projectDir).replace(/\/+$/, ""), rel = str(relPath).trim().replace(/^\.\//, "");
+  if (!dir || !rel || rel.startsWith("/") || rel.split("/").includes("..")) return null;
+  return {
+    id: `ctxfile:${rel}`, kind: "file", name: rel, path: `${dir}/${rel}`, rel, exists: true, editable: false, icon: "file-text",
+    data: { name: rel, abs: `${dir}/${rel}` },
+  };
+}
+
 export function catKey(category) {
   const c = low(category);
   return c || UNCATEGORIZED;

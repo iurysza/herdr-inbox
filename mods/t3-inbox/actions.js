@@ -28,7 +28,7 @@ export function inboxActions(view, model) {
     view.changed[a.address] = { ...view.changed[a.address], at: Date.now(), start: null };
     localStorage.setItem("changes", JSON.stringify(view.changed));
   };
-  const go = (a) => a.mod ? focusPane(a.pane) : focusAgent(a.address);
+  const go = (a) => a.mod ? focusPane(a.pane) : a.peek ? run("terminal.peek", { terminal: a.address }) : focusAgent(a.address);
   // Putting away the agent in view moves on to the next card down the list, from the top past the end, as T3 does;
   // one in the background moves nothing.
   const moveOn = (xs) => {

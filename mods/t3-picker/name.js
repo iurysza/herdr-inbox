@@ -342,7 +342,7 @@ export function namer({ terminals: all = terminals(), spaces: sp = spaces(), age
     // A name typed later no longer matches the mark and ranks as an ordinary pane name again.
     const smartName = paneName && clean(k?.labels?.["smart-rename.pane"]) === paneNameRaw ? paneName : "";
     return smartName
-      || (projTitle && sub(address) ? projTitle : "")
+      || (projTitle && (sub(address) || k?.labels?.["project.role"] === "crew") ? projTitle : "")
       || (prog?.key === "pi" && k?.labels?.["pi.session"])
       || paneName
       || (tabName && ownsTab ? tabName : (ownTitle || tabName))

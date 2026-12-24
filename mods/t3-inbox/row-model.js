@@ -1,4 +1,4 @@
-import { descendants, kidStatus, kidTree, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { crewLabels, kidStatus, kidTree, ownStatus, parentOf, subAgents, terminalByAddress, treeStatus } from "./tree.js";
 import { choiceLabel } from "./machine.js";
 import { UPDATED_BUCKETS, updatedBucket } from "./view-order.js";
 
@@ -72,6 +72,7 @@ export function inboxInView(every, all, f) {
   const own = every.find((a) => a.focused);
   if (own) return own.address;
   const byAddress = new Map(all.map((k) => [k.address, k])), seen = new Set();
+  const up = (k) => byAddress.get(parentOf(all, k.address));
   // A mod pane has no agent of its own: it stands for the one beside it in its tab, if any. Herdr's agent is the
   // chosen one, else the first of all, so it counts only there, or for an agent block, which has no pane.
   if (f?.pane && !f.terminal) {
@@ -79,18 +80,52 @@ export function inboxInView(every, all, f) {
     return (here.find((a) => a.address === f.agent) ?? here[0])?.address ?? null;
   }
   let k = byAddress.get(f?.pane ? f.terminal : f?.agent ?? f?.terminal);
-  while (k && !every.some((a) => a.address === k.address) && !seen.has(k.address)) { seen.add(k.address); k = byAddress.get(k.parent); }
+  while (k && !every.some((a) => a.address === k.address) && !seen.has(k.address)) { seen.add(k.address); k = up(k); }
   return k && every.some((a) => a.address === k.address) ? k.address : null;
 }
 
+// Which crew gets no card of its own unless the Crew filter asks: any under a listed agent, whose card holds its row, and
+// background crew with none (its Lead stopped) until it needs the person. `cards`: the listed addresses.
+export function crewTucked(all, cards, address, blocked) {
+  const crew = crewLabels(terminalByAddress(all).get(address));
+  if (!crew.isCrew) return false;
+  const seen = new Set([address]);
+  for (let up = parentOf(all, address); up && !seen.has(up); up = parentOf(all, up)) {
+    if (cards.has(up)) return true;
+    seen.add(up);
+  }
+  return crew.crewBackground && !blocked;
+}
+
+const needsPerson = (s) => s.st === "blocked" || s.st === "error";
+const flat = (rows, lead = []) => rows.map((s, j) => ({ ...s, depth: lead.length, lines: [...lead, j === rows.length - 1 ? "└" : "├"] }));
+
 // A card's sub-agent rows, as the Agents list's: the whole tree open, folded only the ones that need the person (hung straight
-// from the card). Leads only shows the Leads themselves. `count` is the whole tree, for the fold's label.
-export function inboxSubRows(all, address, { leadsOnly = false, folded = false, listed = new Map() } = {}) {
-  if (leadsOnly) return { count: 0, rows: [] };
-  const tree = kidTree(all, address).map((s) => ({ ...s, st: kidStatus(s.k, listed) }));
-  if (!folded) return { count: tree.length, rows: tree };
-  const stuck = tree.filter((s) => s.st === "blocked" || s.st === "error");
-  return { count: tree.length, rows: stuck.map((s, j) => ({ ...s, depth: 0, lines: [j === stuck.length - 1 ? "└" : "├"] })) };
+// from the card). Leads only shows the Leads themselves. `count` is the whole tree, for the fold's label. Background crew
+// stands together under one row at the end (`crew`), folded unless `crewOpen`: then only who needs the person, or is `shown`.
+export function inboxSubRows(all, address, { leadsOnly = false, folded = false, listed = new Map(), hideCrew = false, crewOpen = false, shown = null } = {}) {
+  if (leadsOnly) return { count: 0, rows: [], crew: null };
+  const marked = (rows) => rows.map((s) => ({ ...s, st: kidStatus(s.k, listed) }));
+  const left = (k) => hideCrew && crewLabels(k).isCrew && !needsPerson({ st: kidStatus(k, listed) }), background = (k) => crewLabels(k).crewBackground;
+  const tree = marked(kidTree(all, address, { skip: left }));
+  if (folded) return { count: tree.length, rows: flat(tree.filter(needsPerson)), crew: null };
+  // Depth first, so what follows a deeper row of background crew is under it.
+  const roots = [];
+  let within = Infinity;
+  for (const s of tree) {
+    if (s.depth > within) continue;
+    within = background(s.k) ? s.depth : Infinity;
+    if (background(s.k)) roots.push(s);
+  }
+  const rows = marked(kidTree(all, address, { skip: (k) => left(k) || background(k), more: roots.length > 0 }));
+  if (!roots.length) return { count: tree.length, rows, crew: null };
+  const under = roots.flatMap((s, j) => {
+    const last = j === roots.length - 1;
+    return [{ ...s, depth: 1, lines: ["", last ? "└" : "├"] }, ...marked(kidTree(all, s.k.address, { lead: ["", last ? "" : "│"], skip: left }))];
+  });
+  const running = roots.filter((s) => s.st === "working" || kidTree(all, s.k.address).some((d) => kidStatus(d.k, listed) === "working")).length;
+  return { count: tree.length, rows, crew: { count: roots.length, running, open: crewOpen,
+    rows: crewOpen ? under : flat(under.filter((s) => needsPerson(s) || s.k.address === shown), [""]) } };
 }
 
 const words = (s) => String(s ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -115,7 +150,7 @@ export function inboxCardFace({ title = "", spaceName = "", projectSlug = "", le
 export function inboxFields({ every, all, term, pending, changed, now, inView }) {
   // Read live on the agent itself, so a key or click right after focus moves goes by where it is now.
   const cardInView = every.some(a => a.mod && a.address === inView);
-  const stoodIn = inView !== null && !every.some(a => a.focused);
+  const stoodIn = inView !== null && !every.some(a => a.focused && a.address === inView);
   const viewing = (a) => cardInView ? a.address === inView : a.focused || (stoodIn && a.address === inView);
   const settledAt = (a) => {
     const v = pending.settled[a.address] ?? term.get(a.address)?.labels?.settled;
@@ -145,7 +180,7 @@ export function inboxFields({ every, all, term, pending, changed, now, inView })
   // Working since: seen set going; before that, its own report, or for a parent waiting on sub-agents the
   // longest-working one's.
   const started = (a) => mark(a)?.at || (a.status === "working" ? term.get(a.address)?.status_ms
-    : Math.min(Infinity, ...descendants(all, a.address).filter((k) => kidStatus(k, listed) === "working").map((k) => k.status_ms).filter(Boolean)));
+    : Math.min(Infinity, ...kidTree(all, a.address).filter(({ k, quiet }) => !quiet && kidStatus(k, listed) === "working").map(({ k }) => k.status_ms).filter(Boolean)));
 
   return { viewing, settledAt, kids, busy, state, running, napUntil, hidden, woke, since, working, begun, started };
 }

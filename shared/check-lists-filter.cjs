@@ -13,7 +13,7 @@ const context = vm.createContext({
 });
 vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "lists-filter.js"), "utf8")) + `
 globalThis.f = { startOfLocalDay, matchesUpdated, projectLabels, chiefLabels, chiefFace, projectFacts, normalizeListsFilter, effectiveListsFilter,
-  matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter, visibleUpdatedOptions, visibleProjects, UPDATED_OPTIONS };`, context);
+  matchesAgentFilters, matchesSpaceFilters, hasActiveListsFilters, activeListsFilterCount, writeListsFilter, clearListsFilter, readListsFilter, visibleUpdatedOptions, visibleProjects, UPDATED_OPTIONS, pickCrew, crewFilterRows, crewFilterLabel };`, context);
 const f = context.f;
 const { startOfLocalDay, matchesUpdated } = f;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -103,6 +103,43 @@ f.writeListsFilter({ hideChief: true });
 assert.equal(f.readListsFilter().hideChief, true);
 assert.equal(f.clearListsFilter().hideChief, false, "Clear filters shows the Chief again");
 assert.equal(cleared.grouping, "space", "Clear filters keeps Grouping");
+
+// Crew: only its kind, or none of it; counted once in the badge, kept, cleared. A kind can't outlive Crew.
+{
+  const special = { ...entry("s1", "demo-lab", false), isCrew: true, crewBackground: false }, sched = { ...entry("s2", "demo-lab", false), isCrew: true, crewBackground: true };
+  const all = [entry("s1", "demo-lab", true), special, sched], kept = (filters, omit) => all.map((e) => f.matchesAgentFilters(e, filters, 0, omit));
+  assert.deepEqual(kept({}), [true, true, true]);
+  assert.deepEqual(kept({ crew: "only" }), [false, true, true], "Crew keeps crew and nothing else");
+  assert.deepEqual(kept({ crew: "only", crewKind: "scheduled" }), [false, false, true]);
+  assert.deepEqual(kept({ crew: "only", crewKind: "specialist" }), [false, true, false]);
+  assert.deepEqual(kept({ crew: "hide" }), [true, false, false]);
+  assert.deepEqual(kept({ crew: "only" }, "crew"), [true, true, true], "its own count leaves it out");
+  const crewFacts = f.projectFacts(all), keeps = (filters) => ["s1", "s2", "s3"].filter((id) => f.matchesSpaceFilters(space(id), {}, { ...crewFacts, ...filters }));
+  assert.deepEqual(keeps({ crew: "only" }), ["s1", "s2"], "Spaces keeps those holding crew");
+  assert.deepEqual(keeps({ crew: "only", crewKind: "scheduled" }), ["s2"]);
+  assert.deepEqual(keeps({ crew: "hide" }), ["s1", "s2", "s3"], "hiding crew hides no space");
+
+  const norm = (raw) => { const { crew, crewKind } = f.normalizeListsFilter(raw); return { crew, crewKind }; };
+  assert.deepEqual(norm(null), { crew: null, crewKind: null });
+  assert.deepEqual(norm({ crew: "bogus", crewKind: "scheduled" }), { crew: null, crewKind: null });
+  assert.deepEqual(norm({ crew: "only", crewKind: "scheduled" }), { crew: "only", crewKind: "scheduled" });
+  assert.equal(f.activeListsFilterCount({ crew: "only", crewKind: "scheduled" }), 1);
+  assert.equal(f.hasActiveListsFilters({ crew: "hide" }), true);
+  f.writeListsFilter({ crew: "only" });
+  assert.equal(f.readListsFilter().crew, "only");
+  assert.equal(f.clearListsFilter().crew, null, "Clear filters clears Crew");
+
+  const pick = (cur, item) => plain(f.pickCrew(cur, item)), only = { kind: "crew", value: "only" }, kind = { kind: "crewKind", value: "scheduled" };
+  assert.deepEqual(pick({}, only), { crew: "only", crewKind: null });
+  assert.deepEqual(pick({ crew: "only", crewKind: "scheduled" }, only), { crew: null, crewKind: null }, "again: off, kind too");
+  assert.deepEqual(pick({ crew: "hide" }, kind), { crew: "only", crewKind: "scheduled" }, "a kind asks for crew");
+  assert.deepEqual(pick({ crew: "only", crewKind: "scheduled" }, kind), { crew: "only", crewKind: null });
+
+  const rowsOf = (runs, cur) => plain(f.crewFilterRows(runs, cur).map((r) => [r.label, r.rowCount, r.checked]));
+  assert.deepEqual(rowsOf([], {}), [], "no crew, no rows");
+  assert.deepEqual(rowsOf([], { crew: "only" }), [["Crew", 0, true], ["Hide crew", null, false]], "a chosen one can always be unchosen");
+  assert.deepEqual(rowsOf([{ ...sched, running: true }, { ...sched, running: false }], {}), [["Crew", 1, false], ["Scheduled", 2, false], ["Hide crew", null, false]], "Crew counts what's running");
+}
 
 // Updated: a wider window counting what the last shown one does is no choice; nor is one counting none; the chosen one stays.
 {

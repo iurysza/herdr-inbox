@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-24
+
+- 侧栏中的 **Crew**：`proj crew` 的专家以 `↳ reviewer-pilot-tags` 的样子列在它跟随的 worker 下，没有就列在项目负责人下。定时和安静的 crew 收进 Project 卡片末尾的一行 **Crew**，写明有几个在运行，点击展开。安静的 crew 不会让卡片显示 Working 或 Done，只有卡住或失败时才显示需要你。Project 卡片上的小数字是正在工作的 crew 数（`t3-inbox`）。
+- **Filter** 新增 **Crew**（只看 crew，数字为正在运行的）、**Scheduled**、**Specialists** 和 **Hide crew**，对 Inbox、Spaces 和 Agents 都有效。负责人停止后，安静的 crew 在需要你之前不出现在 Inbox 中，用 **Crew** 仍能看到（`t3-chrome`、`t3-inbox`、`t3-agents`、`t3-spaces`）。
+- **Project** 在 Agents 和 Context 之间新增 **Crew** 标签，有运行时显示数字（`t3-project`）。crew 分为 **Scheduled**、**Specialists** 和 **Event-driven**；选中一个可看它的计划、最近运行、记忆及占用、文件的最近改动和角色说明，并可 **Run now**、**Pause** / **Resume**、**Sync Clockwork** 和 **Edit**。启用定时仍由你来做：页面只显示命令，从不执行。
+- **Project** 的 Agents 可以只看 **Crew**；每次 crew 运行写明由什么触发、目标和结论，Cards 里对应的卡片上也有。Context 新增 **Context edits**：项目上下文的每次改动，附一行摘要、改动者和增减行数（`t3-project`）。
+
 ## 2026-12-21
 
 - 从文件的 **Annotate** 发给 agent 的反馈会写明针对的对象：标题下方有一行 `File:` 加完整路径（文件夹、多个文件和网址分别为 `Folder:`、`Files:`、`URL:`），在 Plannotator 中审阅提交时则为 `Commit:`。以前 agent 只收到评论，只能猜是哪个文件（`t3-project`、`t3-routes`）。

@@ -136,6 +136,30 @@ EOF
 Synthetic linked reference document.
 EOF
 
+  mkdir -p "$pdir/crew/reviewer" "$pdir/crew/project-janitor" "$pdir/crew/memory-consolidator"
+  cat > "$pdir/crew/reviewer/ROLE.md" <<'EOF'
+Review one change at a time, **read-only**, and end with a verdict.
+
+## What to look for
+
+1. State that can disagree with itself, and races around it.
+2. Public API that grew without a caller.
+3. Tests that pass with the fix taken out.
+
+## How to report
+
+- One finding per line: file, what breaks, how to see it.
+- `approve`, `changes` or `reject`, never "looks good".
+EOF
+  cat > "$pdir/crew/reviewer/MEMORY.md" <<'EOF'
+- Replay tests seed their jitter PRNG: `RetrySchedule(seed = 42)`.
+- Cache TTLs are explicit per store. Flag any default over **30s**.
+- The auth middleware has no refresh deduplication yet (`crd_auth`).
+EOF
+  printf 'Keep the docs true and the tests worth running.\n\n- Fix what drifted, on a branch.\n- Never touch release files.\n' > "$pdir/crew/project-janitor/ROLE.md"
+  printf -- '- `README.md` install steps were checked against v2.4.\n' > "$pdir/crew/project-janitor/MEMORY.md"
+  printf 'Fold what finished work taught into the project memory.\n' > "$pdir/crew/memory-consolidator/ROLE.md"
+
   echo "full" > "$D/proj-mode"
 }
 
@@ -143,10 +167,11 @@ write_proj_state() {
   lead_t=$1
   worker_t=$2
   blocked_t=$3
-  "$NODE_BIN" - "$D/proj-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" <<'NODE'
+  crew_t=$4
+  "$NODE_BIN" - "$D/proj-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" "$crew_t" <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
-const [outPath, homeDir, leadT, workerT, blockedT] = process.argv.slice(2);
+const [outPath, homeDir, leadT, workerT, blockedT, crewT] = process.argv.slice(2);
 const now = Date.now();
 const minsAgo = (m) => new Date(now - m * 60000).toISOString();
 const pdir = path.join(homeDir, ".projects", "beacon-app");
@@ -303,6 +328,20 @@ const state = {
       canResume: true,
     },
     {
+      taskId: "tsk_c_01", title: "reviewer-sync-queue", role: "crew", crew: "reviewer", crewTarget: "sync-queue", crewTrigger: "lead", crewRun: "crun_01",
+      status: "running", cardId: "crd_sync", cardTitle: "Offline sync queue retry backoff & telemetry", harness: "pi", model: "claude-code/claude-opus-5-6",
+      terminal: crewT, parentTaskId: "tsk_w_02", startedAt: minsAgo(5), brief: "Review the retry scheduler before it merges.", report: "", artifacts: [], learnings: [],
+    },
+    {
+      taskId: "tsk_c_02", title: "reviewer-auth-ttl", role: "crew", crew: "reviewer", crewTarget: "auth-ttl", crewTrigger: "lead", crewRun: "crun_02", verdict: "changes", outcome: "findings",
+      status: "done", cardId: "crd_auth", cardTitle: "Resolve auth token refresh TTL policy conflict", harness: "pi", model: "claude-code/claude-opus-5-6",
+      terminal: "t44", parentTaskId: "tsk_w_03", startedAt: minsAgo(58), finishedAt: minsAgo(50), brief: "Review the TTL audit.", report: "Two findings on refresh deduplication.", artifacts: [], learnings: [],
+    },
+    {
+      taskId: "tsk_c_03", title: "Project janitor", role: "crew", crew: "project-janitor", crewTrigger: "schedule", crewRun: "crun_03", outcome: "violated",
+      status: "failed", harness: "pi", model: "claude-code/claude-opus-5-6", terminal: "t45", startedAt: minsAgo(1500), finishedAt: minsAgo(1490), brief: "Daily housekeeping.", report: "Edited a file outside its paths.", artifacts: [], learnings: [],
+    },
+    {
       taskId: "tsk_w_04",
       title: "Profile cold-start SQLite pragma tuning on low-end device",
       role: "worker",
@@ -374,6 +413,21 @@ const state = {
       consolidation: "processed",
       canResume: true,
     },
+  ],
+  crew: [
+    { id: "reviewer", title: "Reviewer", writes: "none", triggers: ["lead"], schedule: null, clockworkState: "none", nextRunAt: null, model: "claude-code/claude-opus-5-6:high", memoryBytes: 1434, memoryMaxBytes: 4096,
+      paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 1, lastRun: { runId: "crun_02", target: "auth-ttl", at: minsAgo(50), outcome: "findings", verdict: "changes" } },
+    { id: "project-janitor", title: "Project janitor", writes: "branch", triggers: ["schedule"], schedule: "every 1d", clockworkState: "disabled", nextRunAt: null, model: "claude-code/claude-opus-5-6:high", memoryBytes: 3900, memoryMaxBytes: 4096,
+      paused: false, pausedUntil: null, noopStreak: 0, failStreak: 1, running: 0, lastRun: { runId: "crun_03", target: "", at: minsAgo(1490), outcome: "violated", verdict: null } },
+    { id: "docs-gardener", title: "Docs gardener", writes: "branch", triggers: ["schedule", "lead"], schedule: "every 6h", clockworkState: "enabled", nextRunAt: minsAgo(-130), model: "agy/gemini-4-neon:high", memoryBytes: 620, memoryMaxBytes: 4096,
+      paused: false, pausedUntil: null, noopStreak: 2, failStreak: 0, running: 0, lastRun: { runId: "crun_04", target: "", at: minsAgo(230), outcome: "noop", verdict: null } },
+    { id: "memory-consolidator", title: "Memory consolidator", writes: "none", triggers: ["event"], schedule: null, clockworkState: "none", nextRunAt: null, model: "agy/gemini-4-neon", memoryBytes: 0, memoryMaxBytes: 4096,
+      paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 0, lastRun: { runId: "crun_05", target: "", at: minsAgo(14), outcome: "changes", verdict: null } },
+  ],
+  contextEvents: [
+    { id: "ctx_03", ts: minsAgo(4), scope: "crew:reviewer", path: "crew/reviewer/MEMORY.md", action: "edit", actor: { role: "crew", crew: "reviewer", target: "sync-queue" }, summary: "Noted that replay tests seed their jitter PRNG", linesAdded: 2, linesRemoved: 0 },
+    { id: "ctx_02", ts: minsAgo(130), scope: "project", path: "MEMORY.md", action: "edit", actor: { role: "lead" }, summary: "Kept the 30s strict cache TTL and dropped the 5-minute default it replaced", linesAdded: 1, linesRemoved: 3 },
+    { id: "ctx_01", ts: minsAgo(3000), scope: "crew:project-janitor", path: "crew/project-janitor/ROLE.md", action: "create", actor: { role: "human" }, summary: "Added the project janitor", linesAdded: 24, linesRemoved: 0 },
   ],
   memory: [
     {
@@ -616,17 +670,29 @@ EOF
   r1=$(demo herdr-app do space.new "$(jq -nc --arg n "Beacon Mobile" --arg f "$repo" --arg t "Lead — v2.4" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "working", "Beacon Lead"]')" '{name:$n, folder:$f, tab:$t, argv:$a}')")
   sp=$(echo "$r1" | jq -r '.space')
   lead_t=$(echo "$r1" | jq -r '.terminal')
-  demo hc label "$lead_t" "project=beacon-app" "role=lead" >/dev/null
+  demo hc label "$lead_t" "project=beacon-app" "project.role=lead" "role=lead" >/dev/null
 
   r2=$(demo herdr-app do tab.new "$(jq -nc --arg s "$sp" --arg f "$repo" --arg t "sync-queue" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "working", "Offline sync queue"]')" '{space:$s, folder:$f, name:$t, argv:$a, focus:false}')")
   worker_t=$(echo "$r2" | jq -r '.terminal')
-  demo hc label "$worker_t" "project=beacon-app" "role=worker" >/dev/null
+  demo hc label "$worker_t" "project=beacon-app" "project.role=worker" "task.id=tsk_w_02" "role=worker" >/dev/null
 
   r3=$(demo herdr-app do tab.new "$(jq -nc --arg s "$sp" --arg f "$repo" --arg t "auth-ttl-check" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "blocked", "Auth TTL conflict"]')" '{space:$s, folder:$f, name:$t, argv:$a, focus:false}')")
   blocked_t=$(echo "$r3" | jq -r '.terminal')
-  demo hc label "$blocked_t" "project=beacon-app" "role=worker" >/dev/null
+  demo hc label "$blocked_t" "project=beacon-app" "project.role=worker" "task.id=tsk_w_03" "role=worker" >/dev/null
 
-  write_proj_state "$lead_t" "$worker_t" "$blocked_t"
+  # Crew: a specialist following the sync-queue worker, and background crew at work and at rest.
+  crew_tab() {
+    demo herdr-app do tab.new "$(jq -nc --arg s "$sp" --arg f "$repo" --arg t "$1" --argjson a "$(jq -nc --arg b "$D/bin/pi" --arg st "$2" --arg n "$1" '[$b, $st, $n]')" '{space:$s, folder:$f, name:$t, argv:$a, focus:false}')" | jq -r '.terminal'
+  }
+  crew_t=$(crew_tab reviewer-sync-queue working)
+  demo hc label "$crew_t" project=beacon-app project.role=crew project.crew=reviewer project.crew.target=sync-queue project.crew.trigger=lead project.crew.quiet=false project.title=reviewer-sync-queue parent.task=tsk_w_02 >/dev/null
+  for c in "project-janitor working Project janitor" "docs-gardener idle Docs gardener"; do
+    id=${c%% *}; rest=${c#* }; st=${rest%% *}; title=${rest#* }
+    bg_t=$(crew_tab "$title" "$st")
+    demo hc label "$bg_t" project=beacon-app project.role=crew "project.crew=$id" project.crew.trigger=schedule project.crew.quiet=true "project.title=$title" >/dev/null
+  done
+
+  write_proj_state "$lead_t" "$worker_t" "$blocked_t" "$crew_t"
 
   # Open the right-hand space panel directly on the Project Control Room surface.
   demo herdr-app do pane.focus "$(jq -nc --arg t "$lead_t" '{terminal:$t}')" >/dev/null

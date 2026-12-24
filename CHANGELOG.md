@@ -2,6 +2,13 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-24
+
+- **Crew** in the sidebar: a `proj crew` specialist shows as `↳ reviewer-pilot-tags` under the worker it follows, else under its project's Lead. Scheduled and quiet crew fold into one **Crew** row at the end of the Project card, saying how many are running; click it to unfold. Quiet crew never makes a card read Working or Done, only Needs you when it's blocked or failed. A small count on the Project card says how many crew are at work (`t3-inbox`).
+- The **Filter** has **Crew** (crew alone, counting those running), **Scheduled**, **Specialists** and **Hide crew**, for Inbox, Spaces and Agents. With its Lead stopped, quiet crew stays out of the Inbox until it needs you, and **Crew** still lists it (`t3-chrome`, `t3-inbox`, `t3-agents`, `t3-spaces`).
+- **Project** has a **Crew** tab, between Agents and Context, with a count while any run (`t3-project`). It lists the crew as **Scheduled**, **Specialists** and **Event-driven**; pick one for its schedule, recent runs, memory and how full it is, recent edits to its files and its role instructions, with **Run now**, **Pause** / **Resume**, **Sync Clockwork** and **Edit**. Enabling a schedule stays yours: the page shows the command and never runs it.
+- **Project** Agents can show **Crew** alone, and a crew run says how it started, its target and its verdict, on its card in Cards too. Context gains **Context edits**: every change to the project's context with a one-line summary, who made it and the lines changed (`t3-project`).
+
 ## 2026-12-21
 
 - Feedback sent to an agent from a file's **Annotate** names what it is about: a `File:` line with the full path under the title (`Folder:`, `Files:` or `URL:` for those), and `Commit:` for a commit reviewed in Plannotator. Before, the agent got the comments alone and had to guess the file (`t3-project`, `t3-routes`).

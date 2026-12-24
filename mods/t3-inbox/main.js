@@ -5,17 +5,17 @@ import { View } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, theme, shared, setShared, setAgentOrder, props, nextCommand, settings, layout, window, machines, checking, knownAgents } from "herdr";
 import { modStatus, programOf, namer } from "./name.js";
-import { descendants, ownStatus, stillSettled, terminalByAddress } from "./tree.js";
+import { crewAgents, crewLabels, crewRuns, descendants, ownStatus, stillSettled, terminalByAddress } from "./tree.js";
 import { inboxFacts } from "./facts.js";
 import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
-import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief } from "./row-model.js";
+import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief, crewTucked } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
 import { normalizeGrouping, normalizeOrdering, effectiveGrouping } from "./view-order.js";
-import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, chiefLabels, chiefFace, projectFacts, inScope, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
+import { PROJECT_KEY_PREFIX, entryProgram, projectLabels, chiefLabels, chiefFace, projectFacts, inScope, matchesCrew, matchesUpdated, matchQuality, normalizeMachines, activeMachines, readListsFilter, writeListsFilter, clearListsFilter } from "./lists-filter.js";
 import { subLeft } from "./submenu.js";
 import { step } from "./list.js";
 import { inboxActions } from "./actions.js";
@@ -101,6 +101,8 @@ export default class Inbox extends View {
     this.foldedGroups = readLocal("groups.folded", {});
     // Cards whose sub-agents are folded away; open by default, as the Agents list's.
     this.foldedSubs = readLocal("subs.folded", {});
+    // Cards whose background crew is unfolded; folded by default.
+    this.openCrew = readLocal("crew.open", {});
     // The card whose snooze menu is open, and the row its keys are on.
     this.napMenu = null;
     this.napAt = -1;
@@ -138,6 +140,7 @@ export default class Inbox extends View {
     this.leadsOnly = localStorage.getItem("filter.leads") === "true";
     this.hideChief = localStorage.getItem("filter.chief") === "true";
     this.projectsOnly = localStorage.getItem("filter.projects") === "true";
+    ({ crew: this.crew, crewKind: this.crewKind } = readLocal("filter.crew", { crew: null, crewKind: null }));
     this.grouping = normalizeGrouping(localStorage.getItem("filter.grouping"), "none");
     this.ordering = normalizeOrdering(localStorage.getItem("filter.ordering"), "priority");
     this.updated = localStorage.getItem("filter.updated") || null;
@@ -452,13 +455,20 @@ export default class Inbox extends View {
     // Home's mod is no one's work, whatever it reports (docs/adr/0005).
     const homeSpace = shared(KEY.home), withHome = props()?.home, modPanes = new Map();
     for (const p of ps) if (p.mod) { const xs = modPanes.get(p.tab); if (xs) xs.push(p); else modPanes.set(p.tab, [p]); }
-    const every = [...runs, ...sp.filter((s) => s.id !== homeSpace).flatMap((s) => s.tabs.flatMap((c) => {
+    // Crew without a pane isn't in agents(), but the Crew filter lists it, and its Lead may be gone.
+    const peeks = crewAgents(runs, all).filter((a) => a.peek);
+    const every = [...runs, ...peeks, ...sp.filter((s) => s.id !== homeSpace).flatMap((s) => s.tabs.flatMap((c) => {
       const cards = (modPanes.get(c.id) ?? []).filter((x) => programOf(x)?.inbox);
       return (withHome ? cards : runs.some(a => a.tab === c.id) ? [] : cards.slice(0, 1)).map(p => ({ ...p,
         address: `pane:${p.pane}`, status: modStatus(p) ?? "idle", focused: p.pane === f?.pane,
         space: s.id, space_name: s.name, program: { name: p.title, ...programOf(p) } }));
     }))];
-    const inView = inboxInView(every, all, f);
+    const sharedFilter = hasBrand(parts.rail);
+    // Crew tucked under a card lights that card, as a sub-agent without one does.
+    const cardsOf = new Set(every.map((a) => a.address)), crewShown = (sharedFilter ? readListsFilter().crew : this.crew) === "only";
+    const pinnedNow = new Set(prunePins(all));
+    const tucked = (a, blocked) => !(/** @type {any} */ (a).mod) && !pinnedNow.has(a.address) && crewTucked(all, cardsOf, a.address, blocked);
+    const inView = inboxInView(crewShown ? every : every.filter((a) => !tucked(a, true)), all, f);
     // As T3's route reveal: an agent brought into view from elsewhere (a key, the picker, its pane) that the space
     // filter hides widens the filter to every space, kept. Not on the first draw, and a filter you pick isn't undone.
     // Only while the Inbox is the mode (or docked alone): moving about in Lists isn't bringing a card into view.
@@ -494,7 +504,7 @@ export default class Inbox extends View {
       if (label && !stillSettled({ labels: { settled: label }, turn: term.get(a.address)?.turn }, ownStatus(a.status, a.address, all), kids.get(a.address))) this.setLabelDue("settled", a.address, "", cx);
     }
     // Pins are shared across Inbox and Agents; pruning here covers default Inbox mode and standalone herdr-t3-inbox too.
-    const pins = prunePins(all);
+    const pins = [...pinnedNow];
     const wake = (a, cx) => this.setLabel("snoozed", a.address, "", cx);
     // A snooze ends on a failure in its tree (a program's error doesn't stay said), a new turn in view (the person gave
     // it work), or, with the Inbox selected (docs/adr/0002), being looked at once it has woken. In the layout, t3-tabs handles
@@ -541,12 +551,13 @@ export default class Inbox extends View {
         machine: machineOfEntry(a),
         program, programKey: program.key,
         ...projectLabels(term.get(a.address)),
+        ...crewLabels(a.mod ? null : term.get(a.address)),
+        crewTucked: tucked(a, st === "blocked"),
         chief: a.mod ? null : chiefLabels(term.get(a.address)),
       };
     }));
-    const sharedFilter = hasBrand(parts.rail);
     const currentScope = (raw) => raw.filter((id) => id.startsWith(PROJECT_KEY_PREFIX) || sp.some((s) => s.id === id));
-    const projectOf = projectFacts(entries.map((x) => ({ space: x.a.space, projectSlug: x.projectSlug, lead: x.lead })));
+    const projectOf = projectFacts(entries.map((x) => ({ ...x, space: x.a.space })));
     const currentFilters = () => {
       if (sharedFilter) {
         const sf = readListsFilter();
@@ -558,6 +569,8 @@ export default class Inbox extends View {
           leadsOnly: sf.leadsOnly,
           projectsOnly: sf.projectsOnly,
           hideChief: sf.hideChief,
+          crew: sf.crew,
+          crewKind: sf.crewKind,
           ...projectOf,
           updated: sf.updated,
           customRange: sf.customRange,
@@ -574,6 +587,8 @@ export default class Inbox extends View {
         leadsOnly: this.leadsOnly,
         projectsOnly: this.projectsOnly,
         hideChief: this.hideChief,
+        crew: this.crew,
+        crewKind: this.crewKind,
         ...projectOf,
         updated: this.updated,
         customRange: this.customRange,
@@ -625,6 +640,11 @@ export default class Inbox extends View {
           else { this.projectsOnly = false; localStorage.setItem("filter.projects", "false"); }
           this.limit = FIRST;
         }
+        if (!matchesCrew(target, cur)) {
+          if (sharedFilter) { patch.crew = null; patch.crewKind = null; }
+          else { this.crew = this.crewKind = null; localStorage.setItem("filter.crew", "null"); }
+          this.limit = FIRST;
+        }
         if (cur.updated && !matchesUpdated(target.activityAt, cur.updated, cur.customRange, now)) {
           if (sharedFilter) { patch.updated = null; patch.customRange = null; }
           else { this.updated = null; localStorage.setItem("filter.updated", ""); }
@@ -639,6 +659,9 @@ export default class Inbox extends View {
       }
     }
     const filters = currentFilters();
+    // Live crew, for the filter's rows, and how many are at work in each project, for its card's badge.
+    const crew = crewRuns(runs, all), crewRunning = new Map();
+    if (filters.crew !== "hide") for (const { k, running: on } of crew) if (on) crewRunning.set(k.labels.project, (crewRunning.get(k.labels.project) ?? 0) + 1);
     const { scope, machine } = filters;
     const workingTop = t3Settings().workingPosition === "top";
     const workExpanded = workingTop ? this.workTopOpen : this.workOpen;
@@ -667,15 +690,17 @@ export default class Inbox extends View {
       ...(chiefRow ? [chiefRow] : []),
       ...(workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows]),
     ];
-    const idle = orderedCards.filter((a) => !working(a) && !a.mod && !settledAt(a) && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
+    const idle = orderedCards.filter((a) => !working(a) && !a.mod && !settledAt(a) && !a.peek && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, nameOf, entries, chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
+    return { now, all, ps, sp, f, every, nameOf, entries, crew, crewRunning, chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
   publishRows(inboxMode, cards, rest, view, idle = []) {
     if (!inboxMode) { this.agentOrder = null; return; }
-    const visible = [...cards, ...rest];
+    // Crew without a pane has nowhere for the next-agent keys to go.
+    cards = cards.filter((a) => !a.peek);
+    const visible = [...cards, ...rest.filter((a) => !a.peek)];
     const drawn = { order: visible.map((a) => a.address), idle, view, cards: cards.length };
     if (JSON.stringify(drawn) !== JSON.stringify(shared(KEY.inboxRows) ?? null)) setShared(KEY.inboxRows, drawn);
     const order = visible.filter((a) => !a.mod).map((a) => a.address);
@@ -699,7 +724,7 @@ export default class Inbox extends View {
     let drawn = new Set();
     let hasSub = (_id) => false;
     const { query } = this.inline;
-    const sessionTitles = this.sessionTitles?.frame(model.all, model.sp, model.every);
+    const sessionTitles = this.sessionTitles?.frame(model.all, model.sp, model.every.filter((a) => !a.peek));
     if (query) {
       // No cards request checkout data while the compact results are drawn.
       this.worktrees.frame().flush(cx);

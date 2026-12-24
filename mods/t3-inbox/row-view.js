@@ -13,6 +13,7 @@ import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
 import { ago, inboxCardFace, inboxSubRows } from "./row-model.js";
 import { projectLabels } from "./lists-filter.js";
+import { crewLabels } from "./tree.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
@@ -116,8 +117,17 @@ export function inboxRowView(view, t, model, actions, drag) {
   // A card's sub-agents, as the Agents list's rows: under the card, a tree guide, its program, name and state. A click peeks.
   const listed = new Map(model.every.map((x) => [x.address, x.status]));
   const drawnSubs = new Set();
-  const subsOf = (a) => a.mod ? { count: 0, rows: [] }
-    : inboxSubRows(model.all, a.address, { leadsOnly: !isChief(a) && Boolean(model.filters?.leadsOnly), folded: Boolean(view.foldedSubs?.[a.address]), listed });
+  // The one the person is in: its own row lights too, where it has one under the card in view.
+  const shown = model.f?.pane ? model.f.terminal : null;
+  const subsOf = (a) => a.mod ? { count: 0, rows: [], crew: null }
+    : inboxSubRows(model.all, a.address, { leadsOnly: !isChief(a) && Boolean(model.filters?.leadsOnly), folded: Boolean(view.foldedSubs?.[a.address]), listed,
+      hideCrew: model.filters?.crew === "hide", crewOpen: Boolean(view.openCrew?.[a.address]), shown });
+  const toggleCrewRow = (a, cx) => {
+    view.openCrew = { ...(view.openCrew ?? {}), [a.address]: !view.openCrew?.[a.address] };
+    if (!view.openCrew[a.address]) delete view.openCrew[a.address];
+    localStorage.setItem("crew.open", JSON.stringify(view.openCrew));
+    cx.notify();
+  };
   const toggleSubs = (a, cx) => {
     view.foldedSubs = { ...(view.foldedSubs ?? {}), [a.address]: !view.foldedSubs?.[a.address] };
     if (!view.foldedSubs[a.address]) delete view.foldedSubs[a.address];
@@ -152,20 +162,23 @@ export function inboxRowView(view, t, model, actions, drag) {
         detailsLine(t, mark, [subWords[s.st] ?? "Idle", when].filter(Boolean).join(" · ")),
       ], { hide: Boolean(view.hot) }).ml(4)));
   };
+  const guides = (lines) => lines.flatMap((l, j) => [
+    l === "│" || l === "├" ? div().absolute().left(7.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
+    l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
+  ].filter(Boolean));
   const subRow = (s, ghost) => {
     const k = s.k, rowId = `inbox-sub-${k.address}`, name = subAgentName(k);
-    const on = !ghost && model.inView === k.address, over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
+    const { isCrew, crewBackground } = crewLabels(k), pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
+    const on = !ghost && (model.inView === k.address || (isCrew && shown === k.address)), over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
     const boardMark = cardMark(k.address, ghost);
     const pic = programIcon(k.program, 14, t.muted);
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
     // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
     const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(6).text_size(13)
-      .children(s.lines.flatMap((l, j) => [
-        l === "│" || l === "├" ? div().absolute().left(7.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
-        l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
-      ].filter(Boolean)))
+      .children(guides(s.lines))
       .child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (el) => el.child(pic)))
+      .when(isCrew && !crewBackground, (el) => el.child(div().flex_none().mr(-4).text_color(t.dim).child("↳")))
       .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(h_flex().w(12).flex_none().justify_center().child(mark));
@@ -188,13 +201,40 @@ export function inboxRowView(view, t, model, actions, drag) {
         cx.stop_propagation();
         if (justDropped()) return;
         detailsFor(view, null, cx);
-        run("terminal.peek", { terminal: k.address });
+        if (pane) actions.go({ address: k.address });
+        else run("terminal.peek", { terminal: k.address });
       }), 6);
   };
+  // A project's background crew behind one row at the card's end: how many are at work, else how many there are.
+  const crewRow = (a, crew, ghost) => {
+    const id = `crew-fold-${a.address}`, hot = !ghost && (view.hot === id || within(view, [id])), color = hot ? t.foreground : t.dim;
+    const says = crew.running ? `${crew.running} running` : `${crew.count} crew`;
+    const base = h_flex().relative().h(24).pl(20).pr(6).gap(8).flex_none().items_center().rounded(6).text_size(13)
+      .children(guides(["└"]))
+      .child(h_flex().size(16).flex_none().items_center().justify_center().child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).text_color(color)))
+      .child(div().flex_1().min_w(0).truncate().text_color(hot ? t.foreground : t.muted).child("Crew"))
+      .child(div().flex_none().text_size(12).text_color(t.dim).child(says))
+      .child(h_flex().w(12).flex_none().justify_center().child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, crew.open, 12, color)));
+    if (ghost) return base;
+    return stop(view, t, id, base.id(id).role("button").accessibility_label(`${crew.open ? "Hide" : "Show"} crew, ${says}`).cursor_pointer()
+      .hover((st) => st.bg(t.hover)).on_hover(glow(view, id))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleCrewRow(a, cx); }), 6);
+  };
+  // How many of its project's crew are at work, whichever card holds their rows.
+  const crewBadge = (a, ghost) => {
+    const { lead, projectSlug } = projectLabels(model.term?.get(a.address)), n = lead ? model.crewRunning?.get(projectSlug) ?? 0 : 0;
+    if (!n) return null;
+    const label = `${n} crew running`;
+    const el = h_flex().h(18).gap(2).flex_none().items_center().text_size(12).text_color(t.dim)
+      .child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).flex_none().text_color(t.dim)).child(String(n));
+    return ghost ? el : tipMark(view, t, `crew-${a.address}`, label, el.role("image").accessibility_label(label), { delay });
+  };
   const withSubs = (a, ghost, el) => {
-    const { count, rows } = subsOf(a);
-    if (!count) return el;
-    return rows.length ? el.child(v_flex().mt(4).mx(-6).children(rows.map((s) => subRow(s, ghost)))) : el;
+    const { rows, crew } = subsOf(a);
+    if (!rows.length && !crew) return el;
+    return el.child(v_flex().mt(4).mx(-6).children([...rows.map((s) => subRow(s, ghost)),
+      ...(crew ? [crewRow(a, crew, ghost), ...crew.rows.map((s) => subRow(s, ghost))] : [])]));
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
@@ -316,7 +356,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(on, (el) => el.bg(t.selected))
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu || pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)));
     const subCount = subsOf(a).count;
-    const foldEl = subCount ? fold(a, subCount, ghost) : null;
+    const foldEl = subCount ? fold(a, subCount, ghost) : null, crewEl = crewBadge(a, ghost);
     if (groupedSpace) {
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       // The group's header names the space: a Project's card doesn't say it again.
@@ -326,6 +366,7 @@ export function inboxRowView(view, t, model, actions, drag) {
           .when(face.project, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(14).when(leads, (n) => n.font_medium()).text_color(color).child(own)))
           .when(!face.project, (el) => el.child(titleEl(a, color, leads)))
           .when(Boolean(foldEl), (el) => el.child(foldEl))
+          .when(Boolean(crewEl), (el) => el.child(crewEl))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
@@ -349,6 +390,7 @@ export function inboxRowView(view, t, model, actions, drag) {
           .child(h_flex().flex_1().min_w(0).gap(6).items_center()
             .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.name))
             .when(Boolean(foldEl), (el) => el.child(foldEl))
+            .when(Boolean(crewEl), (el) => el.child(crewEl))
             .when(Boolean(marks), (el) => el.child(marks.mr(0))))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(under), (el) => el.child(h_flex().h(20).mt(2).pl(stamp ? 24 : 22).gap(6).items_center().text_size(12).text_color(t.dim)

@@ -4,7 +4,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "tree.js"), "utf8").replace(/^export /gm, "");
-const { agentKids, descendants, kidStatus, kidTree, subAgents, ownStatus, terminalByAddress } = vm.runInThisContext("(() => {" + source + "\nreturn { agentKids, descendants, kidStatus, kidTree, subAgents, ownStatus, terminalByAddress }; })()");
+const { agentKids, descendants, kidStatus, kidTree, subAgents, ownStatus, terminalByAddress, treeStatus, crewLabels, crewRuns, crewAgents, parentOf } = vm.runInThisContext("(() => {" + source + "\nreturn { agentKids, descendants, kidStatus, kidTree, subAgents, ownStatus, terminalByAddress, treeStatus, crewLabels, crewRuns, crewAgents, parentOf }; })()");
 
 // A sub-agent's done is a dot only until it's read, as a top-level agent's (GLOSSARY: unread done).
 assert.equal(kidStatus({ address: "reply", status: "done" }, new Map([["reply", "done"]])), "done", "unread, as agents() says");
@@ -59,6 +59,44 @@ assert.deepEqual(names(descendants(ring, "top")), ["child", "grandchild"], "a li
   for (const a of big.slice(0, 200)) { ownStatus(a.status, a.address, counted); assert.equal(byAddr.get(a.address)?.address, a.address); }
   kidTree(counted, "top0");
   assert.ok(reads <= 3 * big.length, `${reads} reads for 200 lookups and a tree`);
+}
+
+// proj crew: hangs from its project whoever started it, and quiet crew says only that it needs the person.
+{
+  const mate = (address, role, labels = {}, o = {}) => ({ ...agent(address, null, "idle"), labels: { project: "p", "project.role": role, ...labels }, ...o });
+  const crew = (address, labels = {}, o = {}) => mate(address, "crew", { "project.crew": "reviewer", "project.crew.trigger": "lead", "project.crew.quiet": "false", ...labels }, o);
+  const quiet = { "project.crew.trigger": "schedule", "project.crew.quiet": "true" };
+  const lead = mate("L", "lead"), w1 = mate("w1", "worker", { "task.id": "tsk_1", card: "crd_a" }, { parent: "L" }), w2 = mate("w2", "worker", { "task.id": "tsk_2", card: "crd_b" }, { parent: "L" });
+
+  assert.deepEqual(crewLabels(crew("c", { "project.crew.target": "tags", "project.crew.run": "crun_1", "parent.task": "tsk_1" })),
+    { isCrew: true, crewId: "reviewer", crewTarget: "tags", crewTrigger: "lead", crewQuiet: false, crewRun: "crun_1", parentTask: "tsk_1", crewBackground: false });
+  assert.equal(crewLabels(mate("w", "worker", { "project.crew.quiet": "true" })).isCrew, false, "a worker with a stray crew label isn't crew");
+  assert.equal(crewLabels(undefined).isCrew, false);
+  assert.equal(crewLabels(crew("c", { "project.crew.trigger": "schedule" })).crewBackground, true, "scheduled is background, quiet or not");
+
+  const at = (list, address) => parentOf(list, address);
+  assert.equal(at([lead, w1, w2, crew("c", { "parent.task": "tsk_2", card: "crd_a" })], "c"), "w2", "its upstream task beats its card");
+  assert.equal(at([lead, w1, w2, crew("c", { card: "crd_a" })], "c"), "w1", "else the worker on its card");
+  assert.equal(at([lead, w1, crew("c", { "parent.task": "tsk_gone" })], "c"), "L", "else the Lead");
+  assert.equal(at([lead, { ...w1, state: "exited" }, crew("c", { "parent.task": "tsk_1" })], "c"), "L", "an ended worker holds nothing");
+  assert.equal(at([lead, w1, crew("c", { ...quiet, card: "crd_a" })], "c"), "L", "background crew is the project's, not a worker's");
+  assert.equal(at([{ ...lead, labels: { ...lead.labels, project: "other" } }, crew("c")], "c"), null, "another project's Lead isn't its");
+  assert.equal(at([mate("far/L", "lead", {}, { created_ms: 9 }), lead, crew("c")], "c"), "L", "its own machine's Lead first");
+  assert.deepEqual(names(descendants([crew("c", { "parent.task": "tsk_1" }), { ...w1, parent: "c" }], "c")), ["w1"], "crew never hangs from what it started");
+
+  const word = (list) => treeStatus("idle", subAgents([], list)("L"));
+  for (const st of ["working", "done"]) assert.equal(word([lead, crew("c", quiet, { status: st })]), "idle", `quiet crew's ${st} stays with it`);
+  for (const st of ["blocked", "error"]) assert.equal(word([lead, crew("c", quiet, { status: st })]), "blocked", `quiet crew's ${st} calls the person`);
+  assert.equal(word([lead, crew("c", quiet), agent("under", "c")]), "idle", "what quiet crew started is hushed with it");
+  assert.equal(word([lead, crew("c", quiet), agent("under", "c", "blocked")]), "blocked", "unless it's stuck");
+  assert.equal(word([lead, crew("c", {}, { status: "working" })]), "working", "a specialist speaks as any sub-agent");
+
+  const runs = [lead, crew("c1", quiet, { status: "working" }), crew("c2", quiet), agent("under", "c2"), crew("c3", {}, { state: "exited", status: "working" })];
+  assert.deepEqual(crewRuns([], runs).map((r) => [r.k.address, r.running]), [["c1", true], ["c2", true]], "live crew at work, itself or below");
+  const listed = crewAgents([{ address: "L", space: "s1", space_name: "One", status: "idle" }], runs);
+  assert.deepEqual(listed.map((a) => [a.address, a.space, a.peek]), [["c1", "s1", true], ["c2", "s1", true]], "paneless crew stands in its Lead's space");
+  assert.equal(crewAgents([], [crew("c")])[0].space, "crew:p", "with no Lead, in its project's own");
+  assert.deepEqual(kidTree(runs, "L", { skip: (k) => k.address === "c2" }).map((r) => r.k.address), ["c1"], "a skipped one goes with all under it");
 }
 
 console.log("ok: sub-agents: a shell an agent ran is skipped, what it started counts; ended ones and loops don't.");

@@ -4,7 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, focused, theme, layout, shared, setShared, setAgentOrder, settings, nextCommand, window, machines, checking } from "herdr";
-import { descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { crewAgents, crewLabels, parentOf, descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
 import { stopsInit, stopsEnd, stop, focusRoot, enter } from "./focus.js";
 import { planMotion, flying, leavingRows } from "./motion.js";
 import { agentEntries, agentStatus, STACK, RANK, SECTION } from "./rows.js";
@@ -199,8 +199,9 @@ export default class Agents extends View {
     const raw = effectiveListsFilter(readListsFilter(), known, sp);
     const byAddress = new Map(all.map((k) => [k.address, k]));
     const filters = hasActiveListsFilters(raw)
-      ? { ...raw, ...projectFacts(every.map((a) => ({ space: a.space, ...projectLabels(byAddress.get(a.address)) }))) } : raw;
-    const topAll = every.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
+      ? { ...raw, ...projectFacts(every.map((a) => ({ space: a.space, ...projectLabels(byAddress.get(a.address)), ...crewLabels(byAddress.get(a.address)) }))) } : raw;
+    // Crew alone lists every crew there is, each on its own, not under who it works for.
+    const topAll = filters.crew === "only" ? crewAgents(every, all) : every.filter((a) => pinSet.has(a.address) || !nested.has(a.address));
     const paneById = new Map(ps.map((p) => [p.pane, p]));
     const tabChanged = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, c.changed_at || 0])));
     const under = subAgents(every, all);
@@ -227,6 +228,7 @@ export default class Agents extends View {
         notSeen: visibleSt === "blocked" || visibleSt === "done",
         activityAt,
         ...projectLabels(term),
+        ...crewLabels(term),
       }, filters, now);
     }) : topAll;
     const top = new Set(list.map((a) => a.address));
@@ -234,7 +236,7 @@ export default class Agents extends View {
     const ancestor = (() => {
       const seen = new Set();
       let address = shown;
-      while (address && !top.has(address) && !seen.has(address)) { seen.add(address); address = byAddress.get(address)?.parent; }
+      while (address && !top.has(address) && !seen.has(address)) { seen.add(address); address = parentOf(all, address); }
       return top.has(address) ? address : null;
     })();
     const fallbackGrouping = shared("agents.sort") === "grouped" ? "space" : "status";

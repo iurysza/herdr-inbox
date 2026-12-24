@@ -41,6 +41,8 @@ export const EMPTY_LISTS_FILTER = Object.freeze({
   leadsOnly: false,
   projectsOnly: false,
   hideChief: false,
+  crew: null,
+  crewKind: null,
   grouping: null,
   ordering: "priority",
 });
@@ -142,18 +144,46 @@ export function chiefFace(labelTitle, { chiefAlias = "", chiefIcon = "shepherd" 
   return { title: alias || String(labelTitle ?? "").trim() || "Chief", icon: CHIEF_ICONS.includes(chiefIcon) ? chiefIcon : "shepherd" };
 }
 
-// From live entries ({ space, projectSlug, lead }): each space's `project=<slug>`s, and the spaces holding a Lead.
+// Which of a project's crew: `only` keeps crew alone, of one kind if `crewKind` says so; `hide` leaves it out. Labels: tree.js crewLabels.
+export const CREW_KINDS = [{ id: "scheduled", label: "Scheduled" }, { id: "specialist", label: "Specialists" }];
+export const crewKindOf = (entry) => (!entry?.isCrew ? null : entry.crewBackground ? "scheduled" : "specialist");
+export function matchesCrew(entry, { crew = null, crewKind = null } = {}) {
+  if (crew === "hide") return !entry.isCrew;
+  return crew !== "only" || (Boolean(entry.isCrew) && (!crewKind || crewKindOf(entry) === crewKind));
+}
+// What a click on the filter's Crew, Hide crew or a kind asks for: clicked again, it goes.
+export function pickCrew({ crew = null, crewKind = null } = {}, item) {
+  if (item.kind === "crewKind") return crewKind === item.value ? { crew: "only", crewKind: null } : { crew: "only", crewKind: item.value };
+  return crew === item.value ? { crew: null, crewKind: null } : { crew: item.value, crewKind: null };
+}
+// The filter's crew rows from the live crew (tree.js crewRuns), none with no crew and nothing chosen. Crew counts what's running.
+export function crewFilterRows(runs, { crew = null, crewKind = null } = {}) {
+  if (!runs.length && !crew) return [];
+  return [
+    { id: "crew-only", kind: "crew", value: "only", label: "Crew", rowCount: runs.filter((r) => r.running).length, checked: crew === "only" },
+    ...CREW_KINDS.map((o) => ({ id: `crew-${o.id}`, kind: "crewKind", value: o.id, label: o.label, rowCount: runs.filter((r) => crewKindOf(r) === o.id).length, checked: crew === "only" && crewKind === o.id }))
+      .filter((row) => row.rowCount > 0 || row.checked),
+    { id: "crew-hide", kind: "crew", value: "hide", label: "Hide crew", rowCount: null, checked: crew === "hide" },
+  ];
+}
+export const crewFilterLabel = ({ crew = null, crewKind = null } = {}) => (crew === "hide" ? "Crew hidden"
+  : crew === "only" ? CREW_KINDS.find((o) => o.id === crewKind)?.label ?? "Crew" : "");
+
+// From live entries ({ space, projectSlug, lead }, crew's with tree.js crewLabels): each space's `project=<slug>`s, the spaces
+// holding a Lead, and the kinds of crew in each.
 export function projectFacts(entries) {
   /** @type {Map<string, Set<string>>} */ const spaceSlugs = new Map();
   const leadSpaces = new Set();
+  /** @type {Map<string, Set<string>>} */ const crewSpaces = new Map();
   for (const e of entries) {
     if (!e?.space) continue;
     if (e.lead) leadSpaces.add(e.space);
+    if (e.isCrew) crewSpaces.set(e.space, (crewSpaces.get(e.space) ?? new Set()).add(crewKindOf(e)));
     if (!e.projectSlug) continue;
     if (!spaceSlugs.has(e.space)) spaceSlugs.set(e.space, new Set());
     spaceSlugs.get(e.space).add(e.projectSlug);
   }
-  return { spaceSlugs, leadSpaces };
+  return { spaceSlugs, leadSpaces, crewSpaces };
 }
 
 // A Project (scope) keeps its own space and whatever carries a `project=<slug>` found in it, in any space or machine.
@@ -166,6 +196,7 @@ export function normalizeListsFilter(raw) {
   if (!raw || typeof raw !== "object") return { ...EMPTY_LISTS_FILTER, agentFilter: [], machine: [], scope: [] };
   const customRange = raw.customRange && typeof raw.customRange === "object" && typeof raw.customRange.from === "number" && typeof raw.customRange.to === "number"
     ? raw.customRange : null;
+  const crew = raw.crew === "only" || raw.crew === "hide" ? raw.crew : null;
   const updated = typeof raw.updated === "string" && raw.updated && (raw.updated !== "custom" || customRange) ? raw.updated : null;
   return {
     titleQuery: typeof raw.titleQuery === "string" ? raw.titleQuery : "",
@@ -178,6 +209,8 @@ export function normalizeListsFilter(raw) {
     leadsOnly: Boolean(raw.leadsOnly),
     projectsOnly: Boolean(raw.projectsOnly),
     hideChief: Boolean(raw.hideChief),
+    crew,
+    crewKind: crew === "only" && CREW_KINDS.some((o) => o.id === raw.crewKind) ? raw.crewKind : null,
     grouping: raw.grouping == null ? null : normalizeGrouping(raw.grouping, null),
     ordering: normalizeOrdering(raw.ordering, "priority"),
   };
@@ -220,6 +253,7 @@ export function matchesAgentFilters(entry, filters, now, omit = null) {
   }
   if (omit !== "lead" && filters.leadsOnly && !entry.lead) return false;
   if (omit !== "project" && filters.projectsOnly && !entry.projectSlug) return false;
+  if (omit !== "crew" && !matchesCrew(entry, filters)) return false;
   if (omit !== "notSeen" && notSeen && !entry.notSeen) return false;
   if (omit !== "updated" && updated && !matchesUpdated(entry.activityAt, updated, customRange, now)) return false;
   if (omit !== "agent" && agentFilter.length && !agentFilter.includes(entry.programKey)) return false;
@@ -234,6 +268,7 @@ export function matchesSpaceFilters(space, { branch = "", repoName = "" } = {}, 
   if (machines.length && !machines.includes(space.machine ?? "")) return false;
   if (leadsOnly && !leadSpaces?.has(space.id)) return false;
   if (projectsOnly && !spaceSlugs?.get(space.id)?.size) return false;
+  if (filters.crew === "only" && !(filters.crewKind ? filters.crewSpaces?.get(space.id)?.has(filters.crewKind) : filters.crewSpaces?.has(space.id))) return false;
   if (scope.length && !scope.includes(space.id) && ![...(spaceSlugs?.get(space.id) ?? [])].some((slug) => inScope(space.id, slug, scope, spaceSlugs))) return false;
   if (titleQuery) {
     const q = fold(titleQuery);
@@ -244,7 +279,7 @@ export function matchesSpaceFilters(space, { branch = "", repoName = "" } = {}, 
 
 export function hasActiveListsFilters(filters) {
   if (!filters) return false;
-  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.hideChief || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
+  return Boolean(filters.titleQuery || filters.notSeen || filters.leadsOnly || filters.projectsOnly || filters.hideChief || filters.crew || filters.updated || filters.agentFilter?.length || filters.scope?.length || normalizeMachines(filters.machine).length);
 }
 
 export function activeListsFilterCount(filters) {
@@ -254,6 +289,7 @@ export function activeListsFilterCount(filters) {
     + (filters.leadsOnly ? 1 : 0)
     + (filters.projectsOnly ? 1 : 0)
     + (filters.hideChief ? 1 : 0)
+    + (filters.crew ? 1 : 0)
     + (filters.updated ? 1 : 0)
     + (filters.agentFilter?.length ?? 0)
     + (filters.scope?.length ?? 0)

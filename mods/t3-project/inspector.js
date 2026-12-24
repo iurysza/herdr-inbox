@@ -5,11 +5,12 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay, notify } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { crewBadges } from "./crew-view.js";
 import { markdownProse } from "./prose.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
-  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isAgentLive, resolveLead,
+  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isCrewAgent, roleLabel, isAgentLive, resolveLead,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
   encodePanelLink, resolveDelegator,
 } from "./room-model.js";
@@ -538,7 +539,7 @@ function renderInspector(view, cx) {
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(h_flex().items_center().gap(6).min_w(0)
         .child(div().id("t3-ins-title").flex_1().min_w(0).truncate().font_semibold().text_size(13).child(agent ? agent.title : view.insTaskId || ""))
-        .when(Boolean(agent), (el) => el.child(pill("t3-ins-role", isLeadAgent(agent) ? "Lead" : agent.role, isLeadAgent(agent) ? WARN : t.muted, true)))
+        .when(Boolean(agent), (el) => el.child(pill("t3-ins-role", roleLabel(agent), isLeadAgent(agent) ? WARN : t.muted, true)))
         .when(Boolean(agent), (el) => el.child(pill("t3-ins-status", agent.status, statusColor))))
       .child(div().id("t3-ins-sub").truncate().text_size(11).font_family(mono()).text_color(t.dim)
         .child(`${view.overlaySlug} · ${view.insTaskId}${agent?.model ? ` · ${agent.model}` : ""}${agent?.terminal ? ` · ${agent.terminal}${live ? " (live)" : ""}` : ""}`)))
@@ -696,7 +697,10 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
     .child(v_flex().p(10).gap(2).rounded(8).border(1).border_color(t.border).bg(alpha(t.foreground, "04"))
       .child(metaRow(t, "Status", agent.status, STATUS_COLOR[agent.status] ?? t.foreground))
       .when(Boolean(agent.resolutionNote), (el) => el.child(metaRow(t, "Resolution", agent.resolutionNote, OK)))
-      .child(metaRow(t, "Role", isLeadAgent(agent) ? "Lead" : agent.role))
+      .child(metaRow(t, "Role", isCrewAgent(agent) ? `Crew · ${agent.crew || agent.role}` : roleLabel(agent)))
+      .when(isCrewAgent(agent), (el) => el.child(h_flex().py(2).gap(8).items_center()
+        .child(div().w(104).flex_none().text_size(11).text_color(t.dim).child("Run"))
+        .child(crewBadges(t, "t3-ins-crew", agent))))
       .child(metaRow(t, "Harness", agent.harness || "—"))
       .child(metaRow(t, "Model", agent.model || "—"))
       .child(metaRow(t, "Terminal", agent.terminal ? `${agent.terminal} (${live ? "live" : "closed"})` : "none", live ? OK : t.dim))

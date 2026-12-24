@@ -21,6 +21,7 @@ import { alpha } from "./color.js";
 import { prepareSpace } from "./space-arrival.js";
 import { machineChoices } from "./machine.js";
 import { readListsFilter, clearListsFilter, effectiveListsFilter, matchesSpaceFilters, projectFacts, projectLabels } from "./lists-filter.js";
+import { crewAgents, crewLabels } from "./tree.js";
 
 // T3's project row, and its list's 1px between items (gap-px). A drag's math goes by the pitch.
 const ROW = 32, STACK = 1, PITCH = ROW + STACK;
@@ -200,7 +201,7 @@ export default class Spaces extends View {
   // `sp`, `ps`: the draw's one read of spaces() and panes().
   grouped(t, sp, ps, filters = null) {
     const rawRows = this.order.rows(sp, ps);
-    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery || filters.leadsOnly || filters.projectsOnly));
+    const hasSpaceNarrow = Boolean(filters && (filters.scope?.length || filters.titleQuery || filters.leadsOnly || filters.projectsOnly || filters.crew === "only"));
     const filterRows = (list) => {
       if (!hasSpaceNarrow) return list;
       const kept = new Set();
@@ -458,9 +459,10 @@ export default class Spaces extends View {
     const withSpaces = [...every, ...sp.filter((s) => s.machine).map((s) => ({ address: `${s.machine}/` }))];
     const known = machineChoices(machines(), withSpaces);
     const raw = effectiveListsFilter(readListsFilter(), known, sp);
-    // Project, Leads only and Projects only follow proj's labels on the agents in each space.
-    const labelled = raw.scope.length || raw.leadsOnly || raw.projectsOnly ? new Map(terminals().map((k) => [k.address, k])) : null;
-    const filters = labelled ? { ...raw, ...projectFacts(every.map((a) => ({ space: a.space, ...projectLabels(labelled.get(a.address)) }))) } : raw;
+    const all = terminals();
+    // Project, Leads only, Projects only and Crew follow proj's labels on the agents in each space.
+    const labelled = raw.scope.length || raw.leadsOnly || raw.projectsOnly || raw.crew === "only" ? new Map(all.map((k) => [k.address, k])) : null;
+    const filters = labelled ? { ...raw, ...projectFacts([...every, ...crewAgents(every, all).filter((a) => a.peek)].map((a) => ({ space: a.space, ...projectLabels(labelled.get(a.address)), ...crewLabels(labelled.get(a.address)) }))) } : raw;
     const rows = this.rows = this.grouped(t, sp, ps, filters);
     const hasMachines = rows.some((e) => e.key.startsWith("machine-"));
     const navItems = [];
@@ -513,7 +515,7 @@ export default class Spaces extends View {
         },
       });
     }
-    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery || filters.leadsOnly || filters.projectsOnly);
+    const spaceFilteredEmpty = rows.length === 0 && Boolean(filters.machine.length || filters.scope.length || filters.titleQuery || filters.leadsOnly || filters.projectsOnly || filters.crew === "only");
     // New space here goes as the space it made arrives, with no leave to say so: it would come back lit.
     if (this.hot?.startsWith("machine-new-") && !rows.some((e) => e.key === this.hot)) this.hot = null;
     // A row that left the list (closed, folded away) can't be dropped.

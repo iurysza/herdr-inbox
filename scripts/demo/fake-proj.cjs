@@ -156,6 +156,8 @@ if (cmd === "room") {
     project: s.slug,
     agents,
     memory: s.memory,
+    crew: s.crew,
+    contextEvents: s.contextEvents,
     consolidator: s.consolidator,
   }));
   process.exit(0);
@@ -266,6 +268,18 @@ if (cmd === "memory") {
     console.log(JSON.stringify({ ok: true, project: s.slug, id: entry.id, state: entry.state, reason }));
     process.exit(0);
   }
+}
+
+if (cmd === "crew" && ["run", "pause", "resume", "sync"].includes(args[1])) {
+  const s = readState(), c = s.crew.find((x) => x.id === args[3]);
+  if (args[2] !== s.slug || (args[1] !== "sync" && !c)) {
+    console.error(`Error [NOT_FOUND]: no crew "${args[3]}" in "${args[2]}"`);
+    process.exit(1);
+  }
+  if (args[1] === "run") c.running += 1;
+  if (args[1] === "pause" || args[1] === "resume") c.paused = args[1] === "pause";
+  writeState(s);
+  process.exit(0);
 }
 
 if (cmd === "config" && args[1] === "set") {

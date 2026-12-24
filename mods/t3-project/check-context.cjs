@@ -17,7 +17,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode };",
+    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode };",
   context,
 );
 const cm = context.cm;
@@ -896,6 +896,14 @@ function applyUpdates(profile, updates) {
   assert.equal(prNode.editable, false);
 
   assert.equal(cm.harnessFileNode({ label: "No path", path: "" }, "file"), null);
+}
+
+// projectFileNode: a path inside the project, read-only; nothing that climbs out of it.
+{
+  const node = cm.projectFileNode("/h/.projects/ai/", "crew/reviewer/MEMORY.md");
+  assert.deepEqual([node.id, node.path, node.editable], ["ctxfile:crew/reviewer/MEMORY.md", "/h/.projects/ai/crew/reviewer/MEMORY.md", false]);
+  for (const bad of ["/etc/passwd", "../x.md", "crew/../../x", ""]) assert.equal(cm.projectFileNode("/h/.projects/ai", bad), null, `refuses ${bad}`);
+  assert.equal(cm.projectFileNode("", "MEMORY.md"), null);
 }
 
 console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill, tool & MCP toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview, tool/MCP explainers & harnessContext)");

@@ -7,13 +7,14 @@ const vm = require("node:vm");
 const kit = require("./check-kit.js");
 
 const element = kit.elements({ args: "auto", adds: ["child", "content", "trigger"] });
-const { find, walk } = kit;
+const { find, walk, strings, fire } = kit;
 const t = { foreground: "#f4f4f6", muted: "#a9a9b4", dim: "#77777f", accent: "#6b93ff", chrome: "#18181b", popover: "#1c1c1f",
   border: "#2c2c2f", selected: "#2c2c2f", hover: "#202024", input: "#26262a", solid: "#ffffff", solid_foreground: "#000000", raised: "#252529",
   working: "#6b93ff", blocked: "#e0a84a", ansi1: "#e06c6c", ansi2: "#8bc47a", idle: "#77777f" };
 
 const src = kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"), "row-view.js") + "\nglobalThis.api = { inboxRowView };";
 const noop = () => null;
+const ran = [];
 const handle = () => ({ is_focused: () => false, focus() {} });
 const ctx = vm.createContext({
   div: () => element("div"), svg: (s) => element("svg", s), image: (s) => element("image", s),
@@ -21,7 +22,7 @@ const ctx = vm.createContext({
   Popup: { new: (id, trigger) => element("popup").id(id).child(trigger) },
   Popover: { new: (id) => element("popover").id(id) },
   Select: {}, Input: {}, NumberInput: {}, InputState: {},
-  settings: () => ({ zoom: 1 }), props: () => ({}), run: noop, terminals: () => [], spaces: () => [], shared: noop, setShared: noop,
+  settings: () => ({ zoom: 1 }), props: () => ({}), run: (...a) => { ran.push(a); }, terminals: () => [], spaces: () => [], shared: noop, setShared: noop,
   agents: () => [], checking: () => false, exec: async () => ({ code: 1, stdout: "" }), readTextFile: async () => "", appHome: () => "/tmp",
   panes: () => [], Buffer, createHash: noop, keys: () => [], theme: () => t, closeOverlay: noop, layout: () => null, machines: () => [],
   openOverlay: noop, focused: () => null, hc: async () => ({ code: 1 }), notify: noop,
@@ -83,6 +84,41 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
   const el = draw(o);
   assert.equal(stampRing(el), undefined, `${name}: no stamp`);
   assert.equal(mailIcons(el), 1, `${name}: the inline mail mark`);
+}
+
+// A Project's card with crew: the running badge, the specialist's ↳, and the Crew row that folds the rest.
+{
+  const crew = (address, trigger, o = {}) => ({ address, parent: null, state: "live", status: "idle", program: null, name: address,
+    labels: { project: "demo", "project.role": "crew", "project.crew": "x", "project.crew.trigger": trigger, "project.crew.quiet": String(trigger === "schedule"), "project.title": address }, ...o });
+  const lead = { ...proj, state: "live", program: { agent: true }, labels: labels.t1 }, went = [];
+  const all = [lead, crew("reviewer-tags", "lead"), crew("Janitor", "schedule", { status: "working" })];
+  const view = { hot: null, foldedSubs: {}, openCrew: {}, fs: { handles: new Map(), free: [], own: new Set(), modal: false },
+    worktrees: { frame: () => ({ get: () => null, flush: noop }) }, plannotator: { frame: () => ({ forAddress: () => inbox, cardFor: () => null, flush: noop }) } };
+  const cx = { notify: noop, stop_propagation: noop };
+  const card = () => {
+    const model = { nameOf: Object.assign((x) => x.address, { parts: (x) => ({ title: x.address }) }), chiefFace: null, now: 10_000, ps: [], sp: [{ id: "s1", name: "demo" }],
+      all, every: [lead, { address: "reviewer-tags", status: "idle" }], pins: [], chief: null, inView: null, crewRunning: new Map([["demo", 1]]), term: new Map(all.map((x) => [x.address, x])),
+      facts: () => ({ machine: null, attention: null, failed: false, branch: null }), state: () => "idle", viewing: () => false, running: () => false, woke: () => false, busy: () => false,
+      started: () => 0, since: () => 0, wake: noop, hidden: () => false, napUntil: () => 0, settledAt: () => null };
+    const actions = { settle: noop, unsettle: noop, away: noop, pick: noop, unpinRow: noop, go: (a) => went.push(a.address) };
+    const drag = { dragging: false, plan: null, verb: null, badge: () => element("div"), swept: () => false, row: (el) => el, open: () => noop, sweepFrom: () => noop, justDropped: () => false };
+    return ctx.api.inboxRowView(view, t, model, actions, drag).card(lead, false);
+  };
+  let el = card();
+  assert.ok(walk(el).some((n) => n.style.accessibility_label === "1 crew running"), "the badge says how many are at work");
+  assert.ok(strings(find(el, "inbox-sub-reviewer-tags")).includes("↳"), "a specialist is marked as the Lead's");
+  assert.ok(strings(find(el, "crew-fold-t1")).includes("1 running"));
+  assert.equal(find(el, "inbox-sub-Janitor"), null, "scheduled crew starts folded away");
+  fire(find(el, "crew-fold-t1"), "on_click", {}, cx);
+  el = card();
+  assert.ok(find(el, "inbox-sub-Janitor"), "a click unfolds it");
+  assert.ok(!strings(find(el, "inbox-sub-Janitor")).includes("↳"));
+  fire(find(el, "inbox-sub-reviewer-tags"), "on_click", {}, cx);
+  assert.deepEqual(went, ["reviewer-tags"], "crew with a pane opens there");
+  fire(find(el, "inbox-sub-Janitor"), "on_click", {}, cx);
+  assert.equal(JSON.stringify(ran.at(-1)), JSON.stringify(["terminal.peek", { terminal: "Janitor" }]), "one without peeks");
+  fire(find(el, "crew-fold-t1"), "on_click", {}, cx);
+  assert.equal(find(card(), "inbox-sub-Janitor"), null, "and folds back");
 }
 
 console.log("ok: Corner Stamp on a Project's card, inline mail elsewhere");

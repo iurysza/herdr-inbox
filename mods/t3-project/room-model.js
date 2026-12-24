@@ -8,11 +8,18 @@ export const LEARNING_KINDS = ["learned", "failed", "decision", "conflict", "ris
 export const CONSOLIDATION_STATES = ["pending", "processed", "none"];
 export const MEMORY_CATEGORIES = ["implementation", "project", "product", "decision"];
 export const MEMORY_STATES = ["proposed", "current", "superseded", "conflict", "rejected"];
+export const CREW_VERDICTS = ["approve", "changes", "reject"];
+export const CREW_OUTCOMES = ["noop", "changes", "findings", "violated"];
+export const CREW_TRIGGERS = ["lead", "schedule", "flow", "manual", "event"];
+export const CLOCKWORK_STATES = ["enabled", "disabled", "drift", "none"];
+export const MAX_CONTEXT_EVENTS = 50;
 export const CONSOLIDATOR_STATUSES = ["idle", "processing", "failed", "unavailable"];
 
 const str = (v) => (typeof v === "string" ? v : "");
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const arr = (v) => (Array.isArray(v) ? v : []);
+const oneOf = (list, v) => (list.includes(str(v).trim()) ? str(v).trim() : "");
+const count = (v) => Math.max(0, Math.floor(num(v)));
 const ts = (iso) => {
   const n = Date.parse(str(iso));
   return Number.isFinite(n) ? n : 0;
@@ -23,6 +30,12 @@ export function safeId(v) {
   const s = str(v).trim();
   if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return "";
   return s;
+}
+
+/** A crew id: one folder name under `crew/`, since it goes into file paths as well as argv. */
+export function crewId(v) {
+  const s = safeId(v);
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s) ? s : "";
 }
 
 /** Validated http(s) URL only; rejects javascript:, file:, shell strings, whitespace or control chars. */
@@ -40,6 +53,10 @@ export function artifactDisplayName(p) {
 
 /** True when an agent entry represents a project Lead. */
 export const isLeadAgent = (agent) => str(agent?.role).trim().toLowerCase() === "lead";
+/** True when an agent entry is a run of one of the project's crew. */
+export const isCrewAgent = (agent) => str(agent?.role).trim().toLowerCase() === "crew" || Boolean(str(agent?.crew));
+/** What an agent is called in a row. */
+export const roleLabel = (agent) => (isLeadAgent(agent) ? "Lead" : isCrewAgent(agent) ? "Crew" : str(agent?.role));
 
 /** True when a terminal address currently exists in Herdr's live terminals list. */
 export function isTerminalLive(terminalAddr, liveTerms = []) {
@@ -57,6 +74,8 @@ export function emptyRoom({ available = false, legacy = false, error = "" } = {}
     version: ROOM_VERSION,
     agents: [],
     memory: [],
+    crew: [],
+    contextEvents: [],
     consolidator: {
       status: "unavailable",
       model: "",
@@ -154,6 +173,61 @@ function normalizeAgent(a, expectedSlug) {
     learnings,
     consolidation,
     canResume: Boolean(a.canResume),
+    crew: safeId(a.crew),
+    crewTarget: str(a.crewTarget).trim(),
+    crewTrigger: oneOf(CREW_TRIGGERS, a.crewTrigger),
+    crewRun: str(a.crewRun).trim(),
+    verdict: oneOf(CREW_VERDICTS, a.verdict),
+    outcome: oneOf(CREW_OUTCOMES, a.outcome),
+  };
+}
+
+function normalizeCrew(c, expectedSlug) {
+  if (!c || typeof c !== "object" || projectMismatch(c, expectedSlug)) return null;
+  const id = crewId(c.id);
+  if (!id) return null;
+  const last = c.lastRun && typeof c.lastRun === "object" ? c.lastRun : null;
+  return {
+    id,
+    title: str(c.title).trim() || id,
+    writes: str(c.writes).trim() || "none",
+    triggers: arr(c.triggers).map((t) => oneOf(CREW_TRIGGERS, typeof t === "string" ? t : t?.kind)).filter(Boolean),
+    schedule: str(c.schedule).trim(),
+    clockworkState: oneOf(CLOCKWORK_STATES, c.clockworkState) || "none",
+    nextRunAt: str(c.nextRunAt).trim(),
+    model: str(c.model).trim(),
+    memoryBytes: count(c.memoryBytes),
+    memoryMaxBytes: count(c.memoryMaxBytes),
+    paused: Boolean(c.paused),
+    pausedUntil: str(c.pausedUntil).trim(),
+    noopStreak: count(c.noopStreak),
+    failStreak: count(c.failStreak),
+    running: count(c.running),
+    lastRun: last ? {
+      runId: str(last.runId).trim(),
+      target: str(last.target).trim(),
+      at: str(last.at).trim(),
+      outcome: oneOf(CREW_OUTCOMES, last.outcome),
+      verdict: oneOf(CREW_VERDICTS, last.verdict),
+    } : null,
+  };
+}
+
+function normalizeContextEvent(e, expectedSlug) {
+  if (!e || typeof e !== "object" || projectMismatch(e, expectedSlug)) return null;
+  const id = safeId(e.id), path = str(e.path).trim();
+  if (!id || !path) return null;
+  const by = e.actor && typeof e.actor === "object" ? e.actor : {}, crew = str(by.crew).trim(), target = str(by.target).trim();
+  return {
+    id,
+    ts: str(e.ts).trim(),
+    scope: str(e.scope).trim() || "project",
+    path,
+    action: str(e.action).trim() || "edit",
+    actor: (crew ? [crew, target].filter(Boolean).join("-") : str(by.role).trim()) || (typeof e.actor === "string" ? e.actor.trim() : "") || str(by.terminal).trim() || "unknown",
+    summary: str(e.summary).trim(),
+    linesAdded: count(e.linesAdded),
+    linesRemoved: count(e.linesRemoved),
   };
 }
 
@@ -221,7 +295,10 @@ export function normalizeRoom(raw, expectedSlug = "") {
   const agents = arr(raw.agents).map((a) => normalizeAgent(a, expectedSlug)).filter(Boolean);
   const memory = arr(raw.memory).map((e) => normalizeMemoryEntry(e, expectedSlug)).filter(Boolean);
   const consolidator = normalizeConsolidator(raw.consolidator);
-  return { available: true, legacy: false, error: "", version: ROOM_VERSION, agents, memory, consolidator };
+  const crew = arr(raw.crew).map((c) => normalizeCrew(c, expectedSlug)).filter(Boolean);
+  const contextEvents = arr(raw.contextEvents).map((e) => normalizeContextEvent(e, expectedSlug)).filter(Boolean)
+    .sort((a, b) => ts(b.ts) - ts(a.ts)).slice(0, MAX_CONTEXT_EVENTS);
+  return { available: true, legacy: false, error: "", version: ROOM_VERSION, agents, memory, crew, contextEvents, consolidator };
 }
 
 /** Normalize `proj room <slug> --session <taskId> --json` -> { messages, truncated }. */
@@ -440,6 +517,59 @@ export function roomResolveArgs(slug, taskId, status = "done", note = "") {
   return { argv };
 }
 
+function crewArgs(verb, slug, id, extra = []) {
+  const s = safeId(slug), c = crewId(id);
+  if (!s || !c) return { error: "Missing project slug or crew ID." };
+  return { argv: ["crew", verb, s, c, ...extra] };
+}
+/** `proj crew run <slug> <id> --trigger manual`. */
+export const crewRunArgs = (slug, id) => crewArgs("run", slug, id, ["--trigger", "manual"]);
+/** `proj crew pause|resume <slug> <id>`. */
+export const crewPauseArgs = (slug, id) => crewArgs("pause", slug, id);
+export const crewResumeArgs = (slug, id) => crewArgs("resume", slug, id);
+/** `proj crew sync <slug> --apply`: writes the project's Clockwork jobs; a new one starts disabled. */
+export function crewSyncArgs(slug) {
+  const s = safeId(slug);
+  return s ? { argv: ["crew", "sync", s, "--apply"] } : { error: "Missing or invalid project slug." };
+}
+/** What a person types to enable a scheduled crew's job: shown, never run from here. */
+export const crewEnableHint = (slug, id) => `proj crew enable ${slug} ${id} --yes`;
+
+/** How a run came to be, for its badge. */
+export const crewTriggerBadge = (trigger) => ({ lead: "↳ lead", schedule: "⟳ sched", flow: "◇ flow", manual: "manual", event: "event" })[trigger] ?? "";
+/** The one word a run ended on: a broken rule over its verdict, else its outcome. */
+export const crewResult = (run) => (run?.outcome === "violated" ? "violated" : run?.verdict || run?.outcome || "");
+export const crewResultTone = (word) => ({ approve: "good", changes: "warn", findings: "warn", reject: "bad", violated: "bad" })[word] ?? "dim";
+export const crewIsScheduled = (c) => Boolean(c?.schedule) || arr(c?.triggers).includes("schedule");
+/** The rail's groups, none empty: on a schedule, called in, or started by an event alone. */
+export function crewGroups(crew) {
+  const kind = (c) => (crewIsScheduled(c) ? "scheduled" : arr(c.triggers).includes("event") && !arr(c.triggers).includes("lead") ? "event" : "specialist");
+  return [["scheduled", "Scheduled"], ["specialist", "Specialists"], ["event", "Event-driven"]]
+    .map(([key, title]) => ({ key, title, crew: arr(crew).filter((c) => kind(c) === key) })).filter((g) => g.crew.length > 0);
+}
+/** Whose page is open: the picked one while it's there; wide, else the rail's first. */
+export const crewPicked = (crew, id, wide) => arr(crew).find((c) => c.id === id) ?? (wide ? crewGroups(crew)[0]?.crew[0] ?? null : null);
+export const crewRunning = (crew) => arr(crew).reduce((n, c) => n + count(c.running), 0);
+export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
+  .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
+export const crewEvents = (events, id) => arr(events).filter((e) => id && e.scope === `crew:${id}`);
+/** What its schedule is doing; null for one with neither a schedule nor a pause. */
+export function crewClock(c) {
+  if (c?.paused) return { text: "Paused", tone: "warn", tip: c.pausedUntil ? `Paused until ${c.pausedUntil}` : "Paused until resumed" };
+  if (!crewIsScheduled(c)) return null;
+  return {
+    enabled: { text: "Enabled", tone: "good", tip: "Its Clockwork job runs on schedule" },
+    disabled: { text: "Disabled", tone: "dim", tip: "Its Clockwork job is off until you enable it" },
+    drift: { text: "Drift", tone: "warn", tip: "Its Clockwork job no longer matches role.json: Sync" },
+  }[c.clockworkState] ?? { text: "Not synced", tone: "dim", tip: "It has no Clockwork job yet: Sync" };
+}
+/** "in 5m", "in 3h", "in 2d"; "now" once due; "" without a time. */
+export function untilText(iso, now = Date.now()) {
+  const at = ts(iso), m = Math.round((at - now) / 60000);
+  return !at ? "" : m < 1 ? "now" : m < 60 ? `in ${m}m` : m < 1440 ? `in ${Math.round(m / 60)}h` : `in ${Math.round(m / 1440)}d`;
+}
+export const crewMemoryText = (c) => `${(count(c?.memoryBytes) / 1024).toFixed(1)}${c?.memoryMaxBytes ? ` / ${(c.memoryMaxBytes / 1024).toFixed(1)}` : ""} KB`;
+
 /** `proj lead <slug> --reload --focus --json`. */
 export function leadReloadArgs(slug) {
   const s = safeId(slug);
@@ -534,11 +664,12 @@ export function filterAgents(agents, { query = "", status = "all", role = "all",
   return arr(agents).filter((a) => {
     if (cardId && a.cardId !== cardId) return false;
     if (role === "lead" && !isLeadAgent(a)) return false;
-    if (role === "worker" && isLeadAgent(a)) return false;
+    if (role === "worker" && (isLeadAgent(a) || isCrewAgent(a))) return false;
+    if (role === "crew" && !isCrewAgent(a)) return false;
     if (status === "active" && !isActiveAgent(a, liveTerms)) return false;
     else if (status !== "all" && status !== "active" && a.status !== status) return false;
     if (!q) return true;
-    const hay = [a.title, a.taskId, a.cardTitle, a.cardId, a.role, a.model, a.harness, a.terminal, a.brief, a.report]
+    const hay = [a.title, a.taskId, a.cardTitle, a.cardId, a.role, a.model, a.harness, a.terminal, a.crew, a.crewTarget, a.verdict, a.outcome, a.brief, a.report]
       .filter(Boolean).join(" ").toLowerCase();
     return hay.includes(q);
   });

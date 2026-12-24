@@ -466,6 +466,7 @@ const ROOM_FIXTURE = {
       if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
       if (args[0] === "room" && args.includes("--resume")) return env.resumeResponse ? env.resumeResponse(args) : { code: 0, stdout: JSON.stringify({ project: "ai", taskId: args[args.indexOf("--resume") + 1], terminal: "t30r", status: "ok" }), stderr: "" };
       if (args[0] === "room") return env.roomResponse(args);
+      if (args[0] === "crew") return env.crewResponse(args);
       if (args[0] === "follow-up") return { code: 0, stdout: JSON.stringify({ project: "ai", parentTaskId: args[args.indexOf("--from") + 1], cardId: "crd_02", brief: "ctx", spawn: { project: "ai", taskId: "tsk_fu_1", terminal: "t31f", card: "crd_02", status: "ok" } }), stderr: "" };
       if (args[0] === "memory" && args.includes("--consolidate")) return { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t32c", alreadyProcessing: false, pendingTasks: ["tsk_lead_1"], status: { status: "processing", terminal: "t32c", pending: 1 } }), stderr: "" };
       if (args[0] === "memory" && args.includes("--approve")) return { code: 0, stdout: JSON.stringify({ ok: true, id: args[args.indexOf("--approve") + 1], state: "current" }), stderr: "" };
@@ -473,8 +474,8 @@ const ROOM_FIXTURE = {
       return { code: 1, stdout: "", stderr: "Error: unexpected command" };
     },
     run: (name, args) => { env.runs.push([name, args]); return null; },
-    readTextFile: async () => "",
-    writeTextFile: async () => {},
+    readTextFile: async (file) => (env.readFile ? env.readFile(file) : ""),
+    writeTextFile: async (...a) => env.writeFile?.(...a),
     theme: () => THEME,
     settings: () => ({ zoom: 1, font_family: "monospace" }),
     home: () => "/h",
@@ -486,7 +487,7 @@ const ROOM_FIXTURE = {
 
   const Project = loadMod(env);
 
-  // ---- 1. Main Control Room panel: persistent Lead + compact budget + 3 tabs + Config gear ----
+  // ---- 1. Main Control Room panel: persistent Lead + compact budget + 4 tabs + Config gear ----
   const panel = new Project();
   const cx = makeCx();
   panel.init({}, cx);
@@ -1617,6 +1618,162 @@ const ROOM_FIXTURE = {
     pp.look(pcx); await pcx.flush();
     assert.equal(projReads(), r0 + 14, "closed: no reads");
     env.layout = null;
+  }
+
+  // ---- proj crew: Agents filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and Context's edits ----
+  {
+    const crewRoom = { ...ROOM_FIXTURE,
+      agents: [...ROOM_FIXTURE.agents, { taskId: "tsk_c1", title: "reviewer-pilot-tags", role: "crew", crew: "reviewer", crewTarget: "pilot-tags", crewTrigger: "lead", verdict: "approve", outcome: "findings", status: "done", cardId: "crd_01", startedAt: "2026-12-18T12:00:00Z", finishedAt: "2026-12-18T12:10:00Z" }],
+      crew: [
+        { id: "reviewer", title: "Reviewer", writes: "none", triggers: ["lead"], schedule: null, clockworkState: "none", memoryBytes: 1434, memoryMaxBytes: 4096, running: 1, lastRun: { target: "pilot-tags", at: "2026-12-18T12:10:00Z", verdict: "approve", outcome: "findings" } },
+        { id: "janitor", title: "Janitor", writes: "branch", triggers: ["schedule"], schedule: "every 1d", clockworkState: "disabled", memoryBytes: 0, memoryMaxBytes: 4096, paused: true, running: 0, lastRun: null },
+      ],
+      contextEvents: [{ id: "ctx_1", ts: "2026-12-18T12:09:00Z", scope: "crew:reviewer", path: "crew/reviewer/MEMORY.md", action: "edit", actor: { role: "crew", crew: "reviewer", target: "pilot-tags" }, summary: "Added the solid bg() rule", linesAdded: 2, linesRemoved: 0 }],
+    };
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(crewRoom), stderr: "" });
+    env.currentProps = {};
+    const p2 = new Project(), c2 = makeCx();
+    p2.init({}, c2);
+    p2.look(c2);
+    await c2.flush();
+    p2.width = 380;
+
+    let tree = p2.render(c2);
+    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-context"], "four tabs, in order");
+    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Crew", "1"], "the tab says how many run");
+    const onCard = strings(find(tree, "t3-project-card-crd_01-crew"));
+    for (const word of ["reviewer-pilot-tags", "↳ lead", "pilot-tags", "approve"]) assert.ok(onCard.includes(word), `the card's crew run says ${word}`);
+    assert.equal(find(tree, "t3-project-card-crd_02-crew"), null, "a card with no crew has no crew rows");
+
+    p2.setTab("agents", c2);
+    fire(find(p2.render(c2), "t3-ar-crew"), "on_click", {}, c2);
+    tree = p2.render(c2);
+    assert.ok(find(tree, "t3-agent-tsk_c1") && !find(tree, "t3-agent-tsk_w1"), "the Crew role keeps crew alone");
+    assert.ok(strings(find(tree, "t3-agent-filter-btn")).includes("Crew"));
+    assert.equal(strings(find(tree, "t3-agent-tsk_c1-crew-result")).join(""), "approve");
+
+    // Context keeps the log of edits, and no roster.
+    p2.setTab("context", c2);
+    tree = p2.render(c2);
+    assert.equal(find(tree, "t3-ctx-sec-crew-wrap"), null, "the roster isn't in Context");
+    const event = strings(find(tree, "t3-ctx-event-0"));
+    for (const word of ["Added the solid bg() rule", "crew:reviewer", "crew/reviewer/MEMORY.md", "+2/-0"]) assert.ok(event.includes(word), `the edit says ${word}`);
+    assert.ok(event.some((x) => x.startsWith("reviewer-pilot-tags · ") && x.endsWith(" ago")), "who and when");
+    fire(find(tree, "t3-ctx-event-0"), "on_click", {}, c2);
+    assert.equal(p2.browser.previewNode()?.path, "/h/.projects/ai/crew/reviewer/MEMORY.md", "an edit opens its file");
+    p2.browser.closePreview(c2);
+
+    // Crew, wide: the rail by kind and the first one's page.
+    const files = { "/h/.projects/ai/crew/reviewer/ROLE.md": "Review **read-only**.", "/h/.projects/ai/crew/reviewer/MEMORY.md": "- Seeded jitter", "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy." };
+    env.readFile = async (file) => { if (!(file in files)) throw new Error("ENOENT"); return files[file]; };
+    const prose = (node) => (node?.kind === "markdown" ? [node.source] : (node?.items ?? []).flatMap(prose));
+    p2.width = 1100;
+    p2.setTab("crew", c2);
+    await c2.flush();
+    tree = p2.render(c2);
+    assert.ok(find(tree, "t3-crew-split") && find(tree, "t3-crew-group-scheduled") && find(tree, "t3-crew-group-specialist"));
+    assert.equal(find(tree, "t3-crew-group-event"), null);
+    for (const word of ["Janitor", "Paused", "every 1d"]) assert.ok(strings(find(tree, "t3-crew-row-janitor")).includes(word), `the rail says ${word}`);
+    for (const word of ["Reviewer", "approve"]) assert.ok(strings(find(tree, "t3-crew-row-reviewer")).includes(word), `the rail says ${word}`);
+    const janitor = find(tree, "t3-crew-detail-janitor"), said = strings(janitor);
+    for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "Sync Clockwork", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
+    assert.equal(find(janitor, "t3-crew-enable-command").items.map((w) => strings(w).join("")).join(" "), "proj crew enable ai janitor --yes", "off: the command, for a person");
+    assert.ok(find(janitor, "t3-crew-runs-none") && find(janitor, "t3-crew-edits-none") && find(janitor, "t3-crew-memory-md-missing"));
+    assert.deepEqual(prose(janitor), ["Tidy."], "its role, as Markdown");
+
+    fire(find(tree, "t3-crew-row-reviewer"), "on_click", {}, c2);
+    await c2.flush();
+    tree = p2.render(c2);
+    const page = find(tree, "t3-crew-detail-reviewer"), words = strings(page);
+    for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB", "Added the solid bg() rule"]) assert.ok(words.includes(word), `its page says ${word}`);
+    assert.ok(!words.includes("Sync Clockwork") && !find(page, "t3-crew-enable"), "no schedule, nothing of Clockwork");
+    assert.deepEqual(prose(page), ["- Seeded jitter", "Review **read-only**."]);
+
+    // A finished run opens the inspector, a live one peeks.
+    const opened = env.overlays.length;
+    fire(find(page, "t3-crew-run-tsk_c1"), "on_click", {}, c2);
+    assert.equal(env.overlays.length, opened + 1);
+    assert.equal(env.overlays.at(-1).spec.props.taskId, "tsk_c1");
+    p2.room = { ...p2.room, agents: p2.room.agents.map((a) => (a.taskId === "tsk_c1" ? { ...a, terminal: "t44", finishedAt: "", status: "running" } : a)) };
+    env.liveTerminals.push({ address: "t44", state: "live", labels: { project: "ai" } });
+    fire(find(p2.render(c2), "t3-crew-run-tsk_c1"), "on_click", {}, c2);
+    assert.deepEqual(plain(env.runs.at(-1)), ["terminal.peek", { terminal: "t44" }]);
+
+    // Editing stands in the page; unsaved text can't be lost to another edit or a closing preview; saving shows the new text.
+    const wrote = [];
+    env.writeFile = async (file, text, expected) => { wrote.push([file, text, expected]); files[file] = text; };
+    fire(find(p2.render(c2), "t3-crew-edit-MEMORY.md"), "on_click", {}, c2);
+    await c2.flush();
+    assert.ok(find(p2.render(c2), "t3-project-sheet-editor") && !p2.browser.isPreviewOpen(), "in place, not in Context's preview");
+    p2.fileEdit.editor.set_value("- Seeded jitter\n- New");
+    p2.fileEdit.editor.emit("change", c2);
+    p2.editCrewDoc("reviewer", "ROLE.md", c2);
+    p2.browser.closePreview(c2);
+    assert.equal(p2.fileEdit?.id, "ctxfile:crew/reviewer/MEMORY.md", "the unsaved one stays open");
+    p2.saveFileEdit(c2);
+    await c2.flush();
+    assert.deepEqual(wrote, [["/h/.projects/ai/crew/reviewer/MEMORY.md", "- Seeded jitter\n- New", "- Seeded jitter"]]);
+    assert.equal(prose(find(p2.render(c2), "t3-crew-detail-reviewer"))[0], "- Seeded jitter\n- New");
+    fire(find(p2.render(c2), "t3-crew-edit-ROLE.md"), "on_click", {}, c2);
+    await c2.flush();
+    p2.cancelFileEdit(c2);
+    assert.ok(find(p2.render(c2), "t3-crew-detail-reviewer"), "Cancel goes back to the page");
+
+    // Its log row opens the file in Context, and closing that comes back here.
+    fire(find(p2.render(c2), "t3-crew-edit-row-0"), "on_click", {}, c2);
+    assert.deepEqual([p2.tab, p2.browser.previewNode()?.path], ["context", "/h/.projects/ai/crew/reviewer/MEMORY.md"]);
+    p2.browser.closePreview(c2);
+    assert.equal(p2.tab, "crew");
+
+    // Narrow: the rail, then a page with a way back.
+    p2.width = 380;
+    p2.pickCrew("", c2);
+    tree = p2.render(c2);
+    assert.ok(find(tree, "t3-crew-rail") && !find(tree, "t3-crew-split") && !find(tree, "t3-crew-detail-janitor"));
+    fire(find(tree, "t3-crew-row-janitor"), "on_click", {}, c2);
+    tree = p2.render(c2);
+    assert.ok(find(tree, "t3-crew-detail-janitor") && !find(tree, "t3-crew-rail"));
+    fire(find(tree, "t3-crew-back"), "on_click", {}, c2);
+    assert.ok(find(p2.render(c2), "t3-crew-rail"));
+
+    // Each action runs its one command; enabling is never run.
+    env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
+    const crewCalls = () => plain(env.execs.filter(([cmd, a]) => cmd === "proj" && a[0] === "crew").map(([, a]) => a));
+    for (const [who, act] of [["reviewer", "run"], ["reviewer", "pause"], ["janitor", "resume"], ["janitor", "sync"]]) {
+      p2.pickCrew(who, c2);
+      fire(find(p2.render(c2), `t3-crew-${act}`), "on_click", {}, c2);
+      await c2.flush();
+    }
+    assert.deepEqual(crewCalls(), [["crew", "run", "ai", "reviewer", "--trigger", "manual"], ["crew", "pause", "ai", "reviewer"], ["crew", "resume", "ai", "janitor"], ["crew", "sync", "ai", "--apply"]]);
+    assert.equal(find(p2.render(c2), "t3-crew-enable").handlers.on_click, undefined, "the enable hint is only text");
+    p2.pickCrew("reviewer", c2);
+
+    // A second press while one runs does nothing; a refusal shows under its row and leaves it free.
+    let release;
+    env.gate = new Promise((done) => { release = done; });
+    const before = crewCalls().length;
+    p2.crewAction("run", "reviewer", c2);
+    p2.crewAction("run", "reviewer", c2);
+    await c2.flush();
+    assert.equal(crewCalls().length, before + 1, "one at a time");
+    assert.ok(strings(find(p2.render(c2), "t3-crew-run")).includes("Working…"));
+    env.crewResponse = () => ({ code: 1, stdout: "", stderr: "Error [LOCKED]: reviewer is already running" });
+    release();
+    env.gate = null;
+    await c2.flush();
+    tree = p2.render(c2);
+    assert.match(strings(find(tree, "t3-crew-err")).join(""), /already running/);
+    assert.ok(strings(find(tree, "t3-crew-run")).includes("Run now"));
+
+    // An older proj: empty sections that say so, and the rest as ever.
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" });
+    p2.load(c2, true);
+    await c2.flush();
+    tree = p2.render(c2);
+    assert.ok(strings(find(tree, "t3-project-crew-body")).includes("No crew yet"));
+    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Crew"], "none running, no badge");
+    p2.setTab("context", c2);
+    assert.ok(find(p2.render(c2), "t3-ctx-events-empty"));
   }
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");

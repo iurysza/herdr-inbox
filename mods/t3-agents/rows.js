@@ -4,7 +4,7 @@ import { h_flex, Popup } from "gpui-base";
 import { run } from "herdr";
 import { namer, subAgentName } from "./name.js";
 import { focusAgent } from "./zoom.js";
-import { kidStatus, kidTree } from "./tree.js";
+import { crewLabels, kidStatus, kidTree } from "./tree.js";
 import { statusMark, STATUS_WORD } from "./status-mark.js";
 import { projectMark } from "./project.js";
 import { glow, hoverKept, tip, tipMark } from "./tip.js";
@@ -34,6 +34,9 @@ function duration(ms) {
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
+
+// Crew listed on its own may have no pane: that one opens as a sub-agent does.
+const open = (a) => (a.peek ? run("terminal.peek", { terminal: a.address }) : focusAgent(a.address));
 
 // A row's right-click: the agent's menu (t3-menu), its details card taken down first.
 const agentMenu = (view, address) => (_e, cx) => { detailsFor(view, null, cx); openMenu(view, "agent", { address }, cx); };
@@ -110,7 +113,7 @@ export function agentEntries(view, t, { list, every, all, shown, ps, sp, now, by
   const viewing = (a) => facts.get(a.address).viewed;
   const groupIndent = Math.max(0, Number(t3Settings().groupIndent) || 0);
   const withKids = (a, indent = 0, parentGroupId = undefined) => {
-    const subs = leadsOnly ? [] : kidTree(all, a.address);
+    const subs = leadsOnly ? [] : kidTree(all, a.address, { skip: (k) => filters?.crew === "hide" && crewLabels(k).isCrew && !["blocked", "error"].includes(kidStatus(k, listed)) });
     const r = {
       key: a.address, h: ROW + STACK, indent,
       el: () => row(a, subs), ghost: () => row(a, subs, true),
@@ -119,7 +122,7 @@ export function agentEntries(view, t, { list, every, all, shown, ps, sp, now, by
         parentId: parentGroupId,
         expanded: subs.length ? !view.isFolded(a.address) : undefined,
         toggle: subs.length ? (to, cx) => { if (to !== !view.isFolded(a.address)) view.toggleFold(a.address, cx); } : undefined,
-        activate: (cx) => { leaveSidebar(view, cx); focusAgent(a.address); },
+        activate: (cx) => { leaveSidebar(view, cx); open(a); },
       },
     };
     // A sub-agent with no pane of its own isn't in agents(): it's placed by the agent it hangs from, and has no branch to name, as its folder may be another worktree.
@@ -278,7 +281,7 @@ export function agentEntries(view, t, { list, every, all, shown, ps, sp, now, by
       .on_click((_e, cx) => {
         // As a T3 tooltip, a click takes its card down until the pointer comes back.
         detailsFor(view, null, cx);
-        focusAgent(a.address);
+        open(a);
       }), 6);
   };
 

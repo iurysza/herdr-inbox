@@ -9,6 +9,7 @@ import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
 import { resolveLead } from "./room-model.js";
+import { renderEventsSection } from "./crew-view.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
@@ -909,6 +910,7 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
     .when(Boolean(banner), (el) => el.child(banner))
     .child(renderRoleMeta(view, t, profile, activeTarget, liveInfo))
     .child(renderStartupSection(view, t, p, isLead))
+    .child(renderEventsSection(view, t, renderSectionHead))
     .when(Boolean(harnessSection), (el) => el.child(harnessSection))
     .child(renderLinksSection(view, t, p))
     .child(renderSkillsSection(view, t, profile, activeTarget, liveInfo))
