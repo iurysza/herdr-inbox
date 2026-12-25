@@ -177,13 +177,13 @@ export function inboxRowView(view, t, model, actions, drag) {
     const pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
     const on = !ghost && (model.inView === k.address || (isCrew && shown === k.address)), over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
     const boardMark = cardMark(k.address, ghost);
-    const pic = isCrew ? svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).text_color(t.muted) : programIcon(k.program, 14, t.muted);
+    const pic = isCrew ? null : programIcon(k.program, 14, t.muted);
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
-    // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
-    const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(isCrew ? BAND.row : 6).text_size(13)
+    // The guides hang from the card's 16px program column, 20px a level, as the Agents list's. Crew has no icon: its name starts under "Crew".
+    const base = h_flex().relative().h(24).pl((isCrew ? 30 : 20) + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(isCrew ? BAND.row : 6).text_size(13)
       .children(guides(s.lines))
-      .child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (el) => el.child(pic)))
+      .when(!isCrew, (el) => el.child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (i) => i.child(pic))))
       .when(!face, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name)))
       .when(Boolean(face), (el) => el.child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().flex_none().max_w_full().truncate().text_color(on || over ? t.foreground : t.muted).child(face.role || name))

@@ -4,7 +4,7 @@
 
 ## 2026-12-25
 
-- 项目的所有 crew，无论是定时的还是负责人叫来的，都放在卡片底部颜色更深的一栏里，与 worker 分开；worker 仍有自己的折叠。**Crew** 一行写明有几个在运行，没有时写总数；点击即可展开或收起。每行写明角色、处理的对象，以及 `sched` 或 `manual`。原先 worker 下带 `↳` 的行由此取代（`t3-inbox`）。
+- 项目的所有 crew，无论是定时的还是负责人叫来的，都放在卡片底部颜色更深的一栏里，与 worker 分开；worker 仍有自己的折叠。**Crew** 一行写明有几个在运行，没有时写总数；点击即可展开或收起。只有 **Crew** 一行带图标；其下每行写明角色、处理的对象，以及 `sched` 或 `manual`。原先 worker 下带 `↳` 的行由此取代（`t3-inbox`）。
 - Board 卡片的悬停提示先写标题，再用普通文字写所在的列和需要你做的事（`In progress · You: …`），不再显示 `[in_progress]`（`t3-inbox`、`t3-agents`）。
 - **Project** 用文字写 crew 的计划：`Daily at 22:00`、`Sundays at 10:00`，不再是 `0 22 * * *`。悬停可看原来的 cron；太复杂的计划按原样显示（`t3-project`）。
 - **Project** 在 Context 之后新增 **Changelog** 标签：列出项目上下文的每次改动，最新的在前，附摘要、范围、文件、增减行数、改动者和时间。可选一个范围，只看项目自身或某个 crew 的改动；点击一条会在 Context 中打开对应文件，点 **Back** 回到列表。Context 里的 **Context edits** 和 crew 页面上的 **Recent context edits** 已移除（`t3-project`）。
