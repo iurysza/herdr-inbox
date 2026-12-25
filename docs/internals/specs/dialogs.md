@@ -60,7 +60,7 @@ Geometry and rules of the command popups (`t3-new-menu`, `t3-picker`), Actions (
 ## Layout Settings
 
 - Opens from the footer's sliders or `cmd-shift-,`; invoking again replaces it. Esc closes an open select first, then the dialog.
-- Deliberately Herdr's Settings, not T3: 880×620, a 190px left navigation with the `Herdr T3` title and a Home section, the right page inset 28/22, 14px row titles over 12.5px `dim` hints, dividers, 220×32 selects.
+- Deliberately Herdr's Settings, not T3: 880×620, a 190px left navigation with the `Herdr T3` title and a Home section, the right page inset 28/22, 14px row titles over 12.5px `dim` hints, dividers, 220×32 selects. A page taller than the dialog scrolls, and Tab brings the row it lands on into view.
 - Selects use 28px menu rows, no initial highlight, a check on the current item, arrows, Home, End and typeahead, Enter or Space to choose, Esc or outside to close.
 - Home shows lists installed mods with `"home": true` in `mod.json`, read from the app home's `mods/` when opening; unreadable or invalid manifests are skipped. Sorted by title, else folder name; the selected mod stays listed even if it no longer offers itself.
 - Choosing Home content refits Home at once and on arrival. Settings are live across instances and survive updates (`t3.settings`, defaults in [storage](../storage.md)).

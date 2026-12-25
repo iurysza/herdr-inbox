@@ -15,6 +15,7 @@ const t = { foreground: "#f4f4f6", muted: "#a9a9b4", dim: "#77777f", accent: "#6
 const src = kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"), "row-view.js") + "\nglobalThis.api = { inboxRowView };";
 const noop = () => null;
 const ran = [];
+let layoutSettings;
 const handle = () => ({ is_focused: () => false, focus() {} });
 const ctx = vm.createContext({
   div: () => element("div"), svg: (s) => element("svg", s), image: (s) => element("image", s),
@@ -22,7 +23,7 @@ const ctx = vm.createContext({
   Popup: { new: (id, trigger) => element("popup").id(id).child(trigger) },
   Popover: { new: (id) => element("popover").id(id) },
   Select: {}, Input: {}, NumberInput: {}, InputState: {},
-  settings: () => ({ zoom: 1 }), props: () => ({}), run: (...a) => { ran.push(a); }, terminals: () => [], spaces: () => [], shared: noop, setShared: noop,
+  settings: () => ({ zoom: 1 }), props: () => ({}), run: (...a) => { ran.push(a); }, terminals: () => [], spaces: () => [], shared: (key) => (key === "t3.settings" ? layoutSettings : null), setShared: noop,
   agents: () => [], checking: () => false, exec: async () => ({ code: 1, stdout: "" }), readTextFile: async () => "", appHome: () => "/tmp",
   panes: () => [], Buffer, createHash: noop, keys: () => [], theme: () => t, closeOverlay: noop, layout: () => null, machines: () => [],
   openOverlay: noop, focused: () => null, hc: async () => ({ code: 1 }), notify: noop,
@@ -88,7 +89,7 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
   const crew = (address, trigger, o = {}) => ({ address, parent: null, state: "live", status: "idle", program: null, name: address,
     labels: { project: "demo", "project.role": "crew", "project.crew": "x", "project.crew.trigger": trigger, "project.crew.quiet": String(trigger === "schedule"), "project.title": address }, ...o });
   const lead = { ...proj, state: "live", program: { agent: true }, labels: labels.t1 }, went = [];
-  const worker = { address: "w1", parent: "t1", state: "live", status: "idle", name: "w1", program: { agent: true }, labels: { project: "demo", "project.role": "worker" } };
+  const worker = { address: "w1", parent: "t1", state: "live", status: "idle", name: "w1", program: { agent: true, icon: { svg: "pi.svg" } }, labels: { project: "demo", "project.role": "worker" } };
   let all = [lead, worker, crew("reviewer-tags", "lead"), crew("Janitor", "schedule", { status: "working" })];
   const view = { hot: null, foldedSubs: {}, openCrew: {}, fs: { handles: new Map(), free: [], own: new Set(), modal: false },
     worktrees: { frame: () => ({ get: () => null, flush: noop }) }, plannotator: { frame: () => ({ forAddress: () => inbox, cardFor: () => null, flush: noop }) } };
@@ -115,6 +116,9 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
   el = card();
   assert.ok(find(band(el), "inbox-sub-Janitor") && find(band(el), "inbox-sub-reviewer-tags"), "a click unfolds the crew, with the workers still folded");
   assert.ok(strings(find(el, "inbox-sub-Janitor")).includes("sched") && strings(find(el, "inbox-sub-reviewer-tags")).includes("manual"));
+  const crewIcons = (n) => walk(n).filter((x) => x.source === "mods/t3-inbox/icons/refresh-cw.svg").length;
+  assert.equal(crewIcons(find(band(el), "crew-fold-t1")), 1, "the Crew line has the crew icon");
+  assert.equal(crewIcons(band(el)), 1, "and no row under it repeats it");
   fire(find(el, "inbox-sub-reviewer-tags"), "on_click", {}, cx);
   assert.deepEqual(went, ["reviewer-tags"], "crew with a pane opens there");
   fire(find(el, "inbox-sub-Janitor"), "on_click", {}, cx);
@@ -123,6 +127,14 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
   assert.equal(find(card(), "inbox-sub-Janitor"), null, "and folds back");
   fire(find(card(), "subs-fold-t1"), "on_click", {}, cx);
   assert.ok(find(card(), "inbox-sub-w1"), "the workers come back too");
+  // A worker's program icon is a setting, off until it's turned on; its slot goes with it, and crew never has one.
+  const slots = (id) => find(card(), id).items.filter((n) => n?.style?.size === 16).length;
+  assert.equal(slots("inbox-sub-w1"), 0, "off by default, with no empty slot");
+  layoutSettings = { workerHarnessIcon: true };
+  assert.equal(slots("inbox-sub-w1"), 1, "on, the worker has its icon");
+  fire(find(card(), "crew-fold-t1"), "on_click", {}, cx);
+  assert.equal(slots("inbox-sub-Janitor"), 0, "crew has none either way");
+  layoutSettings = undefined;
   all = [lead, worker];
   assert.equal(band(card()), null, "no crew, no footer");
 }

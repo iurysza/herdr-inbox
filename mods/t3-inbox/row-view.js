@@ -21,6 +21,7 @@ import { worktreeLabel } from "./worktree.js";
 import { boardCardButton, plannotatorButton, plannotatorCornerStamp } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
 import { chiefBadge } from "./chief-view.js";
+import { t3Settings } from "./layout-settings.js";
 
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
@@ -172,18 +173,20 @@ export function inboxRowView(view, t, model, actions, drag) {
     l === "│" || l === "├" ? div().absolute().left(7.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
     l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
   ].filter(Boolean));
+  const harnessIcon = Boolean(t3Settings().workerHarnessIcon);
   const subRow = (s, ghost) => {
     const k = s.k, rowId = `inbox-sub-${k.address}`, { isCrew } = crewLabels(k), face = isCrew ? crewFace(k) : null, name = subAgentName(k);
     const pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
     const on = !ghost && (model.inView === k.address || (isCrew && shown === k.address)), over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
     const boardMark = cardMark(k.address, ghost);
-    const pic = isCrew ? null : programIcon(k.program, 14, t.muted);
+    const slot = harnessIcon && !isCrew, pic = slot ? programIcon(k.program, 14, t.muted) : null;
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
-    // The guides hang from the card's 16px program column, 20px a level, as the Agents list's. Crew has no icon: its name starts under "Crew".
-    const base = h_flex().relative().h(24).pl((isCrew ? 30 : 20) + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(isCrew ? BAND.row : 6).text_size(13)
+    // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
+    // Without the icon slot a name starts 5 past its guide's turn; crew, which has none, under the word "Crew".
+    const base = h_flex().relative().h(24).pl((isCrew ? 30 : slot ? 20 : 22) + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(isCrew ? BAND.row : 6).text_size(13)
       .children(guides(s.lines))
-      .when(!isCrew, (el) => el.child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (i) => i.child(pic))))
+      .when(slot, (el) => el.child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (i) => i.child(pic))))
       .when(!face, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name)))
       .when(Boolean(face), (el) => el.child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().flex_none().max_w_full().truncate().text_color(on || over ? t.foreground : t.muted).child(face.role || name))

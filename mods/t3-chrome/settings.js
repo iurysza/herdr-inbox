@@ -1,10 +1,10 @@
 // The layout's settings dialog, opened by t3-tabs (`t3-tabs.settings`). Herdr's own Settings copied (frame/settings/main.js):
 // its sizes, type and theme colors as they are there, not T3's, so it reads as Herdr's. What it holds is t3.settings (docs/adr/0009).
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Select, Popup, Input, InputState } from "gpui-base";
+import { h_flex, v_flex, Select, Popup, Input, InputState, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, run, shared, setShared, appHome, readTextFile, exec, layout } from "herdr";
 import { SETTINGS, t3Settings } from "./layout-settings.js";
-import { stopsInit, stop, focusRoot } from "./focus.js";
+import { stopsInit, stop, focusRoot, onStop } from "./focus.js";
 import { menuKeys, openLit } from "./list.js";
 import { menuRow } from "./menu-row.js";
 import { sidebarParts } from "./sidebar.js";
@@ -25,6 +25,8 @@ const ROWS = [
     options: () => [[0, "Off"], [8, "Compact (8px)"], [14, "Default (14px)"], [22, "Wide (22px)"], [28, "Deep (28px)"]] },
   { section: "sidebar", key: "compactGroups", title: "Compact grouped cards", about: "Hide repeated space or machine labels on Inbox cards inside matching groups.",
     options: () => [[true, "On"], [false, "Off"]] },
+  { section: "sidebar", key: "workerHarnessIcon", title: "Worker harness icon", about: "Show the agent program icon beside worker rows.",
+    options: () => [[true, "On"], [false, "Off"]] },
   { section: "sidebar", key: "filterPlacement", title: "Filter opens in", about: "A popup over the work area, or under the brand bar's filter button.",
     options: () => [["center", "Center"], ["sidebar", "Sidebar"]] },
   { section: "sidebar", key: "workingPosition", title: "Working agents", about: "Show the Inbox Working section right below Pinned or at the bottom.",
@@ -41,6 +43,8 @@ export function initSettings(view, cx) {
   view.keys.focus();
   stopsInit(view, cx, "modal");
   view.homeMods = [];
+  view.pageScroll = ScrollHandle.new();
+  view.pageStop = null;
   view.section = SECTIONS[0].id;
   // The row whose menu is open, and each row's handles: its button's, and its menu's while open.
   view.picking = null;
@@ -134,11 +138,18 @@ export function settingsView(view) {
       return stop(view, t, id, h_flex().id(id).gap(10).px(10).py(7).items_center().rounded(7).cursor_pointer()
         .when(on, (el) => el.bg(t.raised)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .role("tab").aria_selected(on).accessibility_label(s.title)
-        .on_click((_e, cx) => { view.section = s.id; view.picking = null; cx.notify(); })
+        .on_click((_e, cx) => { view.section = s.id; view.picking = null; view.pageScroll.scroll_to_item(0); cx.notify(); })
         .child(svg(s.icon).size(15).text_color(on ? t.accent : t.muted))
         .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(s.title)), 7);
     }));
   const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
+  const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view);
+  // Tab onto a row out of sight brings it in; the page's first child is its heading.
+  if (at !== view.pageStop) {
+    view.pageStop = at;
+    const i = rows.findIndex((r) => at === `st-${r.key}`);
+    if (i >= 0) view.pageScroll.scroll_to_item(i + 1);
+  }
   return focusRoot(view, h_flex().id("settings").track_focus(view.keys).w_full().h(620).min_h(0).items_start()
     .on_key_down((e, cx) => {
       if (e.key !== "escape") return;
@@ -146,7 +157,7 @@ export function settingsView(view) {
       cx.stop_propagation();
     })
     .child(nav)
-    .child(div().flex_1().min_w(0).h_full().px(28).py(22)
+    .child(div().id("settings-page").flex_1().min_w(0).h_full().px(28).py(22).overflow_y_scroll().track_scroll(view.pageScroll)
       .child(div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child(section.title.toUpperCase()))
-      .children(ROWS.filter((r) => r.section === section.id).map(row))));
+      .children(rows.map(row))));
 }

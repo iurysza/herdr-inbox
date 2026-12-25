@@ -44,7 +44,7 @@ const agentMenu = (view, address) => (_e, cx) => { detailsFor(view, null, cx); o
 // `ghost`: drawn for its leaving, without handlers or ids the list uses.
 function agentSubRow(view, t, s, st, shown, card, ghost, plannotator, now) {
   const k = s.k;
-  const pic = programIcon(k.program, 14, t.foreground);
+  const slot = Boolean(t3Settings().workerHarnessIcon), pic = slot ? programIcon(k.program, 14, t.foreground) : null;
   const on = k.address === shown;
   const name = subAgentName(k);
   const rowId = `sub-${k.address}`;
@@ -54,7 +54,7 @@ function agentSubRow(view, t, s, st, shown, card, ghost, plannotator, now) {
   const over = !ghost && (pMenu || view.hovered === rowId || within(view, [rowId, `plannotator-${k.address}`]));
   const base = h_flex()
     .relative()
-    .pl(28 + s.depth * 20)
+    .pl((slot ? 28 : 30) + s.depth * 20)
     .pr(8)
     .rounded(6)
     .h(ROW)
@@ -64,13 +64,13 @@ function agentSubRow(view, t, s, st, shown, card, ghost, plannotator, now) {
     .text_size(14)
     .when(on, (el) => el.bg(t.selected))
     .when(!on && pMenu, (el) => el.bg(t.hover))
-    // Upstream's 9px turn, hung from each ancestor's icon center (16px, then every 20px), ending 4px short of this icon.
+    // Upstream's 9px turn, hung from each ancestor's icon center (16px, then every 20px), ending 4px short of this icon, or 5px short of the name without one.
     .children(s.lines.flatMap((l, j) => [
       l === "│" || l === "├" ? div().absolute().left(15.25 + 20 * j).top(0).bottom(-STACK).w(1.5).bg(t.input) : null,
       l === "├" || l === "└" ? div().absolute().left(15.25 + 20 * j).top(-4).h(22).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
     ].filter(Boolean)))
-    .child(h_flex().size(16).flex_none().items_center().justify_center()
-      .when(Boolean(pic), el => el.child(pic)))
+    .when(slot, (el) => el.child(h_flex().size(16).flex_none().items_center().justify_center()
+      .when(Boolean(pic), (i) => i.child(pic))))
     .child(h_flex().flex_1().min_w(0).overflow_hidden()
       .child(div().min_w(0).truncate().when(on, (el) => el.font_medium()).text_color(on || over ? t.foreground : t.muted).child(name)))
     .when(Boolean(inboxMark), (el) => el.child(inboxMark))
