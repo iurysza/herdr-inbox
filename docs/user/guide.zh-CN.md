@@ -42,7 +42,7 @@
 
 由 `proj` 启动的 agent 带有标签，筛选会跟随它们。**Leads only** 在 **Not seen** 下方，只留下各项目的负责人本身，不带子 agent，Spaces 也只留下有负责人的 space。**Projects only** 保留项目里的所有 agent（负责人和 worker），项目卡片下仍有可折叠的子 agent；不属于项目的 agent 隐藏。若有 `proj` 的 Chief 在运行，它在 Inbox 顶部单独占一行，不受筛选影响。子 agent 显示 `proj` 给它的可读标题。在 Inbox 中，负责人的卡片就是它的项目：带细边框的标记、项目名和一个展开或收起子 agent 的小标签，子 agent 在下方；普通 Space 的卡片则是 space 在上、agent 标题在下。在 **Project** 中选一个 space 时，也会留下在那里运行的 `proj` 项目的 agent 和 space，所以负责人和它的 worker 即使在不同的 space 里也会一起显示。
 
-项目的 `proj crew` 也显示在它的卡片上。负责人叫来的专家列在它跟随的 worker 下，带 `↳` 标记。定时和安静的 crew 收进卡片末尾的一行 **Crew**：点击展开，再点其中一个即可打开。安静的 crew 不打扰你，卡片不会因它显示 Working 或 Done，但卡住或失败的即使收起也会露出来。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**。
+项目的 `proj crew` 也显示在它的卡片上。无论是定时的还是负责人叫来的，都放在卡片底部颜色更深的 **Crew** 一栏，与 worker 分开：点击 **Crew** 展开或收起，再点其中一个即可打开。worker 用项目名后的数字单独折叠。安静的 crew 不打扰你，卡片不会因它显示 Working 或 Done，但卡住或失败的即使收起也会露出来。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**。
 
 置顶的 agent 也遵循筛选：符合的仍然置顶，不符合的会隐藏，直到你清除筛选。
 

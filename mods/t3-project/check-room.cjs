@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs };",
   context,
 );
 const r = context.r;
@@ -533,8 +533,19 @@ const fullRoomRaw = {
     [[true, true], [false, false], [false, false], [true, false]], "out of date: on only with a next run, and only then a button to update it");
   const says = (o) => r.crewScheduleText(job(o), now);
   eq([says({ clockworkState: "enabled", nextRunAt: next }), says({ clockworkState: "enabled" }), says({ clockworkState: "disabled" }), says({ clockworkState: "none", paused: true }), says({ clockworkState: "drift" }), says({ clockworkState: "unavailable" }), says({ clockworkState: "enabled", paused: true })],
-    ["Runs on schedule (0 21 * * * · next in 6h)", "Runs on schedule (0 21 * * *)", "Off · you can still click Run now anytime", "Off · resume first to run", "Schedule in role.json changed · toggle on to update and enable", "Scheduler unavailable", "Paused (0 21 * * *)"]);
-  assert.match(says({ clockworkState: "enabled", paused: true, pausedUntil: next }), /^Paused until 2026-12-2\d \d\d:\d\d \(0 21/);
+    ["Runs on schedule (Daily at 21:00 · next in 6h)", "Runs on schedule (Daily at 21:00)", "Off · you can still click Run now anytime", "Off · resume first to run", "Schedule in role.json changed · toggle on to update and enable", "Scheduler unavailable", "Paused (Daily at 21:00)"]);
+  assert.match(says({ clockworkState: "enabled", paused: true, pausedUntil: next }), /^Paused until 2026-12-2\d \d\d:\d\d \(Daily at 21:00\)/);
+  const schedules = {
+    "every 1d": "Every day", "every 2d": "Every 2 days", "every 1h": "Every hour", "every 6h": "Every 6 hours", "every 15m": "Every 15 minutes", "every 1w": "Every week",
+    "0 22 * * *": "Daily at 22:00", "30 22 * * *": "Daily at 22:30", "0 10 * * SUN": "Sundays at 10:00", "0 10 * * 0": "Sundays at 10:00", "0 10 * * 7": "Sundays at 10:00", "0 9 * * mon": "Mondays at 09:00",
+    "0 9 * * 1-5": "Weekdays at 09:00", "0 9 * * MON-FRI": "Weekdays at 09:00", "0 10 * * 6,0": "Weekends at 10:00", "0 10 * * SAT,SUN": "Weekends at 10:00", "0 9 * * MON,WED,FRI": "Mon, Wed, Fri at 09:00", "0 9 * * 0-6": "Daily at 09:00",
+    "0 */6 * * *": "Every 6 hours", "*/15 * * * *": "Every 15 minutes", "* * * * *": "Every minute", "0 * * * *": "Every hour", "30 * * * *": "Hourly at :30", "5 * * * *": "Hourly at :05",
+    "0 9 1 * *": "Monthly on the 1st at 09:00", "0 9 2 * *": "Monthly on the 2nd at 09:00", "0 9 11 * *": "Monthly on the 11th at 09:00", "0 9 23 * *": "Monthly on the 23rd at 09:00",
+  };
+  eq(Object.keys(schedules).map(r.formatSchedule), Object.values(schedules));
+  const asWritten = ["0 9 1 1 *", "0 9 1 * MON", "0 9,17 * * *", "*/7 * * * *", "0 */5 * * *", "0 25 * * *", "0 9 32 * *", "0 9 * * FRI-MON", "0 9 * * FOO", "0 9 * * 1#2", "@daily", "every 0d", "soon", ""];
+  eq(asWritten.map(r.formatSchedule), asWritten, "what the words can't say exactly stays as written");
+  eq(["0 22 * * *", "every 1d", "@daily", ""].map(r.scheduleTip), ["Cron: 0 22 * * *", "", "", ""], "the cron on hover, only where the words replaced it");
   eq(['{"triggers":[{"kind":"schedule"}]}', '{"triggers":[{"kind":"lead"}]}', "{"].map(r.roleJsonSchedules), [true, false, false]);
   const noon = Date.parse("2026-12-24T12:00:00Z"), until = (iso) => r.untilText(iso, noon);
   eq([until("2026-12-24T12:05:00Z"), until("2026-12-24T15:00:00Z"), until("2026-12-27T12:00:00Z"), until("2026-12-24T11:00:00Z"), until("")], ["in 5m", "in 3h", "in 3d", "now", ""]);

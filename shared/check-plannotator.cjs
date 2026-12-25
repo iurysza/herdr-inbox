@@ -671,8 +671,10 @@ function load() {
     fire(btn, "on_click", {}, env.cx);
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "http://localhost:61726/#board&card=crd_X1"]], "click opens the card");
     assert.deepEqual(plain(api.boardCardLabel(card)), { label: "Open card on the board" }, "an unnamed card says what a click does");
-    assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "in_review", you: "Approve the push" })), { label: "[in_review] Wave 2", hint: "You: Approve the push" }, "a named card shows [column] title and its you ask");
-    assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "", you: " " })), { label: "Wave 2" }, "no column, no brackets; a blank you adds nothing");
+    assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "in_review", you: "Approve the push" })), { label: "Wave 2", hint: "In review · You: Approve the push" }, "a named card shows its title, its column in words and its you ask");
+    assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "", you: " " })), { label: "Wave 2" }, "no column, no hint; a blank you adds nothing");
+    const said = (column) => api.boardCardLabel({ ...card, title: "Wave 2", column }).hint;
+    assert.deepEqual(["backlog", "todo", "in_progress", "in_review", "done", "dropped", "on_hold-now"].map(said), ["Backlog", "To do", "In progress", "In review", "Done", "Dropped", "On hold now"], "never a raw column id");
     const named = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t2", card: { ...card, title: "Wave 2", column: "todo" } });
     assert.equal(find(named, "board-card-t2").style.accessibility_label, "Open card on the board", "the button's label still says what a click does");
     const ghostEl = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card, ghost: true });

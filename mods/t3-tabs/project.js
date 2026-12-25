@@ -34,7 +34,7 @@ export function monogramColor(name, dark) {
   return PALETTE[i][dark ? 0 : 1];
 }
 
-function isDark(t) {
+export function isDark(t) {
   const hex = /^#([0-9a-f]{6})/i.exec(t.background ?? "");
   if (!hex) return true;
   const n = parseInt(hex[1], 16);

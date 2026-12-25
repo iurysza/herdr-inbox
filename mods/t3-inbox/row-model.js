@@ -98,34 +98,40 @@ export function crewTucked(all, cards, address, blocked) {
 }
 
 const needsPerson = (s) => s.st === "blocked" || s.st === "error";
-const flat = (rows, lead = []) => rows.map((s, j) => ({ ...s, depth: lead.length, lines: [...lead, j === rows.length - 1 ? "└" : "├"] }));
+const flat = (rows) => rows.map((s, j) => ({ ...s, depth: 0, lines: [j === rows.length - 1 ? "└" : "├"] }));
 
 // A card's sub-agent rows, as the Agents list's: the whole tree open, folded only the ones that need the person (hung straight
-// from the card). Leads only shows the Leads themselves. `count` is the whole tree, for the fold's label. Background crew
-// stands together under one row at the end (`crew`), folded unless `crewOpen`: then only who needs the person, or is `shown`.
+// from the card). Leads only shows the Leads themselves. `count` is that tree's, for the fold's label. Crew, whoever started it
+// and whichever worker it follows, is out of the tree: it stands in the card's footer (`crew`), which folds on its own by
+// `crewOpen`; folded, only who needs the person, or is `shown`. A crew row has no guide; what it started hangs from it.
 export function inboxSubRows(all, address, { leadsOnly = false, folded = false, listed = new Map(), hideCrew = false, crewOpen = false, shown = null } = {}) {
   if (leadsOnly) return { count: 0, rows: [], crew: null };
   const marked = (rows) => rows.map((s) => ({ ...s, st: kidStatus(s.k, listed) }));
-  const left = (k) => hideCrew && crewLabels(k).isCrew && !needsPerson({ st: kidStatus(k, listed) }), background = (k) => crewLabels(k).crewBackground;
-  const tree = marked(kidTree(all, address, { skip: left }));
-  if (folded) return { count: tree.length, rows: flat(tree.filter(needsPerson)), crew: null };
-  // Depth first, so what follows a deeper row of background crew is under it.
+  const isCrew = (k) => crewLabels(k).isCrew, left = (k) => hideCrew && isCrew(k) && !needsPerson({ st: kidStatus(k, listed) });
+  const workers = marked(kidTree(all, address, { skip: isCrew }));
+  const rows = folded ? flat(workers.filter(needsPerson)) : workers;
+  // Depth first, so what follows a deeper crew row is under it.
   const roots = [];
   let within = Infinity;
-  for (const s of tree) {
+  for (const s of marked(kidTree(all, address, { skip: left }))) {
     if (s.depth > within) continue;
-    within = background(s.k) ? s.depth : Infinity;
-    if (background(s.k)) roots.push(s);
+    within = isCrew(s.k) ? s.depth : Infinity;
+    if (isCrew(s.k)) roots.push(s);
   }
-  const rows = marked(kidTree(all, address, { skip: (k) => left(k) || background(k), more: roots.length > 0 }));
-  if (!roots.length) return { count: tree.length, rows, crew: null };
-  const under = roots.flatMap((s, j) => {
-    const last = j === roots.length - 1;
-    return [{ ...s, depth: 1, lines: ["", last ? "└" : "├"] }, ...marked(kidTree(all, s.k.address, { lead: ["", last ? "" : "│"], skip: left }))];
-  });
+  if (!roots.length) return { count: workers.length, rows, crew: null };
+  const alone = (s) => ({ ...s, depth: 0, lines: [] });
+  const under = roots.flatMap((s) => [alone(s), ...marked(kidTree(all, s.k.address, { lead: [""], skip: left }))]);
   const running = roots.filter((s) => s.st === "working" || kidTree(all, s.k.address).some((d) => kidStatus(d.k, listed) === "working")).length;
-  return { count: tree.length, rows, crew: { count: roots.length, running, open: crewOpen,
-    rows: crewOpen ? under : flat(under.filter((s) => needsPerson(s) || s.k.address === shown), [""]) } };
+  return { count: workers.length, rows, crew: { count: roots.length, running, open: crewOpen,
+    rows: crewOpen ? under : under.filter((s) => needsPerson(s) || s.k.address === shown).map(alone) } };
+}
+
+// What a crew row says: its role, what it was pointed at, and how it came to run.
+const TRIGGERS = { schedule: ["sched", "Started on schedule"], lead: ["manual", "Started by the Lead"], manual: ["manual", "Started by hand"], flow: ["flow", "Started by a flow"], event: ["event", "Started by an event"] };
+export function crewFace(k) {
+  const { crewId, crewTarget, crewTrigger } = crewLabels(k), role = crewId.replace(/[-_\s]+/g, " ").trim();
+  const [hint, started] = TRIGGERS[crewTrigger] ?? ["", ""];
+  return { role: role ? role[0].toUpperCase() + role.slice(1) : "", target: role ? crewTarget : "", hint, started };
 }
 
 const words = (s) => String(s ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { settings, props, run } from "herdr";
 import { namer, subAgentName } from "./name.js";
-import { projectMark } from "./project.js";
+import { isDark, projectMark } from "./project.js";
 import { glow, tip, tipMark, keyOf } from "./tip.js";
 import { MOTION, foldArrow } from "./motion.js";
 import { detailsLive, detailsFor, detailsLine, detailsCard, detailsAt } from "./details.js";
@@ -11,7 +11,7 @@ import { statusMark, took } from "./status-mark.js";
 import { stop, within } from "./focus.js";
 import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
-import { ago, inboxCardFace, inboxSubRows } from "./row-model.js";
+import { ago, crewFace, inboxCardFace, inboxSubRows } from "./row-model.js";
 import { projectLabels } from "./lists-filter.js";
 import { crewLabels } from "./tree.js";
 import { openMenu } from "./menu.js";
@@ -24,6 +24,11 @@ import { chiefBadge } from "./chief-view.js";
 
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
+
+// The crew footer: its corners are the card's, its rows' those less its inset. The kit clips to a box, not to its corners.
+const BAND = { radius: 6, inset: 2, row: 4 };
+// Darker than whatever ground the card is on, so it reads as sunk at rest, hovered and in view.
+const recessed = (t) => alpha("#000000", isDark(t) ? "30" : "0a");
 
 // Time left on a snooze, rounded up as T3's: 10m, 3h, 2d.
 function left(ms, now) {
@@ -152,7 +157,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   // A sub-agent's own details, as a card's: its name, its program and its state with how long.
   const subWords = { working: "Working", blocked: "Needs you", error: "Error occurred", done: "Done", idle: "Idle" };
   const subDetails = (s, rowId) => {
-    const k = s.k, pic = programIcon(k.program, 12, t.muted), at = Number(k.status_ms) || 0;
+    const k = s.k, pic = programIcon(k.program, 12, t.muted), started = crewLabels(k).isCrew && crewFace(k).started, at = Number(k.status_ms) || 0;
     const when = !at ? "" : s.st === "working" ? took(at, now) : ago(at, now) === "just now" ? "just now" : `${ago(at, now)} ago`;
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).mx(2).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
@@ -160,6 +165,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(view.details === rowId || view.detailsOut === rowId, (pop) => pop.content(detailsCard(view, t, rowId, subAgentName(k), [
         pic && detailsLine(t, div().flex_none().opacity(0.6).child(pic), k.program?.name ?? ""),
         detailsLine(t, mark, [subWords[s.st] ?? "Idle", when].filter(Boolean).join(" · ")),
+        started && detailsLine(t, svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).flex_none().text_color(t.muted), started),
       ], { hide: Boolean(view.hot) }).ml(4)));
   };
   const guides = (lines) => lines.flatMap((l, j) => [
@@ -167,19 +173,22 @@ export function inboxRowView(view, t, model, actions, drag) {
     l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
   ].filter(Boolean));
   const subRow = (s, ghost) => {
-    const k = s.k, rowId = `inbox-sub-${k.address}`, name = subAgentName(k);
-    const { isCrew, crewBackground } = crewLabels(k), pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
+    const k = s.k, rowId = `inbox-sub-${k.address}`, { isCrew } = crewLabels(k), face = isCrew ? crewFace(k) : null, name = subAgentName(k);
+    const pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
     const on = !ghost && (model.inView === k.address || (isCrew && shown === k.address)), over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
     const boardMark = cardMark(k.address, ghost);
-    const pic = programIcon(k.program, 14, t.muted);
+    const pic = isCrew ? svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).text_color(t.muted) : programIcon(k.program, 14, t.muted);
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
     // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
-    const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(6).text_size(13)
+    const base = h_flex().relative().h(24).pl(20 + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(isCrew ? BAND.row : 6).text_size(13)
       .children(guides(s.lines))
       .child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (el) => el.child(pic)))
-      .when(isCrew && !crewBackground, (el) => el.child(div().flex_none().mr(-4).text_color(t.dim).child("↳")))
-      .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name))
+      .when(!face, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name)))
+      .when(Boolean(face), (el) => el.child(h_flex().flex_1().min_w(0).gap(6).items_center()
+        .child(div().flex_none().max_w_full().truncate().text_color(on || over ? t.foreground : t.muted).child(face.role || name))
+        .when(Boolean(face.target), (n) => n.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(face.target)))))
+      .when(Boolean(face?.hint), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(face.hint)))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(h_flex().w(12).flex_none().justify_center().child(mark));
     if (ghost) return base;
@@ -203,25 +212,24 @@ export function inboxRowView(view, t, model, actions, drag) {
         detailsFor(view, null, cx);
         if (pane) actions.go({ address: k.address });
         else run("terminal.peek", { terminal: k.address });
-      }), 6);
+      }), isCrew ? BAND.row : 6);
   };
-  // A project's background crew behind one row at the card's end: how many are at work, else how many there are.
-  const crewRow = (a, crew, ghost) => {
+  // The footer's own row, always there to fold and unfold it: how many are at work, else how many there are.
+  const crewHead = (a, crew, ghost) => {
     const id = `crew-fold-${a.address}`, hot = !ghost && (view.hot === id || within(view, [id])), color = hot ? t.foreground : t.dim;
-    const says = crew.running ? `${crew.running} running` : `${crew.count} crew`;
-    const base = h_flex().relative().h(24).pl(20).pr(6).gap(8).flex_none().items_center().rounded(6).text_size(13)
-      .children(guides(["└"]))
+    const says = crew.running ? `${crew.running} live` : String(crew.count);
+    const base = h_flex().h(24).pl(6).pr(6).gap(8).flex_none().items_center().rounded(BAND.row).text_size(12)
       .child(h_flex().size(16).flex_none().items_center().justify_center().child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).text_color(color)))
       .child(div().flex_1().min_w(0).truncate().text_color(hot ? t.foreground : t.muted).child("Crew"))
-      .child(div().flex_none().text_size(12).text_color(t.dim).child(says))
+      .child(div().flex_none().text_color(crew.running ? t.muted : t.dim).child(says))
       .child(h_flex().w(12).flex_none().justify_center().child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, crew.open, 12, color)));
     if (ghost) return base;
     return stop(view, t, id, base.id(id).role("button").accessibility_label(`${crew.open ? "Hide" : "Show"} crew, ${says}`).cursor_pointer()
       .hover((st) => st.bg(t.hover)).on_hover(glow(view, id))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleCrewRow(a, cx); }), 6);
+      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleCrewRow(a, cx); }), BAND.row);
   };
-  // How many of its project's crew are at work, whichever card holds their rows.
+  // How many of its project's crew are at work, for a card with no footer to say it.
   const crewBadge = (a, ghost) => {
     const { lead, projectSlug } = projectLabels(model.term?.get(a.address)), n = lead ? model.crewRunning?.get(projectSlug) ?? 0 : 0;
     if (!n) return null;
@@ -230,11 +238,14 @@ export function inboxRowView(view, t, model, actions, drag) {
       .child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).flex_none().text_color(t.dim)).child(String(n));
     return ghost ? el : tipMark(view, t, `crew-${a.address}`, label, el.role("image").accessibility_label(label), { delay });
   };
-  const withSubs = (a, ghost, el) => {
+  // `pad`: the card's own padding below its words. The footer takes it over, to end on the card's edge.
+  const withSubs = (a, ghost, el, pad) => {
     const { rows, crew } = subsOf(a);
-    if (!rows.length && !crew) return el;
-    return el.child(v_flex().mt(4).mx(-6).children([...rows.map((s) => subRow(s, ghost)),
-      ...(crew ? [crewRow(a, crew, ghost), ...crew.rows.map((s) => subRow(s, ghost))] : [])]));
+    return el
+      .when(rows.length > 0, (c) => c.child(v_flex().mt(4).mx(-6).children(rows.map((s) => subRow(s, ghost)))))
+      .when(Boolean(crew), (c) => c.pb(0).child(v_flex().when(!ghost, (b) => b.id(`crew-band-${a.address}`)).mt(rows.length ? 6 : pad).mx(-8).p(BAND.inset)
+        .border_t(1).border_color(alpha(t.foreground, "14")).bg(recessed(t)).rounded_bl(BAND.radius).rounded_br(BAND.radius)
+        .children([crewHead(a, crew, ghost), ...crew.rows.map((s) => subRow(s, ghost))])));
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
@@ -355,8 +366,8 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_click(open(a)).on_size_change((size) => { view.cardH = size.height / zoom; }))
       .when(on, (el) => el.bg(t.selected))
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu || pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)));
-    const subCount = subsOf(a).count;
-    const foldEl = subCount ? fold(a, subCount, ghost) : null, crewEl = crewBadge(a, ghost);
+    const { count: subCount, crew: footer } = subsOf(a);
+    const foldEl = subCount ? fold(a, subCount, ghost) : null, crewEl = footer ? null : crewBadge(a, ghost);
     if (groupedSpace) {
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       // The group's header names the space: a Project's card doesn't say it again.
@@ -371,7 +382,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
           .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch ?? ""))
-          .when(Boolean(marks), (m) => m.child(marks)))))
+          .when(Boolean(marks), (m) => m.child(marks)))), 6)
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
     if (face.project) {
@@ -395,7 +406,7 @@ export function inboxRowView(view, t, model, actions, drag) {
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(under), (el) => el.child(h_flex().h(20).mt(2).pl(stamp ? 24 : 22).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
-          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(under)))))
+          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(under)))), under ? 10 : 14)
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
     return withSubs(a, ghost, shell
@@ -414,7 +425,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         .when(Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
         // T3's MiddleTruncate: a branch's start and end tell it apart.
         .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch))
-        .when(Boolean(marks), (m) => m.child(marks)))))
+        .when(Boolean(marks), (m) => m.child(marks)))), 8)
       .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
   };
 
@@ -487,7 +498,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(Boolean(branch), (el) => el.child(h_flex().h(20).mt(2).pl(22).gap(6).items_center().text_size(12).text_color(t.dim)
         .when(Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, false)))
         .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch))));
-    return stop(view, t, `card-${a.address}`, withSubs(a, false, shell));
+    return stop(view, t, `card-${a.address}`, withSubs(a, false, shell, branch ? 10 : 14));
   };
 
   // A settled or snoozed row: one dim line; viewing it leaves it so. Hovered it brightens and its time becomes a

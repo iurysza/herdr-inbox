@@ -95,24 +95,24 @@ export function agentKids(all, addr, seen = new Set()) {
 
 // Live sub-agents of `addr`, all the way down, depth first: each with its depth (0 a level under) and the tree's
 // guides in front of it (├ └ for itself, │ or "" for each level above). `quiet`: it is, or is under, quiet crew. `skip` leaves
-// one out with all under it; `more`: something else follows the last.
+// one out with all under it.
 /**
  * @param {any[]} all
  * @param {string} addr
- * @param {{ lead?: string[], skip?: (k: any) => boolean, more?: boolean }} [o]
+ * @param {{ lead?: string[], skip?: (k: any) => boolean }} [o]
  */
-export function kidTree(all, addr, { lead = [], skip = () => false, more = false } = {}) {
+export function kidTree(all, addr, { lead = [], skip = () => false } = {}) {
   const seen = new Set();
-  const walk = (at, guides, hushed, follows) => {
+  const walk = (at, guides, hushed) => {
     if (seen.has(at)) return [];
     seen.add(at);
     const kids = agentKids(all, at, seen).filter((k) => !skip(k));
     return kids.flatMap((k, i) => {
-      const last = i === kids.length - 1 && !follows, quiet = hushed || crewLabels(k).crewQuiet;
-      return [{ k, depth: guides.length, lines: [...guides, last ? "└" : "├"], quiet }, ...walk(k.address, [...guides, last ? "" : "│"], quiet, false)];
+      const last = i === kids.length - 1, quiet = hushed || crewLabels(k).crewQuiet;
+      return [{ k, depth: guides.length, lines: [...guides, last ? "└" : "├"], quiet }, ...walk(k.address, [...guides, last ? "" : "│"], quiet)];
     });
   };
-  return walk(addr, lead, false, more);
+  return walk(addr, lead, false);
 }
 
 export const descendants = (all, addr) => kidTree(all, addr).map((r) => r.k);

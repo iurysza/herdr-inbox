@@ -11,8 +11,8 @@ const filterFns = filterSrc.slice(filterSrc.indexOf("export function matchesFilt
 const context = vm.createContext({ Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object, Infinity,
   KEY: {}, shared: () => null, setShared: () => {}, normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d });
 vm.runInContext([read("lists-filter.js"), read("tree.js"), read("machine.js"), read("view-order.js"), read("row-model.js"), filterFns,
-  "globalThis.m = { matchesFilters, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, crewTucked, crewLabels, subAgents };"].join("\n"), context);
-const { matchesFilters: matches, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, inboxCardFace, splitChief, chiefLabels, crewTucked, crewLabels } = context.m;
+  "globalThis.m = { matchesFilters, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, crewFace, inboxCardFace, splitChief, chiefLabels, crewTucked, crewLabels, subAgents };"].join("\n"), context);
+const { matchesFilters: matches, hasActiveFilters, activeFilterCount, inboxSections, projectFacts, inboxSubRows, crewFace, inboxCardFace, splitChief, chiefLabels, crewTucked, crewLabels } = context.m;
 
 // demo-lab's Lead (pinned) in s1 and a worker in s2; a pinned agent in s3 outside the project; another in s1.
 const row = (address, space, projectSlug = "", lead = false) => ({
@@ -96,29 +96,42 @@ assert.deepEqual(sections({ projectsOnly: true, leadsOnly: true }), { pinned: ["
   assert.deepEqual(addrs(inboxSubRows(all, "L", { projectsOnly: true })), ["w1", "g", "w2"], "Projects only keeps the sub-agents, foldable as ever");
 }
 
-// proj crew on a card: a specialist nested where it works, background crew behind one Crew row, quiet until it needs the person.
+// proj crew on a card: all of it, whoever started it, in the footer, which folds apart from the workers.
 {
   const pi = { name: "Pi", agent: true };
   const term = (address, role, labels = {}, o = {}) => ({ address, parent: null, state: "live", status: "idle", program: pi, labels: { project: "p", "project.role": role, ...labels }, ...o });
   const quiet = { "project.crew": "janitor", "project.crew.trigger": "schedule", "project.crew.quiet": "true" };
   const special = { "project.crew": "reviewer", "project.crew.trigger": "lead", "project.crew.quiet": "false", "parent.task": "tsk_1" };
   const L = term("L", "lead"), w = term("w", "worker", { "task.id": "tsk_1" }, { parent: "L" }), r = term("r", "crew", special);
+  const hand = term("h", "crew", { ...special, "project.crew.trigger": "manual", "parent.task": "" });
   const s1 = term("s1", "crew", quiet, { status: "working" }), s2 = term("s2", "crew", quiet);
   const all = [L, s1, w, r, s2], drawn = (rows) => [...rows.map((x) => `${x.lines.join("")}${x.k.address}`)];
 
   const shut = inboxSubRows(all, "L");
-  assert.deepEqual(drawn(shut.rows), ["├w", "│└r"], "the specialist under its worker, the guides running on to the Crew row");
-  assert.deepEqual({ ...shut.crew, rows: shut.crew.rows.length }, { count: 2, running: 1, open: false, rows: 0 }, "background crew behind one row, folded");
-  assert.equal(shut.count, 4, "the fold chip counts them all");
-  assert.deepEqual(drawn(inboxSubRows(all, "L", { crewOpen: true }).crew.rows), ["├s1", "└s2"]);
-  assert.deepEqual(drawn(inboxSubRows([L, s1, { ...s2, status: "error" }], "L").crew.rows), ["└s2"], "folded, one that failed still shows");
-  assert.deepEqual(drawn(inboxSubRows(all, "L", { shown: "s2" }).crew.rows), ["└s2"], "and the one the person is in");
-  assert.deepEqual(drawn(inboxSubRows([L, w, { ...s2, status: "blocked" }], "L", { folded: true }).rows), ["└s2"], "the whole card folded: the stuck one, no Crew row");
-  assert.equal(inboxSubRows([L, w, r], "L").crew, null, "no background crew, no Crew row");
-  assert.equal(inboxSubRows([L, s1, { address: "x", parent: "s1", state: "live", status: "working", program: pi }], "L").crew.count, 1, "what crew started isn't crew");
+  assert.deepEqual(drawn(shut.rows), ["└w"], "the workers alone, their guides ending with them");
+  assert.deepEqual({ ...shut.crew, rows: shut.crew.rows.length }, { count: 3, running: 1, open: false, rows: 0 }, "scheduled crew and the one following a worker, folded");
+  assert.equal(shut.count, 1, "the fold chip counts the workers it folds");
+  assert.deepEqual(drawn(inboxSubRows([L, hand], "L", { crewOpen: true }).crew.rows), ["h"], "one started by hand is crew too");
+  assert.equal(inboxSubRows([L, hand], "L").count, 0, "crew alone leaves no workers to fold");
+  assert.deepEqual([...drawn(inboxSubRows(all, "L", { crewOpen: true }).crew.rows)].sort(), ["r", "s1", "s2"]);
+  for (const crewOpen of [true, false]) {
+    const folded = inboxSubRows(all, "L", { folded: true, crewOpen });
+    assert.deepEqual([folded.rows.length, folded.count, folded.crew.rows.length], [0, 1, crewOpen ? 3 : 0], "folding the workers leaves the crew as it was");
+  }
+  assert.deepEqual(drawn(inboxSubRows([L, s1, { ...s2, status: "error" }], "L").crew.rows), ["s2"], "folded, one that failed still shows");
+  assert.deepEqual(drawn(inboxSubRows(all, "L", { shown: "s2" }).crew.rows), ["s2"], "and the one the person is in");
+  assert.deepEqual(drawn(inboxSubRows([L, { ...w, status: "blocked" }, s2], "L", { folded: true }).rows), ["└w"], "folded, a stuck worker still shows");
+  assert.equal(inboxSubRows([L, w], "L").crew, null, "no crew, no footer");
+  const under = { address: "x", parent: "s1", state: "live", status: "working", program: pi }, brought = inboxSubRows([L, s1, under], "L", { crewOpen: true });
+  assert.deepEqual([brought.crew.count, drawn(brought.crew.rows), brought.count], [1, ["s1", "└x"], 0], "what crew started hangs from it, neither crew nor a worker");
   const hidden = inboxSubRows(all, "L", { hideCrew: true });
   assert.deepEqual([drawn(hidden.rows), hidden.crew], [["└w"], null], "Hide crew leaves the workers");
-  assert.deepEqual(drawn(inboxSubRows([L, { ...r, status: "blocked" }], "L", { hideCrew: true }).rows), ["└r"], "but not one that needs the person");
+  assert.deepEqual(drawn(inboxSubRows([L, { ...r, status: "blocked" }], "L", { hideCrew: true }).crew.rows), ["r"], "but not one that needs the person");
+
+  const face = (labels) => { const f = crewFace({ labels: { "project.role": "crew", ...labels } }); return [f.role, f.target, f.hint]; };
+  assert.deepEqual(face({ "project.crew": "project-janitor", "project.crew.trigger": "schedule" }), ["Project janitor", "", "sched"]);
+  assert.deepEqual(face({ "project.crew": "reviewer", "project.crew.target": "pilot-tags", "project.crew.trigger": "lead" }), ["Reviewer", "pilot-tags", "manual"]);
+  assert.deepEqual(face({}), ["", "", ""], "with no role, the view falls back to its name");
 
   const cards = new Set(["L", "w", "r", "s1"]);
   assert.equal(crewTucked(all, cards, "r", true), true, "crew under a card has no card of its own");

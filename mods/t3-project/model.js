@@ -406,7 +406,7 @@ export function relAge(iso, now = Date.now()) {
 }
 
 /** A card's pill text, as the Board names its columns. */
-export const columnLabel = (col) => ({ backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", dropped: "Dropped" })[col] ?? col;
+export const columnLabel = (col) => ({ backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", dropped: "Dropped" })[col] ?? str(col).replace(/[_-]+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
 
 /** A card or its thread on the Board, filtered to the project when known. */
 export const cardBoardUrl = (base, projectId, cardId) => base ? `${base}/#board${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}&card=${encodeURIComponent(cardId)}` : null;

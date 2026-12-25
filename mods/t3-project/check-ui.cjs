@@ -1502,7 +1502,7 @@ const ROOM_FIXTURE = {
     tree = p2.render(c2);
     assert.ok(find(tree, "t3-crew-split") && find(tree, "t3-crew-group-scheduled") && find(tree, "t3-crew-group-specialist"));
     assert.equal(find(tree, "t3-crew-group-event"), null);
-    for (const word of ["Janitor", "Paused", "every 1d"]) assert.ok(strings(find(tree, "t3-crew-row-janitor")).includes(word), `the rail says ${word}`);
+    for (const word of ["Janitor", "Paused", "Every day"]) assert.ok(strings(find(tree, "t3-crew-row-janitor")).includes(word), `the rail says ${word}`);
     for (const word of ["Reviewer", "approve"]) assert.ok(strings(find(tree, "t3-crew-row-reviewer")).includes(word), `the rail says ${word}`);
     const janitor = find(tree, "t3-crew-detail-janitor"), said = strings(janitor);
     for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
@@ -1728,7 +1728,7 @@ const ROOM_FIXTURE = {
       tree = p2.render(c2);
       assert.ok(find(tree, "t3-crew-tpl-hunt") && find(tree, "t3-crew-tpl-scribe") && !find(tree, "t3-crew-tpl-reviewer"), `${width}: not one already in the crew`);
     }
-    assert.ok(strings(find(tree, "t3-crew-tpl-hunt")).includes("0 10 * * 0 · branch") && strings(find(tree, "t3-crew-tpl-scribe")).includes("on demand · read-only"));
+    assert.ok(strings(find(tree, "t3-crew-tpl-hunt")).includes("Sundays at 10:00 · branch") && strings(find(tree, "t3-crew-tpl-scribe")).includes("on demand · read-only"));
     const about = labelCard(p2, "t3-crew-tpl-hunt-about", c2);
     assert.deepEqual([strings(about), about.style.max_w], [[why], 320], "its summary, whole, in a card with a width to wrap at");
     assert.ok(!walk(about).some((n) => "whitespace_nowrap" in n.style || "truncate" in n.style));
@@ -1765,7 +1765,7 @@ const ROOM_FIXTURE = {
     await serve(bare);
     tree = p2.render(c2);
     const starter = strings(find(tree, "t3-crew-empty-templates"));
-    for (const word of ["Hunt", why, "0 10 * * 0", "branch", "Scribe", "on demand", "read-only"]) assert.ok(starter.includes(word), `the picker says ${word}`);
+    for (const word of ["Hunt", why, "Sundays at 10:00", "branch", "Scribe", "on demand", "read-only"]) assert.ok(starter.includes(word), `the picker says ${word}`);
     env.crewResponse = (a) => {
       if (a[1] === "sync") return { code: 1, stdout: "", stderr: "Error [RUNTIME]: clockwork is down" };
       env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(added(bare, hunt)), stderr: "" });

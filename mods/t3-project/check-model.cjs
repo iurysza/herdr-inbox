@@ -354,7 +354,7 @@ const wave2 = {
   assert.equal(m.normalizeShow({ ...wave2, board: { cards: [{ id: "a", column: "in_progress", stale: true }] } }).board.staleCount, 1, "no staleCount: counted here");
   const now = Date.parse("2026-12-17T12:00:00Z");
   eq(["2026-12-17T11:59:40Z", "2026-12-17T11:55:00Z", "2026-12-17T09:00:00Z", "2026-12-15T12:00:00Z", "", "nope"].map((x) => m.relAge(x, now)), ["now", "5m", "3h", "2d", "", ""]);
-  assert.equal(m.columnLabel("in_review"), "In review");
+  eq([m.columnLabel("in_review"), m.columnLabel("on_hold")], ["In review", "On hold"], "never a raw column id");
   assert.equal(m.cardBoardUrl("http://x:1", "prj_A", "crd_1"), "http://x:1/#board&project=prj_A&card=crd_1");
   assert.equal(m.cardBoardUrl("http://x:1", "", "crd_1"), "http://x:1/#board&card=crd_1");
   assert.equal(m.threadUrl("http://x:1", "prj_A", "msg_9"), "http://x:1/#project=prj_A&thread=msg_9");

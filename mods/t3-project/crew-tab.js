@@ -10,7 +10,7 @@ import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
 import { ageText, crewBadges, cycle, pill, resultPill, TONE } from "./crew-view.js";
 import { tipped } from "./tipped.js";
-import { crewAvailableTemplates, crewCanSync, crewClock, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, isAgentLive, untilText } from "./room-model.js";
+import { crewAvailableTemplates, crewCanSync, crewClock, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, formatSchedule, isAgentLive, scheduleTip, untilText } from "./room-model.js";
 
 const MOD = "mods/t3-project";
 const RUNS = 6;
@@ -36,7 +36,7 @@ function addError(view, tpl) {
   const err = view.rowError[`crew-add:${tpl.id}`];
   return err && div().id(`t3-crew-tpl-err-${tpl.id}`).min_w(0).text_size(11).text_color(TONE.bad).child(err);
 }
-const templateCadence = (tpl) => tpl.schedule || (crewIsScheduled(tpl) ? "scheduled" : "on demand");
+const templateCadence = (tpl) => formatSchedule(tpl.schedule) || (crewIsScheduled(tpl) ? "scheduled" : "on demand");
 
 // Not rowShell: it has no page to open, so it doesn't light as the crew's rows do.
 function templateRow(view, t, tpl) {
@@ -60,7 +60,7 @@ function templateCard(view, t, tpl) {
       .child(addTemplate(view, t, tpl, "xs")))
     .when(Boolean(tpl.summary), (el) => el.child(div().id(`${id}-summary`).min_w(0).text_size(12).line_height("17px").text_color(t.muted).child(tpl.summary)))
     .child(h_flex().gap(6).min_w(0).flex_wrap().items_center()
-      .child(pill(`${id}-cadence`, `${crewIsScheduled(tpl) ? "⟳ " : ""}${templateCadence(tpl)}`, t.dim))
+      .child(tipped(view, t, `${id}-cadence`, scheduleTip(tpl.schedule), pill(`${id}-cadence`, `${crewIsScheduled(tpl) ? "⟳ " : ""}${templateCadence(tpl)}`, t.dim)))
       .child(writesPill(view, t, `${id}-writes`, tpl.writes)))
     .when(Boolean(err), (el) => el.child(err));
 }
@@ -75,7 +75,7 @@ const starterPicker = (view, t, available) => div().id("t3-crew-empty-scroll").s
 function railRow(view, t, c, picked) {
   const id = `t3-crew-row-${c.id}`, scheduled = crewIsScheduled(c), next = c.paused || c.clockworkState !== "enabled" ? "" : untilText(c.nextRunAt);
   const clock = clockPill(view, t, `${id}-clock`, c), result = c.lastRun && resultPill(view, t, `${id}-result`, c.lastRun, { last: true });
-  const line = scheduled ? [c.schedule || "scheduled", next && `next ${next}`] : [c.lastRun ? ageText(c.lastRun.at) : "never run", c.lastRun?.target];
+  const line = scheduled ? [formatSchedule(c.schedule) || "scheduled", next && `next ${next}`] : [c.lastRun ? ageText(c.lastRun.at) : "never run", c.lastRun?.target];
   return view.rowShell(t, id, picked).gap(3).cursor_pointer()
     .role("button").accessibility_label(`${c.title}${c.running ? `, ${c.running} running` : ""}`)
     .on_click((_e, cx) => view.pickCrew(c.id, cx))
@@ -87,7 +87,7 @@ function railRow(view, t, c, picked) {
       .when(!scheduled && Boolean(result), (el) => el.child(result)))
     .child(h_flex().pl(14).gap(4).min_w(0).items_center().text_size(11).text_color(t.dim)
       .when(scheduled, (el) => el.child(cycle(t.dim, 11)))
-      .child(div().id(`${id}-line`).min_w(0).truncate().child(line.filter(Boolean).join(" · "))));
+      .child(tipped(view, t, `${id}-line`, scheduleTip(c.schedule), div().min_w(0).truncate().child(line.filter(Boolean).join(" · ")), { shrink: true })));
 }
 
 // `side` wraps under the title where both don't fit.
@@ -168,7 +168,7 @@ function scheduleRow(view, t, c, scheduling, busy) {
   return h_flex().id("t3-crew-schedule").min_w(0).gap(12).px(10).py(8).items_center().rounded(8).bg(alpha(t.foreground, "08"))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().text_size(12).font_medium().text_color(t.foreground).child("Automatic runs"))
-      .child(div().id("t3-crew-schedule-text").text_size(11).text_color(t.dim).child(crewScheduleText(c))))
+      .child(tipped(view, t, "t3-crew-schedule-text", scheduleTip(c.schedule), div().text_size(11).text_color(t.dim).child(crewScheduleText(c)), { shrink: true })))
     .child(tipped(view, t, "t3-crew-schedule-toggle", tip, h_flex().w(34).h(20).px(3).flex_none().rounded_full().items_center()
       .bg(on ? TONE.good : alpha(t.foreground, "1c")).when(on, (el) => el.justify_end()).when(!on, (el) => el.justify_start())
       .when(locked, (el) => el.opacity(0.55))
@@ -186,7 +186,7 @@ function detail(view, t, p, c, liveTerms, back) {
   const off = scheduled && c.clockworkState === "disabled", working = busy && !scheduling;
   const configured = view.crewDocs?.id === c.id && typeof view.crewDocs["role.json"] === "string";
   const runs = crewRunsOf(view.room.agents, c.id);
-  const cadence = scheduled ? [c.schedule || "scheduled", next && `next ${next}`].filter(Boolean).join(" · ") : c.triggers.includes("event") ? "on events" : "on demand";
+  const cadence = scheduled ? [formatSchedule(c.schedule) || "scheduled", next && `next ${next}`].filter(Boolean).join(" · ") : c.triggers.includes("event") ? "on events" : "on demand";
   return v_flex().id(`t3-crew-detail-${c.id}`).w_full().min_w(0).max_w(760).px(back ? 16 : 24).pt(back ? 10 : 20).pb(28).gap(20)
     .child(v_flex().min_w(0).gap(8)
       .when(back, (el) => el.child(h_flex().child(button(t, "t3-crew-back", { text: "Crew", icon: `${MOD}/icons/arrow-left.svg`, label: "Back to the crew", size: "xs", act: (cx) => view.pickCrew("", cx) }).ml(-8))))
@@ -196,7 +196,7 @@ function detail(view, t, p, c, liveTerms, back) {
       .child(h_flex().gap_x(8).gap_y(4).flex_wrap().items_center().text_size(12).text_color(t.muted)
         .child(writesPill(view, t, "t3-crew-d-writes", c.writes))
         .when(Boolean(clock), (el) => el.child(clock))
-        .child(h_flex().id("t3-crew-d-cadence").gap(4).items_center().when(scheduled, (el) => el.child(cycle(t.dim, 12))).child(cadence))
+        .child(tipped(view, t, "t3-crew-d-cadence", scheduleTip(c.schedule), h_flex().gap(4).items_center().when(scheduled, (el) => el.child(cycle(t.dim, 12))).child(cadence)))
         .when(Boolean(c.model), (el) => el.child(div().id("t3-crew-d-model").font_family(mono()).text_size(11).text_color(t.dim).child(c.model))))
       .child(h_flex().gap(6).flex_wrap().items_center()
         .child(act("run", working ? "Working…" : "Run now", working ? "loader-circle" : "play", "Run it once now", "run", busy, "primary"))

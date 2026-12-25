@@ -4,6 +4,7 @@
 # Zero network clones, zero live Herdr/config/keys mutations, zero private data, and no focus stealing.
 #
 #   control-room.sh up              create disposable profile, synthetic project, core & Herdr window
+#   control-room.sh app             reopen the window over the same profile & core
 #   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
 #   control-room.sh do <cmd...>     run herdr-app / hc / proj inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
@@ -161,7 +162,7 @@ EOF
   printf 'Fold what finished work taught into the project memory.\n' > "$pdir/crew/memory-consolidator/ROLE.md"
 
   printf '{\n  "schemaVersion": 1,\n  "id": "reviewer",\n  "title": "Reviewer",\n  "writes": "none",\n  "triggers": [{ "kind": "lead" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/reviewer/role.json"
-  printf '{\n  "schemaVersion": 1,\n  "id": "project-janitor",\n  "title": "Project janitor",\n  "writes": "branch",\n  "triggers": [{ "kind": "schedule", "expr": "every 1d" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/project-janitor/role.json"
+  printf '{\n  "schemaVersion": 1,\n  "id": "project-janitor",\n  "title": "Project janitor",\n  "writes": "branch",\n  "triggers": [{ "kind": "schedule", "expr": "0 22 * * *" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/project-janitor/role.json"
 
   echo "full" > "$D/proj-mode"
 }
@@ -420,7 +421,7 @@ const state = {
   crew: [
     { id: "reviewer", title: "Reviewer", writes: "none", triggers: ["lead"], schedule: null, clockworkState: "none", nextRunAt: null, model: "claude-code/claude-opus-5-6:high", memoryBytes: 1434, memoryMaxBytes: 4096,
       paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 1, lastRun: { runId: "crun_02", target: "auth-ttl", at: minsAgo(50), outcome: "findings", verdict: "changes" } },
-    { id: "project-janitor", title: "Project janitor", writes: "branch", triggers: ["schedule"], schedule: "every 1d", clockworkState: "disabled", nextRunAt: null, model: "claude-code/claude-opus-5-6:high", memoryBytes: 3900, memoryMaxBytes: 4096,
+    { id: "project-janitor", title: "Project janitor", writes: "branch", triggers: ["schedule"], schedule: "0 22 * * *", clockworkState: "disabled", nextRunAt: null, model: "claude-code/claude-opus-5-6:high", memoryBytes: 3900, memoryMaxBytes: 4096,
       paused: false, pausedUntil: null, noopStreak: 0, failStreak: 1, running: 0, lastRun: { runId: "crun_03", target: "", at: minsAgo(1490), outcome: "violated", verdict: null } },
     { id: "docs-gardener", title: "Docs gardener", writes: "branch", triggers: ["schedule", "lead"], schedule: "every 6h", clockworkState: "enabled", nextRunAt: minsAgo(-130), model: "agy/gemini-4-neon:high", memoryBytes: 620, memoryMaxBytes: 4096,
       paused: false, pausedUntil: null, noopStreak: 2, failStreak: 0, running: 0, lastRun: { runId: "crun_04", target: "", at: minsAgo(230), outcome: "noop", verdict: null } },
@@ -736,6 +737,7 @@ down() {
 
 case ${1-} in
   up) up ;;
+  app) launch_app ;;
   sync) sync_mod ;;
   down) down ;;
   width)
@@ -755,7 +757,7 @@ case ${1-} in
     demo "$@"
     ;;
   *)
-    sed -n '2,12p' "$0" >&2
+    sed -n '2,13p' "$0" >&2
     exit 1
     ;;
 esac

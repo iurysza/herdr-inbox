@@ -675,12 +675,18 @@ function plannotatorTooltip(info) {
   return open ? `Plannotator: ${actionable.length} threads (${open} open)` : `Plannotator: ${actionable.length} threads`;
 }
 
-// The Board card mark's tooltip: `[column] title` once Plannotator named the card, its `you` ask as the hint; else what a click does.
+const COLUMN_LABELS = { backlog: "Backlog", todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done", dropped: "Dropped" };
+/** A Board column as a person says it; one we don't know yet, its id in words. */
+export function boardColumnLabel(column) {
+  const words = String(column ?? "").replace(/[_-]+/g, " ").trim().toLowerCase();
+  return COLUMN_LABELS[words.replace(/ /g, "_")] ?? (words && words[0].toUpperCase() + words.slice(1));
+}
+
+// The Board card mark's tooltip: the card's title once Plannotator named it, under it its column and its `you` ask; else what a click does.
 export function boardCardLabel(card) {
-  const title = typeof card?.title === "string" ? card.title.trim() : "", column = typeof card?.column === "string" ? card.column.trim() : "";
+  const title = typeof card?.title === "string" ? card.title.trim() : "", column = boardColumnLabel(typeof card?.column === "string" ? card.column : "");
   const you = typeof card?.you === "string" ? card.you.trim() : "";
-  const label = title ? `${column ? `[${column}] ` : ""}${title}` : "Open card on the board";
-  return { label, hint: you ? `You: ${you}` : undefined };
+  return { label: title || "Open card on the board", hint: [column, you && `You: ${you}`].filter(Boolean).join(" · ") || undefined };
 }
 
 // A Board card mark: dim at rest as the mail mark, lit on hover; a click opens the card. 16 square, so rows never reflow.

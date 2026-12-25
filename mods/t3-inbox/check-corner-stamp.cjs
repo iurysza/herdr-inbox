@@ -83,12 +83,13 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
   assert.equal(mailIcons(el), 1, `${name}: the inline mail mark`);
 }
 
-// A Project's card with crew: the running badge, the specialist's ↳, and the Crew row that folds the rest.
+// A Project's card with crew: every one in the recessed footer, which folds and unfolds apart from the workers.
 {
   const crew = (address, trigger, o = {}) => ({ address, parent: null, state: "live", status: "idle", program: null, name: address,
     labels: { project: "demo", "project.role": "crew", "project.crew": "x", "project.crew.trigger": trigger, "project.crew.quiet": String(trigger === "schedule"), "project.title": address }, ...o });
   const lead = { ...proj, state: "live", program: { agent: true }, labels: labels.t1 }, went = [];
-  const all = [lead, crew("reviewer-tags", "lead"), crew("Janitor", "schedule", { status: "working" })];
+  const worker = { address: "w1", parent: "t1", state: "live", status: "idle", name: "w1", program: { agent: true }, labels: { project: "demo", "project.role": "worker" } };
+  let all = [lead, worker, crew("reviewer-tags", "lead"), crew("Janitor", "schedule", { status: "working" })];
   const view = { hot: null, foldedSubs: {}, openCrew: {}, fs: { handles: new Map(), free: [], own: new Set(), modal: false },
     worktrees: { frame: () => ({ get: () => null, flush: noop }) }, plannotator: { frame: () => ({ forAddress: () => inbox, cardFor: () => null, flush: noop }) } };
   const cx = { notify: noop, stop_propagation: noop };
@@ -101,21 +102,29 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
     const drag = { dragging: false, plan: null, verb: null, badge: () => element("div"), swept: () => false, row: (el) => el, open: () => noop, sweepFrom: () => noop, justDropped: () => false };
     return ctx.api.inboxRowView(view, t, model, actions, drag).card(lead, false);
   };
+  const band = (el) => find(el, "crew-band-t1");
   let el = card();
-  assert.ok(walk(el).some((n) => n.style.accessibility_label === "1 crew running"), "the badge says how many are at work");
-  assert.ok(strings(find(el, "inbox-sub-reviewer-tags")).includes("↳"), "a specialist is marked as the Lead's");
-  assert.ok(strings(find(el, "crew-fold-t1")).includes("1 running"));
-  assert.equal(find(el, "inbox-sub-Janitor"), null, "scheduled crew starts folded away");
+  assert.ok(!walk(el).some((n) => n.style.accessibility_label === "1 crew running"), "the footer says how many are at work, so no badge does");
+  assert.ok(strings(find(band(el), "crew-fold-t1")).includes("1 live"));
+  for (const id of ["inbox-sub-Janitor", "inbox-sub-reviewer-tags"]) assert.equal(find(el, id), null, "crew starts folded away, whoever started it");
+  assert.ok(find(el, "inbox-sub-w1") && !find(band(el), "inbox-sub-w1"), "a worker stays above the footer");
+  fire(find(el, "subs-fold-t1"), "on_click", {}, cx);
+  el = card();
+  assert.ok(!find(el, "inbox-sub-w1") && band(el), "folding the workers leaves the footer");
   fire(find(el, "crew-fold-t1"), "on_click", {}, cx);
   el = card();
-  assert.ok(find(el, "inbox-sub-Janitor"), "a click unfolds it");
-  assert.ok(!strings(find(el, "inbox-sub-Janitor")).includes("↳"));
+  assert.ok(find(band(el), "inbox-sub-Janitor") && find(band(el), "inbox-sub-reviewer-tags"), "a click unfolds the crew, with the workers still folded");
+  assert.ok(strings(find(el, "inbox-sub-Janitor")).includes("sched") && strings(find(el, "inbox-sub-reviewer-tags")).includes("manual"));
   fire(find(el, "inbox-sub-reviewer-tags"), "on_click", {}, cx);
   assert.deepEqual(went, ["reviewer-tags"], "crew with a pane opens there");
   fire(find(el, "inbox-sub-Janitor"), "on_click", {}, cx);
   assert.equal(JSON.stringify(ran.at(-1)), JSON.stringify(["terminal.peek", { terminal: "Janitor" }]), "one without peeks");
   fire(find(el, "crew-fold-t1"), "on_click", {}, cx);
   assert.equal(find(card(), "inbox-sub-Janitor"), null, "and folds back");
+  fire(find(card(), "subs-fold-t1"), "on_click", {}, cx);
+  assert.ok(find(card(), "inbox-sub-w1"), "the workers come back too");
+  all = [lead, worker];
+  assert.equal(band(card()), null, "no crew, no footer");
 }
 
 console.log("ok: Corner Stamp on a Project's card, inline mail elsewhere");
