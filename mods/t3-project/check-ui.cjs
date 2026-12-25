@@ -1447,7 +1447,19 @@ const ROOM_FIXTURE = {
 
     let tree = p2.render(c2);
     assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-context", "t3-project-tab-changelog"], "five tabs, in order");
-    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Crew", "1"], "the tab says how many run");
+    // Names alone at any width, with crew running, a session blocked, a task asking and the Lead's context changed.
+    {
+      const { room, leadContextDirty } = p2;
+      p2.room = { ...room, agents: room.agents.map((a, i) => (i ? a : { ...a, status: "blocked", finishedAt: "" })) };
+      p2.leadContextDirty = { ...leadContextDirty, dirty: true };
+      for (const width of [360, 380, 1100]) {
+        p2.width = width;
+        const bar = find(p2.render(c2), "t3-project-toggle");
+        assert.deepEqual(plain(strings(bar)), ["Tasks", "Sessions", "Crew", "Context", "Changelog"], `${width}: names alone`);
+        assert.deepEqual(plain(bar.items.map((n) => n.items.filter(Boolean).length)), [2, 1, 1, 1, 1], `${width}: only the open tab adds its underline`);
+      }
+      Object.assign(p2, { room, leadContextDirty, width: 380 });
+    }
     const onCard = strings(find(tree, "t3-project-card-crd_01-crew"));
     for (const word of ["reviewer-pilot-tags", "↳ lead", "pilot-tags", "approve"]) assert.ok(onCard.includes(word), `the card's crew run says ${word}`);
     assert.equal(find(tree, "t3-project-card-crd_02-crew"), null, "a card with no crew has no crew rows");
@@ -1470,18 +1482,8 @@ const ROOM_FIXTURE = {
       p2.browser.closePreview(c2);
     }
     p2.setTab("changelog", c2);
-    assert.deepEqual(plain(strings(find(p2.render(c2), "t3-project-tab-changelog"))), ["Changelog", "2"], "wide, the tab counts them");
-    // All five names fit at 360 only while Sessions and Changelog leave their numbers to the accessibility label.
-    const tabText = (id) => plain(strings(find(p2.render(c2), `t3-project-tab-${id}`)));
-    for (const [width, shown] of [[360, false], [459, false], [460, true]]) {
-      p2.width = width;
-      const n = String(p2.room.agents.length);
-      assert.deepEqual([tabText("agents"), tabText("changelog")], shown ? [["Sessions", n], ["Changelog", "2"]] : [["Sessions"], ["Changelog"]], `tab numbers at ${width}`);
-      assert.equal(find(p2.render(c2), "t3-project-tab-agents").style.accessibility_label, `Sessions (${n})`, `${width}: the label keeps the number`);
-    }
     p2.width = 380;
     tree = p2.render(c2);
-    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-changelog"))), ["Changelog"], "narrow, its name alone");
     const edits = () => walk(find(p2.render(c2), "t3-changelog-list")).filter((n) => n.style.role === "button").map((n) => n.key);
     assert.deepEqual(edits(), ["t3-changelog-ctx_1", "t3-changelog-ctx_0"], "newest first");
     const event = strings(find(tree, "t3-changelog-ctx_1"));

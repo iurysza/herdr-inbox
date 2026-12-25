@@ -15,14 +15,14 @@ import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
   LIMIT, SECTIONS, CONFIG_KEYS, formatTokens, formatTokensShort, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
   linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners,
-  projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl,
+  projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, relAge, columnLabel, cardBoardUrl,
   threadUrl,
 } from "./model.js";
 import {
   emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
-  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
+  pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewPicked, crewRunning, crewIsScheduled, roleJsonSchedules,
+  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewPicked, crewIsScheduled, roleJsonSchedules,
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
@@ -45,8 +45,6 @@ import {
 const MOD = "mods/t3-project";
 const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, PROJ_WAIT = 10000, PROJ_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
-/** Under this the tab bar stands closer and only Tasks and Crew show a number: all five names fit at 360, the panel's least. */
-const NARROW_TABS = 460;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
 const SPRING_SNAPPY = /** @type {const} */ ({ response: 180, damping: 0.9 });
 const SEG = { contract: "#545f6e", openWork: "#a8876e", onboarding: "#6e87a1", state: "#99a87a", memory: "#8a82a6", inlineLinks: "#7ca69c", artifacts: "#a1748f" };
@@ -135,7 +133,7 @@ export default class Project extends View {
     this.inbox = { base: null, ids: null };
 
     // Render reads these every frame; they change only with a new answer, the live terminals or the filter.
-    this.roomView = memo((agents, _live, terms) => ({ counts: agentCounts(agents, terms), liveBlocked: hasActiveBlocked(agents, terms) }), 2);
+    this.roomCounts = memo((agents, _live, terms) => agentCounts(agents, terms), 2);
     this.agentGroups = memo((agents, _live, query, status, role, cardId, terms) =>
       groupAgents(filterAgents(agents, { query, status, role, cardId }, terms), terms).filter((g) => g.agents.length > 0), 6);
     this.cardGroups = memo((board) => groupCards(board).filter((g) => g.cards.length), 1);
@@ -1251,7 +1249,7 @@ export default class Project extends View {
     this.liveKey = liveKey(liveTerms);
     return root
       .child(this.headerChrome(t, p, liveTerms))
-      .when(!expanded, (el) => el.child(this.toggle(t, p, liveTerms)))
+      .when(!expanded, (el) => el.child(this.toggle(t)))
       .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
       .when(this.tab === "crew", (el) => el.child(renderCrewTab(this, t, p, liveTerms, this.width >= SPLIT_WIDTH, cx)))
@@ -1391,35 +1389,26 @@ export default class Project extends View {
 
   // Primary navigation: Tasks | Sessions | Crew | Context | Changelog on one hairline (Config lives in the header gear).
   // Their keys stay `cards` and `agents`, as proj's fields and the `tab:` commands name them.
-  toggle(t, p, liveTerms) {
-    const board = p.board, cardDot = cardsNeedAttention(board);
-    const { counts: ac, liveBlocked } = this.roomView(this.room.agents, this.liveKey ?? liveKey(liveTerms), liveTerms);
-    const agentCount = this.room.available ? ac.total : p.workers;
-    const agentDot = liveBlocked ? WARN : ac.failed > 0 ? OVER : null;
-    const narrow = this.width < NARROW_TABS, crewN = crewRunning(this.room.crew);
-
-    const tab = (id, label, count, dotColor = null, dotTip = "", countShown = true) => {
+  toggle(t) {
+    const tab = (id, label) => {
       const on = this.tab === id;
-      return h_flex().id(`t3-project-tab-${id}`).relative().h(32).px(narrow ? 6 : 8).gap(narrow ? 4 : 6).flex_none().items_center().justify_center()
+      return h_flex().id(`t3-project-tab-${id}`).relative().h(32).px(8).flex_none().items_center().justify_center()
         .cursor_pointer().text_size(12).font_medium()
         .text_color(on ? t.foreground : t.dim)
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
-        .role("tab").accessibility_label(count != null ? `${label} (${count})` : label)
+        .role("tab").accessibility_label(label)
         .on_click((_e, cx) => { this.setTab(id, cx); cx.notify(); })
         .child(div().whitespace_nowrap().child(label))
-        .when(count != null && countShown, (el) => el.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(String(count))))
-        .when(Boolean(dotColor), (el) => el.child(tipped(this, t, `t3-project-tab-${id}-dot`, dotTip, div().size(5).flex_none().rounded_full().bg(dotColor), { below: true })))
-        .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(-1).left(narrow ? 6 : 8).right(narrow ? 6 : 8).h(1).bg(t.foreground)));
+        .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(-1).left(8).right(8).h(1).bg(t.foreground)));
     };
 
-    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(narrow ? 6 : 8).gap(narrow ? 0 : 4).items_center()
+    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
-      .child(tab("cards", "Tasks", openCardCount(board), cardDot ? WARN : null, "A task is stale or asks for you"))
-      .child(tab("agents", "Sessions", agentCount, agentDot, liveBlocked ? "A session is blocked" : "A session failed", !narrow))
-      .child(tab("crew", "Crew", null).when(crewN > 0, (el) => el.child(tipped(this, t, "t3-project-tab-crew-running", `${crewN} running`, div().h(16).px(5).flex().flex_none().items_center().rounded(8)
-        .bg(alpha(BLUE, "2e")).text_size(10).font_family(mono()).text_color(t.muted).child(String(crewN)), { below: true }))))
-      .child(tab("context", "Context", null, this.leadContextDirty.dirty ? WARN : null, "Lead context changed · apply changes to reload"))
-      .child(tab("changelog", "Changelog", this.room.contextEvents.length || null, null, "", !narrow));
+      .child(tab("cards", "Tasks"))
+      .child(tab("agents", "Sessions"))
+      .child(tab("crew", "Crew"))
+      .child(tab("context", "Context"))
+      .child(tab("changelog", "Changelog"));
   }
 
   // ---- Tasks (the Board's open cards) ----
@@ -1526,7 +1515,7 @@ export default class Project extends View {
   agentsTab(t, p, liveTerms) {
     const query = this.agentQueryInput.value();
     const live = this.liveKey ?? liveKey(liveTerms);
-    const counts = this.roomView(this.room.agents, live, liveTerms).counts;
+    const counts = this.roomCounts(this.room.agents, live, liveTerms);
     const { status, role, cardId } = this.agentFilter;
     const groups = this.agentGroups(this.room.agents, live, query, status, role, cardId, liveTerms);
     const hasFilter = Boolean(query.trim() || this.agentFilter.status !== "all" || this.agentFilter.role !== "all" || this.agentFilter.cardId);

@@ -635,7 +635,6 @@ export function crewWithAdded(room, tpl) {
 }
 /** Whose page is open: the picked one while it's there; wide, else the rail's first. */
 export const crewPicked = (crew, id, wide) => arr(crew).find((c) => c.id === id) ?? (wide ? crewGroups(crew)[0]?.crew[0] ?? null : null);
-export const crewRunning = (crew) => arr(crew).reduce((n, c) => n + count(c.running), 0);
 export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
   .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
 /** The scopes the context edits touched, each with its count: the project's own first, then as they come. */
@@ -766,11 +765,6 @@ export function isActiveAgent(agent, liveTerms = []) {
   if (!agent) return false;
   if (isAgentLive(agent, liveTerms)) return true;
   return (agent.status === "running" || agent.status === "blocked") && !agent.finishedAt;
-}
-
-/** True when at least one active (live or unclosed) agent is currently blocked. */
-export function hasActiveBlocked(agents, liveTerms = []) {
-  return arr(agents).some((a) => a.status === "blocked" && isActiveAgent(a, liveTerms));
 }
 
 /** Filter agents by free-text query, status, role, and optional cardId. */

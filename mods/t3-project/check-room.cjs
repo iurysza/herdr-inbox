@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs };",
   context,
 );
 const r = context.r;
@@ -439,8 +439,6 @@ const fullRoomRaw = {
   const groupsOnlyClosed = r.groupAgents([agents[0]], []);
   eq(groupsOnlyClosed[0].agents, [], "closed blocked worker does not appear in Active");
   eq(groupsOnlyClosed[1].agents.map((a) => a.taskId), ["tsk_closed_blk"], "closed blocked worker appears in Recent & former");
-  assert.equal(r.hasActiveBlocked([agents[0]], []), false, "closed blocked worker does not light Sessions tab dot");
-  assert.equal(r.hasActiveBlocked(agents, liveTerms), true, "live/unclosed blocked worker lights Sessions tab dot");
 
   eq(r.roomResolveArgs("agent-infra", "tsk_closed_blk", "done", "Fixed").argv,
     ["room", "resolve", "agent-infra", "tsk_closed_blk", "--status", "done", "--note", "Fixed", "--json"]);
@@ -517,7 +515,6 @@ const fullRoomRaw = {
   eq(r.crewGroups(roster).map((g) => [g.key, g.crew.map((c) => c.id)]), [["scheduled", ["janitor"]], ["specialist", ["reviewer", "both"]], ["event", ["mind"]]]);
   eq(r.crewGroups([evented]).map((g) => g.title), ["Event-driven"], "an empty group isn't drawn");
   eq([r.crewPicked(roster, "mind", false)?.id, r.crewPicked(roster, "gone", true)?.id, r.crewPicked(roster, "gone", false), r.crewPicked([], "", true)], ["mind", "janitor", null, null], "wide falls to the rail's first, narrow to the rail");
-  eq(r.crewRunning(roster), 1);
   const runs = [{ taskId: "old", crew: "x", finishedAt: "2026-12-24T09:00:00Z" }, { taskId: "new", crew: "x", finishedAt: "2026-12-24T11:00:00Z" }, { taskId: "on", crew: "x", startedAt: "2026-12-24T08:00:00Z" }, { taskId: "y", crew: "y" }, { taskId: "w", crew: "" }];
   eq([r.crewRunsOf(runs, "x").map((a) => a.taskId), r.crewRunsOf(runs, "").length], [["on", "new", "old"], 0], "running first, then newest");
   eq(r.eventScopes(["crew:b", "project", "crew:b", "crew:a"].map((scope) => ({ scope }))), [{ scope: "project", count: 1 }, { scope: "crew:b", count: 2 }, { scope: "crew:a", count: 1 }], "the project's own first");

@@ -4,7 +4,7 @@
 
 ## 2026-12-25
 
-- **Project** 的前两个标签改名：**Tasks**（原 Cards）和 **Sessions**（原 Agents），其中的搜索、筛选和空状态文字也随之更新。面板较窄时，Sessions 和 Changelog 一样不显示数字，五个标签都放得下（`t3-project`）。
+- **Project** 的前两个标签改名：**Tasks**（原 Cards）和 **Sessions**（原 Agents），其中的搜索、筛选和空状态文字也随之更新。五个标签只显示名字，不再有数字、圆点或 crew 标记（`t3-project`）。
 - 项目的所有 crew，无论是定时的还是负责人叫来的，都放在卡片底部颜色更深的一栏里，与 worker 分开；worker 仍有自己的折叠。**Crew** 一行写明有几个在运行，没有时写总数；点击即可展开或收起。只有 **Crew** 一行带图标；其下每行写明角色、处理的对象，以及 `sched` 或 `manual`。原先 worker 下带 `↳` 的行由此取代（`t3-inbox`）。
 - 卡片或 agent 下的 worker 不再显示程序图标（Pi、Claude 等），悬停可看是哪个程序。要恢复图标，在 **Herdr Inbox 设置 → Sidebar** 打开 **Worker harness icon**；这一页放不下时现在可以滚动（`t3-inbox`、`t3-agents`、`t3-chrome`）。
 - Board 卡片的悬停提示先写标题，再用普通文字写所在的列和需要你做的事（`In progress · You: …`），不再显示 `[in_progress]`（`t3-inbox`、`t3-agents`）。

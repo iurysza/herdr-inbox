@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "model.js"), "utf8").replace(/^
 const fbSrc = fs.readFileSync(path.join(__dirname, "fb/fb-model.js"), "utf8").replace(/^export /gm, "");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, encodeURIComponent });
 vm.runInContext(fbSrc + "\nglobalThis.buildTreeFromPaths = buildTreeFromPaths;", context);
-vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, estTokens, formatTokens, formatTokensShort, formatTokensDetail, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, openCardCount, cardsNeedAttention, relAge, columnLabel, cardBoardUrl, threadUrl, visibleArtifacts, fileBadges, fileMeta };", context);
+vm.runInContext(src + "\nglobalThis.m = { LIMIT, normalizeList, normalizeShow, commitRepoCandidates, normalizeBudget, fallbackBudget, segments, budgetLevel, configText, configArgs, linkArgs, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners, utf8Bytes, kb, estTokens, formatTokens, formatTokensShort, formatTokensDetail, editableKey, projectFileRoots, pickerChoices, pickChoice, CONFIG_KEYS, SECTIONS, topSectionOf, overBudgetText, previewModeOf, normalizeBoard, groupCards, relAge, columnLabel, cardBoardUrl, threadUrl, visibleArtifacts, fileBadges, fileMeta };", context);
 const m = context.m;
 const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -331,7 +331,7 @@ const wave2 = {
   assert.equal(arts[4].subtitle, "→ /elsewhere/plan.md", "a symlink names its target");
 }
 
-// Board: open cards grouped Needs you / In progress / Up next, oldest-heard first; dot when stale or a you ask; done/dropped left out.
+// Board: open cards grouped Needs you / In progress / Up next, oldest-heard first; done/dropped left out.
 {
   const p = m.normalizeShow(wave2, "/h"), b = p.board;
   assert.equal(b.available, true); assert.equal(b.legacy, false); assert.equal(b.uncardedWorkers, 2); assert.equal(b.cards.length, 8, "a card with no id is dropped");
@@ -345,11 +345,6 @@ const wave2 = {
     ["In progress", ["crd_2"]],
     ["Up next", ["crd_6", "crd_5"]],
   ]);
-  assert.equal(m.openCardCount(b), 6);
-  assert.equal(m.cardsNeedAttention(b), true);
-  assert.equal(m.cardsNeedAttention({ staleCount: 0, cards: [{ column: "in_progress" }] }), false);
-  assert.equal(m.cardsNeedAttention({ staleCount: 0, cards: [{ column: "todo", you: "x" }] }), true, "a you ask lights the dot");
-  assert.equal(m.cardsNeedAttention({ staleCount: 0, cards: [{ column: "done", you: "x" }] }), false, "a closed card never does");
   assert.equal(m.normalizeShow({ ...wave2, board: { available: false, cards: [] } }).board.available, false, "Board offline");
   assert.equal(m.normalizeShow({ ...wave2, board: { cards: [{ id: "a", column: "in_progress", stale: true }] } }).board.staleCount, 1, "no staleCount: counted here");
   const now = Date.parse("2026-12-17T12:00:00Z");
@@ -369,7 +364,6 @@ const wave2 = {
   const p = m.normalizeShow(live, "/h");
   eq({ available: p.board.available, legacy: p.board.legacy, cards: p.board.cards.length, uncarded: p.board.uncardedWorkers, stale: p.board.staleCount },
     { available: true, legacy: true, cards: 0, uncarded: 2, stale: 0 });
-  assert.equal(m.cardsNeedAttention(p.board), false); assert.equal(m.openCardCount(p.board), 0);
   assert.equal(m.normalizeShow({ ...live, boardAvailable: false }).board.available, false);
   assert.equal(m.normalizeShow({ manifest: { slug: "old" } }).board.available, false, "no board fields at all: offline, not an error");
   const a = p.files.artifacts[0];

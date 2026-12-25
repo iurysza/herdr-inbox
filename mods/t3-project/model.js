@@ -391,12 +391,6 @@ export function groupCards(board) {
   ];
 }
 
-/** How many open cards the tab's label counts. */
-export const openCardCount = (board) => arr(board?.cards).filter((c) => OPEN_COLUMNS.has(c.column)).length;
-
-/** The amber dot on Tasks: a stale card or one asking for the person. */
-export const cardsNeedAttention = (board) => num(board?.staleCount) > 0 || arr(board?.cards).some((c) => OPEN_COLUMNS.has(c.column) && (c.stale || Boolean(c.you)));
-
 /** "5m", "3h", "2d" since an ISO time; "" without one. */
 export function relAge(iso, now = Date.now()) {
   const t = Date.parse(str(iso));
