@@ -5,6 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { run, settings } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { dot, sectionLabel } from "./parts.js";
 import { relAge } from "./model.js";
 import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
@@ -81,7 +82,7 @@ function railRow(view, t, c, picked) {
     .on_click((_e, cx) => view.pickCrew(c.id, cx))
     .child(h_flex().h(20).gap(8).min_w(0).items_center()
       .child(tipped(view, t, `${id}-dot`, c.running ? `${c.running} running` : "Not running",
-        div().size(6).flex_none().rounded_full().when(c.running > 0, (el) => el.bg(TONE.info)).when(!c.running, (el) => el.border(1).border_color(t.dim))))
+        dot(c.running > 0 ? TONE.info : t.dim, { hollow: !c.running })))
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().child(c.title))
       .when(Boolean(clock), (el) => el.child(clock))
       .when(!scheduled && Boolean(result), (el) => el.child(result)))
@@ -94,7 +95,7 @@ function railRow(view, t, c, picked) {
 const section = (id, head, body, side = null) => v_flex().id(id).w_full().min_w(0).gap(6)
   .child(h_flex().min_h(24).gap_x(8).gap_y(2).flex_wrap().items_center().child(head).when(Boolean(side), (el) => el.child(side.ml_auto())))
   .when(Boolean(body), (el) => el.child(body));
-const heading = (t, title) => div().flex_none().text_size(11).font_medium().text_color(t.dim).child(title);
+const heading = sectionLabel;
 function foldHeading(view, t, key, title, what) {
   const open = view.crewOpen.has(key), id = `t3-crew-fold-${key}`;
   return tipped(view, t, id, `${open ? "Hide" : "Show"} ${what}`, h_flex().h(24).gap(4).flex_none().items_center().cursor_pointer().text_size(11).font_medium().text_color(t.dim).hover((s) => s.text_color(t.foreground))
@@ -108,10 +109,10 @@ const none = (t, id, text) => div().id(id).text_size(12).text_color(t.dim).child
 function runRow(view, t, p, a, liveTerms) {
   const id = `t3-crew-run-${a.taskId}`, live = isAgentLive(a, liveTerms), age = relAge(a.finishedAt || a.startedAt);
   const inspect = () => openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: view.machine });
-  return h_flex().id(id).h(30).mx(-8).px(8).gap(8).min_w(0).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
+  return h_flex().id(id).h(28).mx(-8).px(8).gap(8).min_w(0).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
     .role("button").accessibility_label(`${live ? "Peek" : "Inspect"} ${a.title}`)
     .on_click(() => (live ? run("terminal.peek", { terminal: a.terminal }) : inspect()))
-    .child(div().size(6).flex_none().rounded_full().bg(STATUS_COLOR[a.status] ?? t.dim))
+    .child(dot(STATUS_COLOR[a.status] ?? t.dim))
     .child(tipped(view, t, `${id}-title`, live ? `Peek ${a.terminal}` : "Open in the Agent Inspector", div().min_w(0).truncate().text_size(12).child(a.title), { grow: true }))
     .child(crewBadges(view, t, id, a))
     .when(live, (el) => el.child(view.icon(t, `${id}-inspect`, "arrow-up-right", "Open in the Agent Inspector", inspect)))
@@ -139,10 +140,7 @@ function doc(view, t, c, name, id) {
 function docActions(view, t, c, name) {
   const text = view.crewDocs?.id === c.id ? view.crewDocs[name] : null, node = view.crewDocNode(c.id, name), b = view.browser;
   if (typeof text !== "string" || !node) return null;
-  const icon = (id, glyph, tip, act) => tipped(view, t, `t3-crew-${id}-${name}`, tip, h_flex().size(24).flex_none().items_center().justify_center().rounded(5)
-    .role("button").accessibility_label(`${tip}: ${name}`).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "10")))
-    .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-    .child(svg(`${MOD}/icons/${glyph}.svg`).size(12).flex_none().text_color(t.muted)));
+  const icon = (id, glyph, tip, act) => tipped(view, t, `t3-crew-${id}-${name}`, tip, button(t, `t3-crew-${id}-${name}`, { icon: `${MOD}/icons/${glyph}.svg`, label: `${tip}: ${name}`, size: "micro", surface: "card", act }));
   const file = (id, glyph, tip) => b.canAct(id, node) && icon(id, glyph, tip, (cx) => view.crewDocAction(id, node, cx));
   const key = `${c.id}/${name}`, source = view.crewSource.has(key);
   const copied = b.copied && view.crewActed.copy === node.id, annotating = b.annotating && view.crewActed.annotate === node.id;

@@ -5,6 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, theme, settings, notify } from "herdr";
 import { closeSurface, panelState, toggleWide } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
+import { badge, blank, segmented } from "./parts.js";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { qrMatrix, qrRuns } from "./qr.js";
@@ -236,41 +237,30 @@ export default class Routes extends View {
   }
 
   filters(t, n) {
-    const seg = (/** @type {string[]} */ [id, label], /** @type {number} */ i) => {
-      const on = this.filter === id;
-      return h_flex().id(`t3-routes-filter-${id}`).flex_1().h(26).gap(5).items_center().justify_center().rounded(7).text_size(12).cursor_pointer()
-        .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(t.raised).font_medium()).when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
-        .role("tab").accessibility_label(label).tooltip(`${label} (${i + 1})`)
-        .on_click((_e, cx) => { this.filter = id; cx.notify(); })
-        .child(div().child(label)).child(div().text_size(10).font_family(mono()).text_color(t.dim).child(String(n[id])));
-    };
-    return h_flex().id("t3-routes-filters").flex_none().mx(12).mb(10).p(2).rounded(9).bg(alpha(t.foreground, "0a")).children(FILTERS.map(seg));
+    return div().flex_none().mx(12).mb(10).child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter, fill: true,
+      cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); }, wrap: (cell, item) => cell.tooltip(`${item.label} (${FILTERS.findIndex(([id]) => id === item.key) + 1})`) }));
   }
 
   empty(t, title, hint, loading = false) {
-    return v_flex().id("t3-routes-empty").flex_1().items_center().justify_center().gap(6).px(24).text_center()
-      .child(svg(`${MOD}/icons/radio-tower.svg`).size(20).text_color(loading ? t.working : t.dim))
-      .child(div().id("t3-routes-empty-title").text_size(13).font_medium().child(title))
-      .when(Boolean(hint), (el) => el.child(div().id("t3-routes-empty-hint").text_size(12).text_color(t.dim).whitespace_normal().child(hint)));
+    return blank(t, "t3-routes-empty", { icon: `${MOD}/icons/radio-tower.svg`, color: loading ? t.working : undefined, title, hint });
   }
 
   chip(t, r) {
     const [label, tone] = STATUS[r.status];
     const c = t[tone] ?? t.dim;
-    return h_flex().id(`t3-routes-chip-${idOf(r.key)}`).h(18).px(7).flex_none().items_center().rounded(9).text_size(10).font_semibold()
-      .bg(alpha(c, "1f")).text_color(c).child(label);
+    return badge(t, `t3-routes-chip-${idOf(r.key)}`, label, { size: "md", color: c });
   }
 
   // The Expose switch: on is exposed. Locked (faded, no press) for a route another tool maps, one that's down, or one it may not change.
   toggle(t, r) {
     const on = r.status === "exposed", action = switchAction(r), busy = this.busy.has(r.key), id = `t3-routes-sw-${idOf(r.key)}`;
     const label = on ? (action ? "Stop sharing on the Tailnet (e)" : "Exposed by another tool") : action ? "Expose on the Tailnet (e)" : "Can't expose this one";
-    return h_flex().id(id).w(32).h(18).p(2).flex_none().rounded(9).items_center()
+    return h_flex().id(id).w(32).h(18).p(2).flex_none().rounded_full().items_center()
       .bg(on ? t.ansi2 : alpha(t.foreground, "24")).when(on, (el) => el.justify_end())
       .when(!action || busy, (el) => el.opacity(0.4))
       .role("switch").accessibility_label(label).tooltip(label)
       .when(Boolean(action) && !busy, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); this.flip(r, cx); }))
-      .child(div().size(14).rounded(7).bg(t.background));
+      .child(div().size(14).rounded_full().bg(t.background));
   }
 
   card(t, r) {
@@ -279,14 +269,14 @@ export default class Routes extends View {
     const killing = this.confirmKill === r.key;
     const act = (label, icon, a, disabled = false) => button(t, `t3-routes-${a}-${id}`, { variant: "outline", size: "compact", text: label, icon: `${MOD}/icons/${icon}.svg`, disabled, act: (cx) => a === "preview" ? this.openPreview(r, cx) : this.openAnnotate(r, cx) })
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
-    return v_flex().id(`t3-routes-card-${id}`).flex_none().p(10).gap(8).rounded(11).border_1()
+    return v_flex().id(`t3-routes-card-${id}`).flex_none().p(10).gap(8).rounded(8).border_1()
       .border_color(sel ? alpha(t.accent, "73") : t.border).bg(t.chrome).when(r.hidden, (el) => el.opacity(0.7))
       .on_mouse_down("left", (_e, cx) => { this.sel = r.key; this.handle.focus(); cx.notify(); })
       .child(h_flex().id(`t3-routes-top-${id}`).gap(10).items_center()
-        .child(div().size(32).flex_none().rounded(8).flex().items_center().justify_center().bg(hue(r)).text_color("#ffffff").font_bold().text_size(13).child(letter(r)))
+        .child(div().size(32).flex_none().rounded(6).flex().items_center().justify_center().bg(hue(r)).text_color("#ffffff").font_bold().text_size(13).child(letter(r)))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(5).items_center().min_w(0)
-            .when(r.pinned, (el) => el.child(svg(`${MOD}/icons/pin.svg`).size(11).flex_none().text_color(t.dim)))
+            .when(r.pinned, (el) => el.child(svg(`${MOD}/icons/pin.svg`).size(12).flex_none().text_color(t.dim)))
             .child(div().id(`t3-routes-name-${id}`).truncate().text_size(13).font_semibold().child(r.title)))
           .child(div().id(`t3-routes-sub-${id}`).truncate().text_size(11).text_color(t.dim).font_family(mono()).child(sub || bareUrl(shareUrl(r)))))
         .child(this.chip(t, r))
@@ -311,7 +301,7 @@ export default class Routes extends View {
 
   noticeBar(t) {
     const u = this.notice;
-    return h_flex().id("t3-routes-notice").absolute().bottom(12).left(12).right(12).h(36).px(12).gap(8).items_center().rounded(9)
+    return h_flex().id("t3-routes-notice").absolute().bottom(12).left(12).right(12).h(36).px(12).gap(8).items_center().rounded(8)
       .bg(t.raised).border_1().border_color(t.border).shadow_md()
       .child(div().flex_1().min_w(0).truncate().text_size(12).child(u.text))
       .when(Boolean(u.action), (el) => el.child(button(t, "t3-routes-undo", { size: "compact", text: "Undo", label: "Undo (⌘Z)", act: (cx) => this.undo(cx) })));
@@ -330,7 +320,7 @@ export default class Routes extends View {
     }, 0));
     return v_flex().id("t3-routes-qr").absolute().top(0).left(0).right(0).bottom(0).items_center().justify_center().bg(alpha(t.background, "e6"))
       .on_mouse_down("left", (_e, cx) => { this.qr = null; cx.notify(); })
-      .child(v_flex().id("t3-routes-qr-card").p(16).gap(10).items_center().rounded(12).bg(t.chrome).border_1().border_color(t.border).shadow_md()
+      .child(v_flex().id("t3-routes-qr-card").p(16).gap(10).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(div().text_size(13).font_semibold().child(r?.title ?? ""))
         .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).bg("#ffffff").children(cells)

@@ -85,11 +85,11 @@ export function settingsView(view) {
     return h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().text_size(14).text_color(t.foreground).child(r.title))
-        .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(key ? `${r.about} ${key} switches it too.` : r.about)))
+        .child(div().text_size(12).line_height("18px").text_color(t.dim).child(key ? `${r.about} ${key} switches it too.` : r.about)))
       .child(r.text ? field(r) : menu(r));
   };
   const field = (r) => h_flex().w(220).h(32).px(11).flex_none().items_center().rounded(8).border_1().border_color(t.border).bg(t.raised)
-    .child(Input.new(view.texts[r.key]).id(`st-${r.key}`).flex_1().min_w(0).h_full().text_size(13.5).text_color(t.foreground).accessibility_label(r.title));
+    .child(Input.new(view.texts[r.key]).id(`st-${r.key}`).flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label(r.title));
   // The layout's menu, as the agents list's sort menu, on the kit's Select as the Snooze unit's: hung 4px under the button, as
   // wide; nothing lit until a key or the pointer gets there; ↑/↓, Home, End, typeahead, Enter or Space, Esc; the one in use ticked.
   const menu = (r) => {
@@ -115,7 +115,7 @@ export function settingsView(view) {
         (open ? focus : keys).focus();
         cx.notify();
       })
-      .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(t.foreground).child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.foreground).child(label))
       .child(svg("mods/t3-chrome/icons/chevron-down.svg").size(14).mr(-4).flex_none().text_color(t.muted)), 8, { handle: focus });
     const list = v_flex().id(`${id}-menu`).w(220).mt(4).p(4).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
       .track_focus(keys)
@@ -135,12 +135,12 @@ export function settingsView(view) {
     // Herdr's nav: the section shown on the raised fill, its icon in the accent; another muted, lit hovered. A click shows it.
     .children(SECTIONS.map((s) => {
       const on = view.section === s.id, id = `st-s-${s.id}`;
-      return stop(view, t, id, h_flex().id(id).gap(10).px(10).py(7).items_center().rounded(7).cursor_pointer()
+      return stop(view, t, id, h_flex().id(id).gap(10).px(10).py(7).items_center().rounded(6).cursor_pointer()
         .when(on, (el) => el.bg(t.raised)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .role("tab").aria_selected(on).accessibility_label(s.title)
         .on_click((_e, cx) => { view.section = s.id; view.picking = null; view.pageScroll.scroll_to_item(0); cx.notify(); })
-        .child(svg(s.icon).size(15).text_color(on ? t.accent : t.muted))
-        .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(s.title)), 7);
+        .child(svg(s.icon).size(16).text_color(on ? t.accent : t.muted))
+        .child(div().flex_1().text_size(14).text_color(on ? t.foreground : t.muted).child(s.title)), 6);
     }));
   const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
   const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view);

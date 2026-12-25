@@ -334,13 +334,13 @@ export function chatsButton(view, t, { mod, address, info, font, delay, ghost, j
 
   const mark = h_flex()
     .id(ghost ? `ghost-${id}` : id)
-    .h(18)
-    .px(5)
-    .gap(3)
+    .h(20)
+    .px(6)
+    .gap(4)
     .flex_none()
     .items_center()
     .rounded(4)
-    .child(svg(`${mod}/icons/message-square.svg`).size(11).flex_none().text_color(fg))
+    .child(svg(`${mod}/icons/message-square.svg`).size(12).flex_none().text_color(fg))
     .child(
       div()
         .font_family(font || "JetBrains Mono")

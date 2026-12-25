@@ -1,4 +1,5 @@
-import { div, svg } from "gpui-kit";
+import { badge as tag } from "./parts.js";
+import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { focused, run, settings, window } from "herdr";
 import { focusPane } from "./zoom.js";
@@ -57,9 +58,7 @@ export function inboxDrag(view, t, model, actions) {
     : plan.section === "settled" ? "settle" : from === "pinned" ? "unpin" : from === "settled" ? "unsettle" : from === "snoozed" ? "wake" : null;
   const BADGE = { pin: ["mods/t3-inbox/icons/pin.svg", "Pin"], unpin: ["mods/t3-inbox/icons/pin-off.svg", "Unpin"],
     settle: ["mods/t3-inbox/icons/circle-check.svg", "Settle"], unsettle: ["mods/t3-inbox/icons/undo.svg", "Un-settle"], wake: ["mods/t3-inbox/icons/alarm-clock-off.svg", "Wake"] };
-  const badge = (v) => h_flex().id(`badge-${v}`).h(20).px(6).gap(4).flex_none().items_center().rounded(4)
-    .border(1).border_color(alpha(t.accent, "66")).bg(alpha(t.accent, "1a")).text_size(11).font_medium().text_color(t.accent)
-    .child(svg(BADGE[v][0]).size(12).flex_none().text_color(t.accent)).child(BADGE[v][1]);
+  const badge = (v) => tag(t, `badge-${v}`, BADGE[v][1], { size: "md", color: t.accent, ruled: true, strong: true, icon: BADGE[v][0] });
 
   // Settled shows one page; while a drag moves a row out of it the next row fills in, and one settled into
   // it pushes the page's last row out of sight.

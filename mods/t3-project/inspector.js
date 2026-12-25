@@ -5,6 +5,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay, notify } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { badge, chip, segmented } from "./parts.js";
 import { crewBadges } from "./crew-view.js";
 import { markdownProse } from "./prose.js";
 import { tipped } from "./tipped.js";
@@ -476,8 +477,7 @@ export function renderOverlay(view, cx) {
 }
 
 function pill(id, text, color, subtle = false) {
-  return div().id(id).h(18).px(6).flex().flex_none().items_center().rounded(4).text_size(10).font_medium()
-    .bg(alpha(color, subtle ? "18" : "24")).text_color(color).child(text);
+  return badge(null, id, text, { color, strong: !subtle });
 }
 
 function iconBtn(view, t, id, icon, label, act, opts = {}) {
@@ -517,7 +517,7 @@ function renderInspector(view, cx) {
   const live = agent ? isAgentLive(agent, liveTerms) : false;
   const close = () => closeOverlay(view.overlayId);
 
-  const frame = v_flex().id("t3-project-inspector").size_full().rounded(12).overflow_hidden().border(1).border_color(t.border)
+  const frame = v_flex().id("t3-project-inspector").size_full().rounded(8).overflow_hidden().border(1).border_color(t.border)
     .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
     .track_focus(view.handle)
     .on_key_down((e, cx) => {
@@ -532,7 +532,7 @@ function renderInspector(view, cx) {
   // Draggable header bar (do not stop_propagation on header itself; controls inside stop_propagation).
   const statusColor = STATUS_COLOR[agent?.status ?? "unknown"] ?? t.dim;
   const header = h_flex().id("t3-ins-header").flex_none().px(12).py(10).gap(8).items_center().border_b(1).border_color(t.border)
-    .child(svg(`${MOD}/icons/${isLeadAgent(agent) ? "crown" : "terminal"}.svg`).size(15).flex_none().text_color(isLeadAgent(agent) ? WARN : t.accent))
+    .child(svg(`${MOD}/icons/${isLeadAgent(agent) ? "crown" : "terminal"}.svg`).size(16).flex_none().text_color(isLeadAgent(agent) ? WARN : t.accent))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(h_flex().items_center().gap(6).min_w(0)
         .child(div().id("t3-ins-title").flex_1().min_w(0).truncate().font_semibold().text_size(13).child(agent ? agent.title : view.insTaskId || ""))
@@ -594,23 +594,14 @@ function renderInspector(view, cx) {
     ["artifacts", `Artifacts (${agent.artifacts.length})`],
     ["session", "Session"],
   ];
-  const tabBar = h_flex().id("t3-ins-tabs").flex_none().mx(12).my(8).p(2).gap(2).rounded(6).border(1).border_color(t.border)
-    .on_mouse_down("left", stopDown)
-    .children(tabs.map(([id, label]) => {
-      const on = view.insTab === id;
-      return div().id(`t3-ins-tab-${id}`).flex_1().min_w(0).h(24).px(4).flex().items_center().justify_center().rounded(4).text_size(11).font_medium().cursor_pointer()
-        .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "14")))
-        .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
-        .role("tab").accessibility_label(label)
-        .on_click((_e, cx) => {
-          view.insTab = id;
-          if (id === "session" && view.insSession.taskId !== agent.taskId && agent.sessionId) {
-            loadInspectorSession(view, agent, cx);
-          } else {
-            cx.notify();
-          }
-        }).child(div().min_w(0).truncate().child(label));
-    }));
+  const tabBar = div().flex_none().mx(12).my(8).on_mouse_down("left", stopDown).child(segmented(t, "t3-ins-tabs", {
+    items: tabs.map(([key, label]) => ({ key, label })), value: view.insTab, cellId: (key) => `t3-ins-tab-${key}`, fill: true,
+    pick: (key, cx) => {
+      view.insTab = key;
+      if (key === "session" && view.insSession.taskId !== agent.taskId && agent.sessionId) loadInspectorSession(view, agent, cx);
+      else cx.notify();
+    },
+  }));
 
   const body = div().id("t3-ins-body").flex_1().min_h(0).overflow_y_scrollbar().px(12).pb(12)
     .on_mouse_down("left", stopDown)
@@ -652,9 +643,9 @@ function renderFollowUpDrawer(view, t, agent) {
       .child(modePill("new", "New card title"))
       // nexus follow-up always inherits parent.cardId when --card/--card-title are omitted, so "No card" only applies when the parent has none.
       .when(!f.cardId, (el) => el.child(modePill("none", "No card"))))
-    .when(f.cardMode === "new", (el) => el.child(h_flex().h(26).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
+    .when(f.cardMode === "new", (el) => el.child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.cardTitleInput).flex_1().h_full().text_size(12).text_color(t.foreground))))
-    .child(h_flex().h(26).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
+    .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.modelInput).flex_1().h_full().text_size(11).font_family(mono()).text_color(t.foreground)))
     .when(Boolean(f.error), (el) => el.child(div().id("t3-fu-err").text_size(11).text_color(OVER).child(f.error)))
     .when(Boolean(f.result), (el) => el.child(h_flex().id("t3-fu-ok").flex_wrap().items_center().gap(6).text_size(11).text_color(OK)
@@ -673,15 +664,7 @@ function metaRow(t, label, value, color = null) {
     .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(11).text_color(color ?? t.foreground).child(value || "—"));
 }
 
-function linkChip(view, t, id, text, tip, act, color = null) {
-  return tipped(view, t, id, tip, div().h(22).px(7).max_w_full().overflow_hidden().flex().flex_none().items_center().gap(4).rounded(4).text_size(11).font_family(mono()).cursor_pointer()
-    .bg(alpha(color ?? t.foreground, "14")).text_color(color ?? t.foreground)
-    .hover((s) => s.bg(alpha(color ?? t.foreground, "26")))
-    .role("button").accessibility_label(text)
-    .on_mouse_down("left", stopDown)
-    .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-    .child(div().min_w(0).truncate().child(text)));
-}
+const linkChip = (view, t, id, text, tip, act, color = null) => tipped(view, t, id, tip, chip(t, id, text, act, { color }));
 
 function renderOverviewTab(view, t, agent, room, live, liveTerms) {
   const dur = formatDuration(agent.startedAt, agent.finishedAt);

@@ -97,7 +97,7 @@ function calendar(view, t) {
   };
   const weeks = Array.from({ length: 6 }, (_, w) => h_flex().children(Array.from({ length: 7 }, (_, i) => day(new Date(y, m, 1 - lead + w * 7 + i)))));
   // One stop for the month's days, as T3's: the panel holds the keyboard and the arrows walk them, the month following.
-  return v_flex().id("custom-calendar").mt(4).p(8).rounded(12).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
+  return v_flex().id("custom-calendar").mt(4).p(8).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
     .track_focus(view.dayKeys).key_context("InboxCalendar")
     .on_action("t3_inbox_day_pick", (_e, cx) => {
       const by = { "month-back": -1, "month-on": 1 }[onStop(view)];

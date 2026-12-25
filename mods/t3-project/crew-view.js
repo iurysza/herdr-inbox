@@ -2,7 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings } from "herdr";
-import { alpha } from "./color.js";
+import { badge } from "./parts.js";
 import { relAge } from "./model.js";
 import { tipped } from "./tipped.js";
 import { crewTriggerBadge, crewTriggerTip, crewResult, crewResultTip, crewResultTone } from "./room-model.js";
@@ -14,9 +14,7 @@ const mono = () => /** @type {string} */ (settings().font_family);
 const toneOf = (t, tone) => TONE[tone] ?? t.dim;
 // ⟳ is drawn, not typed: the fonts' own is too small to read.
 export const cycle = (color, size) => svg(`${MOD}/icons/refresh-cw.svg`).size(size).flex_none().text_color(color);
-export const pill = (id, text, color) => h_flex().id(id).h(16).px(5).gap(4).flex_none().items_center().rounded(4).whitespace_nowrap()
-  .font_family(mono()).text_size(10).bg(alpha(color, "20")).text_color(color)
-  .when(text.startsWith("⟳ "), (el) => el.child(cycle(color, 10))).child(text.replace("⟳ ", ""));
+export const pill = (id, text, color) => badge(null, id, text.replace("⟳ ", ""), { color, mono: true, icon: text.startsWith("⟳ ") ? `${MOD}/icons/refresh-cw.svg` : undefined });
 /** `last`: beside a role's name, where the word alone doesn't say it's a run's. */
 export const resultPill = (view, t, id, run, { last = false } = {}) => {
   const word = crewResult(run);

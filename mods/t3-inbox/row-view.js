@@ -144,7 +144,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   const fold = (a, count, ghost) => {
     const open = !view.foldedSubs?.[a.address], id = `subs-fold-${a.address}`, hot = !ghost && view.hot === id, color = hot ? t.foreground : t.dim;
     const label = `${open ? "Hide" : "Show"} ${count} ${count === 1 ? "agent" : "agents"}`;
-    const base = button(t, ghost ? undefined : id, { size: "micro", wide: true, surface: "row", label, hot }).h(18).px(5).gap(2).min_w(20)
+    const base = button(t, ghost ? undefined : id, { size: "micro", wide: true, surface: "row", label, hot }).gap(2)
       .border_1().border_color(hot ? t.input : alpha(t.foreground, "14")).when(hot, (b) => b.bg(alpha(t.foreground, "0a")))
       .child(String(count))
       .child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, color));
@@ -237,7 +237,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const { lead, projectSlug } = projectLabels(model.term?.get(a.address)), n = lead ? model.crewRunning?.get(projectSlug) ?? 0 : 0;
     if (!n) return null;
     const label = `${n} crew running`;
-    const el = h_flex().h(18).gap(2).flex_none().items_center().text_size(12).text_color(t.dim)
+    const el = h_flex().h(20).gap(2).flex_none().items_center().text_size(12).text_color(t.dim)
       .child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).flex_none().text_color(t.dim)).child(String(n));
     return ghost ? el : tipMark(view, t, `crew-${a.address}`, label, el.role("image").accessibility_label(label), { delay });
   };
