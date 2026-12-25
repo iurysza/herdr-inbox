@@ -317,7 +317,7 @@ const ROOM_FIXTURE = {
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
-  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Agents", "Crew", "Context", "Changelog"], "the page's tabs, in order");
+  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Tasks", "Sessions", "Crew", "Context", "Changelog"], "the page's tabs, in order");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
   assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
   assert.match(labelOf(panel, "t3-project-budget-head", cx), /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
@@ -340,7 +340,7 @@ const ROOM_FIXTURE = {
   fire(find(panel.render(cx), "t3-project-config-gear"), "on_click", {}, cx);
   assert.equal(panel.tab, "cards", "Config gear toggles back to previous tab");
 
-  // Card -> Agents filter
+  // Task -> its sessions
   const cardTree = panel.render(cx);
   fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);
   assert.equal(panel.tab, "agents");
@@ -353,21 +353,21 @@ const ROOM_FIXTURE = {
   panel.agentFilter.cardId = "";
   panel.width = 1100;
 
-  // Wide Agents: the list keeps its place and the picked task reads beside it; narrow still opens the floating inspector.
+  // Wide Sessions: the list keeps its place and the picked task reads beside it; narrow still opens the floating inspector.
   panel.setTab("agents");
   const wideAgents = panel.render(cx);
-  assert.ok(find(wideAgents, "t3-agents-split"), "wide Agents renders list + preview");
+  assert.ok(find(wideAgents, "t3-agents-split"), "wide Sessions renders list + preview");
   assert.ok(find(wideAgents, "t3-agent-preview-tsk_lead_1"), "first shown task previews by default");
   const overlaysBefore = env.overlays.length;
   fire(find(wideAgents, "t3-agent-tsk_w2"), "on_click", {}, cx);
   assert.equal(env.overlays.length, overlaysBefore, "wide row click selects instead of opening an overlay");
   assert.ok(find(panel.render(cx), "t3-agent-preview-tsk_w2"), "clicked task shows in the preview pane");
 
-  // Agents controls: one search row with a filter popover; rows stay calm and the preview carries the tucked metadata.
+  // Sessions controls: one search row with a filter popover; rows stay calm and the preview carries the tucked metadata.
   {
     const svgs = (node, out = []) => { if (node && typeof node === "object") { if (node.kind === "svg") out.push(node.source); (node.items ?? []).forEach((c) => svgs(c, out)); } return out; };
     let tree = panel.render(cx);
-    assert.ok(find(tree, "t3-agent-filter-popover") && find(tree, "t3-agent-filter-btn"), "Agents filter is one popover trigger");
+    assert.ok(find(tree, "t3-agent-filter-popover") && find(tree, "t3-agent-filter-btn"), "Sessions filter is one popover trigger");
     assert.ok(svgs(find(tree, "t3-agent-filter-btn")).some((s) => s.endsWith("list-filter.svg")), "trigger shows list-filter icon");
     for (const id of ["t3-af-all", "t3-af-active", "t3-af-failed", "t3-af-done", "t3-ar-all", "t3-ar-lead", "t3-ar-worker"]) assert.ok(find(tree, id), `filter menu offers ${id}`);
     assert.equal(find(tree, "t3-af-blocked"), null, "Blocked row hidden when no task is blocked");
@@ -422,7 +422,7 @@ const ROOM_FIXTURE = {
     panel.openPlannotator = (_c, where) => openedCards.push(where);
     fire(chip, "on_click", {}, cx);
     assert.deepEqual(plain(openedCards), [{ card: "crd_01" }], "card chip opens the card on the Plannotator Board");
-    assert.equal(panel.tab, "agents", "card chip no longer switches to the Cards tab");
+    assert.equal(panel.tab, "agents", "card chip no longer switches to the Tasks tab");
     panel.handlePanelLink({ action: "open-card", slug: "ai", target: "crd_02" }, cx);
     assert.deepEqual(plain(openedCards.at(-1)), { card: "crd_02" }, "inspector open-card link opens on the Board");
     panel.openPlannotator = realOpenP;
@@ -438,11 +438,11 @@ const ROOM_FIXTURE = {
     panel.selectedAgentId = "tsk_w2";
   }
   panel.setTab("cards");
-  assert.ok(find(panel.render(cx), "t3-project-cards-columns"), "wide Cards lays its groups out as columns");
+  assert.ok(find(panel.render(cx), "t3-project-cards-columns"), "wide Tasks lays its groups out as columns");
   panel.width = 380;
-  assert.equal(find(panel.render(cx), "t3-project-cards-columns"), null, "narrow Cards stays one list");
+  assert.equal(find(panel.render(cx), "t3-project-cards-columns"), null, "narrow Tasks stays one list");
   panel.setTab("agents");
-  assert.equal(find(panel.render(cx), "t3-agents-split"), null, "narrow Agents has no preview pane");
+  assert.equal(find(panel.render(cx), "t3-agents-split"), null, "narrow Sessions has no preview pane");
 
   // ---- 2. Floating Agent Inspector: Overview / Report / Artifacts / Session / Resume / Follow-up ----
   env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_ins_1" };
@@ -549,10 +549,10 @@ const ROOM_FIXTURE = {
   legacyPanel.look(lgcx);
   await lgcx.flush();
   assert.equal(legacyPanel.room.legacy, true);
-  assert.ok(find(legacyPanel.render(lgcx), "t3-project-card-crd_01"), "Cards tab keeps working on legacy proj");
+  assert.ok(find(legacyPanel.render(lgcx), "t3-project-card-crd_01"), "Tasks tab keeps working on legacy proj");
   legacyPanel.setTab("agents");
   const legacyAgentsTree = legacyPanel.render(lgcx);
-  assert.ok(find(legacyAgentsTree, "t3-agents-unavail"), "Agents tab shows honest legacy state");
+  assert.ok(find(legacyAgentsTree, "t3-agents-unavail"), "Sessions tab shows honest legacy state");
   assert.ok(find(legacyAgentsTree, "t3-legacy-term-0"), "Legacy fallback lists live terminals only, no fake tasks");
 
   // Cross-project isolation on fresh panel
@@ -586,7 +586,7 @@ const ROOM_FIXTURE = {
   assert.equal(propPanel.tab, "agents");
   assert.equal(propPanel.agentQueryInput.value(), "", "cross-link clears stale search query");
 
-  // Highlight from Agents: an open card is tinted in place; a closed one says so and still opens on the Board.
+  // Highlight from Sessions: an open card is tinted in place; a closed one says so and still opens on the Board.
   const opened = [];
   const realOpen = propPanel.openPlannotator;
   propPanel.openPlannotator = (_cx, where) => opened.push(where);
@@ -600,7 +600,7 @@ const ROOM_FIXTURE = {
   assert.equal(find(hl, "t3-project-card-crd_01").style.border_color, undefined, "other rows stay plain");
   propPanel.highlightCard = "crd_01MA4KKATEJNXYQQBEYX5JVRNT";
   hl = propPanel.render(pcx);
-  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed (not in open cards)"), "closed highlight says it isn't open");
+  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed (not in open tasks)"), "closed highlight says it isn't open");
   fire(find(hl, "t3-project-card-focus-board"), "on_click", {}, pcx);
   assert.deepEqual(plain(opened), [{ card: "crd_01MA4KKATEJNXYQQBEYX5JVRNT" }], "Open on Board opens the closed card");
   fire(find(hl, "t3-project-card-focus-clear"), "on_click", {}, pcx);
@@ -613,7 +613,7 @@ const ROOM_FIXTURE = {
   propPanel.setTab("cards");
   propPanel.setTab("agents");
   const narrowAgents = propPanel.render(pcx);
-  assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Agents tab offers status and role filters in its popover");
+  assert.ok(find(narrowAgents, "t3-af-all") && find(narrowAgents, "t3-ar-lead"), "narrow Sessions tab offers status and role filters in its popover");
 
   // ---- 6. Closed blocked worker goes to History (not Active) and offers Resolve in Dossier ----
   const BLOCKED_FIXTURE = {
@@ -665,7 +665,7 @@ const ROOM_FIXTURE = {
   assert.ok(strings(find(afterResolveTree, "t3-ins-status")).includes("done"), "Inspector status pill updates to done");
   env.currentProps = {};
 
-  // ---- 7. Cards omit artifact chips & yellow You text; agentPreview puts Artifacts above Report; Back returns to origin tab ----
+  // ---- 7. Tasks omit artifact chips & yellow You text; agentPreview puts Artifacts above Report; Back returns to origin tab ----
   {
     const navPanel = new Project();
     const ncx = makeCx();
@@ -677,7 +677,7 @@ const ROOM_FIXTURE = {
     assert.ok(!strings(find(cTree, "t3-project-card-crd_01")).some((s) => s.includes("control-room.md")), "a card doesn't list its artifacts");
     assert.ok(find(cTree, "t3-project-card-crd_02-you"), "You line rendered on in_review card");
 
-    // Wide Agents preview puts Artifacts above Report and Brief
+    // Wide Sessions preview puts Artifacts above Report and Brief
     navPanel.width = 960;
     navPanel.setTab("agents");
     navPanel.selectedAgentId = "tsk_lead_1";
@@ -711,12 +711,12 @@ const ROOM_FIXTURE = {
     for (let i = 0; i < 70; i++) prose.markdownSource(`brief ${i}`);
     assert.ok(prose.markdownSourceStats().size <= 64, "the cache stays bounded");
 
-    // Opening a file from Agents and pressing Back returns to Agents (not Context)
+    // Opening a file from Sessions and pressing Back returns to Sessions (not Context)
     navPanel.openFile("artifacts/handoffs/control-room.md", ncx);
     assert.equal(navPanel.tab, "context", "openFile switches to Context preview");
     assert.equal(navPanel.previewReturnTab, "agents", "openFile remembers originating tab");
     navPanel.browser.closePreview(ncx);
-    assert.equal(navPanel.tab, "agents", "Back from file preview returns to Agents");
+    assert.equal(navPanel.tab, "agents", "Back from file preview returns to Sessions");
     assert.equal(navPanel.previewReturnTab, null, "return tab cleared after Back");
 
     // tab:files alias resolves cleanly to context, and opening a file while already on Context stays on Context when closing preview
@@ -1426,7 +1426,7 @@ const ROOM_FIXTURE = {
     env.layout = null;
   }
 
-  // ---- proj crew: Agents filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and the Changelog ----
+  // ---- proj crew: Sessions filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and the Changelog ----
   {
     const crewRoom = { ...ROOM_FIXTURE,
       agents: [...ROOM_FIXTURE.agents, { taskId: "tsk_c1", title: "reviewer-pilot-tags", role: "crew", crew: "reviewer", crewTarget: "pilot-tags", crewTrigger: "lead", verdict: "approve", outcome: "findings", status: "done", cardId: "crd_01", startedAt: "2026-12-18T12:00:00Z", finishedAt: "2026-12-18T12:10:00Z" }],
@@ -1471,6 +1471,14 @@ const ROOM_FIXTURE = {
     }
     p2.setTab("changelog", c2);
     assert.deepEqual(plain(strings(find(p2.render(c2), "t3-project-tab-changelog"))), ["Changelog", "2"], "wide, the tab counts them");
+    // All five names fit at 360 only while Sessions and Changelog leave their numbers to the accessibility label.
+    const tabText = (id) => plain(strings(find(p2.render(c2), `t3-project-tab-${id}`)));
+    for (const [width, shown] of [[360, false], [459, false], [460, true]]) {
+      p2.width = width;
+      const n = String(p2.room.agents.length);
+      assert.deepEqual([tabText("agents"), tabText("changelog")], shown ? [["Sessions", n], ["Changelog", "2"]] : [["Sessions"], ["Changelog"]], `tab numbers at ${width}`);
+      assert.equal(find(p2.render(c2), "t3-project-tab-agents").style.accessibility_label, `Sessions (${n})`, `${width}: the label keeps the number`);
+    }
     p2.width = 380;
     tree = p2.render(c2);
     assert.deepEqual(plain(strings(find(tree, "t3-project-tab-changelog"))), ["Changelog"], "narrow, its name alone");

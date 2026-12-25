@@ -1,4 +1,4 @@
-// What the tabs share of crew: a run's badges (Agents, Cards, Crew, inspector).
+// What the tabs share of crew: a run's badges (Sessions, Tasks, Crew, inspector).
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings } from "herdr";

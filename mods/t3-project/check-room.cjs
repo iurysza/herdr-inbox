@@ -381,7 +381,7 @@ const fullRoomRaw = {
   assert.equal(refreshed.agents.length, 205);
   assert.equal(refreshed.hasMore, true);
 
-  // Agents row subtitle: no repeated terminal, no raw harness, short model.
+  // Sessions row subtitle: no repeated terminal, no raw harness, short model.
   assert.equal(r.agentRowMeta({ title: "t28c", terminal: "t28c", harness: "pi" }, true, true), "Lead · live");
   assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "t29a", harness: "pi", model: "agy/gemini-4-neon" }, false, false), "t29a · gemini-4-neon");
   assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "", harness: "pi" }, false, false), "");
@@ -439,8 +439,8 @@ const fullRoomRaw = {
   const groupsOnlyClosed = r.groupAgents([agents[0]], []);
   eq(groupsOnlyClosed[0].agents, [], "closed blocked worker does not appear in Active");
   eq(groupsOnlyClosed[1].agents.map((a) => a.taskId), ["tsk_closed_blk"], "closed blocked worker appears in Recent & former");
-  assert.equal(r.hasActiveBlocked([agents[0]], []), false, "closed blocked worker does not light Agents tab dot");
-  assert.equal(r.hasActiveBlocked(agents, liveTerms), true, "live/unclosed blocked worker lights Agents tab dot");
+  assert.equal(r.hasActiveBlocked([agents[0]], []), false, "closed blocked worker does not light Sessions tab dot");
+  assert.equal(r.hasActiveBlocked(agents, liveTerms), true, "live/unclosed blocked worker lights Sessions tab dot");
 
   eq(r.roomResolveArgs("agent-infra", "tsk_closed_blk", "done", "Fixed").argv,
     ["room", "resolve", "agent-infra", "tsk_closed_blk", "--status", "done", "--note", "Fixed", "--json"]);
@@ -572,4 +572,4 @@ const fullRoomRaw = {
   for (const bad of [r.crewRunArgs("ai", "--yes"), r.crewPauseArgs("", "reviewer"), r.crewResumeArgs("ai", "a/b"), r.crewSyncArgs("-x"), r.crewEnableArgs("ai", "--all"), r.crewEnableArgs("", "janitor"), r.crewDisableArgs("ai", "a/b"), r.crewAddArgs("", "hunt"), r.crewAddArgs("-x", "hunt"), r.crewAddArgs("ai", "--force"), r.crewAddArgs("ai", "a/b")]) assert.ok(bad.error && !bad.argv, "unsafe argv is refused");
 }
 
-console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Agents views");
+console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Sessions views");

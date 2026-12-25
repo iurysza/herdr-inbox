@@ -423,7 +423,7 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
 // ---- Pagination helpers (N+1 probe capped at proj's MaxRoomLimit = 200) ----
 
 /** Limit to send to `proj room --limit` so N+1 detects whether another page exists without phantom Load More. */
-/** An Agents list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
+/** A Sessions list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
 export function agentRowMeta(a, lead, live) {
   const title = String(a?.title ?? "");
   const term = String(a?.terminal ?? "");
@@ -805,7 +805,7 @@ export function groupAgents(agents, liveTerms = []) {
   ];
 }
 
-/** Aggregate counts for Agents tab header and filter pills. */
+/** Aggregate counts for Sessions tab header and filter pills. */
 export function agentCounts(agents, liveTerms = []) {
   const c = { total: 0, active: 0, running: 0, blocked: 0, failed: 0, done: 0, leads: 0 };
   for (const a of arr(agents)) {

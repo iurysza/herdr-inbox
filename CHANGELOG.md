@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-25
 
+- **Project**'s first two tabs have new names: **Tasks** (was Cards) and **Sessions** (was Agents), and their search, filter and empty messages follow. In a narrow panel Sessions leaves out its number, as Changelog does, so all five tabs fit (`t3-project`).
 - All of a project's crew, scheduled or called in by the Lead, stands in a darker footer at the bottom of its card, apart from the workers, which keep their own fold. The **Crew** line says how many are live, else how many there are; click it to show or hide them. Only the **Crew** line has an icon; each row under it says the role, what it works on and `sched` or `manual`. This replaces the `↳` rows under workers (`t3-inbox`).
 - Workers under a card or an agent no longer show their program's icon (Pi, Claude and the rest); hover one to see its program. Turn the icons back on with **Worker harness icon** under **Herdr Inbox Settings → Sidebar**, a page that now scrolls when it's taller than the window (`t3-inbox`, `t3-agents`, `t3-chrome`).
 - A Board card's hover label says its title, then its column in plain words and what it needs from you (`In progress · You: …`), not `[in_progress]` (`t3-inbox`, `t3-agents`).

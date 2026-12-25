@@ -208,8 +208,8 @@ function detail(view, t, p, c, liveTerms, back) {
       .when(Boolean(err), (el) => el.child(div().id("t3-crew-err").text_size(12).text_color(TONE.bad).child(err))))
     .child(section("t3-crew-runs", heading(t, "Recent runs"), runs.length
       ? v_flex().min_w(0).children(runs.slice(0, RUNS).map((a) => runRow(view, t, p, a, liveTerms)))
-      : none(t, "t3-crew-runs-none", c.lastRun ? `Last ran ${ageText(c.lastRun.at)}; that run isn't among the loaded agents.` : "It hasn't run yet."),
-    runs.length > RUNS && button(t, "t3-crew-runs-all", { text: `All ${runs.length}`, label: "Its runs in Agents", size: "micro", act: (cx) => view.showCrewRuns(c.id, cx) })))
+      : none(t, "t3-crew-runs-none", c.lastRun ? `Last ran ${ageText(c.lastRun.at)}; that run isn't among the loaded sessions.` : "It hasn't run yet."),
+    runs.length > RUNS && button(t, "t3-crew-runs-all", { text: `All ${runs.length}`, label: "Its runs in Sessions", size: "micro", act: (cx) => view.showCrewRuns(c.id, cx) })))
     .child(section("t3-crew-memory", h_flex().flex_none().gap(10).items_center().child(heading(t, "Memory")).child(meter(view, t, c)), doc(view, t, c, "MEMORY.md", "t3-crew-memory-md"), docActions(view, t, c, "MEMORY.md")))
     // Last, as the longest and the setup: what changes from run to run stays above.
     .child(section("t3-crew-role", heading(t, "Role instructions"), doc(view, t, c, "ROLE.md", "t3-crew-role-md"), docActions(view, t, c, "ROLE.md")))

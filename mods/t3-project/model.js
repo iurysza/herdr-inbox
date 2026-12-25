@@ -340,7 +340,7 @@ export const boardUrl = (base, id) => base ? (id ? `${base}/#board&project=${enc
 /** @returns {[string, string[]][]} */
 export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]];
 
-// ---- Board (Cards tab) ----
+// ---- Board (Tasks tab) ----
 
 const COLUMNS = ["backlog", "todo", "in_progress", "in_review", "done", "dropped"];
 const OPEN_COLUMNS = new Set(["backlog", "todo", "in_progress", "in_review"]);
@@ -359,7 +359,7 @@ function cardArtifact(a) {
 }
 
 /**
- * `proj show`'s `board` as the Cards tab reads it. An older proj only has `boardAvailable` and `boardCounts`: no cards, and
+ * `proj show`'s `board` as the Tasks tab reads it. An older proj only has `boardAvailable` and `boardCounts`: no cards, and
  * `legacy` so the tab says to update proj rather than "nothing open". Workers with no `card` count as uncarded there.
  */
 export function normalizeBoard(raw) {
@@ -394,7 +394,7 @@ export function groupCards(board) {
 /** How many open cards the tab's label counts. */
 export const openCardCount = (board) => arr(board?.cards).filter((c) => OPEN_COLUMNS.has(c.column)).length;
 
-/** The amber dot on Cards: a stale card or one asking for the person. */
+/** The amber dot on Tasks: a stale card or one asking for the person. */
 export const cardsNeedAttention = (board) => num(board?.staleCount) > 0 || arr(board?.cards).some((c) => OPEN_COLUMNS.has(c.column) && (c.stale || Boolean(c.you)));
 
 /** "5m", "3h", "2d" since an ISO time; "" without one. */
