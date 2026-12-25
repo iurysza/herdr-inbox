@@ -595,7 +595,12 @@ export const crewPicked = (crew, id, wide) => arr(crew).find((c) => c.id === id)
 export const crewRunning = (crew) => arr(crew).reduce((n, c) => n + count(c.running), 0);
 export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
   .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
-export const crewEvents = (events, id) => arr(events).filter((e) => id && e.scope === `crew:${id}`);
+/** The scopes the context edits touched, each with its count: the project's own first, then as they come. */
+export function eventScopes(events) {
+  const counts = new Map();
+  for (const { scope } of arr(events)) counts.set(scope, (counts.get(scope) ?? 0) + 1);
+  return [...counts].map(([scope, n]) => ({ scope, count: n })).sort((a, b) => Number(b.scope === "project") - Number(a.scope === "project"));
+}
 /** Whether it runs by itself. "drift" doesn't say, but only a job that's on has a next run. */
 export const crewScheduleOn = (c) => crewIsScheduled(c) && (c.clockworkState === "enabled" || (c.clockworkState === "drift" && Boolean(c.nextRunAt)));
 /** The line under Automatic runs. */

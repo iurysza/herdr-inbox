@@ -2,6 +2,11 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-25
+
+- **Project** has a **Changelog** tab after Context: every change to the project's context, newest first, with its summary, scope, file, lines changed, who made it and when. Pick a scope to see only the project's own edits or one crew's; click an edit to open its file in Context, and **Back** returns to the list. **Context edits** in Context and **Recent context edits** on a crew's page are gone (`t3-project`).
+- Long hover labels in **Project**, and in the file preview it shares with **Routes**, wrap in a small card instead of running across the window in one line (`t3-project`, `t3-routes`).
+
 ## 2026-12-24
 
 - **Crew** in the sidebar: a `proj crew` specialist shows as `↳ reviewer-pilot-tags` under the worker it follows, else under its project's Lead. Scheduled and quiet crew fold into one **Crew** row at the end of the Project card, saying how many are running; click it to unfold. Quiet crew never makes a card read Working or Done, only Needs you when it's blocked or failed. A small count on the Project card says how many crew are at work (`t3-inbox`).

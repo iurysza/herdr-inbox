@@ -6,6 +6,7 @@ import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
 import { checking, settings, readTextFile, home, appHome, exec } from "herdr";
 import { alpha } from "./color.js";
 import { scrollList } from "./list.js";
+import { tipped } from "./tipped.js";
 import {
   buildRows,
   findNodeById,
@@ -95,6 +96,7 @@ export class FileBrowser {
     this.state = initialState(opts.initialOpen ?? []);
     this.rows = [];
     this.usingKeys = false;
+    this.hot = null;
     this.filterFocused = false;
     this.copied = false;
     this.copiedSeq = 0;
@@ -513,8 +515,8 @@ export class FileBrowser {
         })
         .child(svg(`${this.mod}/icons/search.svg`).size(12).flex_none().text_color(this.filterFocused ? t.foreground : t.dim))
         .when(Boolean(this.filterInput), (el) => el.child(Input.new(this.filterInput).flex_1().min_w(0).h_full().text_size(12)))
-        .when(hasQuery, (el) => el.child(h_flex().id(`${this.id}-filter-clear`).size(18).flex_none().items_center().justify_center().rounded(4)
-          .cursor_pointer().role("button").accessibility_label("Clear filter").tooltip("Clear filter (esc)")
+        .when(hasQuery, (el) => el.child(tipped(this, t, `${this.id}-filter-clear`, "Clear filter (esc)", h_flex().size(18).flex_none().items_center().justify_center().rounded(4)
+          .cursor_pointer().role("button").accessibility_label("Clear filter")
           .hover((s) => s.bg(alpha(t.foreground, "12")))
           .on_click((_e, cx) => {
             this.filterInput?.set_value("");
@@ -523,7 +525,7 @@ export class FileBrowser {
             this.listFocus?.focus();
             cx.notify();
           })
-          .child(svg(`${this.mod}/icons/x.svg`).size(11).flex_none().text_color(t.dim))))
+          .child(svg(`${this.mod}/icons/x.svg`).size(11).flex_none().text_color(t.dim)))))
         .when(!hasQuery && !this.filterFocused, (el) => el.child(keycap("/", t))));
   }
 
@@ -609,7 +611,7 @@ export class FileBrowser {
         .when(Boolean(node.badges?.length), (bEl) => bEl.children(node.badges.map((b) => renderBadge(t, b))))
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(node.name))
         .when(Boolean(node.meta), (mEl) => mEl.child(mono(div().flex_none().text_size(11).text_color(t.dim).child(node.meta)))))
-      .when(Boolean(shownPath), (el) => el.child(mono(div().w_full().truncate().text_size(11).text_color(t.dim).tooltip(shownPath).child(shownPath))))
+      .when(Boolean(shownPath), (el) => el.child(tipped(this, t, `${this.id}-action-path`, shownPath, mono(div().w_full().truncate().text_size(11).text_color(t.dim).child(shownPath)), { shrink: true })))
       .child(h_flex().id(`${this.id}-action-btns`).flex_wrap().gap(5)
         .children(available.map((a) => this.renderActionButton(t, a, node))));
   }
@@ -656,11 +658,11 @@ export class FileBrowser {
     const canSource = (kind === "markdown" || kind === "html") && data?.text != null;
 
     const off = alpha(t.foreground, "30");
-    const iconBtn = (id, icon, tipText, act, disabled = false) => h_flex().id(`${this.id}-pv-${id}`).size(24).flex_none().items_center().justify_center().rounded(5)
-      .role("button").accessibility_label(tipText).tooltip(tipText)
+    const iconBtn = (id, icon, tipText, act, disabled = false) => tipped(this, t, `${this.id}-pv-${id}`, tipText, h_flex().size(24).flex_none().items_center().justify_center().rounded(5)
+      .role("button").accessibility_label(tipText)
       .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "10")))
         .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }))
-      .child(svg(`${this.mod}/icons/${icon}.svg`).size(12).flex_none().text_color(disabled ? off : t.muted));
+      .child(svg(`${this.mod}/icons/${icon}.svg`).size(12).flex_none().text_color(disabled ? off : t.muted)));
 
     const nav = this.previewNav();
     const showNav = nav.index >= 0 && nav.total > 1;
@@ -670,26 +672,26 @@ export class FileBrowser {
 
     const header = h_flex().id(`${this.id}-pv-head`).flex_none().h(34).px(8).gap(4).items_center()
       .border_b(1).border_color(t.border)
-      .child(h_flex().id(`${this.id}-pv-back`).h(24).px(6).gap(4).flex_none().items_center().rounded(5)
+      .child(tipped(this, t, `${this.id}-pv-back`, "Close preview (esc)", h_flex().h(24).px(6).gap(4).flex_none().items_center().rounded(5)
         .bg(alpha(t.foreground, "0a")).text_size(11).font_medium().text_color(t.foreground).cursor_pointer()
-        .role("button").accessibility_label("Close preview").tooltip("Close preview (esc)")
+        .role("button").accessibility_label("Close preview")
         .hover((s) => s.bg(alpha(t.foreground, "14")))
         .on_click((_e, cx) => { cx.stop_propagation(); this.closePreview(cx); })
         .child(svg(`${this.mod}/icons/arrow-left.svg`).size(12).flex_none().text_color(t.muted))
-        .child(div().child("Back")))
-      .child(div().id(`${this.id}-pv-name`).flex_1().min_w(0).px(4).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(shownPath).child(node.name))
+        .child(div().child("Back"))))
+      .child(tipped(this, t, `${this.id}-pv-name`, shownPath, div().flex_1().min_w(0).px(4).truncate().text_size(12).font_medium().text_color(t.foreground).child(node.name), { grow: true }))
       .when(showNav, (el) => el
         .child(iconBtn("prev", "chevron-left", "Previous (← or [)", (cx) => this.stepPreview(-1, cx), !nav.prev))
         .child(mono(div().id(`${this.id}-pv-pos`).flex_none().px(2).text_size(11).text_color(t.muted).child(navPos)))
         .child(iconBtn("next", "chevron-right", "Next (→ or ])", (cx) => this.stepPreview(1, cx), !nav.next))
         .child(div().w(1).h(14).mx(2).flex_none().bg(alpha(t.foreground, "14"))))
-      .children(extras.map((a) => h_flex().id(`${this.id}-pv-extra-${a.id}`).h(22).px(7).gap(4).flex_none().items_center().rounded(5)
+      .children(extras.map((a) => tipped(this, t, `${this.id}-pv-extra-${a.id}`, `${a.label}${a.keyLabel ? ` (${a.keyLabel})` : ""}`, h_flex().h(22).px(7).gap(4).flex_none().items_center().rounded(5)
         .bg(t.raised).border_1().border_color(t.input).text_size(11).font_medium().text_color(t.foreground).cursor_pointer()
-        .role("button").accessibility_label(a.label).tooltip(`${a.label}${a.keyLabel ? ` (${a.keyLabel})` : ""}`)
+        .role("button").accessibility_label(a.label)
         .hover((s) => s.opacity(0.9))
         .on_click((_e, cx) => { cx.stop_propagation(); this.runAction(a.id, node, cx); })
         .when(Boolean(a.icon), (el) => el.child(svg(`${this.mod}/icons/${a.icon}.svg`).size(11).flex_none().text_color(t.muted)))
-        .child(div().child(a.label))))
+        .child(div().child(a.label)))))
       .when(canSource, (el) => el.child(iconBtn("source", preview.mode === "source" ? "eye" : "code-xml", preview.mode === "source" ? "Rendered preview (s)" : "View source (s)", (cx) => {
         this.state = reduce(this.state, { type: "source" }, this.rows);
         cx.notify();
@@ -788,7 +790,7 @@ export class FileBrowser {
       .child(svg(`${this.mod}/icons/file-text.svg`).size(22).text_color(t.dim))
       .child(div().text_size(13).font_semibold().text_color(t.foreground).child(node.name))
       .child(mono(div().text_size(11).text_color(t.dim).child(bytes != null ? `${what} · ${humanBytes(bytes)}` : what)))
-      .when(Boolean(shownPath), (el) => el.child(mono(div().max_w_full().truncate().text_size(10).text_color(t.dim).tooltip(shownPath).child(shownPath))))
+      .when(Boolean(shownPath), (el) => el.child(tipped(this, t, `${this.id}-pv-path`, shownPath, mono(div().max_w_full().truncate().text_size(10).text_color(t.dim).child(shownPath)))))
       .child(div().text_size(11).text_color(t.dim).child("No preview here: open it in its app."))
       .when(this.canAct("open", node), (el) => el.child(this.cardButton(t, "open", "app-window", "Open in default app", (cx) => this.runAction("open", node, cx), true)));
   }

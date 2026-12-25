@@ -7,6 +7,7 @@ import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { crewBadges } from "./crew-view.js";
 import { markdownProse } from "./prose.js";
+import { tipped } from "./tipped.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
@@ -481,7 +482,7 @@ function pill(id, text, color, subtle = false) {
 
 function iconBtn(view, t, id, icon, label, act, opts = {}) {
   const disabled = Boolean(opts.disabled);
-  return button(t, id, {
+  return tipped(view, t, id, opts.tooltip ?? label, button(t, id, {
     icon: `${MOD}/icons/${icon}.svg`,
     label,
     size: opts.size ?? "xs",
@@ -490,14 +491,12 @@ function iconBtn(view, t, id, icon, label, act, opts = {}) {
     disabled,
     hot: view.hot === id,
   }).on_mouse_down("left", stopDown)
-    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); }))
-    .tooltip(opts.tooltip ?? label)
-    .on_hover((on, cx) => { view.hot = on ? id : view.hot === id ? null : view.hot; cx.notify(); });
+    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })));
 }
 
 function textBtn(view, t, id, text, icon, act, opts = {}) {
   const disabled = Boolean(opts.disabled);
-  return button(t, id, {
+  return tipped(view, t, id, opts.tooltip ?? "", button(t, id, {
     text,
     icon: icon ? `${MOD}/icons/${icon}.svg` : undefined,
     label: opts.label ?? text,
@@ -507,9 +506,7 @@ function textBtn(view, t, id, text, icon, act, opts = {}) {
     disabled,
     hot: view.hot === id,
   }).on_mouse_down("left", stopDown)
-    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); }))
-    .when(Boolean(opts.tooltip), (el) => el.tooltip(opts.tooltip))
-    .on_hover((on, cx) => { view.hot = on ? id : view.hot === id ? null : view.hot; cx.notify(); });
+    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })));
 }
 
 function renderInspector(view, cx) {
@@ -636,16 +633,16 @@ function renderFollowUpDrawer(view, t, agent) {
   const f = view.insFollowUp;
   const modePill = (mode, label) => {
     const on = f.cardMode === mode;
-    return div().id(`t3-fu-mode-${mode}`).h(20).px(7).max_w_full().overflow_hidden().flex().items_center().rounded(4).text_size(11).font_medium().cursor_pointer()
+    return tipped(view, t, `t3-fu-mode-${mode}`, label, div().h(20).px(7).max_w_full().overflow_hidden().flex().items_center().rounded(4).text_size(11).font_medium().cursor_pointer()
       .text_color(on ? t.foreground : t.dim).bg(alpha(t.foreground, on ? "1a" : "08"))
-      .role("button").accessibility_label(label).tooltip(label)
-      .on_click((_e, cx) => { f.cardMode = mode; cx.notify(); }).child(div().min_w(0).truncate().child(label));
+      .role("button").accessibility_label(label)
+      .on_click((_e, cx) => { f.cardMode = mode; cx.notify(); }).child(div().min_w(0).truncate().child(label)));
   };
   return v_flex().id("t3-ins-followup-drawer").flex_none().mx(12).mt(8).p(10).gap(8).rounded(8)
     .border(1).border_color(alpha(t.accent, "55")).bg(alpha(t.foreground, "06"))
     .on_mouse_down("left", stopDown)
     .child(v_flex().min_w(0).gap(1)
-      .child(div().min_w(0).truncate().text_size(12).font_medium().tooltip(`New follow-up from ${agent.title}`).child(`New follow-up from ${agent.title}`))
+      .child(tipped(view, t, "t3-fu-title", `New follow-up from ${agent.title}`, div().min_w(0).truncate().text_size(12).font_medium().child(`New follow-up from ${agent.title}`), { shrink: true }))
       .child(div().min_w(0).truncate().text_size(10).font_family(mono()).text_color(t.dim).child("Fresh worker · lineage + accepted knowledge")))
     .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.taskInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
@@ -676,15 +673,14 @@ function metaRow(t, label, value, color = null) {
     .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(11).text_color(color ?? t.foreground).child(value || "—"));
 }
 
-function linkChip(t, id, text, tip, act, color = null) {
-  return div().id(id).h(22).px(7).max_w_full().overflow_hidden().flex().flex_none().items_center().gap(4).rounded(4).text_size(11).font_family(mono()).cursor_pointer()
+function linkChip(view, t, id, text, tip, act, color = null) {
+  return tipped(view, t, id, tip, div().h(22).px(7).max_w_full().overflow_hidden().flex().flex_none().items_center().gap(4).rounded(4).text_size(11).font_family(mono()).cursor_pointer()
     .bg(alpha(color ?? t.foreground, "14")).text_color(color ?? t.foreground)
     .hover((s) => s.bg(alpha(color ?? t.foreground, "26")))
     .role("button").accessibility_label(text)
     .on_mouse_down("left", stopDown)
-    .tooltip(tip)
     .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-    .child(div().min_w(0).truncate().child(text));
+    .child(div().min_w(0).truncate().child(text)));
 }
 
 function renderOverviewTab(view, t, agent, room, live, liveTerms) {
@@ -700,7 +696,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
       .child(metaRow(t, "Role", isCrewAgent(agent) ? `Crew · ${agent.crew || agent.role}` : roleLabel(agent)))
       .when(isCrewAgent(agent), (el) => el.child(h_flex().py(2).gap(8).items_center()
         .child(div().w(104).flex_none().text_size(11).text_color(t.dim).child("Run"))
-        .child(crewBadges(t, "t3-ins-crew", agent))))
+        .child(crewBadges(view, t, "t3-ins-crew", agent))))
       .child(metaRow(t, "Harness", agent.harness || "—"))
       .child(metaRow(t, "Model", agent.model || "—"))
       .child(metaRow(t, "Terminal", agent.terminal ? `${agent.terminal} (${live ? "live" : "closed"})` : "none", live ? OK : t.dim))
@@ -711,14 +707,14 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
     .child(v_flex().gap(6)
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Lineage & links"))
       .child(h_flex().flex_wrap().gap(6)
-        .when(Boolean(agent.cardId), (el) => el.child(linkChip(t, "t3-ins-card", `Card: ${agent.cardTitle || agent.cardId}`,
+        .when(Boolean(agent.cardId), (el) => el.child(linkChip(view, t, "t3-ins-card", `Card: ${agent.cardTitle || agent.cardId}`,
           `Open card on Plannotator Board: ${agent.cardTitle || agent.cardId}`, () => run(encodePanelLink("open-card", view.overlaySlug, agent.cardId)), BLUE)))
-        .when(Boolean(agent.parentTaskId), (el) => el.child(linkChip(t, "t3-ins-parent",
+        .when(Boolean(agent.parentTaskId), (el) => el.child(linkChip(view, t, "t3-ins-parent",
           `Parent: ${parentAgent ? parentAgent.title : agent.parentTaskId}`,
           "Inspect parent task", (cx) => switchInspectorTask(view, agent.parentTaskId, cx), PURPLE)))
-        .when(Boolean(delegator) && delegator.kind === "task", (el) => el.child(linkChip(t, "t3-ins-delegator",
+        .when(Boolean(delegator) && delegator.kind === "task", (el) => el.child(linkChip(view, t, "t3-ins-delegator",
           `Delegated by: ${delegator.label}`, `Inspect ${delegator.taskId}`, (cx) => switchInspectorTask(view, delegator.taskId, cx), PURPLE)))
-        .when(Boolean(delegator) && delegator.kind === "terminal", (el) => el.child(linkChip(t, "t3-ins-delegator",
+        .when(Boolean(delegator) && delegator.kind === "terminal", (el) => el.child(linkChip(view, t, "t3-ins-delegator",
           `Delegated by: ${delegator.label}`, `Focus live terminal ${delegator.terminal}`, () => run("agent.focus", { terminal: delegator.terminal }), OK)))
         .when(Boolean(delegator) && delegator.kind === "text", (el) => el.child(div().id("t3-ins-delegator").h(22).px(7).flex().flex_none().items_center().rounded(4)
           .text_size(11).font_family(mono()).bg(alpha(t.foreground, "0d")).text_color(t.dim).child(`Delegated by: ${delegator.label}`)))
@@ -726,7 +722,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
     .when(children.length > 0, (el) => el.child(v_flex().gap(4)
       .child(div().text_size(11).font_medium().text_color(t.dim).child(`Child tasks (${children.length})`))
       .child(h_flex().flex_wrap().gap(6)
-        .children(children.map((c, i) => linkChip(t, `t3-ins-child-${i}`, `${c.title} (${c.status})`, `Inspect ${c.taskId}`,
+        .children(children.map((c, i) => linkChip(view, t, `t3-ins-child-${i}`, `${c.title} (${c.status})`, `Inspect ${c.taskId}`,
           (cx) => switchInspectorTask(view, c.taskId, cx), STATUS_COLOR[c.status] ?? t.dim))))))
     .when(Boolean(agent.brief), (el) => el.child(v_flex().gap(4)
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Brief"))

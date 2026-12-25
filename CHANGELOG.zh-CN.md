@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-25
+
+- **Project** 在 Context 之后新增 **Changelog** 标签：列出项目上下文的每次改动，最新的在前，附摘要、范围、文件、增减行数、改动者和时间。可选一个范围，只看项目自身或某个 crew 的改动；点击一条会在 Context 中打开对应文件，点 **Back** 回到列表。Context 里的 **Context edits** 和 crew 页面上的 **Recent context edits** 已移除（`t3-project`）。
+- **Project** 以及它与 **Routes** 共用的文件预览里，较长的悬停提示会在小卡片中换行，不再以一整行横穿窗口（`t3-project`、`t3-routes`）。
+
 ## 2026-12-24
 
 - 侧栏中的 **Crew**：`proj crew` 的专家以 `↳ reviewer-pilot-tags` 的样子列在它跟随的 worker 下，没有就列在项目负责人下。定时和安静的 crew 收进 Project 卡片末尾的一行 **Crew**，写明有几个在运行，点击展开。安静的 crew 不会让卡片显示 Working 或 Done，只有卡住或失败时才显示需要你。Project 卡片上的小数字是正在工作的 crew 数（`t3-inbox`）。

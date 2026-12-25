@@ -3,7 +3,9 @@
 // no-session, expired session, cross-project isolation, Lead CLI affordances, bidirectional navigation).
 const assert = require("node:assert/strict");
 const { find, walk, strings, fire, plain } = require("../../shared/check-kit.js");
-const { loadMod, makeCx, THEME } = require("./harness.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
+const { loadMod, makeCx, labelCard, labelOf, THEME } = require("./harness.cjs");
 
 const CONTEXT_PROFILE_FIXTURE = {
   skills: [
@@ -299,6 +301,12 @@ const ROOM_FIXTURE = {
   const Project = loadMod(env);
   const tabLabels = (bar) => walk(bar).filter((n) => n.style.role === "tab").map((n) => strings(n)[0]);
 
+  // Herdr's own `.tooltip()` is one line however long: every label here goes through tipped.js.
+  for (const f of ["", "fb"].flatMap((d) => fs.readdirSync(path.join(__dirname, d)).map((n) => path.join(d, n))).filter((n) => /\.js$/.test(n))) {
+    const code = fs.readFileSync(path.join(__dirname, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    assert.ok(!code.includes(".tooltip("), `${f} has a label that can't wrap`);
+  }
+
   // ---- 1. Main Control Room panel: persistent Lead + compact budget + 4 tabs + Config gear ----
   const panel = new Project();
   const cx = makeCx();
@@ -309,10 +317,10 @@ const ROOM_FIXTURE = {
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
-  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Agents", "Crew", "Context"], "the page's tabs, in order");
+  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Agents", "Crew", "Context", "Changelog"], "the page's tabs, in order");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
   assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
-  assert.match(find(treeCards, "t3-project-budget-head").style.tooltip, /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
+  assert.match(labelOf(panel, "t3-project-budget-head", cx), /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
 
   // Expand compact budget on click
   fire(find(treeCards, "t3-project-budget-head"), "on_click", {}, cx);
@@ -405,11 +413,11 @@ const ROOM_FIXTURE = {
     assert.equal(find(row, "t3-agent-tsk_lead_1-card"), null, "row at rest shows no card chip");
     assert.ok(!rowText.includes("crd_01") && !rowText.includes("Control Room UI"), "row never prints the card id or title");
     panel.hoveredAgentId = "tsk_lead_1";
-    const chip = find(panel.render(cx), "t3-agent-tsk_lead_1-card");
+    const chip = find(panel.render(cx), "t3-agent-tsk_lead_1-card"), chipLabel = labelOf(panel, "t3-agent-tsk_lead_1-card", cx);
     panel.hoveredAgentId = "";
     assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "hovered row offers a kanban card icon");
     assert.ok(!strings(chip).join("").includes("crd_01"), "card icon carries no id text");
-    assert.equal(chip.style.tooltip, "Open card on Plannotator Board: Control Room UI");
+    assert.equal(chipLabel, "Open card on Plannotator Board: Control Room UI");
     const openedCards = [], realOpenP = panel.openPlannotator;
     panel.openPlannotator = (_c, where) => openedCards.push(where);
     fire(chip, "on_click", {}, cx);
@@ -424,7 +432,7 @@ const ROOM_FIXTURE = {
     const apCard = find(tree, "t3-ap-card");
     assert.ok(svgs(apCard).some((s) => s.endsWith("/kanban.svg")), "preview shows the Card button");
     assert.ok(strings(apCard).includes("Card") && !strings(apCard).join("").includes("crd_01"), "Card button is labelled Card, not the id");
-    assert.equal(apCard.style.tooltip, "Open card on Plannotator Board: Control Room UI");
+    assert.equal(labelOf(panel, "t3-ap-card", cx), "Open card on Plannotator Board: Control Room UI");
     assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
     assert.ok(!strings(tree).some((s) => s.includes("Shared seam v1 locked")), "no learnings in the preview");
     panel.selectedAgentId = "tsk_w2";
@@ -883,7 +891,7 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(cTree, "t3-ctx-sec-start")).includes("Project context"), "Section 1 renamed to Project context");
     assert.ok(strings(find(cTree, "t3-ctx-start-sub")).includes("Added on top by proj"), "Project context shows Added on top by proj subtitle");
     assert.ok(strings(find(cTree, "t3-ctx-sec-start-right")).includes("~2.0k / ~4.1k tok"), "Project context header displays estimated tokens");
-    assert.match(find(cTree, "t3-ctx-sec-start").style.tooltip, /Added on top by proj · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
+    assert.match(labelOf(ctxPanel, "t3-ctx-sec-start", ccx), /Added on top by proj · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
     assert.ok(strings(find(cTree, "t3-ctx-doc-contract")).includes("~1.0k tok"), "startup doc Contract displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-openWork")).includes("~250 tok"), "startup doc Open work displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-onboarding")).includes("~500 tok"), "startup doc ONBOARDING.md displays tokens");
@@ -894,7 +902,7 @@ const ROOM_FIXTURE = {
     assert.ok(find(cTree, "t3-ctx-sec-harness"), "Harness context section rendered");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Harness context (Pi)"), "Harness context title includes harness name");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.9k tok"), "Lead harness context header displays total tokens");
-    assert.match(find(cTree, "t3-ctx-sec-harness").style.tooltip, /7\.2 KB/, "Harness context header tooltip includes exact KB");
+    assert.match(labelOf(ctxPanel, "t3-ctx-sec-harness", ccx), /7\.2 KB/, "Harness context header tooltip includes exact KB");
     assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md") && strings(find(cTree, "t3-ctx-hf-0")).includes("global"));
     assert.ok(strings(find(cTree, "t3-ctx-hf-1")).includes("SOUL.md") && strings(find(cTree, "t3-ctx-hf-skip-1")).includes("skipped"));
     assert.ok(strings(find(cTree, "t3-ctx-hf-tok-1")).includes("0 tok"), "skipped harness file shows 0 tok");
@@ -1418,7 +1426,7 @@ const ROOM_FIXTURE = {
     env.layout = null;
   }
 
-  // ---- proj crew: Agents filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and Context's edits ----
+  // ---- proj crew: Agents filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and the Changelog ----
   {
     const crewRoom = { ...ROOM_FIXTURE,
       agents: [...ROOM_FIXTURE.agents, { taskId: "tsk_c1", title: "reviewer-pilot-tags", role: "crew", crew: "reviewer", crewTarget: "pilot-tags", crewTrigger: "lead", verdict: "approve", outcome: "findings", status: "done", cardId: "crd_01", startedAt: "2026-12-18T12:00:00Z", finishedAt: "2026-12-18T12:10:00Z" }],
@@ -1426,7 +1434,8 @@ const ROOM_FIXTURE = {
         { id: "reviewer", title: "Reviewer", writes: "none", triggers: ["lead"], schedule: null, clockworkState: "none", memoryBytes: 1434, memoryMaxBytes: 4096, running: 1, lastRun: { target: "pilot-tags", at: "2026-12-18T12:10:00Z", verdict: "approve", outcome: "findings" } },
         { id: "janitor", title: "Janitor", writes: "branch", triggers: ["schedule"], schedule: "every 1d", clockworkState: "disabled", memoryBytes: 0, memoryMaxBytes: 4096, paused: true, running: 0, lastRun: null },
       ],
-      contextEvents: [{ id: "ctx_1", ts: "2026-12-18T12:09:00Z", scope: "crew:reviewer", path: "crew/reviewer/MEMORY.md", action: "edit", actor: { role: "crew", crew: "reviewer", target: "pilot-tags" }, summary: "Added the solid bg() rule", linesAdded: 2, linesRemoved: 0 }],
+      contextEvents: [{ id: "ctx_1", ts: "2026-12-18T12:09:00Z", scope: "crew:reviewer", path: "crew/reviewer/MEMORY.md", action: "edit", actor: { role: "crew", crew: "reviewer", target: "pilot-tags" }, summary: "Added the solid bg() rule", linesAdded: 2, linesRemoved: 0 },
+        { id: "ctx_0", ts: "2026-12-18T11:00:00Z", scope: "project", path: "MEMORY.md", action: "edit", actor: { role: "lead" }, summary: "Kept the TTL", linesAdded: 1, linesRemoved: 3 }],
     };
     env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(crewRoom), stderr: "" });
     env.currentProps = {};
@@ -1437,7 +1446,7 @@ const ROOM_FIXTURE = {
     p2.width = 380;
 
     let tree = p2.render(c2);
-    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-context"], "four tabs, in order");
+    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-context", "t3-project-tab-changelog"], "five tabs, in order");
     assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Crew", "1"], "the tab says how many run");
     const onCard = strings(find(tree, "t3-project-card-crd_01-crew"));
     for (const word of ["reviewer-pilot-tags", "↳ lead", "pilot-tags", "approve"]) assert.ok(onCard.includes(word), `the card's crew run says ${word}`);
@@ -1449,19 +1458,39 @@ const ROOM_FIXTURE = {
     assert.ok(find(tree, "t3-agent-tsk_c1") && !find(tree, "t3-agent-tsk_w1"), "the Crew role keeps crew alone");
     assert.ok(strings(find(tree, "t3-agent-filter-btn")).includes("Crew"));
     assert.equal(strings(find(tree, "t3-agent-tsk_c1-crew-result")).join(""), "approve");
-    assert.equal(find(tree, "t3-agent-tsk_c1-crew-result").style.tooltip, "Verdict: approved (no must-fix findings)");
-    assert.equal(find(tree, "t3-agent-tsk_c1-crew-trigger").style.tooltip, "Triggered by Lead");
+    assert.equal(labelOf(p2, "t3-agent-tsk_c1-crew-result", c2), "Verdict: approved (no must-fix findings)");
+    assert.equal(labelOf(p2, "t3-agent-tsk_c1-crew-trigger", c2), "Triggered by Lead");
 
-    // Context keeps the log of edits, and no roster.
-    p2.setTab("context", c2);
+    // The Changelog alone has the log of edits; a row opens its file in Context, whose Back returns here.
+    for (const tab of ["context", "crew"]) for (const width of [380, 1100]) {
+      p2.width = width;
+      p2.setTab(tab, c2);
+      const said = strings(find(p2.render(c2), `t3-project-${tab}-body`));
+      assert.ok(said.length && !said.some((x) => /context edits/i.test(x) || x === "Added the solid bg() rule"), `${tab} at ${width}: no log of edits`);
+      p2.browser.closePreview(c2);
+    }
+    p2.setTab("changelog", c2);
+    assert.deepEqual(plain(strings(find(p2.render(c2), "t3-project-tab-changelog"))), ["Changelog", "2"], "wide, the tab counts them");
+    p2.width = 380;
     tree = p2.render(c2);
-    assert.equal(find(tree, "t3-ctx-sec-crew-wrap"), null, "the roster isn't in Context");
-    const event = strings(find(tree, "t3-ctx-event-0"));
+    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-changelog"))), ["Changelog"], "narrow, its name alone");
+    const edits = () => walk(find(p2.render(c2), "t3-changelog-list")).filter((n) => n.style.role === "button").map((n) => n.key);
+    assert.deepEqual(edits(), ["t3-changelog-ctx_1", "t3-changelog-ctx_0"], "newest first");
+    const event = strings(find(tree, "t3-changelog-ctx_1"));
     for (const word of ["Added the solid bg() rule", "crew:reviewer", "crew/reviewer/MEMORY.md", "+2/-0"]) assert.ok(event.includes(word), `the edit says ${word}`);
     assert.ok(event.some((x) => x.startsWith("reviewer-pilot-tags · ") && x.endsWith(" ago")), "who and when");
-    fire(find(tree, "t3-ctx-event-0"), "on_click", {}, c2);
-    assert.equal(p2.browser.previewNode()?.path, "/h/.projects/ai/crew/reviewer/MEMORY.md", "an edit opens its file");
+    fire(find(tree, "t3-changelog-scope-project"), "on_click", {}, c2);
+    assert.deepEqual(edits(), ["t3-changelog-ctx_0"], "kept to one scope");
+    p2.room = { ...p2.room, contextEvents: p2.room.contextEvents.filter((e) => e.scope !== "project") };
+    assert.deepEqual(edits(), ["t3-changelog-ctx_1"], "a picked scope that's gone falls back to all");
+    fire(find(p2.render(c2), "t3-changelog-ctx_1"), "on_click", {}, c2);
+    assert.deepEqual([p2.tab, p2.browser.previewNode()?.path], ["context", "/h/.projects/ai/crew/reviewer/MEMORY.md"]);
     p2.browser.closePreview(c2);
+    assert.equal(p2.tab, "changelog");
+    const withLog = p2.room;
+    p2.room = { ...withLog, contextEvents: [] };
+    assert.ok(strings(find(p2.render(c2), "t3-project-changelog-body")).includes("No context edits yet"));
+    p2.room = withLog;
 
     // Crew, wide: the rail by kind and the first one's page.
     const files = { "/h/.projects/ai/crew/reviewer/ROLE.md": "Review **read-only**.", "/h/.projects/ai/crew/reviewer/MEMORY.md": "- Seeded jitter", "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy.", "/h/.projects/ai/crew/reviewer/role.json": '{"id":"reviewer"}', "/h/.projects/ai/crew/janitor/role.json": '{"id":"janitor"}' };
@@ -1478,15 +1507,16 @@ const ROOM_FIXTURE = {
     const janitor = find(tree, "t3-crew-detail-janitor"), said = strings(janitor);
     for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
     const toggleOf = (node) => find(node, "t3-crew-schedule-toggle");
-    assert.equal(toggleOf(janitor).style.tooltip, "Turn automatic schedule on");
+    assert.equal(labelOf(p2, "t3-crew-schedule-toggle", c2), "Turn automatic schedule on");
     assert.ok(said.includes("Off · resume first to run"));
     assert.ok(!find(janitor, "t3-crew-sync") && !find(janitor, "t3-crew-pause"), "its schedule is registered and off: nothing to apply or pause");
     assert.ok(find(janitor, "t3-crew-runs-none") && find(janitor, "t3-crew-memory-md-missing"));
     assert.equal(find(janitor, "t3-crew-actions-MEMORY.md"), null, "no file, no controls");
-    assert.equal(find(tree, "t3-crew-row-reviewer-result").style.tooltip, "Last run · Verdict: approved (no must-fix findings)");
+    assert.equal(labelOf(p2, "t3-crew-row-reviewer-result", c2), "Last run · Verdict: approved (no must-fix findings)");
     const room = p2.room, withState = (clockworkState) => { p2.room = { ...room, crew: room.crew.map((c) => (c.id === "janitor" ? { ...c, clockworkState, paused: false } : c)) }; return find(p2.render(c2), "t3-crew-detail-janitor"); };
     for (const s of ["none", "drift", "disabled"]) assert.ok(toggleOf(withState(s)).handlers.on_click && !find(withState(s), "t3-crew-sync"), `${s}: the switch alone`);
-    assert.equal(toggleOf(withState("enabled")).style.tooltip, "Turn automatic schedule off");
+    withState("enabled");
+    assert.equal(labelOf(p2, "t3-crew-schedule-toggle", c2), "Turn automatic schedule off");
     assert.equal(toggleOf(withState("unavailable")).handlers.on_click, undefined, "no scheduler, no switch to press");
     assert.ok(!find(withState("enabled"), "t3-crew-sync") && find(withState("enabled"), "t3-crew-pause"));
     assert.ok(!find(withState("disabled"), "t3-crew-pause"));
@@ -1497,24 +1527,22 @@ const ROOM_FIXTURE = {
     await c2.flush();
     tree = p2.render(c2);
     const page = find(tree, "t3-crew-detail-reviewer"), words = strings(page);
-    for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB", "Recent context edits · 1"]) assert.ok(words.includes(word), `its page says ${word}`);
+    for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB"]) assert.ok(words.includes(word), `its page says ${word}`);
     assert.ok(!find(page, "t3-crew-sync") && !find(page, "t3-crew-schedule-toggle"), "no schedule, nothing about one");
     assert.deepEqual(prose(page), ["- Seeded jitter", "Review **read-only**."]);
 
     // Folded until asked for, and folds again.
     const fold = (key) => { fire(find(p2.render(c2), `t3-crew-fold-${key}`), "on_click", {}, c2); return find(p2.render(c2), "t3-crew-detail-reviewer"); };
-    assert.equal(find(page, "t3-crew-edit-row-0"), null);
-    assert.equal(find(page, "t3-crew-fold-edits").style.tooltip, "Show recent edits to this role's files");
-    assert.ok(strings(fold("edits")).includes("Added the solid bg() rule"));
-    assert.equal(find(fold("edits"), "t3-crew-edit-row-0"), null);
-    fold("edits");
+    assert.equal(find(page, "t3-crew-config-json-reviewer-source"), null);
+    assert.equal(labelOf(p2, "t3-crew-fold-config", c2), "Show its schedule, model and limits");
     assert.deepEqual(prose(fold("config")).at(-1), '```json\n{"id":"reviewer"}\n```');
     fold("config");
 
     // Each file has the preview header's controls, each for that file.
-    const dir = "/h/.projects/ai/crew/reviewer/", tipOf = (id) => find(p2.render(c2), id)?.style.tooltip;
+    const dir = "/h/.projects/ai/crew/reviewer/", tipOf = (id) => labelOf(p2, id, c2);
+    const controls = (node) => walk(node).filter((n) => n.style.role === "button").map((n) => n.key);
     for (const name of ["MEMORY.md", "ROLE.md", "role.json"]) {
-      assert.deepEqual(find(page, `t3-crew-actions-${name}`).items.map((n) => n.style.tooltip), [`Edit crew/reviewer/${name}`, ...(name === "role.json" ? [] : ["View source"]),
+      assert.deepEqual(controls(find(page, `t3-crew-actions-${name}`)).map(tipOf), [`Edit crew/reviewer/${name}`, ...(name === "role.json" ? [] : ["View source"]),
         "Annotate in Plannotator", "Open in Neovim", "Open in Default app", "Copy path", "Expand preview"]);
       env.actions = [];
       for (const act of ["annotate", "nvim", "open", "copy"]) fire(find(page, `t3-crew-${act}-${name}`), "on_click", {}, c2);
@@ -1554,8 +1582,8 @@ const ROOM_FIXTURE = {
     // On another machine only what works from here is left.
     p2.machine = "box";
     const remote = find(p2.render(c2), "t3-crew-actions-MEMORY.md");
-    assert.deepEqual(remote.items.map((n) => n.key), ["edit", "source", "copy", "expand"].map((x) => `t3-crew-${x}-MEMORY.md`));
-    assert.equal(remote.items[0].handlers.on_click, undefined);
+    assert.deepEqual(controls(remote), ["edit", "source", "copy", "expand"].map((x) => `t3-crew-${x}-MEMORY.md`));
+    assert.equal(find(remote, "t3-crew-edit-MEMORY.md").handlers.on_click, undefined);
     p2.machine = null;
 
     // A finished run opens the inspector, a live one peeks.
@@ -1587,12 +1615,6 @@ const ROOM_FIXTURE = {
     await c2.flush();
     p2.cancelFileEdit(c2);
     assert.ok(find(p2.render(c2), "t3-crew-detail-reviewer"), "Cancel goes back to the page");
-
-    // Its log row opens the file in Context, and closing that comes back here.
-    fire(find(p2.render(c2), "t3-crew-edit-row-0"), "on_click", {}, c2);
-    assert.deepEqual([p2.tab, p2.browser.previewNode()?.path], ["context", "/h/.projects/ai/crew/reviewer/MEMORY.md"]);
-    p2.browser.closePreview(c2);
-    assert.equal(p2.tab, "crew");
 
     // Narrow: the rail, then a page with a way back.
     p2.width = 380;
@@ -1649,7 +1671,7 @@ const ROOM_FIXTURE = {
       const n = crewCalls().length;
       fire(toggleOf(p2.render(c2)), "on_click", {}, c2);
       const during = toggleOf(p2.render(c2));
-      assert.deepEqual([during.style.tooltip, during.handlers.on_click], ["Updating schedule…", undefined], "locked while it runs");
+      assert.deepEqual([during.style.accessibility_label, during.handlers.on_click], ["Updating schedule…: Janitor", undefined], "locked while it runs");
       p2.toggleCrewSchedule(p2.room.crew.find((c) => c.id === "janitor"), c2);
       await c2.flush();
       assert.ok(toggleOf(p2.render(c2)).handlers.on_click, "free again");
@@ -1690,7 +1712,8 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(tree, "t3-crew-run")).includes("Run now"));
 
     // Predefined roles: on the rail below the crew, only those the project lacks.
-    const hunt = { id: "hunt", title: "Hunt", summary: "Find the slow part.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "m", installed: false };
+    const why = "Someone who knows this codebase well looked at it and said there is a 10x+ performance win hiding in the runtime. Find it.";
+    const hunt = { id: "hunt", title: "Hunt", summary: why, writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "m", installed: false };
     const scribe = { id: "scribe", title: "Scribe", summary: "Write the notes.", writes: "none", triggers: ["lead"], schedule: null, model: "m", installed: false };
     const serve = async (room) => { env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(room), stderr: "" }); p2.load(c2, true); await c2.flush(); };
     const ok = () => ({ code: 0, stdout: "{}", stderr: "" });
@@ -1706,6 +1729,9 @@ const ROOM_FIXTURE = {
       assert.ok(find(tree, "t3-crew-tpl-hunt") && find(tree, "t3-crew-tpl-scribe") && !find(tree, "t3-crew-tpl-reviewer"), `${width}: not one already in the crew`);
     }
     assert.ok(strings(find(tree, "t3-crew-tpl-hunt")).includes("0 10 * * 0 · branch") && strings(find(tree, "t3-crew-tpl-scribe")).includes("on demand · read-only"));
+    const about = labelCard(p2, "t3-crew-tpl-hunt-about", c2);
+    assert.deepEqual([strings(about), about.style.max_w], [[why], 320], "its summary, whole, in a card with a width to wrap at");
+    assert.ok(!walk(about).some((n) => "whitespace_nowrap" in n.style || "truncate" in n.style));
 
     // Adding holds its own button alone; a refusal shows under its row and leaves it free.
     env.gate = new Promise((done) => { release = done; });
@@ -1739,7 +1765,7 @@ const ROOM_FIXTURE = {
     await serve(bare);
     tree = p2.render(c2);
     const starter = strings(find(tree, "t3-crew-empty-templates"));
-    for (const word of ["Hunt", "Find the slow part.", "0 10 * * 0", "branch", "Scribe", "on demand", "read-only"]) assert.ok(starter.includes(word), `the picker says ${word}`);
+    for (const word of ["Hunt", why, "0 10 * * 0", "branch", "Scribe", "on demand", "read-only"]) assert.ok(starter.includes(word), `the picker says ${word}`);
     env.crewResponse = (a) => {
       if (a[1] === "sync") return { code: 1, stdout: "", stderr: "Error [RUNTIME]: clockwork is down" };
       env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(added(bare, hunt)), stderr: "" });
@@ -1768,8 +1794,8 @@ const ROOM_FIXTURE = {
     tree = p2.render(c2);
     assert.ok(strings(find(tree, "t3-project-crew-body")).includes("No crew yet"));
     assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Crew"], "none running, no badge");
-    p2.setTab("context", c2);
-    assert.ok(find(p2.render(c2), "t3-ctx-events-empty"));
+    p2.setTab("changelog", c2);
+    assert.ok(strings(find(p2.render(c2), "t3-project-changelog-body")).includes("No context edits yet"));
   }
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");

@@ -357,7 +357,7 @@ const viewCheck = (() => {
   const vctx = vm.createContext({
     Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Promise, Date, console,
     div: () => element("div"), svg: (s) => element("svg", s), image: (s) => element("image", s),
-    v_flex: () => element("v_flex"), h_flex: () => element("h_flex"), InputState: { new: () => ({ on() {}, value: () => "" }) }, Input: { new: () => element("input") },
+    v_flex: () => element("v_flex"), h_flex: () => element("h_flex"), Popup: { new: (id, child) => element("popup").id(id).child(child) }, InputState: { new: () => ({ on() {}, value: () => "" }) }, Input: { new: () => element("input") },
     TextView: { markdown: (_id, text) => element("markdown", text) },
     ...herdr,
   });

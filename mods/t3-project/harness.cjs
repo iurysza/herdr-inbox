@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { elements } = require("../../shared/check-kit.js");
+const { elements, find, fire, strings } = require("../../shared/check-kit.js");
 
 const dir = __dirname;
 
@@ -33,13 +33,14 @@ function loadMod(env, file = "") {
       v_flex: () => el("v_flex"),
       h_flex: () => el("h_flex"),
       Popover: { new: (id) => el("Popover").id(id) },
+      Popup: { new: (id, child) => el("Popup").id(id).child(child) },
       InputState: { new: makeInput },
       Input: { new: (state) => el("Input", state) },
       EditorState: { new: makeInput },
       Editor: { new: (state) => el("Editor", state) },
       TextView: { markdown: (id, text) => el("markdown", text).id(id) },
     },
-    herdr: env.herdr,
+    herdr: { keys: () => [], window: () => ({ platform: "macos", active: true }), ...env.herdr },
   };
 
   function resolve(file) {
@@ -160,7 +161,7 @@ function loadMod(env, file = "") {
     cache.set(abs, exports);
     const fn = vm.runInNewContext(`(function(exports, __req) {\n${code}\n})`, {
       console, Date, Math, Number, String, Array, Object, JSON, RegExp, Boolean, Set, Map, Promise, encodeURIComponent,
-      setTimeout, clearTimeout,
+      setTimeout, clearTimeout, window: { mouse_position: () => ({ x: 0, y: 0 }), viewport_size: () => ({ width: 1000, height: 800 }) },
     }, { filename: abs });
     fn(exports, (req) => {
       if (req in builtins) return builtins[req];
@@ -196,4 +197,22 @@ function makeCx(settled = async () => {}) {
   return cx;
 }
 
-module.exports = { loadMod, makeCx, THEME };
+/** The hover label of control `id`, its card as drawn while the pointer rests on it; null when it has none. */
+function labelCard(view, id, cx) {
+  const later = [], hover = { ...cx, timer: { every: () => ({ cancel() {} }), after: (_ms, fn) => { const w = { fn, cancel() { w.gone = true; } }; later.push(w); return w; } } };
+  const over = (on) => {
+    const tree = view.render(cx), wrap = find(tree, `tip-over-${id}`);
+    if (!wrap) return false;
+    fire(find(tree, id), "on_hover", on, hover);
+    fire(wrap, "on_hover", on, hover);
+    later.splice(0).forEach((w) => w.gone || w.fn(hover));
+    return true;
+  };
+  if (!over(true)) return null;
+  const card = find(view.render(cx), `tip-${id}`).items[1] ?? null;
+  over(false);
+  return card;
+}
+const labelOf = (view, id, cx) => { const card = labelCard(view, id, cx); return card && strings(card).join(""); };
+
+module.exports = { loadMod, makeCx, labelCard, labelOf, THEME };

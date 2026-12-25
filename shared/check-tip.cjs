@@ -14,8 +14,8 @@ const context = vm.createContext({
   keys: () => { keyReads++; return bound; },
   window: Object.assign(() => ({ platform: "macos", active: true }), { mouse_position: () => pointer, viewport_size: () => ({ width: 1000, height: 800 }) }),
 });
-vm.runInContext(kit.strip(fs.readFileSync(path.join(__dirname, "tip.js"), "utf8")) + "\nglobalThis.tip = { tip, hoverKept, keyLabel, undoLabel };", context);
-const { tip, hoverKept, keyLabel, undoLabel } = context.tip;
+vm.runInContext(kit.strip(fs.readFileSync(path.join(__dirname, "tip.js"), "utf8")) + "\n" + kit.strip(fs.readFileSync(path.join(__dirname, "tipped.js"), "utf8")) + "\nglobalThis.mod = { tip, tipped, hoverKept, keyLabel, undoLabel };", context);
+const { tip, tipped, hoverKept, keyLabel, undoLabel } = context.mod;
 
 const watches = [], afters = [];
 const cx = { notify() {}, timer: {
@@ -87,6 +87,23 @@ const t = new Proxy({}, { get: (_t, k) => String(k) });
   later();
   assert.equal(body(), undefined);
   assert.equal(polling(), before, "nothing left polling");
+}
+
+// tipped() wires the hover itself, and its wrapper sizes as the control did; a control with no label gets no wrapper.
+{
+  const view = {}, long = "word ".repeat(60).trim(), draw = (o) => tipped(view, t, "row", long, element(), o);
+  fire(find(draw(), "row"), "on_hover", true, cx);
+  fire(find(draw(), "tip-over-row"), "on_hover", true, cx);
+  later();
+  const card = kit.walk(draw()).find((n) => n.key?.startsWith("tip-body-row-"));
+  assert.deepEqual([strings(card), card.style.max_w], [[long], 320]);
+  assert.ok(!kit.walk(card).some((n) => "whitespace_nowrap" in n.style || "truncate" in n.style), "free to wrap");
+  const size = (o) => ["flex_1", "flex_none", "min_w"].filter((k) => k in draw(o).style);
+  assert.deepEqual([size(), size({ grow: true }), size({ shrink: true })], [["flex_none"], ["flex_1", "min_w"], ["min_w"]]);
+  fire(find(draw(), "row"), "on_hover", false, cx);
+  fire(find(draw(), "tip-over-row"), "on_hover", false, cx);
+  later();
+  assert.equal(tipped(view, t, "row", "", element()).key, "row");
 }
 
 // A hover with no label or card to take it down (a group's chevron, a tab's ×) goes with the pointer even when its leave

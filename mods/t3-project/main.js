@@ -1,5 +1,5 @@
 // The space panel's Project Control Room (`t3-project`, docs/internals/specs/project.md):
-// compact Inbox-grade header chrome, then Cards, Agents, Crew, Context, Config and the draggable floating Agent Inspector.
+// compact Inbox-grade header chrome, then Cards, Agents, Crew, Context, Changelog, Config and the draggable floating Agent Inspector.
 // Project memory is MEMORY.md, read and edited in Files.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState } from "gpui-base";
@@ -8,6 +8,7 @@ import { closeSurface } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { glow, tip } from "./tip.js";
 import { markdownProse } from "./prose.js";
 import { FileBrowser } from "./fb/fb-view.js";
 import { buildTreeFromPaths } from "./fb/fb-model.js";
@@ -31,8 +32,10 @@ import {
   captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessFileNode,
   contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode, mcpInfoNode, projectFileNode,
 } from "./context-model.js";
+import { tipped } from "./tipped.js";
 import { crewBadges } from "./crew-view.js";
 import { renderCrewTab } from "./crew-tab.js";
+import { renderChangelogTab } from "./changelog-tab.js";
 import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
 import {
   STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
@@ -109,8 +112,9 @@ export default class Project extends View {
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
     /** @type {any} */ this.fileEdit = null;
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
+    /** Changelog tab: the scope it is kept to ("": all). */ this.changelogScope = "";
     this.ctxTarget = "lead";
-    this.ctxOpen = new Set(["start", "harness", "skills", "events"]);
+    this.ctxOpen = new Set(["start", "harness", "skills"]);
     this.ctxSaving = false;
     this.ctxError = "";
     this.ctxCompiling = false;
@@ -244,7 +248,7 @@ export default class Project extends View {
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
-        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:crew" || c === "tab:context" || c === "tab:files" || c === "tab:config") {
+        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:crew" || c === "tab:context" || c === "tab:changelog" || c === "tab:files" || c === "tab:config") {
           this.setTab(c.slice(4), cx);
         } else {
           const link = parsePanelLink(c);
@@ -683,6 +687,7 @@ export default class Project extends View {
       this.agentFilterOpen = false;
       this.hoveredAgentId = "";
       this.selectedCrewId = "";
+      this.changelogScope = "";
       this.crewDocs = null;
       this.crewDocsSeq = (this.crewDocsSeq ?? 0) + 1;
       this.budgetExpanded = false;
@@ -1249,6 +1254,7 @@ export default class Project extends View {
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
       .when(this.tab === "crew", (el) => el.child(renderCrewTab(this, t, p, liveTerms, this.width >= SPLIT_WIDTH, cx)))
       .when(this.tab === "context", (el) => el.child(renderContextTab(this, t, p, liveTerms, cx).track_focus(this.browser.listFocus)))
+      .when(this.tab === "changelog", (el) => el.child(renderChangelogTab(this, t)))
       .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
   }
 
@@ -1259,12 +1265,11 @@ export default class Project extends View {
       .when(Boolean(hint), (el) => el.child(div().id("t3-project-empty-hint").text_size(12).text_color(t.dim).child(hint)));
   }
 
-  icon(t, id, icon, label, act, on = false) {
-    return button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id })
+  icon(t, id, icon, label, act, on = false, below = false) {
+    return tipped(this, t, id, label, button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id })
       .cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-      .tooltip(label).on_hover((over, cx) => { this.hot = over ? id : this.hot === id ? null : this.hot; cx.notify(); });
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }), { below });
   }
 
   // One row shape for Cards and Agents: a floating rounded highlight and no rules between rows.
@@ -1324,56 +1329,53 @@ export default class Project extends View {
     const pillHover = (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "12")));
     const quiet = (text) => div().text_size(10).font_family(mono()).text_color(t.dim).whitespace_nowrap().child(text);
 
-    const leadPill = statusPill("t3-project-lead-strip")
+    const leadPill = tipped(this, t, "t3-project-lead-strip", lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel, statusPill("t3-project-lead-strip")
       .when(Boolean(lead?.agent), (el) => pillHover(el)
         .role("button").accessibility_label(`Inspect Lead: ${leadFullLabel}`)
         .on_click(() => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, machine: this.machine })))
-      .tooltip(lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel)
       .child(div().size(6).flex_none().rounded_full().bg(leadColor))
       .child(div().id("t3-project-lead-title").font_medium().text_color(lead ? t.muted : t.dim).whitespace_nowrap().child(lead ? "Lead" : "No Lead"))
-      .when(Boolean(lead?.terminal), (el) => el.child(quiet(lead.terminal)));
+      .when(Boolean(lead?.terminal), (el) => el.child(quiet(lead.terminal))), { below: true });
 
-    const budgetChip = pillHover(statusPill("t3-project-budget-head"))
+    const budgetChip = tipped(this, t, "t3-project-budget-head", `Context budget: ${bTip} · click for breakdown`, pillHover(statusPill("t3-project-budget-head"))
       .when(this.budgetExpanded, (el) => el.bg(alpha(t.foreground, "14")))
       .role("button").accessibility_label("Toggle 7-part context budget breakdown")
-      .tooltip(`Context budget: ${bTip} · click for breakdown`)
       .on_click((_e, cx) => { this.budgetExpanded = !this.budgetExpanded; cx.notify(); })
       .child(h_flex().w(28).h(4).flex_none().rounded(2).overflow_hidden().bg(alpha(t.foreground, "14"))
         .children(parts.map((s) => div().h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key])))
         .when(free > 0, (el) => el.child(div().flex_1())))
       .child(div().id("t3-project-budget-readout").text_size(10).font_family(mono()).text_color(bColor).whitespace_nowrap()
         .child(bShort))
-      .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(div().size(5).flex_none().rounded_full().bg(bLevel === "over" ? OVER : WARN)));
+      .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(div().size(5).flex_none().rounded_full().bg(bLevel === "over" ? OVER : WARN))), { below: true });
 
     const budgetDrawer = this.budgetExpanded && v_flex().id("t3-project-budget").flex_none().mx(12).mb(8).px(12).py(10).gap(8).rounded(8)
       .bg(alpha(t.foreground, "08"))
       .opacity(1).top(0).transition("opacity", FADE).spring("top", SPRING_SNAPPY)
       .child(h_flex().items_center().justify_between().text_size(11)
         .child(div().id("t3-project-budget-label").text_color(t.muted).child(b.estimated ? "Context budget (estimated)" : "Context budget"))
-        .child(div().id("t3-project-budget-drawer-readout").font_family(mono()).text_color(bColor).tooltip(bTip).child(bSpaced)))
+        .child(tipped(this, t, "t3-project-budget-drawer-readout", bTip, div().font_family(mono()).text_color(bColor).child(bSpaced))))
       .child(h_flex().id("t3-project-budget-bar").h(5).w_full().rounded(3).overflow_hidden().bg(alpha(t.foreground, "0f"))
-        .children(parts.map((s) => div().id(`t3-project-seg-${s.key}`).h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key]).tooltip(`${s.label}: ${formatTokensDetail(s.bytes)}`)))
+        .children(parts.map((s) => tipped(this, t, `t3-project-seg-${s.key}`, `${s.label}: ${formatTokensDetail(s.bytes)}`, div().w_full().h(5).bg(SEG[s.key])).w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))))
         .when(free > 0, (el) => el.child(div().id("t3-project-seg-free").flex_1())))
       .child(h_flex().id("t3-project-budget-legend").flex_wrap().gap_x(10).gap_y(3).text_size(10).text_color(t.dim)
-        .children(SECTIONS.filter(([k]) => b.sections[k] > 0 || k === "contract").map(([k, label]) => h_flex().id(`t3-project-legend-${k}`).items_center().gap(4)
-          .tooltip(formatTokensDetail(b.sections[k]))
-          .child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${formatTokens(b.sections[k])}`))))
+        .children(SECTIONS.filter(([k]) => b.sections[k] > 0 || k === "contract").map(([k, label]) => tipped(this, t, `t3-project-legend-${k}`, formatTokensDetail(b.sections[k]),
+          h_flex().items_center().gap(4).child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${formatTokens(b.sections[k])}`)))))
       .when(Boolean(overLine), (el) => el.child(div().id("t3-project-budget-alert").text_size(11).text_color(OVER).child(overLine)))
       .when(b.warnings.length > 0, (el) => el.children(b.warnings.map((w, i) => div().id(`t3-project-warn-${i}`).text_size(11).text_color(WARN).child(w))));
 
     const actions = h_flex().flex_none().items_center().gap(4)
-      .child(this.icon(t, "t3-project-board", "kanban", "Open Board", (cx) => this.openPlannotator(cx, "board")))
-      .child(this.icon(t, "t3-project-inbox", "inbox", "Open Inbox", (cx) => this.openPlannotator(cx, "inbox")))
-      .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir)))
+      .child(this.icon(t, "t3-project-board", "kanban", "Open Board", (cx) => this.openPlannotator(cx, "board"), false, true))
+      .child(this.icon(t, "t3-project-inbox", "inbox", "Open Inbox", (cx) => this.openPlannotator(cx, "inbox"), false, true))
+      .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir), false, true))
       .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
-        (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config"))
-      .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }));
+        (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config", true))
+      .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }, false, true));
 
     return v_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden()
       .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
         .child(h_flex().items_center().gap(8).min_w(0).when(!wide, (el) => el.flex_1())
           .child(svg(`${MOD}/icons/folder-kanban.svg`).size(14).flex_none().text_color(t.accent))
-          .child(div().id("t3-project-name").min_w(0).truncate().text_size(13).font_semibold().tooltip(`${p.name || p.slug} (${p.slug})`).child(p.name || p.slug)))
+          .child(tipped(this, t, "t3-project-name", `${p.name || p.slug} (${p.slug})`, div().min_w(0).truncate().text_size(13).font_semibold().child(p.name || p.slug), { shrink: true, below: true })))
         .when(wide, (el) => el
           .child(h_flex().flex_none().items_center().gap(6).child(leadPill).child(budgetChip))
           .child(div().flex_1()))
@@ -1385,7 +1387,7 @@ export default class Project extends View {
       .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
   }
 
-  // Primary navigation: Cards | Agents | Crew | Context on one hairline (Config lives in the header gear).
+  // Primary navigation: Cards | Agents | Crew | Context | Changelog on one hairline (Config lives in the header gear).
   toggle(t, p, liveTerms) {
     const board = p.board, cardDot = cardsNeedAttention(board);
     const { counts: ac, liveBlocked } = this.roomView(this.room.agents, this.liveKey ?? liveKey(liveTerms), liveTerms);
@@ -1403,17 +1405,18 @@ export default class Project extends View {
         .on_click((_e, cx) => { this.setTab(id, cx); cx.notify(); })
         .child(div().whitespace_nowrap().child(label))
         .when(count != null, (el) => el.child(div().text_size(10).font_family(mono()).text_color(t.dim).child(String(count))))
-        .when(Boolean(dotColor), (el) => el.child(div().id(`t3-project-tab-${id}-dot`).size(5).flex_none().rounded_full().bg(dotColor).tooltip(dotTip)))
+        .when(Boolean(dotColor), (el) => el.child(tipped(this, t, `t3-project-tab-${id}-dot`, dotTip, div().size(5).flex_none().rounded_full().bg(dotColor), { below: true })))
         .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(-1).left(narrow ? 6 : 8).right(narrow ? 6 : 8).h(1).bg(t.foreground)));
     };
 
-    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(narrow ? 6 : 8).gap(4).items_center()
+    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(narrow ? 6 : 8).gap(narrow ? 0 : 4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
       .child(tab("cards", "Cards", openCardCount(board), cardDot ? WARN : null, "A card is stale or asks for you"))
       .child(tab("agents", "Agents", agentCount, agentDot, liveBlocked ? "An agent is blocked" : "An agent failed"))
-      .child(tab("crew", "Crew", null).when(crewN > 0, (el) => el.child(div().id("t3-project-tab-crew-running").h(16).px(5).flex().flex_none().items_center().rounded(8)
-        .bg(alpha(BLUE, "2e")).text_size(10).font_family(mono()).text_color(t.muted).tooltip(`${crewN} running`).child(String(crewN)))))
-      .child(tab("context", "Context", null, this.leadContextDirty.dirty ? WARN : null, "Lead context changed · apply changes to reload"));
+      .child(tab("crew", "Crew", null).when(crewN > 0, (el) => el.child(tipped(this, t, "t3-project-tab-crew-running", `${crewN} running`, div().h(16).px(5).flex().flex_none().items_center().rounded(8)
+        .bg(alpha(BLUE, "2e")).text_size(10).font_family(mono()).text_color(t.muted).child(String(crewN)), { below: true }))))
+      .child(tab("context", "Context", null, this.leadContextDirty.dirty ? WARN : null, "Lead context changed · apply changes to reload"))
+      .child(tab("changelog", "Changelog", narrow ? null : this.room.contextEvents.length || null));
   }
 
   // ---- Cards ----
@@ -1461,13 +1464,13 @@ export default class Project extends View {
   }
 
   chip(t, id, text, tip, act, color = null, icon = null) {
-    return div().id(id).h(18).px(6).gap(4).max_w_full().overflow_hidden().flex().flex_none().items_center().rounded(5).text_size(10).font_family(mono()).cursor_pointer()
+    return tipped(this, t, id, tip, div().h(18).px(6).gap(4).max_w_full().overflow_hidden().flex().flex_none().items_center().rounded(5).text_size(10).font_family(mono()).cursor_pointer()
       .bg(alpha(color ?? t.foreground, "12")).text_color(color ?? t.muted).hover((s) => s.bg(alpha(color ?? t.foreground, "26")).text_color(t.foreground))
       .role("button").accessibility_label(text)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .tooltip(tip).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
       .when(Boolean(icon), (el) => el.child(svg(`${MOD}/icons/${icon}.svg`).size(10).flex_none().text_color(color ?? t.muted)))
-      .child(div().min_w(0).truncate().child(text));
+      .child(div().min_w(0).truncate().child(text)));
   }
 
   cardRow(t, p, c, now, liveTerms) {
@@ -1478,9 +1481,9 @@ export default class Project extends View {
     return this.rowShell(t, id, highlighted).gap(4)
       .when(highlighted, (el) => el.bg(alpha(t.accent, "18")).border(1).border_color(alpha(t.accent, "66")))
       .child(h_flex().id(`${id}-top`).h(20).items_center().gap(8)
-        .child(div().size(6).flex_none().rounded_full().bg(col).tooltip(columnLabel(c.column)))
-        .child(div().id(`${id}-title`).flex_1().min_w(0).truncate().text_size(13).font_medium().tooltip(c.initiative ? `${c.title} · ${c.initiative}` : c.title).child(c.title))
-        .when(Boolean(age), (el) => el.child(div().id(`${id}-age`).flex_none().text_size(10).font_family(mono()).text_color(c.stale ? WARN : t.dim).tooltip(c.stale ? "Stale: no word in a while" : "Last heard").child(age)))
+        .child(tipped(this, t, `${id}-dot`, columnLabel(c.column), div().size(6).flex_none().rounded_full().bg(col)))
+        .child(tipped(this, t, `${id}-title`, c.initiative ? `${c.title} · ${c.initiative}` : c.title, div().min_w(0).truncate().text_size(13).font_medium().child(c.title), { grow: true }))
+        .when(Boolean(age), (el) => el.child(tipped(this, t, `${id}-age`, c.stale ? "Stale: no word in a while" : "Last heard", div().flex_none().text_size(10).font_family(mono()).text_color(c.stale ? WARN : t.dim).child(age))))
         .child(this.icon(t, `${id}-board`, "kanban", "Open card on the Board", (cx) => this.openPlannotator(cx, { card: c.id })))
         .when(Boolean(c.threadId), (el) => el.child(this.icon(t, `${id}-thread`, "inbox", "Open its thread", (cx) => this.openPlannotator(cx, { thread: c.threadId })))))
       .when(Boolean(c.you), (el) => el.child(h_flex().id(`${id}-you`).pl(14).gap(5).items_start().text_size(12).line_height("17px")
@@ -1512,7 +1515,7 @@ export default class Project extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: this.machine }); })
           .child(div().size(6).flex_none().rounded_full().bg(STATUS_COLOR[a.status] ?? t.dim))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(a.title))
-          .child(crewBadges(t, `${id}-crew-${a.taskId}`, a))))));
+          .child(crewBadges(this, t, `${id}-crew-${a.taskId}`, a))))));
   }
 
   // ---- Agents Tab ----
@@ -1545,7 +1548,7 @@ export default class Project extends View {
       .hover((s) => s.bg(alpha(t.foreground, "14")))
       .text_size(11).text_color(filterOn ? t.foreground : t.dim)
       .role("button").accessibility_label("Filter agents by status or role")
-      .tooltip("Filter by status or role")
+      .on_hover(glow(this, "t3-agent-filter-btn"))
       .child(svg(`${MOD}/icons/list-filter.svg`).size(13).flex_none().text_color(activeFilters > 0 ? t.accent : t.dim))
       .when(activeFilters > 0, (el) => el.child(div().font_medium().text_color(t.foreground).child(summary)));
 
@@ -1572,7 +1575,7 @@ export default class Project extends View {
     const searchAndFilters = v_flex().id("t3-agents-controls").flex_none().px(12).pt(10).pb(6).gap(8)
       .child(h_flex().items_center().gap(6)
         .child(div().flex_1().min_w(0).child(this.searchField(t, "t3-agents-search", this.agentQueryInput)))
-        .child(filterPopover))
+        .child(tip(this, t, "t3-agent-filter-btn", "Filter by status or role", filterPopover, { off: this.agentFilterOpen }).flex_none()))
       .when(Boolean(f.cardId), (el) => el.child(h_flex().id("t3-agents-card-filter").px(2).items_center().gap(6).text_size(11).text_color(BLUE)
         .child(div().flex_1().min_w(0).truncate().child(`Filtered to card: ${f.cardId}`))
         .child(div().flex_none().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).role("button").accessibility_label("Clear card filter")
@@ -1702,9 +1705,8 @@ export default class Project extends View {
     const section = (label) => div().text_size(11).font_medium().text_color(t.dim).child(label);
     const badge = (id, text, color) => div().id(id).h(18).px(6).flex().items_center().rounded(5).text_size(10).bg(alpha(color, "14")).text_color(color).child(text);
     const prose = (id, text) => markdownProse(id, text, { color: alpha(t.foreground, "d9") });
-    const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline") => button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
-      .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })
-      .on_hover((over, cx) => { this.hot = over ? id : this.hot === id ? null : this.hot; cx.notify(); });
+    const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline", label = "") => tipped(this, t, id, label, button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
+      .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }));
 
     return v_flex().id(`t3-agent-preview-${a.taskId}`).w_full().max_w(688).px(24).pt(20).pb(28).gap(16)
       .child(v_flex().gap(8)
@@ -1714,7 +1716,7 @@ export default class Project extends View {
             .child(div().size(6).flex_none().rounded_full().bg(col))
             .child(div().font_medium().text_color(col).child(a.status)))
           .child(div().text_color(t.muted).child(roleLabel(a)))
-          .when(isCrewAgent(a), (el) => el.child(crewBadges(t, "t3-ap-crew", a)))
+          .when(isCrewAgent(a), (el) => el.child(crewBadges(this, t, "t3-ap-crew", a)))
           .children(meta.map((m, i) => div().id(`t3-ap-meta-${i}`).font_family(mono()).text_size(11).text_color(t.dim).child(m)))
           .when(a.canResume, (el) => el.child(badge("t3-ap-resumable", "resumable", OK)))))
       .child(h_flex().gap(6).flex_wrap().items_center()
@@ -1726,8 +1728,8 @@ export default class Project extends View {
           this.resolvingTaskId === a.taskId ? "Resolving…" : "Resolve",
           this.resolvingTaskId === a.taskId ? "loader-circle" : "circle-check",
           (cx) => this.resolveAgent(p.slug, a, cx))))
-        .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Card", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }))
-          .tooltip(`Open card on Plannotator Board: ${a.cardTitle || a.cardId}`))))
+        .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Card", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }),
+          "outline", `Open card on Plannotator Board: ${a.cardTitle || a.cardId}`))))
       .when(Boolean(a.resolutionNote), (el) => el.child(v_flex().gap(4).child(section("Resolution")).child(prose("t3-ap-resolution", a.resolutionNote))))
       .when(a.artifacts.length > 0, (el) => el.child(v_flex().id("t3-ap-artifacts").gap(6).child(section(`Artifacts (${a.artifacts.length})`))
         .child(h_flex().flex_wrap().gap(4)
@@ -1759,7 +1761,7 @@ export default class Project extends View {
       })
       .child(h_flex().h(20).items_center().gap(8)
         .child(div().size(6).flex_none().rounded_full().bg(col))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().tooltip(`${a.title} (${a.taskId})`).child(a.title))
+        .child(tipped(this, t, `${id}-title`, `${a.title} (${a.taskId})`, div().min_w(0).truncate().text_size(13).font_medium().child(a.title), { grow: true }))
         .when(!hovered, (el) => el
           .child(div().flex_none().text_size(11).font_medium().text_color(col).child(a.status))
           .when(Boolean(age), (e) => e.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim).child(age))))
@@ -1772,7 +1774,7 @@ export default class Project extends View {
           .child(this.icon(t, `${id}-fu`, "git-branch", "Spawn follow-up",
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, followUp: true, machine: this.machine }))))))
       .when(Boolean(meta) || isCrewAgent(a), (el) => el.child(h_flex().pl(14).gap(6).min_w(0).items_center()
-        .when(isCrewAgent(a), (e) => e.child(crewBadges(t, `${id}-crew`, a)))
+        .when(isCrewAgent(a), (e) => e.child(crewBadges(this, t, `${id}-crew`, a)))
         .child(div().id(`${id}-meta`).flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(meta))));
   }
 
@@ -1817,8 +1819,8 @@ export default class Project extends View {
     };
     return v_flex().id(`t3-project-link-${i}`).pl(28).pr(12).py(3).border_b(1).border_color(alpha(t.border, "80"))
       .child(h_flex().id(`t3-project-link-${i}-row`).gap(6).items_center().text_size(12)
-        .child(div().flex_1().min_w(0).truncate().text_color(l.exists ? t.foreground : t.dim).tooltip(l.target).child(l.label))
-        .child(div().font_family(mono()).text_size(11).text_color(l.inlined ? SEG.inlineLinks : t.dim).tooltip(formatTokensDetail(l.bytes)).child(formatTokens(l.bytes)))
+        .child(tipped(this, t, `t3-project-link-${i}-label`, l.target, div().flex_1().min_w(0).truncate().text_color(l.exists ? t.foreground : t.dim).child(l.label), { grow: true }))
+        .child(tipped(this, t, `t3-project-link-${i}-size`, formatTokensDetail(l.bytes), div().font_family(mono()).text_size(11).text_color(l.inlined ? SEG.inlineLinks : t.dim).child(formatTokens(l.bytes))))
         .child(h_flex().id(`t3-project-link-${i}-load`).p(1).gap(1).rounded(4).border(1).border_color(t.border).when(busy, (el) => el.opacity(0.5))
           .child(pill("inline")).child(pill("reference"))))
       .when(l.load === "inline" && !l.inlined, (el) => el.child(div().id(`t3-project-link-${i}-note`).text_size(10).text_color(WARN).child("Inline but not inlined: past the ~2.0k tok (8 KB) link cap or missing.")))
@@ -1831,29 +1833,27 @@ export default class Project extends View {
     const saved = this.saved?.key === k.key ? this.saved.text : "";
     const chip = (c) => {
       const on = c === text;
-      return div().id(`t3-project-key-${k.key}-pick-${c}`).px(6).h(18).flex().items_center().rounded(3).text_size(11).font_family(mono()).cursor_pointer()
+      return tipped(this, t, `t3-project-key-${k.key}-pick-${c}`, on ? "Current value" : `Set ${c}`, div().px(6).h(18).flex().items_center().rounded(3).text_size(11).font_family(mono()).cursor_pointer()
         .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(alpha(t.foreground, "1a"))).when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
-        .tooltip(on ? "Current value" : `Set ${c}`)
         .on_click((_e, cx) => { cx.stop_propagation(); this.pick(cx, k.key, c); })
-        .child(c);
+        .child(c));
     };
     const strip = h_flex().id(`t3-project-key-${k.key}-picker`).flex_1().min_w(0).h(22).items_center().gap(4)
       .child(h_flex().id(`t3-project-key-${k.key}-choices`).p(1).gap(1).rounded(4).border(1).border_color(t.border).children((choices ?? []).map(chip)))
-      .child(div().id(`t3-project-key-${k.key}-pick-cancel`).w(18).h(18).flex().items_center().justify_center().rounded(3).text_size(12).text_color(t.dim).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "0d"))).tooltip("Cancel (Esc)")
-        .on_click((_e, cx) => { cx.stop_propagation(); this.picking = null; cx.notify(); }).child("×"));
+      .child(tipped(this, t, `t3-project-key-${k.key}-pick-cancel`, "Cancel (Esc)", div().w(18).h(18).flex().items_center().justify_center().rounded(3).text_size(12).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "0d")))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.picking = null; cx.notify(); }).child("×")));
     return v_flex().id(`t3-project-key-${k.key}`).pl(28).pr(12).py(4).gap(2).border_b(1).border_color(alpha(t.border, "80"))
       .child(h_flex().id(`t3-project-key-${k.key}-row`).gap(8).items_center()
-        .child(div().w(110).flex_none().text_size(11).text_color(t.dim).tooltip(k.key).child(k.label))
+        .child(tipped(this, t, `t3-project-key-${k.key}-label`, k.key, div().w(110).flex_none().text_size(11).text_color(t.dim).child(k.label)))
         .child(editing
           ? div().flex_1().min_w(0).h(22).child(Input.new(this.editing.input).w_full().h_full().text_size(12).font_family(mono()))
           : picking ? strip
-          : div().id(`t3-project-key-${k.key}-value`).flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(3).text_size(12).font_family(mono())
+          : tipped(this, t, `t3-project-key-${k.key}-value`, choices ? "Click to choose" : "Click to edit, Enter to save", div().flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(3).text_size(12).font_family(mono())
             .text_color(text ? t.foreground : t.dim).when(busy, (el) => el.opacity(0.5))
             .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
-            .tooltip(choices ? "Click to choose" : "Click to edit, Enter to save")
             .on_click((_e, cx) => { if (busy) return; if (choices) this.startPick(cx, k.key); else this.startEdit(cx, k.key); })
-            .child(text || "—")))
+            .child(text || "—"), { grow: true })))
       .when(editing, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim)
         .child(k.kind === "list" ? "Comma-separated. Empty clears. Enter saves, Esc cancels." : "Enter saves, Esc cancels.")))
       .when(picking, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim).child("Pick a value to save it. Esc or × cancels.")))
@@ -1868,7 +1868,7 @@ export default class Project extends View {
       .child(h_flex().id("t3-project-trust-row").gap(8).items_center()
         .child(svg(`${MOD}/icons/lock.svg`).size(12).flex_none().text_color(t.dim))
         .child(div().flex_1().text_size(12).text_color(color).child(word))
-        .when(Boolean(tr.sha), (el) => el.child(div().font_family(mono()).text_size(11).text_color(t.dim).tooltip(tr.sha).child(tr.sha.slice(0, 12)))))
+        .when(Boolean(tr.sha), (el) => el.child(tipped(this, t, "t3-project-trust-sha", tr.sha, div().font_family(mono()).text_size(11).text_color(t.dim).child(tr.sha.slice(0, 12))))))
       .when(Boolean(tr.reason), (el) => el.child(div().id("t3-project-trust-reason").text_size(11).text_color(t.dim).child(tr.reason)))
       .when(tr.configured && !tr.trusted, (el) => el.child(div().id("t3-project-trust-hint").text_size(11).text_color(t.dim)
         .child(`Approve in a terminal: proj trust ${p.slug}`)));
@@ -1877,7 +1877,7 @@ export default class Project extends View {
   editSheetView(t, s, _cx) {
     const head = h_flex().id("t3-project-sheet-head").flex_none().h(36).px(8).gap(4).items_center().border_b(1).border_color(t.border)
       .child(this.icon(t, "t3-project-sheet-back", "chevron-left", "Back", (cx) => this.cancelFileEdit(cx)))
-      .child(div().id("t3-project-sheet-name").flex_1().min_w(0).truncate().text_size(12).font_medium().tooltip(s.file.abs).child(s.file.name))
+      .child(tipped(this, t, "t3-project-sheet-name", s.file.abs, div().flex_1().min_w(0).truncate().text_size(12).font_medium().child(s.file.name), { grow: true }))
       .child(button(t, "t3-project-sheet-cancel", { text: "Cancel", act: (cx) => this.cancelFileEdit(cx) }))
       .child(button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.saveFileEdit(cx) }));
     const body = s.loading

@@ -9,7 +9,7 @@ import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
 import { resolveLead } from "./room-model.js";
-import { renderEventsSection } from "./crew-view.js";
+import { tipped } from "./tipped.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
@@ -70,15 +70,14 @@ function renderCheckbox(t, id, state, disabled, onClick, label) {
 
 function renderSectionHead(view, t, key, title, right, warn = false, tip = "") {
   const open = view.ctxOpen.has(key);
-  return h_flex().id(`t3-ctx-sec-${key}`).h(28).px(12).gap(6).flex_none().items_center().cursor_pointer()
+  return tipped(view, t, `t3-ctx-sec-${key}`, tip, h_flex().h(28).px(12).gap(6).flex_none().items_center().cursor_pointer()
     .text_size(11).font_medium().text_color(t.dim)
     .hover((s) => s.text_color(t.foreground))
     .role("button").accessibility_label(`${title} (${right})`)
-    .when(Boolean(tip), (el) => el.tooltip(tip))
     .on_click((_e, cx) => toggleSection(view, key, cx))
     .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
     .child(div().flex_1().min_w(0).truncate().child(title))
-    .child(div().id(`t3-ctx-sec-${key}-right`).flex_none().font_family(mono()).text_size(10).text_color(warn ? WARN : t.dim).child(right));
+    .child(div().id(`t3-ctx-sec-${key}-right`).flex_none().font_family(mono()).text_size(10).text_color(warn ? WARN : t.dim).child(right)));
 }
 
 function renderApplyBanner(view, t, p, liveTerms) {
@@ -90,10 +89,9 @@ function renderApplyBanner(view, t, p, liveTerms) {
   const items = view.leadContextDirty?.items ?? [];
 
   if (dirty || reload.busy || reload.error) {
-    const dismissBtn = h_flex().id("t3-ctx-apply-dismiss").size(20).flex_none().items_center().justify_center().rounded(4)
+    const dismissBtn = tipped(view, t, "t3-ctx-apply-dismiss", "Dismiss notice", h_flex().size(20).flex_none().items_center().justify_center().rounded(4)
       .cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "10")))
       .role("button").accessibility_label("Dismiss")
-      .tooltip("Dismiss notice")
       .on_mouse_down("left", stopDown)
       .on_click((_e, cx) => {
         cx.stop_propagation();
@@ -105,7 +103,7 @@ function renderApplyBanner(view, t, p, liveTerms) {
           cx.notify();
         }
       })
-      .child(svg(iconPath("x")).size(12).flex_none());
+      .child(svg(iconPath("x")).size(12).flex_none()));
 
     return v_flex().id("t3-ctx-apply-bar").flex_none().min_w(0).overflow_hidden().mx(12).mt(6).mb(4).px(10).py(8).gap(6).rounded(8)
       .border(1).border_color(alpha(reload.error ? OVER : WARN, "55"))
@@ -117,23 +115,23 @@ function renderApplyBanner(view, t, p, liveTerms) {
           .when(items.length > 0 && leadLive, (el) => el.child(div().id("t3-ctx-apply-detail").truncate().text_size(10).font_family(mono()).text_color(t.dim).child(items.join(", ")))))
         .when(!reload.busy, (el) => el.child(dismissBtn)))
       .child(h_flex().id("t3-ctx-apply-actions").w_full().min_w(0).items_center().gap(6).flex_wrap()
-        .when(canRevert, (el) => el.child(button(t, "t3-ctx-revert", {
+        .when(canRevert, (el) => el.child(tipped(view, t, "t3-ctx-revert", "Undo Lead skill, tool and MCP changes", button(t, "t3-ctx-revert", {
           text: view.ctxSaving ? "Reverting…" : "Revert",
           variant: "outline",
           size: "xs",
           surface: "card",
           disabled: Boolean(reload.busy || view.ctxSaving),
           act: (cx) => view.revertLeadContext(cx),
-        }).tooltip("Undo Lead skill, tool and MCP changes")))
-        .when(leadLive, (el) => el.child(button(t, "t3-ctx-apply", {
+        }))))
+        .when(leadLive, (el) => el.child(tipped(view, t, "t3-ctx-apply", "Reload Lead with updated context", button(t, "t3-ctx-apply", {
           text: reload.busy ? "Reloading…" : "Apply changes",
           icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"),
           variant: "primary",
           size: "xs",
           disabled: Boolean(reload.busy || view.ctxSaving),
           act: (cx) => view.reloadLeadContext(cx),
-        }).tooltip("Reload Lead with updated context")))
-        .when(!leadLive, (el) => el.child(button(t, "t3-ctx-wake-lead", {
+        }))))
+        .when(!leadLive, (el) => el.child(tipped(view, t, "t3-ctx-wake-lead", "Start Lead with updated context", button(t, "t3-ctx-wake-lead", {
           text: reload.busy ? "Waking…" : "Wake Lead",
           icon: iconPath(reload.busy ? "loader-circle" : "play"),
           variant: "outline",
@@ -141,7 +139,7 @@ function renderApplyBanner(view, t, p, liveTerms) {
           surface: "card",
           disabled: Boolean(reload.busy || view.ctxSaving),
           act: (cx) => view.wakeLeadContext(cx),
-        }).tooltip("Start Lead with updated context"))))
+        })))))
       .when(Boolean(reload.error), (el) => el.child(div().id("t3-ctx-apply-err").text_size(11).text_color(OVER).child(reload.error)));
   }
 
@@ -181,16 +179,15 @@ function renderTargetBar(view, t, activeTarget, liveWorkers) {
       .children(liveWorkers.map((w) => {
         const key = `live:${w.address}`;
         const on = activeTarget === key;
-        return h_flex().id(`t3-ctx-target-live-${domKey(w.address)}`).h(24).px(9).gap(6).flex_none().max_w(160).min_w(0).items_center().rounded(12).cursor_pointer()
+        return tipped(view, t, `t3-ctx-target-live-${domKey(w.address)}`, `${w.label} (${w.address}) · resolved at spawn`, h_flex().h(24).px(9).gap(6).flex_none().max_w(160).min_w(0).items_center().rounded(12).cursor_pointer()
           .text_size(11).font_medium()
           .text_color(on ? t.foreground : t.muted)
           .when(on, (b) => b.bg(alpha(t.foreground, "16")))
           .when(!on, (b) => b.border(1).border_color(alpha(t.border, "c0")).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "08"))))
           .role("tab").accessibility_label(`Live worker ${w.label}`)
-          .tooltip(`${w.label} (${w.address}) · resolved at spawn`)
           .on_click((_e, cx) => { view.ctxTarget = key; view.ctxError = ""; view.ctxCompileError = ""; cx.notify(); })
           .child(div().size(6).flex_none().rounded_full().bg(OK))
-          .child(div().min_w(0).truncate().child(w.label));
+          .child(div().min_w(0).truncate().child(w.label)));
       })));
 }
 
@@ -220,14 +217,13 @@ function renderRoleMeta(view, t, profile, activeTarget, liveInfo) {
       .when(Boolean(liveInfo?.address), (el) => el.child(div().font_family(mono()).text_size(11).text_color(t.dim).child(liveInfo.address)))
       .when(Boolean(model), (el) => el.child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.dim).child(model)))
       .child(div().text_size(11).text_color(t.dim).child(`${summary}${leadToolsNote}`))
-      .when(Boolean(showReset), (el) => el.child(h_flex().id("t3-ctx-reset").h(20).px(6).flex_none().items_center().rounded(4)
+      .when(Boolean(showReset), (el) => el.child(tipped(view, t, "t3-ctx-reset", `Clear custom ${isLead ? "Lead" : "worker"} skill, tool and MCP overrides`, h_flex().h(20).px(6).flex_none().items_center().rounded(4)
         .text_size(11).font_medium().text_color(t.accent)
         .when(view.ctxSaving, (b) => b.opacity(0.5))
         .when(!view.ctxSaving, (b) => b.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
         .role("button").accessibility_label("Reset defaults")
-        .tooltip(`Clear custom ${isLead ? "Lead" : "worker"} skill, tool and MCP overrides`)
         .on_click((_e, cx) => { if (!view.ctxSaving) view.resetContextTarget(isLead ? "lead" : "worker", cx); })
-        .child("Reset defaults"))))
+        .child("Reset defaults")))))
     .when(Boolean(liveInfo?.diffChips?.length), (el) => el.child(h_flex().id("t3-ctx-live-diffs").flex_wrap().gap(4)
       .children(liveInfo.diffChips.map((d, i) => div().id(`t3-ctx-live-diff-${i}`).h(18).px(6).flex().flex_none().items_center().rounded(4)
         .font_family(mono()).text_size(10).bg(alpha(WARN, "22")).text_color(WARN).child(d)))))
@@ -250,9 +246,8 @@ function renderStartupSection(view, t, p, isLead) {
   const budgetTip = `${formatTokensDetail(b.total)} of ${formatTokensDetail(limit)}`;
 
   const bar = h_flex().id("t3-ctx-budget-bar").h(7).mx(14).mt(2).mb(6).rounded(4).overflow_hidden().bg(alpha(t.foreground, "10"))
-    .children(parts.map((s) => div().id(`t3-ctx-seg-${s.key}`).h_full()
-      .w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))
-      .bg(SEG[s.key]).tooltip(`${s.label}: ${formatTokensDetail(s.bytes)}`)))
+    .children(parts.map((s) => tipped(view, t, `t3-ctx-seg-${s.key}`, `${s.label}: ${formatTokensDetail(s.bytes)}`, div().w_full().h(7).bg(SEG[s.key]))
+      .w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))))
     .when(free > 0, (el) => el.child(div().flex_1()));
 
   const rowNodes = rows.map((r) => {
@@ -261,15 +256,12 @@ function renderStartupSection(view, t, p, isLead) {
     const clickable = Boolean(file) || Boolean(r.generated);
     const selected = Boolean(file) && activePreviewId === nodeId;
     const dimRow = r.bytes === 0;
-    const rowTip = r.generated
-      ? `Compile and preview the ${roleLabel} startup prompt · ${formatTokensDetail(r.bytes)}`
-      : formatTokensDetail(r.bytes);
-    return h_flex().id(`t3-ctx-doc-${r.key}`).h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7)
+    const rowTip = [r.generated && `Compile and preview the ${roleLabel} startup prompt`, formatTokensDetail(r.bytes), r.warn && "near or over its cap"].filter(Boolean).join(" · ");
+    return tipped(view, t, `t3-ctx-doc-${r.key}`, rowTip, h_flex().h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7)
       .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
       .when(!selected && clickable, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08"))))
       .when(clickable, (el) => el.role("button")
         .accessibility_label(r.generated ? `Preview compiled ${roleLabel} prompt (${r.label})` : `Preview ${r.label}`)
-        .tooltip(rowTip)
         .on_click((_e, cx) => {
           if (file) view.openContextFile(nodeId, cx);
           else view.previewCompiledPrompt(role, cx);
@@ -278,15 +270,15 @@ function renderStartupSection(view, t, p, isLead) {
       .child(div().min_w(0).truncate().text_size(12).text_color(dimRow ? t.dim : t.foreground).child(r.label))
       .when(Boolean(r.src), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(r.src)))
       .child(div().flex_1())
-      .when(r.warn, (el) => el.child(div().size(5).flex_none().rounded_full().bg(WARN).tooltip("Near or over tier cap")))
+      .when(r.warn, (el) => el.child(div().size(5).flex_none().rounded_full().bg(WARN)))
       .when(r.generated, (el) => el.child(div().h(18).px(5).flex().flex_none().items_center().rounded(4)
         .font_family(mono()).text_size(10).font_semibold().bg(alpha(PURPLE, "28")).text_color(alpha(t.foreground, "c8")).child("generated")))
-      .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).tooltip(formatTokensDetail(r.bytes)).child(formatTokens(r.bytes)));
+      .child(div().flex_none().font_family(mono()).text_size(10).text_color(t.dim).child(formatTokens(r.bytes))));
   });
 
   const previewRow = v_flex().id("t3-ctx-preview-prompt-row").flex_none().px(14).pt(4).pb(2).gap(4)
     .child(h_flex().items_center().gap(6)
-      .child(button(t, "t3-ctx-preview-prompt", {
+      .child(tipped(view, t, "t3-ctx-preview-prompt", `Compile and preview the ${roleLabel} startup prompt`, button(t, "t3-ctx-preview-prompt", {
         text: view.ctxCompiling ? "Compiling…" : `Preview ${roleLabel} prompt`,
         icon: iconPath(view.ctxCompiling ? "loader-circle" : "eye"),
         variant: "outline",
@@ -295,7 +287,7 @@ function renderStartupSection(view, t, p, isLead) {
         on: promptPreviewOpen,
         disabled: Boolean(view.ctxCompiling),
         act: (cx) => view.previewCompiledPrompt(role, cx),
-      }).tooltip(`Compile and preview the ${roleLabel} startup prompt`)))
+      }))))
     .when(Boolean(view.ctxCompileError), (el) => el.child(div().id("t3-ctx-compile-err").text_size(11).text_color(OVER).child(view.ctxCompileError)));
 
   return v_flex().id("t3-ctx-sec-start-wrap").flex_none().w_full().min_w(0).overflow_hidden()
@@ -329,29 +321,25 @@ function renderHarnessSection(view, t, profile, activeTarget, liveInfo) {
         const nodeId = clickable ? `harness:file:${f.path}` : "";
         const selected = clickable && activePreviewId === nodeId;
         const tokText = skipped ? "0 tok" : formatTokenCount(f.estimatedTokens, f.bytes);
-        const rowTip = skipped
-          ? [f.path, `Skipped: ${f.skippedReason}`, f.bytes > 0 ? formatTokensDetail(f.bytes) : ""].filter(Boolean).join(" · ")
-          : [f.path, formatTokensDetail(f.bytes)].filter(Boolean).join(" · ");
-        return h_flex().id(`t3-ctx-hf-${i}`).h(28).mx(8).pl(20).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(7)
+        const from = f.scope === "folder" ? (isLead ? "From folders in project.json (--add-dir)" : "From primary folder in project.json") : "";
+        const rowTip = [f.path, from, skipped && `Skipped: ${f.skippedReason}`, (!skipped || f.bytes > 0) && formatTokensDetail(f.bytes)].filter(Boolean).join(" · ");
+        return tipped(view, t, `t3-ctx-hf-${i}`, rowTip, h_flex().h(28).mx(8).pl(20).pr(10).gap(6).flex_none().min_w(0).overflow_hidden().items_center().rounded(7)
           .when(skipped, (el) => el.opacity(0.64))
           .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
           .when(!selected && clickable, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08"))))
           .when(selected && clickable, (el) => el.cursor_pointer())
-          .when(clickable, (el) => el.role("button").accessibility_label(`Preview ${f.label}`).tooltip(rowTip)
+          .when(clickable, (el) => el.role("button").accessibility_label(`Preview ${f.label}`)
             .on_click((_e, cx) => view.openHarnessFile(f, "file", cx)))
-          .when(!clickable && Boolean(rowTip), (el) => el.tooltip(rowTip))
           .child(svg(iconPath("file-text")).size(12).flex_none().text_color(t.dim))
           .child(div().min_w(0).truncate().text_size(12).text_color(skipped ? t.dim : t.foreground).child(f.label))
           .when(Boolean(f.scope), (el) => el.child(div().id(`t3-ctx-hf-scope-${i}`).h(16).px(5).flex().flex_none().items_center().rounded(4)
             .bg(alpha(t.foreground, "0c")).font_family(mono()).text_size(10).text_color(t.dim)
-            .when(f.scope === "folder", (s) => s.tooltip(isLead ? "From folders in project.json (--add-dir)" : "From primary folder in project.json"))
             .child(f.scope)))
           .when(skipped, (el) => el.child(div().id(`t3-ctx-hf-skip-${i}`).h(16).px(5).flex().flex_none().items_center().rounded(4)
-            .bg(alpha(WARN, "1e")).font_family(mono()).text_size(10).text_color(WARN).tooltip(f.skippedReason).child("skipped")))
+            .bg(alpha(WARN, "1e")).font_family(mono()).text_size(10).text_color(WARN).child("skipped")))
           .child(div().flex_1())
           .child(div().id(`t3-ctx-hf-tok-${i}`).flex_none().font_family(mono()).text_size(10).text_color(t.dim)
-            .tooltip(skipped ? `Skipped (${f.skippedReason}) · ${formatTokensDetail(f.bytes)}` : formatTokensDetail(f.bytes))
-            .child(tokText));
+            .child(tokText)));
       })
     : [div().id("t3-ctx-hf-empty").px(28).py(4).text_size(11).text_color(t.dim).child("No auto-loaded instruction files found.")];
 
@@ -378,11 +366,10 @@ function renderLinksSection(view, t, p) {
           : l.broken
             ? `${l.abs || l.rel || l.name} (broken)`
             : `${l.abs || l.rel || l.name} · ${formatTokensDetail(l.bytes)}`;
-        return h_flex().id(`t3-ctx-link-${i}`).h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
+        return tipped(view, t, `t3-ctx-link-${i}`, linkTip, h_flex().h(28).mx(8).pl(20).pr(10).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
           .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
           .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
           .role("button").accessibility_label(`Open ${l.label || l.name}`)
-          .tooltip(linkTip)
           .on_click((_e, cx) => {
             if (l.url) view.openValidatedUrl(l.url);
             else view.openContextFile(nodeId, cx);
@@ -392,7 +379,7 @@ function renderLinksSection(view, t, p) {
           .when(l.load === "inline", (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
             .font_family(mono()).text_size(10).bg(alpha(OK, "22")).text_color(OK).child("inline")))
           .child(div().flex_1())
-          .child(div().flex_none().font_family(mono()).text_size(10).text_color(l.broken ? WARN : t.dim).child(sizeText));
+          .child(div().flex_none().font_family(mono()).text_size(10).text_color(l.broken ? WARN : t.dim).child(sizeText)));
       })
     : [div().px(28).py(4).text_size(11).text_color(t.dim).child("No knowledge links configured.")];
 
@@ -468,11 +455,11 @@ function renderSkillsSection(view, t, profile, activeTarget, liveInfo) {
             const explicit = explicitSet.has(low(s.name)) && on;
             const canOpen = Boolean(s.path);
             const selected = canOpen && activePreviewId === `skill:${s.dirName || s.name}`;
-            const openBody = h_flex().id(`t3-ctx-skill-open-${domKey(s.name)}`).flex_1().min_w(0).h_full().px(4).gap(6).items_center().rounded(5)
+            const openBody = tipped(view, t, `t3-ctx-skill-open-${domKey(s.name)}`, canOpen ? `Preview ${s.path}` : "", h_flex().flex_1().min_w(0).h(24).px(4).gap(6).items_center().rounded(5)
               .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
               .when(!selected && canOpen, (el) => el.cursor_pointer().hover((st) => st.bg(alpha(t.foreground, "08"))))
               .when(selected && canOpen, (el) => el.cursor_pointer())
-              .when(canOpen, (el) => el.role("button").accessibility_label(`Preview ${s.name} SKILL.md`).tooltip(`Preview ${s.path}`)
+              .when(canOpen, (el) => el.role("button").accessibility_label(`Preview ${s.name} SKILL.md`)
                 .on_click((_e, cx) => view.openSkillFile(s, cx)))
               .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(on ? t.foreground : t.dim).child(s.name))
               .when(s.manualOnly, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
@@ -480,7 +467,7 @@ function renderSkillsSection(view, t, profile, activeTarget, liveInfo) {
               .when(s.projectLocal, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
                 .bg(alpha(t.accent, "1c")).font_family(mono()).text_size(10).text_color(t.accent).child("local")))
               .when(explicit && !interactive, (el) => el.child(div().h(16).px(5).flex().flex_none().items_center().rounded(4)
-                .bg(alpha(t.accent, "20")).font_family(mono()).text_size(10).text_color(t.accent).child("--skill")));
+                .bg(alpha(t.accent, "20")).font_family(mono()).text_size(10).text_color(t.accent).child("--skill"))), { grow: true });
 
             return h_flex().id(`t3-ctx-skill-${domKey(s.name)}`).h(24).mx(8).pl(36 + indent).pr(6).gap(4).flex_none().min_w(0).items_center().rounded(6)
               .when(interactive, (el) => el.child(renderCheckbox(
@@ -554,16 +541,16 @@ function renderToolsSection(view, t, profile, activeTarget, liveInfo) {
     const selected = activePreviewId === `tool:${low(pat)}`;
     const meta = knownByPat.get(low(pat)) ?? null;
 
-    const openBody = h_flex().id(`t3-ctx-tool-open-${domKey(pat)}`).flex_1().min_w(0).h_full().px(4).gap(6).items_center().rounded(5)
+    const openBody = tipped(view, t, `t3-ctx-tool-open-${domKey(pat)}`, meta?.summary || `Inspect tool pattern ${pat}`, h_flex().flex_1().min_w(0).h(26).px(4).gap(6).items_center().rounded(5)
       .cursor_pointer()
       .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
       .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
       .role("button").accessibility_label(`Inspect tool policy ${pat}`)
-      .tooltip(meta?.summary || `Inspect tool pattern ${pat}`)
       .on_click((_e, cx) => view.openToolInfo(pat, cx))
-      .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(excluded ? t.dim : t.foreground).child(pat));
+      .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(excluded ? t.dim : t.foreground).child(pat)), { grow: true });
 
-    const pill = h_flex().id(`t3-ctx-tool-pill-${domKey(pat)}`).h(18).px(6).flex_none().items_center().rounded(4)
+    const canToggle = interactive && !view.ctxSaving;
+    const pill = tipped(view, t, `t3-ctx-tool-pill-${domKey(pat)}`, !canToggle ? "" : excluded ? `Allow ${pat}` : `Exclude ${pat}`, h_flex().h(18).px(6).flex_none().items_center().rounded(4)
       .font_family(mono()).text_size(10).font_semibold()
       .bg(alpha(badgeColor, "20")).text_color(badgeColor)
       .when(view.ctxSaving && interactive, (el) => el.opacity(0.5))
@@ -571,10 +558,9 @@ function renderToolsSection(view, t, profile, activeTarget, liveInfo) {
         .cursor_pointer()
         .hover((s) => s.bg(alpha(badgeColor, "36")))
         .role("button").accessibility_label(`Toggle ${pat}: ${excluded ? "excluded" : "allowed"}`)
-        .tooltip(excluded ? `Allow ${pat}` : `Exclude ${pat}`)
         .on_mouse_down("left", stopDown)
         .on_click((_e, cx) => { cx.stop_propagation(); view.toggleContextTool(targetKey, pat, cx); }))
-      .child(excluded ? "excluded" : "allowed");
+      .child(excluded ? "excluded" : "allowed"));
 
     return h_flex().id(`t3-ctx-tool-${domKey(pat)}`).h(26).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).items_center().rounded(6)
       .child(openBody)
@@ -615,16 +601,16 @@ function renderMcpSection(view, t, profile, activeTarget, liveInfo) {
         const selected = activePreviewId === `mcp:${low(srv.name)}`;
         const tipText = srv.description || [srv.transport, srv.target || srv.toolPattern].filter(Boolean).join(" · ");
 
-        const openBody = h_flex().id(`t3-ctx-mcp-open-${domKey(srv.name)}`).flex_1().min_w(0).h_full().px(4).gap(6).items_center().rounded(5)
+        const openBody = tipped(view, t, `t3-ctx-mcp-open-${domKey(srv.name)}`, tipText, h_flex().flex_1().min_w(0).h(26).px(4).gap(6).items_center().rounded(5)
           .cursor_pointer()
           .when(selected, (el) => el.bg(alpha(t.foreground, "14")))
           .when(!selected, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08"))))
           .role("button").accessibility_label(`Inspect MCP server ${srv.name}`)
-          .tooltip(tipText)
           .on_click((_e, cx) => view.openMcpInfo(srv.name, cx))
-          .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(enabled ? t.foreground : t.dim).child(srv.name));
+          .child(div().min_w(0).truncate().font_family(mono()).text_size(11).text_color(enabled ? t.foreground : t.dim).child(srv.name)), { grow: true });
 
-        const pill = h_flex().id(`t3-ctx-mcp-pill-${domKey(srv.name)}`).h(18).px(6).flex_none().items_center().rounded(4)
+        const canToggle = interactive && !view.ctxSaving;
+        const pill = tipped(view, t, `t3-ctx-mcp-pill-${domKey(srv.name)}`, !canToggle ? "" : enabled ? `Disable ${srv.name}` : `Enable ${srv.name}`, h_flex().h(18).px(6).flex_none().items_center().rounded(4)
           .font_family(mono()).text_size(10).font_semibold()
           .when(enabled, (el) => el.bg(alpha(OK, "20")).text_color(OK))
           .when(!enabled, (el) => el.bg(alpha(t.foreground, "0e")).text_color(t.dim))
@@ -635,10 +621,9 @@ function renderMcpSection(view, t, profile, activeTarget, liveInfo) {
               ? s.bg(alpha(OK, "36"))
               : s.bg(alpha(t.foreground, "1c")).text_color(t.foreground))
             .role("button").accessibility_label(`Toggle ${srv.name}: ${enabled ? "enabled" : "disabled"}`)
-            .tooltip(enabled ? `Disable ${srv.name}` : `Enable ${srv.name}`)
             .on_mouse_down("left", stopDown)
             .on_click((_e, cx) => { cx.stop_propagation(); view.toggleContextMcp(targetKey, srv.name, cx); }))
-          .child(enabled ? "enabled" : "disabled");
+          .child(enabled ? "enabled" : "disabled"));
 
         return h_flex().id(`t3-ctx-mcp-${domKey(srv.name)}`).h(26).mx(8).pl(16).pr(10).gap(6).flex_none().min_w(0).items_center().rounded(6)
           .child(openBody)
@@ -695,21 +680,20 @@ export function renderToolInfoPreview(view, node, preview, t, liveTerms, _cx) {
 
   const header = h_flex().id("t3-ctx-tool-pv-head").flex_none().h(34).px(8).gap(4).items_center()
     .border_b(1).border_color(t.border)
-    .child(h_flex().id("t3-ctx-tool-pv-back").h(24).px(6).gap(4).flex_none().items_center().rounded(5)
+    .child(tipped(view, t, "t3-ctx-tool-pv-back", "Close preview (esc)", h_flex().h(24).px(6).gap(4).flex_none().items_center().rounded(5)
       .bg(alpha(t.foreground, "0a")).text_size(11).font_medium().text_color(t.foreground).cursor_pointer()
-      .role("button").accessibility_label("Close preview").tooltip("Close preview (esc)")
+      .role("button").accessibility_label("Close preview")
       .hover((s) => s.bg(alpha(t.foreground, "14")))
       .on_click((_e, c) => { c.stop_propagation(); view.browser.closePreview(c); })
       .child(svg(iconPath("arrow-left")).size(12).flex_none().text_color(t.muted))
-      .child(div().child("Back")))
+      .child(div().child("Back"))))
     .child(div().id("t3-ctx-tool-pv-name").flex_1().min_w(0).px(4).truncate().font_family(mono()).text_size(12).font_medium().text_color(t.foreground).child(info.pattern))
-    .child(h_flex().id("t3-ctx-tool-pv-expand").size(24).flex_none().items_center().justify_center().rounded(5)
+    .child(tipped(view, t, "t3-ctx-tool-pv-expand", preview?.expanded ? "Split view (f)" : "Expand preview (f)", h_flex().size(24).flex_none().items_center().justify_center().rounded(5)
       .cursor_pointer().role("button")
       .accessibility_label(preview?.expanded ? "Split view" : "Expand preview")
-      .tooltip(preview?.expanded ? "Split view (f)" : "Expand preview (f)")
       .hover((s) => s.bg(alpha(t.foreground, "10")))
       .on_click((_e, c) => { c.stop_propagation(); view.browser.setExpanded(!preview?.expanded, c); })
-      .child(svg(iconPath(preview?.expanded ? "minimize-2" : "maximize-2")).size(12).flex_none().text_color(t.muted)));
+      .child(svg(iconPath(preview?.expanded ? "minimize-2" : "maximize-2")).size(12).flex_none().text_color(t.muted))));
 
   const body = div().id("t3-ctx-tool-pv-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
     .child(v_flex().w_full().max_w(640).px(20).py(18).gap(14)
@@ -780,21 +764,20 @@ export function renderMcpInfoPreview(view, node, preview, t, liveTerms, _cx) {
 
   const header = h_flex().id("t3-ctx-mcp-pv-head").flex_none().h(34).px(8).gap(4).items_center()
     .border_b(1).border_color(t.border)
-    .child(h_flex().id("t3-ctx-mcp-pv-back").h(24).px(6).gap(4).flex_none().items_center().rounded(5)
+    .child(tipped(view, t, "t3-ctx-mcp-pv-back", "Close preview (esc)", h_flex().h(24).px(6).gap(4).flex_none().items_center().rounded(5)
       .bg(alpha(t.foreground, "0a")).text_size(11).font_medium().text_color(t.foreground).cursor_pointer()
-      .role("button").accessibility_label("Close preview").tooltip("Close preview (esc)")
+      .role("button").accessibility_label("Close preview")
       .hover((s) => s.bg(alpha(t.foreground, "14")))
       .on_click((_e, c) => { c.stop_propagation(); view.browser.closePreview(c); })
       .child(svg(iconPath("arrow-left")).size(12).flex_none().text_color(t.muted))
-      .child(div().child("Back")))
+      .child(div().child("Back"))))
     .child(div().id("t3-ctx-mcp-pv-name").flex_1().min_w(0).px(4).truncate().font_family(mono()).text_size(12).font_medium().text_color(t.foreground).child(info.name))
-    .child(h_flex().id("t3-ctx-mcp-pv-expand").size(24).flex_none().items_center().justify_center().rounded(5)
+    .child(tipped(view, t, "t3-ctx-mcp-pv-expand", preview?.expanded ? "Split view (f)" : "Expand preview (f)", h_flex().size(24).flex_none().items_center().justify_center().rounded(5)
       .cursor_pointer().role("button")
       .accessibility_label(preview?.expanded ? "Split view" : "Expand preview")
-      .tooltip(preview?.expanded ? "Split view (f)" : "Expand preview (f)")
       .hover((s) => s.bg(alpha(t.foreground, "10")))
       .on_click((_e, c) => { c.stop_propagation(); view.browser.setExpanded(!preview?.expanded, c); })
-      .child(svg(iconPath(preview?.expanded ? "minimize-2" : "maximize-2")).size(12).flex_none().text_color(t.muted)));
+      .child(svg(iconPath(preview?.expanded ? "minimize-2" : "maximize-2")).size(12).flex_none().text_color(t.muted))));
 
   const body = div().id("t3-ctx-mcp-pv-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
     .child(v_flex().w_full().max_w(640).px(20).py(18).gap(14)
@@ -838,9 +821,8 @@ export function renderMcpInfoPreview(view, node, preview, t, liveTerms, _cx) {
         .child(h_flex().items_center().gap(8).flex_wrap()
           .when(Boolean(info.source), (b) => b.child(div().id("t3-ctx-mcp-pv-source").h(20).px(7).flex().flex_none().items_center().rounded(4)
             .bg(alpha(t.foreground, "0e")).font_family(mono()).text_size(10).text_color(t.muted).child(info.source)))
-          .when(Boolean(info.displaySourcePath), (b) => b.child(div().id("t3-ctx-mcp-pv-source-path").min_w(0).font_family(mono()).text_size(11).text_color(t.muted)
-            .when(Boolean(info.sourcePath), (x) => x.tooltip(info.sourcePath))
-            .child(info.displaySourcePath))))))
+          .when(Boolean(info.displaySourcePath), (b) => b.child(tipped(view, t, "t3-ctx-mcp-pv-source-path", info.sourcePath,
+            div().min_w(0).font_family(mono()).text_size(11).text_color(t.muted).child(info.displaySourcePath), { shrink: true }))))))
       .child(v_flex().gap(4)
         .child(sectionLabel("Controlled by"))
         .child(div().id("t3-ctx-mcp-pv-field").font_family(mono()).text_size(11).text_color(t.muted).child(info.controllingField))));
@@ -910,7 +892,6 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
     .when(Boolean(banner), (el) => el.child(banner))
     .child(renderRoleMeta(view, t, profile, activeTarget, liveInfo))
     .child(renderStartupSection(view, t, p, isLead))
-    .child(renderEventsSection(view, t, renderSectionHead))
     .when(Boolean(harnessSection), (el) => el.child(harnessSection))
     .child(renderLinksSection(view, t, p))
     .child(renderSkillsSection(view, t, profile, activeTarget, liveInfo))

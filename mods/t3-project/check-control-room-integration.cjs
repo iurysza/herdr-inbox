@@ -512,11 +512,11 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(panel.room.consolidator.model, "agy/gemini-4-neon");
     assert.equal(panel.room.memory.length, 3);
 
-    // Verify Cards, Agents, Context, Config render cleanly at 360px & 540px and all referenced SVGs exist.
+    // Verify Cards, Agents, Context, Changelog, Config render cleanly at 360px & 540px and all referenced SVGs exist.
     const seenIcons = new Set();
     for (const width of [360, 540]) {
       panel.width = width;
-      for (const tab of ["cards", "agents", "context", "config"]) {
+      for (const tab of ["cards", "agents", "context", "changelog", "config"]) {
         panel.setTab(tab, cx);
         const tree = panel.render(cx);
         collectSvgPaths(tree, seenIcons);
