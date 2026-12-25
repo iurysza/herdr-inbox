@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, crewEvents, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, hasActiveBlocked, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunning, crewRunsOf, crewEvents, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs };",
   context,
 );
 const r = context.r;
@@ -539,13 +539,26 @@ const fullRoomRaw = {
   const noon = Date.parse("2026-12-24T12:00:00Z"), until = (iso) => r.untilText(iso, noon);
   eq([until("2026-12-24T12:05:00Z"), until("2026-12-24T15:00:00Z"), until("2026-12-27T12:00:00Z"), until("2026-12-24T11:00:00Z"), until("")], ["in 5m", "in 3h", "in 3d", "now", ""]);
 
+  // Predefined roles: `[]` from an older proj; an unusable id goes, and one already in the project isn't offered.
+  eq([old.crewTemplates, r.emptyRoom().crewTemplates, r.normalizeRoom({ version: 1, crewTemplates: {} }, "ai").crewTemplates], [[], [], []]);
+  const offered = r.normalizeRoom({ version: 1, crewTemplates: [
+    { id: "hunt", title: " Hunt ", summary: "Find it.", writes: "branch", triggers: ["schedule", { kind: "lead" }, "moon"], schedule: "0 10 * * 0", model: "m", installed: false },
+    { id: "reviewer", schedule: null, installed: true }, { id: "bare", schedule: null }, { id: "../x" }, { id: "--yes" }, null,
+  ] }, "ai");
+  eq(offered.crewTemplates.map((x) => x.id), ["hunt", "reviewer", "bare"]);
+  eq(r.crewAvailableTemplates(offered), [
+    { id: "hunt", title: "Hunt", summary: "Find it.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "m", installed: false },
+    { id: "bare", title: "bare", summary: "", writes: "none", triggers: [], schedule: "", model: "", installed: false },
+  ]);
+  eq(r.crewAddArgs("ai", "hunt").argv, ["crew", "add", "ai", "hunt", "--from", "hunt", "--json"]);
+
   eq(r.crewRunArgs("ai", "reviewer").argv, ["crew", "run", "ai", "reviewer", "--trigger", "manual"]);
   eq(r.crewPauseArgs("ai", "reviewer").argv, ["crew", "pause", "ai", "reviewer"]);
   eq(r.crewResumeArgs("ai", "reviewer").argv, ["crew", "resume", "ai", "reviewer"]);
   eq(r.crewSyncArgs("ai").argv, ["crew", "sync", "ai", "--apply", "--json"]);
   eq(r.crewEnableArgs("ai", "janitor").argv, ["crew", "enable", "ai", "janitor", "--yes", "--json"]);
   eq(r.crewDisableArgs("ai", "janitor").argv, ["crew", "disable", "ai", "janitor", "--json"]);
-  for (const bad of [r.crewRunArgs("ai", "--yes"), r.crewPauseArgs("", "reviewer"), r.crewResumeArgs("ai", "a/b"), r.crewSyncArgs("-x"), r.crewEnableArgs("ai", "--all"), r.crewEnableArgs("", "janitor"), r.crewDisableArgs("ai", "a/b")]) assert.ok(bad.error && !bad.argv, "unsafe argv is refused");
+  for (const bad of [r.crewRunArgs("ai", "--yes"), r.crewPauseArgs("", "reviewer"), r.crewResumeArgs("ai", "a/b"), r.crewSyncArgs("-x"), r.crewEnableArgs("ai", "--all"), r.crewEnableArgs("", "janitor"), r.crewDisableArgs("ai", "a/b"), r.crewAddArgs("", "hunt"), r.crewAddArgs("-x", "hunt"), r.crewAddArgs("ai", "--force"), r.crewAddArgs("ai", "a/b")]) assert.ok(bad.error && !bad.argv, "unsafe argv is refused");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Agents views");

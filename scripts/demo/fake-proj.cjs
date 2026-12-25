@@ -157,6 +157,7 @@ if (cmd === "room") {
     agents,
     memory: s.memory,
     crew: s.crew,
+    crewTemplates: s.crewTemplates.map((x) => ({ ...x, installed: s.crew.some((c) => c.id === x.id) })),
     contextEvents: s.contextEvents,
     consolidator: s.consolidator,
   }));
@@ -268,6 +269,23 @@ if (cmd === "memory") {
     console.log(JSON.stringify({ ok: true, project: s.slug, id: entry.id, state: entry.state, reason }));
     process.exit(0);
   }
+}
+
+if (cmd === "crew" && args[1] === "add") {
+  const s = readState(), id = args[3], from = s.crewTemplates.find((x) => x.id === flagValue(args, "--from"));
+  if (args[2] !== s.slug || !from || s.crew.some((c) => c.id === id)) {
+    console.error(`Error [USAGE]: can't add "${id}" to "${args[2]}"`);
+    process.exit(1);
+  }
+  const { summary, ...role } = from, dir = path.join(homeDir, ".projects", s.slug, "crew", id);
+  s.crew.push({ ...role, id, clockworkState: "none", nextRunAt: null, memoryBytes: 0, memoryMaxBytes: 4096, paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 0, lastRun: null });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "ROLE.md"), `${summary}\n`);
+  fs.writeFileSync(path.join(dir, "MEMORY.md"), "");
+  fs.writeFileSync(path.join(dir, "role.json"), `${JSON.stringify({ schemaVersion: 1, id, extends: from.id }, null, 2)}\n`);
+  writeState(s);
+  console.log(JSON.stringify({ project: s.slug, id }));
+  process.exit(0);
 }
 
 if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].includes(args[1])) {

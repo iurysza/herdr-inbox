@@ -1689,6 +1689,78 @@ const ROOM_FIXTURE = {
     assert.match(strings(find(tree, "t3-crew-err")).join(""), /already running/);
     assert.ok(strings(find(tree, "t3-crew-run")).includes("Run now"));
 
+    // Predefined roles: on the rail below the crew, only those the project lacks.
+    const hunt = { id: "hunt", title: "Hunt", summary: "Find the slow part.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "m", installed: false };
+    const scribe = { id: "scribe", title: "Scribe", summary: "Write the notes.", writes: "none", triggers: ["lead"], schedule: null, model: "m", installed: false };
+    const serve = async (room) => { env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(room), stderr: "" }); p2.load(c2, true); await c2.flush(); };
+    const ok = () => ({ code: 0, stdout: "{}", stderr: "" });
+    const addButton = (id) => find(p2.render(c2), `t3-crew-tpl-add-${id}`);
+    // proj's own answer after an add: the role in the crew, its template installed.
+    const added = (room, tpl) => ({ ...room, crew: [...room.crew, { ...tpl, clockworkState: tpl.schedule ? "disabled" : "none" }], crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) });
+    const stocked = { ...crewRoom, crewTemplates: [hunt, { ...scribe, id: "reviewer", title: "Reviewer", installed: true }, scribe] };
+    await serve(stocked);
+    for (const width of [380, 1100]) {
+      p2.width = width;
+      p2.pickCrew("", c2);
+      tree = p2.render(c2);
+      assert.ok(find(tree, "t3-crew-tpl-hunt") && find(tree, "t3-crew-tpl-scribe") && !find(tree, "t3-crew-tpl-reviewer"), `${width}: not one already in the crew`);
+    }
+    assert.ok(strings(find(tree, "t3-crew-tpl-hunt")).includes("0 10 * * 0 · branch") && strings(find(tree, "t3-crew-tpl-scribe")).includes("on demand · read-only"));
+
+    // Adding holds its own button alone; a refusal shows under its row and leaves it free.
+    env.gate = new Promise((done) => { release = done; });
+    env.crewResponse = () => ({ code: 1, stdout: "", stderr: "Error [USAGE]: hunt is already there" });
+    let from = crewCalls().length;
+    fire(addButton("hunt"), "on_click", {}, c2);
+    assert.ok(strings(addButton("hunt")).includes("Adding…") && !addButton("hunt").handlers.on_click && addButton("scribe").handlers.on_click);
+    p2.addCrewTemplate(p2.room.crewTemplates[0], c2);
+    release();
+    env.gate = null;
+    await c2.flush();
+    const ADD = ["crew", "add", "ai", "hunt", "--from", "hunt", "--json"];
+    assert.deepEqual(crewCalls().slice(from), [ADD], "one add, and no sync after a refusal");
+    assert.match(strings(find(p2.render(c2), "t3-crew-tpl-err-hunt")).join(""), /already there/);
+    assert.ok(addButton("hunt").handlers.on_click && p2.selectedCrewId === "");
+
+    // An answer that comes back to another project changes nothing there.
+    let answer;
+    env.crewResponse = () => new Promise((done) => { answer = () => done(ok()); });
+    from = crewCalls().length;
+    fire(addButton("hunt"), "on_click", {}, c2);
+    await c2.flush();
+    p2.projectSeq++;
+    p2.busy.clear();
+    answer();
+    await c2.flush();
+    assert.deepEqual([crewCalls().slice(from), p2.selectedCrewId, p2.room.crew.length], [[ADD], "", 2]);
+
+    // No crew: the picker stands in for the page. A scheduled role is synced, never enabled; a failed sync keeps the role and says so.
+    const bare = { ...ROOM_FIXTURE, crewTemplates: [hunt, scribe] };
+    await serve(bare);
+    tree = p2.render(c2);
+    const starter = strings(find(tree, "t3-crew-empty-templates"));
+    for (const word of ["Hunt", "Find the slow part.", "0 10 * * 0", "branch", "Scribe", "on demand", "read-only"]) assert.ok(starter.includes(word), `the picker says ${word}`);
+    env.crewResponse = (a) => {
+      if (a[1] === "sync") return { code: 1, stdout: "", stderr: "Error [RUNTIME]: clockwork is down" };
+      env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(added(bare, hunt)), stderr: "" });
+      return ok();
+    };
+    from = crewCalls().length;
+    fire(addButton("hunt"), "on_click", {}, c2);
+    await c2.flush();
+    assert.deepEqual(crewCalls().slice(from), [ADD, SYNC]);
+    tree = p2.render(c2);
+    assert.ok(p2.selectedCrewId === "hunt" && find(tree, "t3-crew-detail-hunt") && !find(tree, "t3-crew-tpl-hunt"), "its page opens");
+    assert.match(strings(find(tree, "t3-crew-err")).join(""), /clockwork is down/);
+
+    env.crewResponse = () => { env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(added(bare, scribe)), stderr: "" }); return ok(); };
+    await serve(bare);
+    from = crewCalls().length;
+    fire(addButton("scribe"), "on_click", {}, c2);
+    await c2.flush();
+    assert.deepEqual(crewCalls().slice(from), [["crew", "add", "ai", "scribe", "--from", "scribe", "--json"]], "no schedule, no sync");
+    assert.ok(find(p2.render(c2), "t3-crew-detail-scribe"));
+
     // An older proj: empty sections that say so, and the rest as ever.
     env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" });
     p2.load(c2, true);

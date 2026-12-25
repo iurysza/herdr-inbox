@@ -9,7 +9,7 @@ import { relAge } from "./model.js";
 import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
 import { ageText, crewBadges, cycle, eventRow, pill, resultPill, TONE } from "./crew-view.js";
-import { crewCanSync, crewClock, crewEvents, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, isAgentLive, untilText } from "./room-model.js";
+import { crewAvailableTemplates, crewCanSync, crewClock, crewEvents, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, isAgentLive, untilText } from "./room-model.js";
 
 const MOD = "mods/t3-project";
 const RUNS = 6, EDITS = 5;
@@ -20,6 +20,56 @@ function clockPill(t, id, c) {
   const clock = crewClock(c);
   return clock && pill(id, clock.text, toneOf(t, clock.tone)).tooltip(clock.tip);
 }
+
+const writesPill = (t, id, writes) => pill(id, writes === "none" ? "read-only" : writes, writes === "none" ? t.dim : TONE.info)
+  .tooltip(writes === "none" ? "It may not change files" : "It works on a branch of its own and never pushes");
+
+function addTemplate(view, t, tpl, size) {
+  const busy = view.busy.has(`crew-add:${tpl.id}`);
+  return button(t, `t3-crew-tpl-add-${tpl.id}`, {
+    text: busy ? "Adding…" : "Add", icon: `${MOD}/icons/${busy ? "loader-circle" : "plus"}.svg`, label: `Add ${tpl.title}`, size, variant: "outline", surface: "card",
+    disabled: busy, act: (cx) => view.addCrewTemplate(tpl, cx),
+  }).tooltip(crewIsScheduled(tpl) ? "Add to this project's crew, with its schedule off" : "Add to this project's crew");
+}
+function addError(view, tpl) {
+  const err = view.rowError[`crew-add:${tpl.id}`];
+  return err && div().id(`t3-crew-tpl-err-${tpl.id}`).min_w(0).text_size(11).text_color(TONE.bad).child(err);
+}
+const templateCadence = (tpl) => tpl.schedule || (crewIsScheduled(tpl) ? "scheduled" : "on demand");
+
+// Not rowShell: it has no page to open, so it doesn't light as the crew's rows do.
+function templateRow(view, t, tpl) {
+  const id = `t3-crew-tpl-${tpl.id}`, err = addError(view, tpl);
+  return v_flex().id(id).flex_none().mx(8).px(10).py(6).gap(3)
+    .child(h_flex().gap(8).min_w(0).items_center()
+      .child(v_flex().id(`${id}-about`).flex_1().min_w(0).gap(3).when(Boolean(tpl.summary), (el) => el.tooltip(tpl.summary))
+        .child(div().min_w(0).truncate().text_size(13).font_medium().child(tpl.title))
+        .child(h_flex().gap(4).min_w(0).items_center().text_size(11).text_color(t.dim)
+          .when(crewIsScheduled(tpl), (el) => el.child(cycle(t.dim, 11)))
+          .child(div().id(`${id}-line`).min_w(0).truncate().child(`${templateCadence(tpl)} · ${tpl.writes === "none" ? "read-only" : tpl.writes}`))))
+      .child(addTemplate(view, t, tpl, "micro")))
+    .when(Boolean(err), (el) => el.child(err));
+}
+
+function templateCard(view, t, tpl) {
+  const id = `t3-crew-tpl-${tpl.id}`, err = addError(view, tpl);
+  return v_flex().id(id).flex_none().min_w(0).gap(6).px(12).py(10).rounded(8).bg(alpha(t.foreground, "08"))
+    .child(h_flex().gap(8).min_w(0).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().child(tpl.title))
+      .child(addTemplate(view, t, tpl, "xs")))
+    .when(Boolean(tpl.summary), (el) => el.child(div().id(`${id}-summary`).min_w(0).text_size(12).line_height("17px").text_color(t.muted).child(tpl.summary)))
+    .child(h_flex().gap(6).min_w(0).flex_wrap().items_center()
+      .child(pill(`${id}-cadence`, `${crewIsScheduled(tpl) ? "⟳ " : ""}${templateCadence(tpl)}`, t.dim))
+      .child(writesPill(t, `${id}-writes`, tpl.writes)))
+    .when(Boolean(err), (el) => el.child(err));
+}
+
+const starterPicker = (view, t, available) => div().id("t3-crew-empty-scroll").size_full().overflow_y_scrollbar()
+  .child(v_flex().id("t3-crew-empty-templates").w_full().max_w(640).mx_auto().px(16).pt(20).pb(28).gap(8)
+    .child(v_flex().gap(2).pb(4)
+      .child(div().text_size(13).font_medium().child("No crew yet"))
+      .child(div().text_size(12).text_color(t.dim).child("Add a predefined role to start with.")))
+    .children(available.map((tpl) => templateCard(view, t, tpl))));
 
 function railRow(view, t, c, picked) {
   const id = `t3-crew-row-${c.id}`, scheduled = crewIsScheduled(c), next = c.paused || c.clockworkState !== "enabled" ? "" : untilText(c.nextRunAt);
@@ -143,8 +193,7 @@ function detail(view, t, p, c, liveTerms, back) {
         .child(div().id("t3-crew-d-title").min_w(0).truncate().text_size(18).line_height("24px").font_semibold().child(c.title))
         .when(c.running > 0, (el) => el.child(pill("t3-crew-d-running", `${c.running} running`, TONE.info))))
       .child(h_flex().gap_x(8).gap_y(4).flex_wrap().items_center().text_size(12).text_color(t.muted)
-        .child(pill("t3-crew-d-writes", c.writes === "none" ? "read-only" : c.writes, c.writes === "none" ? t.dim : TONE.info)
-          .tooltip(c.writes === "none" ? "It may not change files" : "It works on a branch of its own and never pushes"))
+        .child(writesPill(t, "t3-crew-d-writes", c.writes))
         .when(Boolean(clock), (el) => el.child(clock))
         .child(h_flex().id("t3-crew-d-cadence").gap(4).items_center().when(scheduled, (el) => el.child(cycle(t.dim, 12))).child(cadence))
         .when(Boolean(c.model), (el) => el.child(div().id("t3-crew-d-model").font_family(mono()).text_size(11).text_color(t.dim).child(c.model))))
@@ -172,8 +221,9 @@ function detail(view, t, p, c, liveTerms, back) {
 }
 
 export function renderCrewTab(view, t, p, liveTerms, wide, cx) {
-  const crew = view.room.crew, body = (el) => v_flex().id("t3-project-crew-body").flex_1().min_h(0).min_w(0).w_full().child(el);
+  const crew = view.room.crew, available = crewAvailableTemplates(view.room), body = (el) => v_flex().id("t3-project-crew-body").flex_1().min_h(0).min_w(0).w_full().child(el);
   if (!crew.length) {
+    if (available.length) return body(starterPicker(view, t, available));
     const [title, hint] = !view.room.available ? view.roomLoading ? ["Loading crew…", ""] : ["Crew unavailable", view.room.error || "proj didn't answer."]
       : ["No crew yet", `Add one in a terminal: proj crew add ${p.slug} reviewer --from reviewer`];
     return body(view.empty(t, title, hint, !view.room.available && view.roomLoading));
@@ -181,7 +231,9 @@ export function renderCrewTab(view, t, p, liveTerms, wide, cx) {
   const c = crewPicked(crew, view.selectedCrewId, wide);
   const list = () => div().id("t3-crew-rail-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().id("t3-crew-rail").pt(6).pb(12)
     .children(crewGroups(crew).map((g, i) => v_flex().id(`t3-crew-group-${g.key}`).flex_none().gap(2).when(i > 0, (el) => el.mt(8))
-      .child(view.groupHead(t, g.title, g.crew.length)).children(g.crew.map((x) => railRow(view, t, x, wide && x.id === c?.id))))));
+      .child(view.groupHead(t, g.title, g.crew.length)).children(g.crew.map((x) => railRow(view, t, x, wide && x.id === c?.id)))))
+    .when(available.length > 0, (el) => el.child(v_flex().id("t3-crew-group-templates").flex_none().gap(2).mt(8)
+      .child(view.groupHead(t, "Available templates", available.length)).children(available.map((tpl) => templateRow(view, t, tpl))))));
   const open = c && view.fileEdit?.inPlace && view.fileEdit.id.startsWith(`ctxfile:crew/${c.id}/`) ? view.fileEdit : null;
   // Keyed by crew, so each one opens at its top.
   const page = () => open ? view.editSheetView(t, open, cx)

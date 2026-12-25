@@ -77,6 +77,7 @@ export function emptyRoom({ available = false, legacy = false, error = "" } = {}
     agents: [],
     memory: [],
     crew: [],
+    crewTemplates: [],
     contextEvents: [],
     consolidator: {
       status: "unavailable",
@@ -215,6 +216,21 @@ function normalizeCrew(c, expectedSlug) {
   };
 }
 
+function normalizeCrewTemplate(tpl) {
+  const id = crewId(tpl?.id);
+  if (!id) return null;
+  return {
+    id,
+    title: str(tpl.title).trim() || id,
+    summary: str(tpl.summary).trim(),
+    writes: str(tpl.writes).trim() || "none",
+    triggers: arr(tpl.triggers).map((t) => oneOf(CREW_TRIGGERS, typeof t === "string" ? t : t?.kind)).filter(Boolean),
+    schedule: str(tpl.schedule).trim(),
+    model: str(tpl.model).trim(),
+    installed: Boolean(tpl.installed),
+  };
+}
+
 function normalizeContextEvent(e, expectedSlug) {
   if (!e || typeof e !== "object" || projectMismatch(e, expectedSlug)) return null;
   const id = safeId(e.id), path = str(e.path).trim();
@@ -298,9 +314,10 @@ export function normalizeRoom(raw, expectedSlug = "") {
   const memory = arr(raw.memory).map((e) => normalizeMemoryEntry(e, expectedSlug)).filter(Boolean);
   const consolidator = normalizeConsolidator(raw.consolidator);
   const crew = arr(raw.crew).map((c) => normalizeCrew(c, expectedSlug)).filter(Boolean);
+  const crewTemplates = arr(raw.crewTemplates).map(normalizeCrewTemplate).filter(Boolean);
   const contextEvents = arr(raw.contextEvents).map((e) => normalizeContextEvent(e, expectedSlug)).filter(Boolean)
     .sort((a, b) => ts(b.ts) - ts(a.ts)).slice(0, MAX_CONTEXT_EVENTS);
-  return { available: true, legacy: false, error: "", version: ROOM_VERSION, agents, memory, crew, contextEvents, consolidator };
+  return { available: true, legacy: false, error: "", version: ROOM_VERSION, agents, memory, crew, crewTemplates, contextEvents, consolidator };
 }
 
 /** Normalize `proj room <slug> --session <taskId> --json` -> { messages, truncated }. */
@@ -526,6 +543,8 @@ function crewArgs(verb, slug, id, extra = []) {
 }
 /** `proj crew run <slug> <id> --trigger manual`. */
 export const crewRunArgs = (slug, id) => crewArgs("run", slug, id, ["--trigger", "manual"]);
+/** `proj crew add <slug> <id> --from <id> --json`: a role from the predefined one of the same id. */
+export const crewAddArgs = (slug, id) => crewArgs("add", slug, id, ["--from", crewId(id), "--json"]);
 /** `proj crew pause|resume <slug> <id>`. */
 export const crewPauseArgs = (slug, id) => crewArgs("pause", slug, id);
 export const crewResumeArgs = (slug, id) => crewArgs("resume", slug, id);
@@ -562,6 +581,14 @@ export function crewGroups(crew) {
   const kind = (c) => (crewIsScheduled(c) ? "scheduled" : arr(c.triggers).includes("event") && !arr(c.triggers).includes("lead") ? "event" : "specialist");
   return [["scheduled", "Scheduled"], ["specialist", "Specialists"], ["event", "Event-driven"]]
     .map(([key, title]) => ({ key, title, crew: arr(crew).filter((c) => kind(c) === key) })).filter((g) => g.crew.length > 0);
+}
+/** The predefined roles this project doesn't have yet. */
+export const crewAvailableTemplates = (room) => arr(room?.crewTemplates).filter((tpl) => !tpl.installed);
+/** The room once a template is added, until proj's own answer: its role in the crew, with no job registered yet. */
+export function crewWithAdded(room, tpl) {
+  const has = room.crew.some((c) => c.id === tpl.id);
+  return { ...room, crew: has ? room.crew : [...room.crew, normalizeCrew(tpl, "")],
+    crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) };
 }
 /** Whose page is open: the picked one while it's there; wide, else the rail's first. */
 export const crewPicked = (crew, id, wide) => arr(crew).find((c) => c.id === id) ?? (wide ? crewGroups(crew)[0]?.crew[0] ?? null : null);

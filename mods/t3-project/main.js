@@ -21,7 +21,7 @@ import {
   emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts, hasActiveBlocked,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewScheduleOn, crewPicked, crewRunning, crewIsScheduled, roleJsonSchedules,
+  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewPicked, crewRunning, crewIsScheduled, roleJsonSchedules,
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
@@ -420,6 +420,32 @@ export default class Project extends View {
       if (res.code !== 0) this.rowError[key] = cliError(res);
       if (verb === "sync" && this.crewSyncAgain) this.crewAction("sync", id, cx);
       this.load(cx, true);
+      cx.notify();
+    });
+  }
+
+  // Adds a predefined role and opens its page. A scheduled one is synced too, which registers its job turned off; only the switch turns it on.
+  addCrewTemplate(tpl, cx) {
+    const slug = this.project?.slug, key = `crew-add:${tpl.id}`;
+    if (!slug || this.busy.has(key)) return;
+    const { argv, error } = crewAddArgs(slug, tpl.id);
+    if (error) { this.rowError[key] = error; cx.notify(); return; }
+    const pSeq = this.projectSeq, machine = this.machine;
+    this.busy.add(key);
+    delete this.rowError[key];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await proj(argv, machine, PROJ_RELOAD_WAIT);
+      if (this.projectSeq === pSeq) this.busy.delete(key);
+      if (this.closed || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+      if (res.code !== 0) this.rowError[key] = cliError(res);
+      else {
+        // Shown at once: until the reload lands, the template would still offer Add.
+        this.room = crewWithAdded(this.room, tpl);
+        this.pickCrew(tpl.id, cx);
+        if (crewIsScheduled(tpl)) this.crewAction("sync", tpl.id, cx);
+        this.load(cx, true);
+      }
       cx.notify();
     });
   }

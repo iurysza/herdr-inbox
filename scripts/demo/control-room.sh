@@ -427,6 +427,11 @@ const state = {
     { id: "memory-consolidator", title: "Memory consolidator", writes: "none", triggers: ["event"], schedule: null, clockworkState: "none", nextRunAt: null, model: "agy/gemini-4-neon", memoryBytes: 0, memoryMaxBytes: 4096,
       paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 0, lastRun: { runId: "crun_05", target: "", at: minsAgo(14), outcome: "changes", verdict: null } },
   ],
+  crewTemplates: [
+    { id: "performance-hunt", title: "Performance hunt", summary: "Someone who knows this codebase well says there is a 10x performance win hiding in the runtime. Find it.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "claude-code/claude-opus-5-6:medium" },
+    { id: "release-scribe", title: "Release scribe", summary: "You turn what merged since the last tag into release notes a user can follow.", writes: "none", triggers: ["lead"], schedule: null, model: "claude-code/claude-opus-5-6:medium" },
+    { id: "reviewer", title: "Reviewer", summary: "You review one change and give the Lead a verdict they can act on.", writes: "none", triggers: ["lead"], schedule: null, model: "claude-code/claude-opus-5-6:medium" },
+  ],
   contextEvents: [
     { id: "ctx_03", ts: minsAgo(4), scope: "crew:reviewer", path: "crew/reviewer/MEMORY.md", action: "edit", actor: { role: "crew", crew: "reviewer", target: "sync-queue" }, summary: "Noted that replay tests seed their jitter PRNG", linesAdded: 2, linesRemoved: 0 },
     { id: "ctx_02", ts: minsAgo(130), scope: "project", path: "MEMORY.md", action: "edit", actor: { role: "lead" }, summary: "Kept the 30s strict cache TTL and dropped the 5-minute default it replaced", linesAdded: 1, linesRemoved: 3 },
