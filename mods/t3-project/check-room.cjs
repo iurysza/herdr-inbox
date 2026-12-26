@@ -573,14 +573,15 @@ const fullRoomRaw = {
 {
   const now = Date.parse("2026-12-26T15:42:00Z"), at = (m) => new Date(now + m * 60000).toISOString();
   const raw = [
-    { id: "rem--ai--p", kind: "routine", status: "paused", nextRunAt: at(1), terminal: "t1", message: "paused" },
-    { id: "rem--ai--w", kind: "after", status: "waiting", watchTerminal: "t3xx", terminal: "t1", message: "wait" },
-    { id: "rem--ai--b", kind: "oneshot", status: "active", nextRunAt: at(90), expiresAt: at(360), terminal: "t2", terminalAlive: false, message: "later" },
-    { id: "rem--ai--a", kind: "oneshot", status: "active", nextRunAt: at(14), terminal: "t1", terminalAlive: true, message: "two\n lines" },
-    { id: "proj--ai--janitor", status: "active", terminal: "t1" }, { id: "--all" }, { id: "rem--x", status: "ended" }, null, "junk",
+    { id: "rem--ai--p", project: "ai", kind: "routine", status: "paused", nextRunAt: at(1), terminal: "t1", message: "paused" },
+    { id: "rem--ai--w", project: "ai", kind: "after", status: "waiting", watchTerminal: "t3xx", terminal: "t1", message: "wait" },
+    { id: "rem--ai--b", project: "ai", kind: "oneshot", status: "active", nextRunAt: at(90), expiresAt: at(360), terminal: "t2", terminalAlive: false, message: "later" },
+    { id: "rem--ai--a", project: "ai", kind: "oneshot", status: "active", nextRunAt: at(14), terminal: "t1", terminalAlive: true, message: "two\n lines" },
+    { id: "proj--ai--janitor", status: "active", terminal: "t1" }, { id: "--all" }, { id: "rem--x", project: "ai", status: "ended" }, null, "junk",
+    { id: "rem--web--a", project: "web", status: "active", terminal: "t1" }, { id: "rem--b", project: null, status: "active", terminal: "t1" }, { id: "rem--c", status: "active", terminal: "t1" },
   ];
-  const list = r.normalizeReminders(raw);
-  eq(list.map((x) => x.id), ["rem--ai--a", "rem--ai--b", "rem--ai--w", "rem--ai--p"], "next due, waiting, paused; crew's jobs and junk are left out");
+  const list = r.normalizeReminders(raw, "ai");
+  eq(list.map((x) => x.id), ["rem--ai--a", "rem--ai--b", "rem--ai--w", "rem--ai--p"], "next due, waiting, paused; crew's jobs, junk, another project's and those of none are left out, whatever their terminal");
   eq(list.map((x) => r.reminderWhen(x, now)), ["in 14m", "in 1h 30m", "waiting on t3xx", "paused"]);
   eq(list.map((x) => x.alive), [true, false, true, true]);
   assert.equal(list[0].message, "two lines");
@@ -589,7 +590,7 @@ const fullRoomRaw = {
   assert.equal(r.remindersClock([list[0]], now), now + 60000, "a countdown is drawn again when its minute changes");
   assert.equal(r.remindersClock([list[3]], now), Infinity, "a paused one never is");
   eq(r.remindersByTerminal(list).get("t1").map((x) => x.id), ["rem--ai--a", "rem--ai--w"], "a terminal's mark leaves out the paused");
-  for (const none of [undefined, null, {}, "x"]) eq(r.normalizeReminders(none), [], "a nexus without reminders has none");
+  for (const none of [undefined, null, {}, "x"]) eq(r.normalizeReminders(none, "ai"), [], "a nexus without reminders has none");
   eq([r.remindSnoozeArgs, r.remindPauseArgs, r.remindResumeArgs, r.remindCancelArgs].map((f) => f("rem--ai--a").argv),
     [["remind", "snooze", "rem--ai--a", "+15m"], ["remind", "pause", "rem--ai--a"], ["remind", "resume", "rem--ai--a"], ["remind", "cancel", "rem--ai--a"]]);
   for (const bad of ["", "--all", "proj--ai--janitor", null]) assert.ok(r.remindCancelArgs(bad).error && !r.remindCancelArgs(bad).argv, "an unsafe or crew id is refused");

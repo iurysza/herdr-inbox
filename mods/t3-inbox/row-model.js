@@ -97,6 +97,9 @@ export function crewTucked(all, cards, address, blocked) {
   return crew.crewBackground && !blocked;
 }
 
+/** The pointer is on a row inside a card (a sub-agent's, a reminder's), which has details of its own. */
+export const overSubRow = (view) => /^(inbox-sub|reminder)-/.test(view.hovered ?? "");
+
 const needsPerson = (s) => s.st === "blocked" || s.st === "error";
 const flat = (rows) => rows.map((s, j) => ({ ...s, depth: 0, lines: [j === rows.length - 1 ? "└" : "├"] }));
 

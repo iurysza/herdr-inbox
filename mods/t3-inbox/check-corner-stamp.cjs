@@ -103,7 +103,7 @@ for (const [name, o] of [["a Space's card", { a: plain }], ["a Project in a grou
     const drag = { dragging: false, plan: null, verb: null, badge: () => element("div"), swept: () => false, row: (el) => el, open: () => noop, sweepFrom: () => noop, justDropped: () => false };
     return ctx.api.inboxRowView(view, t, model, actions, drag).card(lead, false);
   };
-  const band = (el) => find(el, "crew-band-t1");
+  const band = (el) => find(el, "card-band-t1");
   let el = card();
   assert.ok(!walk(el).some((n) => n.style.accessibility_label === "1 crew running"), "the footer says how many are at work, so no badge does");
   assert.ok(strings(find(band(el), "crew-fold-t1")).includes("1 live"));

@@ -10,7 +10,7 @@ import { inboxFacts } from "./facts.js";
 import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
-import { REMINDERS_FRESH, remindersTracker } from "./reminders.js";
+import { REMINDERS_FRESH, remindersByCard, remindersTracker } from "./reminders.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
 import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief, crewTucked } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
@@ -82,8 +82,7 @@ export default class Inbox extends View {
     this.plannotator = plannotatorTracker();
     this.sessionTitles = sessionTitlesTracker();
     this.reminders = remindersTracker();
-    /** The reminder the pointer is on, and the one whose Cancel was pressed once (reminders.js). */
-    this.overReminder = null;
+    /** The reminder whose Cancel was pressed once (reminders.js). */
     this.reminderArmed = null;
     this.listScroll = ScrollHandle.new();
     this.searchScroll = ScrollHandle.new();
@@ -105,7 +104,8 @@ export default class Inbox extends View {
     this.workOpen = localStorage.getItem("working.open") === "true";
     this.workTopOpen = localStorage.getItem("working.topOpen") !== "false";
     this.napOpen = localStorage.getItem("snoozed.open") === "true";
-    this.remindersOpen = localStorage.getItem("reminders.open") === "true";
+    // Cards whose project's reminders are unfolded; folded by default.
+    this.openReminders = readLocal("reminders.open", {});
     this.foldedGroups = readLocal("groups.folded", {});
     // Cards whose sub-agents are folded away; open by default, as the Agents list's.
     this.foldedSubs = readLocal("subs.folded", {});
@@ -702,9 +702,10 @@ export default class Inbox extends View {
       ...(chiefRow ? [chiefRow] : []),
       ...(workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows]),
     ];
+    const reminders = remindersByCard(this.reminders?.list() ?? [], entries, new Set(orderedCards.map((a) => a.address)));
     const idle = orderedCards.filter((a) => !working(a) && !a.mod && !settledAt(a) && !a.peek && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, nameOf, entries, crew, crewRunning, chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle };
+    return { now, all, ps, sp, f, every, nameOf, entries, crew, crewRunning, chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle, reminders };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -793,11 +794,13 @@ export default class Inbox extends View {
     // A row that left the list under the pointer (to the folded Working shelf, or filtered out) never reports the pointer
     // leaving it: forget it, or its card and Settle come back with it.
     const gone = this.hovered;
+    if (this.reminderArmed && !hasSub(`reminder-${this.reminderArmed}`)) this.reminderArmed = null;
     if (gone && !drawn.has(gone) && !hasSub(gone)) {
       this.hovered = null;
       /** @type {any} */ (this).detailsWait?.cancel();
       if (this.details === gone) this.details = null;
       if (this.detailsOut === gone) this.detailsOut = null;
+      if (this.hot?.startsWith(`${gone}-`)) this.hot = null;
     }
     return focusRoot(this, tree);
   }

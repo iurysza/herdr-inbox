@@ -11,7 +11,7 @@ import { statusMark, took } from "./status-mark.js";
 import { stop, within } from "./focus.js";
 import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
-import { ago, crewFace, inboxCardFace, inboxSubRows } from "./row-model.js";
+import { ago, crewFace, inboxCardFace, inboxSubRows, overSubRow } from "./row-model.js";
 import { projectLabels } from "./lists-filter.js";
 import { crewLabels } from "./tree.js";
 import { openMenu } from "./menu.js";
@@ -20,15 +20,16 @@ import { alpha } from "./color.js";
 import { worktreeLabel } from "./worktree.js";
 import { boardCardButton, plannotatorButton, plannotatorCornerStamp } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
-import { reminderMark } from "./reminders.js";
+import { REMINDER_ICON, openReminder, reminderMark, reminderRow, reminderWhen, remindersFoldId, toggleCardReminders } from "./reminders.js";
+import { TEXT, RADIUS, ROW } from "./tokens.js";
 import { chiefBadge } from "./chief-view.js";
 import { t3Settings } from "./layout-settings.js";
 
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
 
-// The crew footer: its corners are the card's, its rows' those less its inset. The kit clips to a box, not to its corners.
-const BAND = { radius: 6, inset: 2, row: 4 };
+// The footer for crew and reminders: its corners are the card's, its rows' those less its inset. The kit clips to a box, not to its corners.
+const BAND = { radius: RADIUS.md, inset: 2, row: RADIUS.sm };
 // Darker than whatever ground the card is on, so it reads as sunk at rest, hovered and in view.
 const recessed = (t) => alpha("#000000", isDark(t) ? "30" : "0a");
 
@@ -156,7 +157,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
   // Its Board card (a `card=` label), a dim 16 square before its state: there at rest too, so hover moves nothing.
   const cardMark = (address, ghost) => boardCardButton(view, t, { mod: "mods/t3-inbox", address, card: plannotator?.cardFor(address, !ghost), delay, ghost, justDropped });
-  const remindMark = (address, ghost) => reminderMark(view, t, address, { now, delay, ghost });
+  const remindMark = (address, ghost) => reminderMark(view, t, address, { slug: projectLabels(model.term?.get(address)).projectSlug, now, delay, ghost });
   // A sub-agent's own details, as a card's: its name, its program and its state with how long.
   const subWords = { working: "Working", blocked: "Needs you", error: "Error occurred", done: "Done", idle: "Idle" };
   const subDetails = (s, rowId) => {
@@ -220,20 +221,46 @@ export function inboxRowView(view, t, model, actions, drag) {
         else run("terminal.peek", { terminal: k.address });
       }), isCrew ? BAND.row : 6);
   };
-  // The footer's own row, always there to fold and unfold it: how many are at work, else how many there are.
-  const crewHead = (a, crew, ghost) => {
-    const id = `crew-fold-${a.address}`, hot = !ghost && (view.hot === id || within(view, [id])), color = hot ? t.foreground : t.dim;
-    const says = crew.running ? `${crew.running} live` : String(crew.count);
-    const base = h_flex().h(24).pl(6).pr(6).gap(8).flex_none().items_center().rounded(BAND.row).text_size(12)
-      .child(h_flex().size(16).flex_none().items_center().justify_center().child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).text_color(color)))
-      .child(div().flex_1().min_w(0).truncate().text_color(hot ? t.foreground : t.muted).child("Crew"))
-      .child(div().flex_none().text_color(crew.running ? t.muted : t.dim).child(says))
-      .child(h_flex().w(12).flex_none().justify_center().child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, crew.open, 12, color)));
+  // A footer part's own row, always there to fold and unfold it.
+  const bandHead = (id, { icon, label, says, strong, open, toggle }, ghost) => {
+    const hot = !ghost && (view.hot === id || within(view, [id])), color = hot ? t.foreground : t.dim;
+    const base = h_flex().h(ROW.sm).pl(6).pr(6).gap(8).flex_none().items_center().rounded(BAND.row).text_size(TEXT.body)
+      .child(h_flex().size(16).flex_none().items_center().justify_center().child(svg(icon).size(12).text_color(color)))
+      .child(div().flex_1().min_w(0).truncate().text_color(hot ? t.foreground : t.muted).child(label))
+      .child(div().flex_none().whitespace_nowrap().text_color(strong ? t.muted : t.dim).child(says))
+      .child(h_flex().w(12).flex_none().justify_center().child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, color)));
     if (ghost) return base;
-    return stop(view, t, id, base.id(id).role("button").accessibility_label(`${crew.open ? "Hide" : "Show"} crew, ${says}`).cursor_pointer()
+    return stop(view, t, id, base.id(id).role("button").accessibility_label(`${open ? "Hide" : "Show"} ${label.toLowerCase()}, ${says}`).cursor_pointer()
       .hover((st) => st.bg(t.hover)).on_hover(glow(view, id))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleCrewRow(a, cx); }), BAND.row);
+      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggle(cx); }), BAND.row);
+  };
+  // How many are at work, else how many there are.
+  const crewHead = (a, crew, ghost) => bandHead(`crew-fold-${a.address}`, { icon: "mods/t3-inbox/icons/refresh-cw.svg", label: "Crew",
+    says: crew.running ? `${crew.running} live` : String(crew.count), strong: Boolean(crew.running), open: crew.open, toggle: (cx) => toggleCrewRow(a, cx) }, ghost);
+  // Its project's reminders (reminders.js remindersByCard): how many and when the next is due, then a line each.
+  const remindRows = (a, ghost) => {
+    const list = model.reminders?.get(a.address) ?? [];
+    if (!list.length) return [];
+    const open = Boolean(view.openReminders?.[a.address]), next = list[0];
+    const head = bandHead(remindersFoldId(a.address), { icon: "mods/t3-inbox/icons/clock.svg", label: "Reminders", says: `${list.length} · ${reminderWhen(next, now)}`,
+      strong: next.status === "active", open, toggle: (cx) => { toggleCardReminders(view, a.address, !open); cx.notify(); } }, ghost);
+    return [head, ...(open ? list : []).map((r) => {
+      const rowId = `reminder-${r.key}`, go = openReminder(view, r, ps, actions.go);
+      if (!ghost) drawnSubs.add(rowId);
+      return reminderRow(view, t, r, { now, ghost, delay, open: (cx) => { if (justDropped()) return; detailsFor(view, null, cx); go(cx); },
+        radius: BAND.row, details: () => reminderDetails(r, rowId), move: (e) => detailsAt(view, rowId, e), hover: hover({ address: rowId }) });
+    })];
+  };
+  // The whole message, as its row cuts it, with where it goes and how often.
+  const reminderDetails = (r, rowId) => {
+    const k = model.term?.get(r.address), icon = (path) => svg(path).size(12).flex_none().text_color(t.muted);
+    const where = [r.address, !r.alive ? "closed" : k && subAgentName(k)].filter(Boolean).join(" · ");
+    return Popup.new(`details-${rowId}`, div()).absolute().top(-1).right(-1).size(1)
+      .when(view.details === rowId || view.detailsOut === rowId, (pop) => pop.content(detailsCard(view, t, rowId, r.message, [
+        where && detailsLine(t, icon("mods/t3-inbox/icons/terminal.svg"), where),
+        detailsLine(t, icon(REMINDER_ICON[r.kind]), [reminderWhen(r, now), r.kind === "routine" && r.schedule].filter(Boolean).join(" · ")),
+      ], { wrap: true, hide: Boolean(view.hot) }).ml(4)));
   };
   // How many of its project's crew are at work, for a card with no footer to say it.
   const crewBadge = (a, ghost) => {
@@ -247,11 +274,12 @@ export function inboxRowView(view, t, model, actions, drag) {
   // `pad`: the card's own padding below its words. The footer takes it over, to end on the card's edge.
   const withSubs = (a, ghost, el, pad) => {
     const { rows, crew } = subsOf(a);
+    const band = [...(crew ? [crewHead(a, crew, ghost), ...crew.rows.map((s) => subRow(s, ghost))] : []), ...remindRows(a, ghost)];
     return el
       .when(rows.length > 0, (c) => c.child(v_flex().mt(4).mx(-6).children(rows.map((s) => subRow(s, ghost)))))
-      .when(Boolean(crew), (c) => c.pb(0).child(v_flex().when(!ghost, (b) => b.id(`crew-band-${a.address}`)).mt(rows.length ? 6 : pad).mx(-8).p(BAND.inset)
+      .when(band.length > 0, (c) => c.pb(0).child(v_flex().when(!ghost, (b) => b.id(`card-band-${a.address}`)).mt(rows.length ? 6 : pad).mx(-8).p(BAND.inset)
         .border_t(1).border_color(alpha(t.foreground, "14")).bg(recessed(t)).rounded_bl(BAND.radius).rounded_br(BAND.radius)
-        .children([crewHead(a, crew, ghost), ...crew.rows.map((s) => subRow(s, ghost))])));
+        .children(band)));
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
@@ -491,7 +519,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const shell = v_flex().id(`card-${a.address}`).relative().px(8).py(branch ? 10 : 14).flex_none().rounded(6)
       .opacity(running(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION)
       .when([view.hovered, view.details, view.detailsOut].includes(a.address), (r) => r.child(details(a)))
-      .on_mouse_move((e) => { if (!String(view.hovered ?? "").startsWith("inbox-sub-")) detailsAt(view, a.address, e); })
+      .on_mouse_move((e) => { if (!overSubRow(view)) detailsAt(view, a.address, e); })
       .role("button").accessibility_label(title(a)).aria_selected(on).on_hover(hover(a)).when(Boolean(menuMod), context(a))
       .on_click(open(a))
       .when(on, (el) => el.bg(t.selected))

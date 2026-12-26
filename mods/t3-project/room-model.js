@@ -955,10 +955,10 @@ export function normalizeReminder(raw) {
   };
 }
 
-/** The next due first, then those waiting on a terminal, then the paused; [] from a nexus without reminders. */
-export function normalizeReminders(list) {
+/** The next due first, then those waiting on a terminal, then the paused; [] from a nexus without reminders. Only what project `slug` set. */
+export function normalizeReminders(list, slug) {
   const rank = (r) => r.status === "paused" ? 2 : r.next && r.status === "active" ? 0 : 1;
-  return arr(list).map(normalizeReminder).filter(Boolean).sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.id < b.id ? -1 : 1));
+  return arr(list).filter((r) => Boolean(slug) && str(r?.project).trim() === slug).map(normalizeReminder).filter(Boolean).sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.id < b.id ? -1 : 1));
 }
 
 /** Those still to come, by terminal, in the list's order. */

@@ -7,7 +7,7 @@ import { pointerGone, POINTER_WATCH, pointerMoved } from "./tip.js";
 import { detailsAt, detailsFor } from "./details.js";
 import { MOTION } from "./motion.js";
 import { SLIM, CARD_GAP, LIST_TOP } from "./list-view.js";
-import { byCard } from "./row-model.js";
+import { byCard, overSubRow } from "./row-model.js";
 import { setPinned } from "./pins.js";
 import { alpha } from "./color.js";
 
@@ -114,7 +114,7 @@ export function inboxDrag(view, t, model, actions) {
     .on_mouse_move((e, cx) => {
       // Lifted, the root tracks the pointer: a second report of one place would read as having stopped.
       // A sub-agent row under the pointer keeps its own box: its details are up, not the card's.
-      if (!view.drag?.moved && !view.sweep?.moved && !String(view.hovered ?? "").startsWith("inbox-sub-")) detailsAt(view, a.address, e);
+      if (!view.drag?.moved && !view.sweep?.moved && !overSubRow(view)) detailsAt(view, a.address, e);
       if (view.sweep?.moved) return sweepTo(a, cx);
       const s = sectionOf(a);
       // Nothing lands in Snoozed: a drop can't say when it wakes, as T3's.

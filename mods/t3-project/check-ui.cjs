@@ -1861,17 +1861,24 @@ const ROOM_FIXTURE = {
   {
     const cx = makeCx(), at = (m) => new Date(Date.now() + m * 60000 - 1000).toISOString();
     const reminders = [
-      { id: "rem--ai--a", kind: "oneshot", status: "active", nextRunAt: at(14), expiresAt: at(360), terminal: "t29a", terminalAlive: true, message: "Check CI" },
-      { id: "rem--ai--b", kind: "after", status: "waiting", watchTerminal: "t28c", terminal: "t9zz", terminalAlive: false, message: "Then merge" },
-      { id: "rem--ai--c", kind: "routine", status: "paused", terminal: "t29a", terminalAlive: true, message: "Sweep" },
+      { id: "rem--ai--a", project: "ai", kind: "oneshot", status: "active", nextRunAt: at(14), expiresAt: at(360), terminal: "t29a", terminalAlive: true, message: "Check CI" },
+      { id: "rem--ai--b", project: "ai", kind: "after", status: "waiting", watchTerminal: "t28c", terminal: "t9zz", terminalAlive: false, message: "Then merge" },
+      { id: "rem--ai--c", project: "ai", kind: "routine", status: "paused", terminal: "t29a", terminalAlive: true, message: "Sweep" },
     ];
+    const strays = [{ ...reminders[0], id: "rem--web--a", project: "web", message: "Not ours" }, { ...reminders[0], id: "rem--b", project: null, message: "Nobody's" }];
     const realExec = env.herdr.exec, sent = [];
     let showing = reminders, remindCode = 0;
     env.herdr.exec = async (cmd, args, opts) => {
-      if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, ...(showing ? { reminders: showing } : {}) }), stderr: "" };
+      if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, ...(showing ? { reminders: [...strays, ...showing] } : {}) }), stderr: "" };
       if (args[0] === "remind") { sent.push(args); return { code: remindCode, stdout: "", stderr: remindCode ? "Error: no such reminder" : "" }; }
       return realExec(cmd, args, opts);
     };
+    // The page keeps the functions it loaded with, so what changes under it goes through these.
+    const realSpaces = env.herdr.spaces, realFocused = env.herdr.focused, realTerms = env.liveTerminals, here = env.herdr.exec;
+    let machine = null, asked = here;
+    env.herdr.exec = (...a) => asked(...a);
+    env.herdr.spaces = () => [{ ...realSpaces()[0], machine }];
+    env.herdr.focused = () => ({ ...realFocused(), terminal: machine ? `${machine}/t29a` : "t29a" });
     const Page = loadMod(env), p = new Page();
     p.init({}, cx); p.look(cx); await cx.flush();
     let tree = p.render(cx);
@@ -1903,11 +1910,42 @@ const ROOM_FIXTURE = {
     assert.equal(find(section(), "t3-reminder-rem--ai--a"), null, "its head folds it");
     p.setTab("crew", cx);
     assert.ok(!strings(find(p.render(cx), "t3-project-crew-body")).some((x) => reminders.some((y) => y.message === x)), "never in Crew");
+    assert.ok(!strings(p.render(cx)).some((x) => /Not ours|Nobody/.test(x)));
+
+    // The same project on another machine is another one: its own reminders, actions and terminals, whatever answers late.
+    const on = [];
+    let release;
+    const held = new Promise((r) => { release = r; });
+    p.setTab("agents", cx); p.open.add("reminders"); remindCode = 0;
+    asked = async (cmd, args, opts) => {
+      on.push([args.slice(0, 2), opts?.on ?? null]);
+      if (args[0] === "show" && !opts?.on) { await held; return here(cmd, args, opts); }
+      if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, reminders: [{ ...reminders[0], message: "On the box" }] }), stderr: "" };
+      return here(cmd, args, opts);
+    };
+    p.load(cx, true);
+    p.reminderArmed = "rem--ai--a";
+    env.liveTerminals = [...realTerms, { address: "box/t29a", id: "t29a", state: "live", labels: { project: "ai" } }];
+    machine = "box";
+    p.look(cx);
+    assert.equal(p.project, null, "nothing of the other machine's stays up");
+    assert.equal(p.reminderArmed, "", "nor a Cancel half pressed");
+    release(); await cx.flush();
+    assert.deepEqual(plain(p.project.reminders.map((x) => x.message)), ["On the box"], "the late answer is dropped");
+    assert.ok(strings(find(p.render(cx), "t3-project-reminders-pill")).includes("1"));
+    env.runs.length = 0; on.length = 0;
+    fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", {}, cx);
+    assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "box/t29a" }]], "not this computer's terminal of the same id");
+    await press("rem--ai--a", "pause");
+    assert.deepEqual(plain(on.find(([a]) => a[0] === "remind")), [["remind", "pause"], "box"]);
+    machine = null; env.liveTerminals = realTerms; asked = here;
+    p.look(cx); await cx.flush();
+    assert.equal(p.project.reminders.length, 3, "and back");
     showing = null;
     p.setTab("agents", cx); p.load(cx, true); await cx.flush();
     tree = p.render(cx);
     assert.ok(!find(tree, "t3-project-reminders") && !find(tree, "t3-project-reminders-pill") && !p.problem, "a nexus without reminders shows nothing of them");
-    env.herdr.exec = realExec;
+    env.herdr.exec = realExec; env.herdr.spaces = realSpaces; env.herdr.focused = realFocused;
   }
 
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");

@@ -64,7 +64,7 @@ Insert refuses paths containing control characters; use Copy path instead.
   - **Sidebar shows** (on the Sidebar page): Inbox or Lists, the same switch as `cmd-shift-l`.
 - **Focus ring** (off by default): in `~/.config/herdr-app/layouts/herdr-inbox.json`, set the pane's `focus.color` from `"background"` to `"accent"` (or any theme color) to ring the focused pane. It applies on save.
 - **Snooze**: hover a card (working ones too, not one that needs you), click the clock and pick a time. It waits on the Snoozed shelf and wakes where it was, marked `Woke` until you look at it with Inbox selected, or click that. It shows meanwhile while it needs you; a failed turn, new work you give it in view (in Lists too), a pin or Settle ends the snooze. `Undo` takes it back for 5 seconds; on the shelf, hover a row for the crossed-out alarm clock (press and move across rows to wake the run), or drag it out.
-- **Reminders**: what an agent asked `nexus` to remind it of later waits on the Reminders shelf, with when it is due. Click one to go to its terminal; hover it to snooze it 15 minutes, pause or resume it, or cancel it. Cancel can't be undone, so it takes a second press. **Project** lists its own at the top of **Sessions**.
+- **Reminders**: what an agent asked `nexus` to remind it of later waits on its project's card, on the **Reminders** line under **Crew**; click the line to list them. One set outside a project shows only in `nexus remind list`. Click one to go to its terminal; hover it to snooze it 15 minutes, pause or resume it, or cancel it. Cancel can't be undone, so it takes a second press. **Project** lists its own at the top of **Sessions**.
 
 ## Keys
 
