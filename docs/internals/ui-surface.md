@@ -10,9 +10,15 @@
 | Surface | Mod | Elements |
 | --- | --- | --- |
 | Inbox | `t3-inbox`, and `t3-chrome` where the brand bar holds the filter | title search, every filter row, the cards (read only) |
-| Project | `t3-project` | the tabs, the rows of the tab in front, the session search |
-| Panel | `t3-tabs` | the pages, through `showPage`, never `enterPanel` |
+| Project | `t3-project` | the tabs, the rows of the tab in front, the session search; in Tasks, each card with its id, then its workers with their terminal and status |
+| Panel | `t3-tabs` | the pages, through `showPage`, never `enterPanel`; then what the mod of the page in front says (`front`, read from the layout), if it answers |
+| Routes | `t3-routes`, through the panel | the cards listed (read only) |
+| Chats | `chats` (herdr-chats, a copy of `ui-surface.js`) | the threads drawn, by id, and which one is open (read only) |
+
+Pilot is mounted only while its popup is open, so `herdr-ctl` asks its own script for the picker's skills instead (herdr-pilot, `session-extract.mjs picker`).
 
 `Not seen`, `Leads only` and `Projects only` are listed even when they would match nothing and the menu leaves them out: count 0, and they can be turned on.
+
+`label` is always the whole text. `cut` says its owner measured it as wider than its room (`measured-text.js`); a mod that doesn't measure leaves it out. `selected` is the row its owner draws picked out (a Routes card, a highlighted task), from that mod's state. A colour is never described: a row that is only coloured has nothing to say here.
 
 A filter row added to `filter.js` or renamed there appears by itself (`filterElements`). Anything else is added in its mod's read, only if it can be done without `focus()` and undone. Closing, killing, typing in a terminal and submitting stay out.

@@ -286,7 +286,15 @@ export default class Project extends View {
     if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
     const busy = this.editing || this.picking || this.fileEdit || this.querying ? "someone is typing in it" : undefined;
     /** @type {any[]} */ const elements = MAIN_TABS.map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
-    if (this.tab === "cards") for (const c of p.board?.cards ?? []) elements.push({ key: `card:${c.id}`, role: "row", label: c.title, value: c.column });
+    if (this.tab === "cards") {
+      const live = terminals();
+      for (const c of p.board?.cards ?? []) {
+        elements.push({ key: `card:${c.id}`, role: "row", label: c.title, value: c.column, detail: c.id, selected: this.highlightCard === c.id });
+        // Two cards can share a title, so a worker names its card by id. Another machine's terminals can't be looked up by the Board's address.
+        for (const w of c.workers) elements.push({ key: `worker:${c.id}:${w.terminal}`, role: "worker", label: [w.terminal, w.name].filter(Boolean).join(" "),
+          value: this.machine || isTerminalLive(w.terminal, live) ? w.status || null : "not live", detail: `on ${c.id}` });
+      }
+    }
     if (this.tab === "agents") {
       elements.push({ key: "query", role: "textbox", label: "Search sessions", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
       const { status, role, cardId } = this.agentFilter, live = terminals();

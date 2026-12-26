@@ -340,6 +340,27 @@ const ROOM_FIXTURE = {
   fire(find(panel.render(cx), "t3-project-config-gear"), "on_click", {}, cx);
   assert.equal(panel.tab, "cards", "Config gear toggles back to previous tab");
 
+  // herdr-ctl's read of Tasks: cards told apart by id, each worker by its card and terminal, and asking changes nothing.
+  {
+    const cards = panel.project.board.cards, shown = panel.tab, on = panel.machine, runs = env.runs.length, execs = env.execs.length;
+    const worker = (terminal, status) => ({ terminal, name: "w", status });
+    panel.tab = "cards";
+    panel.project.board.cards = [{ ...cards[0], id: "crd_a", title: "Same", workers: [worker("t29a", "blocked"), worker("t0", "blocked")] }, { ...cards[0], id: "crd_b", title: "Same", workers: [worker("t28c", "blocked")] }];
+    const said = () => plain(panel.uiRead().elements.filter((e) => e.role !== "tab").map((e) => [e.role, e.label, e.value, e.detail]));
+    assert.deepEqual(said(), [
+      ["row", "Same", cards[0].column, "crd_a"], ["worker", "t29a w", "blocked", "on crd_a"], ["worker", "t0 w", "not live", "on crd_a"],
+      ["row", "Same", cards[0].column, "crd_b"], ["worker", "t28c w", "blocked", "on crd_b"]]);
+    assert.ok(panel.uiRead().elements.every((e) => e.role === "tab" || (!e.act && !e.fill)), "read only");
+    const lit = panel.highlightCard;
+    panel.highlightCard = "crd_b";
+    assert.deepEqual(plain(panel.uiRead().elements.filter((e) => e.selected).map((e) => e.key)), ["card:crd_b"], "the highlighted card, by id");
+    panel.highlightCard = lit;
+    panel.machine = "box";
+    assert.equal(said()[2][2], "blocked", "another machine's terminals aren't called gone");
+    assert.deepEqual([env.runs.length, env.execs.length, panel.tab], [runs, execs, "cards"]);
+    panel.project.board.cards = cards; panel.tab = shown; panel.machine = on;
+  }
+
   // Task -> its sessions
   const cardTree = panel.render(cx);
   fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);

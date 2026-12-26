@@ -118,7 +118,9 @@ export default class Tabs extends View {
     // The panel's pages for herdr-ctl. `showPage` and never `enterPanel`: the page shows, the keyboard stays where it is.
     const ui = uiSurface({ mod: "t3-tabs", read: () => {
       const p = panelState(), at = p.open ? (p.owns ? p.active : p.page) : null;
-      return { info: p.open ? "open" : "closed", elements: p.pages.filter((id) => id !== "panel-empty").map((id) => ({
+      // The mod filling the page in front, for its own part: a page is whatever the layout puts there.
+      const front = p.open && p.page !== "panel-empty" ? layoutNode(layout(), "panel-body")?.children?.find((c) => c.id === p.page)?.content?.mod : undefined;
+      return { front, info: p.open ? "open" : "closed", elements: p.pages.filter((id) => id !== "panel-empty").map((id) => ({
         key: `page:${id}`, role: "tab", label: id, value: id === at, pick: true, act: () => { showPage(id, true); } })) };
     } });
     // Only this copy answers: every other copy would open its own dialog.

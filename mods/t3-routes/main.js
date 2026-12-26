@@ -7,6 +7,8 @@ import { closeSurface, panelState, toggleWide } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
+import { nameText, isTextCut } from "./measured-text.js";
+import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview, CLAIMED, CTX } from "./preview.js";
 import {
@@ -42,14 +44,23 @@ export default class Routes extends View {
     try { cx.bind_keys(CLAIMED.map((k) => ({ keystroke: k, action: `routes-browser::${k}`, context: CTX }))); } catch { /* an older Herdr: the page gets them unclaimed */ }
     watchPanelFocus(this, "routes", cx, () => (this.preview.isOpen() ? this.browserFocus : this.handle));
     cx.timer.every(LOOK, (cx) => this.look(cx));
+    const ui = uiSurface({ mod: "t3-routes", read: () => this.uiRead() });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (ui(c, cx)) continue;
         if (c === "close") this.back(cx) || closeSurface();
         else if (c === "refresh") this.load(cx, true);
         cx.notify();
       }
     });
+  }
+
+  /** The cards listed, for herdr-ctl (ui-surface.js), read only. A name drawn short is given whole and marked. */
+  uiRead() {
+    if (this.preview.isOpen()) return { info: "a preview covers the list", elements: [] };
+    return { pending: !this.loadedOnce && !this.problem, info: this.problem ? "couldn't read routes" : "", elements: this.visible().map((r) => ({
+      key: `route:${r.key}`, role: "row", label: r.title, value: r.status, selected: this.sel === r.key, cut: isTextCut(this, `route-${idOf(r.key)}`) })) };
   }
 
   close() { this.closed = true; this.preview.stopSession(); this.preview.pause(); try { this.preview.sock?.close(); } catch { /* gone */ } }
@@ -287,7 +298,7 @@ export default class Routes extends View {
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(5).items_center().min_w(0)
             .when(r.pinned, (el) => el.child(svg(`${MOD}/icons/pin.svg`).size(11).flex_none().text_color(t.dim)))
-            .child(div().id(`t3-routes-name-${id}`).truncate().text_size(13).font_semibold().child(r.title)))
+            .child(nameText(this, `route-${id}`, r.title, { size: 13, weight: "semibold" })))
           .child(div().id(`t3-routes-sub-${id}`).truncate().text_size(11).text_color(t.dim).font_family(mono()).child(sub || bareUrl(shareUrl(r)))))
         .child(this.chip(t, r))
         .child(this.toggle(t, r)))

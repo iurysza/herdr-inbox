@@ -31,6 +31,10 @@ const send = async (ui, req) => { const taken = ui('ui:' + encodeURIComponent(JS
   assert.deepEqual(s.elements.map((e) => [e.key, e.can]), [['filter:leads', 'act'], ['row', undefined], ['tab', 'act']], 'switches only');
   assert.equal(leads.count, 2); assert.equal(acts, 0);
 
+  const cut = uiSurface({ mod: 'm', read: () => ({ elements: [{ key: 'a', role: 'row', label: 'Whole label', cut: true, selected: true }, { key: 'b', role: 'row', label: 'B', cut: false }] }) });
+  await send(cut, { op: 'snap', dir: D + 'cut' });
+  assert.deepEqual(JSON.parse([...files].find(([k]) => k.startsWith(D + 'cut/'))[1]).elements.map((e) => [e.label, e.cut, e.selected]), [['Whole label', true, true], ['B', undefined, undefined]], 'a label drawn short is given whole, and said to be cut');
+
   // Refused, and nothing done.
   assert.equal((await act(leads, s, { born: '0' })).code, 'stale_ref');
   assert.equal((await act(leads, s, { exp: now })).code, 'outcome_unknown');

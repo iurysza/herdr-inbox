@@ -20,7 +20,7 @@ share new-space mods/t3-inbox mods/t3-spaces mods/t3-new-menu
 share tip mods/t3-menu mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project
 share tipped mods/t3-project
 share details mods/t3-inbox mods/t3-agents mods/t3-tabs extras/mods/pulls-review
-share measured-text mods/t3-actions mods/t3-chrome mods/t3-tabs
+share measured-text mods/t3-actions mods/t3-chrome mods/t3-tabs mods/t3-routes
 share tab mods/t3-tabs mods/t3-chrome
 share agent-step mods/t3-home mods/t3-tabs
 share motion mods/t3-inbox mods/t3-agents mods/t3-spaces
@@ -41,7 +41,7 @@ share panel mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mod
 share panel-focus mods/t3-files extras/mods/review mods/t3-project
 share terminal-context mods/t3-tabs mods/t3-actions mods/t3-files mods/t3-chrome extras/mods/pulls-review extras/mods/review mods/t3-project
 share surfaces mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review mods/t3-project
-share ui-surface mods/t3-inbox mods/t3-project mods/t3-tabs mods/t3-chrome
+share ui-surface mods/t3-inbox mods/t3-project mods/t3-tabs mods/t3-chrome mods/t3-routes
 share scroll-strip mods/t3-tabs mods/t3-chrome
 share surface-launcher mods/t3-chrome mods/t3-tabs
 share submenu mods/t3-menu mods/t3-files mods/t3-actions mods/t3-inbox mods/t3-chrome extras/mods/review

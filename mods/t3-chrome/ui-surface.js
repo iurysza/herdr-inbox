@@ -13,7 +13,7 @@ const revOf = (el) => JSON.stringify([el.role, el.label, el.value ?? null]);
 /**
  * One mount of one mod. Returns `(command, cx) => boolean`, true when the command was a `ui:` one, for its nextCommand() loop.
  * `read(cx)` gives `{ elements, pending?, info?, needs? }` as things stand now, changing nothing. An element is `{ key, role, label, value }`,
- * with `count` and `detail` to show, `act(want, cx)` or `fill(text, cx)` if it can be done without taking the keyboard, `pick` when it
+ * with `count` and `detail` to show, `cut` when its owner measured the whole `label` as wider than the room it is drawn in, `selected` when its owner draws it picked out from the rest, `act(want, cx)` or `fill(text, cx)` if it can be done without taking the keyboard, `pick` when it
  * can only be turned on, and `busy` (why) while doing it would cost the person something. `needs` names the mods that hold the rest.
  * `born()` changes when the surface is closed and opened again or shows something else: a ref from before is then stale.
  * @param {{ mod: string, read: (cx: any) => any, born?: () => any }} o
@@ -25,8 +25,8 @@ export function uiSurface({ mod, read, born = () => "" }) {
     let body;
     try {
       const { elements, ...rest } = read(cx);
-      body = { ...rest, elements: elements.map(({ key, role, label, value = null, count, detail, act, fill }) =>
-        ({ key, role, label, value, count, detail, can: act ? "act" : fill ? "fill" : undefined, rev: revOf({ role, label, value }) })) };
+      body = { ...rest, elements: elements.map(({ key, role, label, value = null, count, detail, cut, selected, act, fill }) =>
+        ({ key, role, label, value, count, detail, cut: cut || undefined, selected: selected || undefined, can: act ? "act" : fill ? "fill" : undefined, rev: revOf({ role, label, value }) })) };
     } catch (e) { body = { error: String(e?.message ?? e), elements: [] }; }
     return create(`${req.dir}/${mount}.json`, JSON.stringify({ v: 1, mod, mount, born: String(born()), ...body }));
   };

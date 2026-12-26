@@ -3,7 +3,7 @@ import { Popup } from "gpui-base";
 import { settings } from "herdr";
 import { tip, tipCard, FADE } from "./tip.js";
 
-const textStyle = (el, size, weight) => weight === "medium" ? el.text_size(size).font_medium() : el.text_size(size).font_normal();
+const textStyle = (el, size, weight) => weight === "semibold" ? el.text_size(size).font_semibold() : weight === "medium" ? el.text_size(size).font_medium() : el.text_size(size).font_normal();
 const widthChanged = (view, key, id) => (size, cx) => {
   const width = size.width / (Number(settings().zoom) || 1);
   // Only this run's layout measurements; never a preference or a character-count estimate.
