@@ -6,7 +6,7 @@ The Routes page (`t3-routes`): the web servers this Mac serves, from `local-web-
 
 - `model.js` is the only place that knows the CLI's verbs and JSON fields; `main.js` runs what it builds and renders what it normalises. A field change is a `model.js` change and a `check-model.cjs` case.
 - Read: `local-web-gateway routes --json [--space NAME --space-folders P1,P2]`, on space change, Refresh, after an action, and every 5 s only while the page is in front (ADR 0003). A remote space runs it on that machine. Each call times out at 15 s; the last good list stays on screen.
-- Writes: `route expose|stop|restore|hide|unhide|pin|unpin|kill … --json`, built by `actionArgs`, which returns null for a card that can't take the action. Undo is the `UNDO` pair, aimed with what the answer reported (`undoRoute`: a new slug or port). Kill has no Undo and asks on the card first.
+- Writes: `route expose|stop|restore|hide|unhide|pin|unpin|kill … --json`, built by `actionArgs`, which returns null for a card that can't take the action. Undo is the `UNDO` pair, aimed with what the answer reported (`undoRoute`: a new slug or port). Undo of a pin or unpin goes to the space it was done in (`notice.spaceName`). Kill has no Undo and asks on the card first, about one process (`sameProcess`: card, machine, port, pid and name): any change of those drops the question, and a button drawn for it does nothing. Two processes under one key can't be told apart, so that card has no Kill.
 - An installed gateway without the `routes` verb answers `Unknown command`: `cliError` turns that into "Apply agents2". Rows without a key or a link drop; a repeated key keeps its first row.
 
 ## Names

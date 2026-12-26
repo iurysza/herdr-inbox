@@ -1,32 +1,35 @@
 // Which machine a Routes card belongs to, through the real page with a fake gateway: a remote gateway's bare `t1` is never this
-// computer's `t1`, and a card's notes, actions and Undo stay with its machine when the space or the focus changes.
+// computer's `t1`, and a card's notes, actions and Undo stay with its machine when the space or the focus changes. A confirmed Kill
+// is one process's, and a pin's Undo its own space's.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null, acting: {} };
+const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null, acting: {}, space: "Web", pid: 111, row: {}, twin: null };
 const panel = { id: "panel", children: [{ id: "panel-body", active: "routes", children: [] }] };
 const herdr = {
-  checking: () => false, layout: () => panel, shared: () => null, setShared() {}, run() {}, notify() {}, settings: () => ({}), theme: () => ({}),
+  checking: () => false, layout: () => panel, shared: () => null, setShared() {}, run() {}, notify() {}, settings: () => ({}), theme: () => new Proxy({}, { get: () => "#112233" }),
   appHome: () => "/app", readTextFile: async () => null, nextCommand: () => new Promise(() => {}), panes: () => [],
-  spaces: () => [{ id: "s", name: "Web", active: true, machine: world.machine, folder: "/w", tabs: [] }],
+  spaces: () => [{ id: "s", name: world.space, active: true, machine: world.machine, folder: "/w", tabs: [] }],
   focused: () => ({ terminal: world.focus }), terminals: () => world.terminals,
   exec: async (cmd, args, opts) => {
     const on = opts?.on ?? null;
     world.execs.push({ cmd, args: [...args], on });
     if (cmd !== "local-web-gateway") return { code: 1, stdout: "", stderr: "" };
     if (args[0] === "routes") {
-      const agent = world.agent;
+      const agent = world.agent, process = { pid: world.pid, process: "node", canKill: true, ...world.row }, twin = world.twin;
       await world.hold;
       return { code: 0, stdout: JSON.stringify({ ok: true, routes: [{ key: "port:1", port: 1, title: on ?? "here", localUrl: "http://127.0.0.1:1", tailnetUrl: `https://${on ?? "here"}.example/`,
-        status: "exposed", canStop: true, canAnnotate: true, agentAddress: agent }] }) };
+        status: "exposed", canStop: true, canAnnotate: true, agentAddress: agent, ...process }, ...(twin ? [{ key: "port:1", port: 1, localUrl: "http://127.0.0.1:1", ...twin }] : [])] }) };
     }
     await world.acting[on ?? "here"];
     return { code: 0, stdout: '{"ok":true,"slug":"s"}' };
   },
 };
-const cache = new Map(), kit = new Proxy({}, { get: () => class {} });
+const cache = new Map(), el = () => { const p = new Proxy(function () {}, { get: (_t, k) => k === "when" ? (on, draw) => (on && draw(p), p) : k === Symbol.toPrimitive ? () => "" : () => p, apply: () => p }); return p; };
+const kit = new Proxy({}, { get: (_t, k) => k === "View" ? class {} : () => el() });
+let buttons = {};
 function load(file) {
   if (cache.has(file)) return cache.get(file);
   const exports = {}, names = [];
@@ -37,7 +40,7 @@ function load(file) {
     .replace(/^export default class (\w+)/gm, "exports.default = class $1")
     .replace(/^export ((?:async )?function|const|class) (\w+)/gm, (_, kind, name) => { names.push(name); return `${kind} ${name}`; });
   vm.runInThisContext(`(function (exports, need) {${src}\n;Object.assign(exports, { ${names.join(", ")} });})`, { filename: file })(exports,
-    (from) => from === "herdr" ? herdr : from.startsWith(".") ? load(path.resolve(path.dirname(file), from)) : kit);
+    (from) => from === "herdr" ? herdr : from === "./button.js" ? { button: (_t, id, o) => { buttons[id] = o; return el(); } } : from === "./parts.js" ? { badge: el, blank: el, segmented: el } : from.startsWith(".") ? load(path.resolve(path.dirname(file), from)) : kit);
   return exports;
 }
 const Routes = load(path.join(__dirname, "main.js")).default;
@@ -120,6 +123,52 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   page.flip(far, cx); await settle();
   assert.deepEqual(acted(), ["box", null, null, "box"]);
   assert.equal(page.busy.size, 0);
+
+  // Kill asks about one process. Whatever takes its place is never killed by that answer, nor by a button drawn for it.
+  const ASK = "t3-routes-killb-port-1", YES = "t3-routes-kill-yes-port-1";
+  const draw = () => { buttons = {}; page.render(cx); return buttons; };
+  const ran = () => world.execs.filter((e) => e.args[0] === "route").map((e) => [e.on, ...e.args.slice(1, -1)]);
+  page.filter = "all";
+  const ask = async () => { Object.assign(world, { space: "Web", pid: 111, row: {}, twin: null }); await look("box", null); draw()[ASK].act(cx); const yes = draw()[YES]; world.execs.length = 0; return yes; };
+  await ask(); await look("box", null);
+  draw()[YES].act(cx); await settle();
+  assert.deepEqual(ran(), [["box", "kill", "--port", "1", "--pid", "111"]], "a refresh that finds the same process keeps the question");
+  for (const [why, next] of [["another process", { pid: 333 }], ["the same pid, another program", { row: { process: "python" } }], ["no process", { row: { pid: null } }],
+    ["one that may not be killed", { row: { canKill: false } }], ["another port behind the link", { row: { upstreamPort: 9 } }], ["two processes on one card", { twin: { pid: 444, canKill: true } }]]) {
+    const yes = await ask();
+    Object.assign(world, next); await look("box", null);
+    assert.equal(draw()[YES], undefined, `${why}: the question goes`);
+    yes.act(cx); await settle();
+    assert.deepEqual(ran(), [], `${why}: its old button does nothing`);
+  }
+  {
+    const yes = await ask();
+    world.pid = 333; await look("box", null);
+    draw()[ASK].act(cx);
+    yes.act(cx); await settle();
+    assert.deepEqual(ran(), [], "the first answer isn't the second question's");
+    draw()[YES].act(cx); await settle();
+    assert.deepEqual(ran(), [["box", "kill", "--port", "1", "--pid", "333"]], "asked about itself, it can be");
+  }
+  {
+    const yes = await ask();
+    await look(null, null);
+    yes.act(cx); await settle();
+    await look("box", null);
+    assert.equal(draw()[YES], undefined, "there and back, it isn't asked again");
+    assert.deepEqual(ran(), [], "dropped with its machine, the old button does nothing");
+  }
+
+  // A pin is its space's: Undo in another space, on this machine or another, changes the one it was made in.
+  for (const [action, back] of [["pin", "unpin"], ["unpin", "pin"]]) for (const to of ["box", null]) {
+    Object.assign(world, { space: "Web", pid: 111, row: {}, twin: null });
+    await look("box", null);
+    page.run(action, page.routes[0], cx); await settle();
+    world.space = "Api"; await look(to, null);
+    world.execs.length = 0;
+    page.undo(cx); await settle();
+    assert.deepEqual(ran(), [["box", back, "--key", "port:1", "--space", "Web"]], `${action}, then Undo from Api on ${to ?? "this computer"}`);
+  }
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -12,7 +12,7 @@ import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview, CLAIMED, CTX } from "./preview.js";
 import {
   GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
-  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, feedbackTarget, frontTerminal, agentName,
+  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, sameProcess, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
 const MOD = "mods/t3-routes";
@@ -36,8 +36,9 @@ export default class Routes extends View {
     this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
     this.machine = null; this.spaceName = ""; this.folders = []; this.shown = false;
-    this.busy = new Set(); this.hot = null; this.copied = null; this.qr = null; this.confirmKill = null;
-    /** @type {null | { text: string, action: string | null, route: any, n: number }} */ this.notice = null;
+    this.busy = new Set(); this.hot = null; this.copied = null; this.qr = null;
+    /** The card whose Kill is being confirmed, as it was when asked. @type {any} */ this.confirmKill = null;
+    /** @type {null | { text: string, action: string | null, route: any, spaceName: string, n: number }} */ this.notice = null;
     this.width = 380;
     this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, onClose: (cx) => { this.handle.focus(); cx.notify(); } });
 
@@ -93,13 +94,15 @@ export default class Routes extends View {
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
       this.problem = ""; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
+      // Another process there now, or none: what was asked no longer holds, and the new one was never asked about.
+      if (this.confirmKill && !this.routes.some((r) => sameProcess(this.confirmKill, r))) this.confirmKill = null;
       cx.notify();
     });
   }
 
   // ---- actions ----
-  run(action, r, cx, { undo = true } = {}) {
-    const args = actionArgs(action, r, { spaceName: this.spaceName });
+  run(action, r, cx, { undo = true, spaceName = this.spaceName } = {}) {
+    const args = actionArgs(action, r, { spaceName });
     if (!args || this.busy.has(busyKey(r))) return;
     this.busy.add(busyKey(r)); this.confirmKill = null;
     cx.notify();
@@ -111,16 +114,19 @@ export default class Routes extends View {
         notify({ title: `Couldn't ${action} ${r.title}`, body: cliError(res), level: "error" });
       } else {
         const back = undo ? UNDO[action] ?? null : null;
-        this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, cx);
+        this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, spaceName, cx);
       }
       this.load(cx);
     });
   }
 
-  // The Undo notice: one at a time, gone after UNDO_MS or once used.
-  say(text, action, route, cx) {
+  // Only while that very process is still the one being asked about: a button drawn before it was dropped does nothing.
+  killConfirmed(r, cx) { if (sameProcess(this.confirmKill, r)) this.run("kill", this.confirmKill, cx, { undo: false }); }
+
+  // The Undo notice: one at a time, gone after UNDO_MS or once used. It keeps the space it was done in, as a pin is that space's.
+  say(text, action, route, spaceName, cx) {
     const n = (this.notice?.n ?? 0) + 1;
-    this.notice = { text, action, route, n };
+    this.notice = { text, action, route, spaceName, n };
     cx.timer.after(UNDO_MS, (cx) => { if (this.notice?.n === n) { this.notice = null; cx.notify(); } });
     cx.notify();
   }
@@ -129,7 +135,7 @@ export default class Routes extends View {
     const u = this.notice;
     if (!u?.action) return;
     this.notice = null;
-    this.run(u.action, u.route, cx, { undo: false });
+    this.run(u.action, u.route, cx, { undo: false, spaceName: u.spaceName });
   }
 
   flip(r, cx) { const a = switchAction(r); if (a) this.run(a, r, cx); }
@@ -195,7 +201,7 @@ export default class Routes extends View {
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
-    else if (k === "x" && r.canKill) { this.confirmKill = r.key; cx.notify(); }
+    else if (k === "x" && r.canKill) { this.confirmKill = r; cx.notify(); }
     else return false;
     return true;
   }
@@ -273,7 +279,7 @@ export default class Routes extends View {
   card(t, r) {
     const id = idOf(r.key), sel = this.sel === r.key, busy = this.busy.has(busyKey(r)), live = r.status !== "down";
     const sub = [r.agent, r.port ? `:${r.port}` : null].filter(Boolean).join("  ");
-    const killing = this.confirmKill === r.key;
+    const killing = sameProcess(this.confirmKill, r);
     const act = (label, icon, a, disabled = false) => button(t, `t3-routes-${a}-${id}`, { variant: "outline", size: "compact", text: label, icon: `${MOD}/icons/${icon}.svg`, disabled, act: (cx) => a === "preview" ? this.openPreview(r, cx) : this.openAnnotate(r, cx) })
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
     return v_flex().id(`t3-routes-card-${id}`).flex_none().p(10).gap(8).rounded(8).border_1()
@@ -293,7 +299,7 @@ export default class Routes extends View {
         ? h_flex().id(`t3-routes-kill-${id}`).gap(6).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.ansi1).child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
           .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", size: "compact", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
-          .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", size: "compact", text: "Kill", act: (cx) => this.run("kill", r, cx, { undo: false }) }))
+          .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", size: "compact", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
         : h_flex().id(`t3-routes-acts-${id}`).gap(4).items_center()
           .child(act("Preview", "eye", "preview", !live))
           .child(act("Annotate", "message-square-text", "annotate", !live || !r.canAnnotate))
@@ -303,7 +309,7 @@ export default class Routes extends View {
           .child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }, { disabled: !r.tailnetUrl }))
           .child(this.icon(t, `t3-routes-pin-${id}`, r.pinned ? "pin-off" : "pin", r.pinned ? "Unpin from this space (p)" : "Pin to this space (p)", (cx) => this.run(r.pinned ? "unpin" : "pin", r, cx), { disabled: busy || !this.spaceName }))
           .child(this.icon(t, `t3-routes-hide-${id}`, r.hidden ? "eye" : "eye-off", r.hidden ? "Show (h)" : "Hide (h)", (cx) => this.run(r.hidden ? "unhide" : "hide", r, cx), { disabled: busy }))
-          .when(r.canKill, (el) => el.child(this.icon(t, `t3-routes-killb-${id}`, "power", "Kill the process (x)", (cx) => { this.confirmKill = r.key; cx.notify(); }, { disabled: busy }))));
+          .when(r.canKill, (el) => el.child(this.icon(t, `t3-routes-killb-${id}`, "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }, { disabled: busy }))));
   }
 
   noticeBar(t) {

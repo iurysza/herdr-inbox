@@ -55,11 +55,15 @@ const RANK = { exposed: 0, local: 1, down: 2, external: 3 };
 /** The document `{ ok, machine, routes: [] }`, or a bare array, as cards: pinned first, then live before down, then port. */
 export function normalizeRoutes(raw, machine = null) {
   const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.routes) ? raw.routes : [];
-  const seen = new Set();
+  const seen = new Map();
   const out = [];
   for (const r of rows) {
     const n = normalizeRoute(r, machine);
-    if (n && !seen.has(n.key)) { seen.add(n.key); out.push(n); }
+    if (!n) continue;
+    const kept = seen.get(n.key);
+    if (!kept) { seen.set(n.key, n); out.push(n); }
+    // Two processes under one key: which one a Kill would mean can't be told.
+    else if (n.pid && n.pid !== kept.pid) kept.canKill = false;
   }
   return out.sort((a, b) => Number(b.pinned) - Number(a.pinned) || RANK[a.status] - RANK[b.status] || (a.port ?? 0) - (b.port ?? 0) || a.key.localeCompare(b.key));
 }
@@ -113,6 +117,10 @@ export function actionArgs(action, r, { spaceName = "", title = "" } = {}) {
     default: return null;
   }
 }
+
+/** Whether `now` is still the process a Kill was asked about: the same card, machine, port and pid, and still one that may be killed. */
+export const sameProcess = (asked, now) => Boolean(asked?.pid && now?.canKill)
+  && ["machine", "key", "upstreamPort", "pid", "process"].every((k) => asked[k] === now[k]);
 
 // Each action's way back, for Undo: hide/unhide and pin/unpin turn round; stop comes back with restore.
 export const UNDO = { hide: "unhide", unhide: "hide", pin: "unpin", unpin: "pin", stop: "restore", expose: "stop" };

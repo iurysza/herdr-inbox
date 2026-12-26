@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-26
 
+- **Routes** kills only the process you were asked about: if another one takes its port before you confirm, the question goes away. **Undo** of a pin changes the space you pinned it in, even after you switch spaces (`t3-routes`).
 - **Routes** in a space on another machine sends **Annotate**'s notes to the agent on that machine. Before, they could reach an agent on this computer with the same terminal number. A card's actions and their **Undo** also stay on the card's own machine after you switch space, and the list empties until the new machine's is read (`t3-routes`).
 - Notes on another machine's file, sent from the shared file preview's **Annotate**, name the file as it is called there and carry no path from this computer. The same goes for notes on this computer's files sent to an agent on another machine (`t3-project`, `t3-routes`). If a file can't be copied over, **Annotate** says so and no longer opens a local file with the same path.
 - **Project** runs the `nexus` command, the new name of `proj`, and its messages and terminal hints say `nexus`. It needs `nexus` on every machine whose projects you open: `proj` is no longer called. Projects stay in `~/.projects` and keep their labels (`t3-project`, `t3-chrome`).
