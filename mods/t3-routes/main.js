@@ -23,6 +23,8 @@ const STATUS = { exposed: ["Exposed", "ansi2"], local: ["Local", "dim"], down: [
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
 const gateway = (args, on) => exec(GATEWAY, args, { on, timeout: WAIT }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
+// Two machines can serve the same port, so a card at work is known by both.
+const busyKey = (r) => `${r.machine ?? ""}|${r.key}`;
 const idOf = (key) => key.replace(/[^a-z0-9]+/gi, "-");
 
 export default class Routes extends View {
@@ -70,7 +72,7 @@ export default class Routes extends View {
     if (machine !== this.machine) { this.routes = []; this.sel = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
     this.machine = machine; this.spaceName = spaceName; this.folders = folders;
     if (!sp && this.filter === "space" && !this.loadedOnce) this.filter = "all";
-    if ((changed || Date.now() - this.loadedAt > FRESH) && !this.loading && !this.busy.size) this.load(cx, changed);
+    if ((changed || Date.now() - this.loadedAt > FRESH) && !this.loading && ![...this.busy].some((k) => k.startsWith(busyKey({ machine, key: "" })))) this.load(cx, changed);
   }
 
   // Read at the press, so the notes go to the terminal in front then.
@@ -98,12 +100,12 @@ export default class Routes extends View {
   // ---- actions ----
   run(action, r, cx, { undo = true } = {}) {
     const args = actionArgs(action, r, { spaceName: this.spaceName });
-    if (!args || this.busy.has(r.key)) return;
-    this.busy.add(r.key); this.confirmKill = null;
+    if (!args || this.busy.has(busyKey(r))) return;
+    this.busy.add(busyKey(r)); this.confirmKill = null;
     cx.notify();
     cx.spawn(async (cx) => {
       const res = await gateway(args, r.machine);
-      this.busy.delete(r.key);
+      this.busy.delete(busyKey(r));
       const doc = parseJson(res);
       if (res.code !== 0 || doc?.ok === false) {
         notify({ title: `Couldn't ${action} ${r.title}`, body: cliError(res), level: "error" });
@@ -258,7 +260,7 @@ export default class Routes extends View {
 
   // The Expose switch: on is exposed. Locked (faded, no press) for a route another tool maps, one that's down, or one it may not change.
   toggle(t, r) {
-    const on = r.status === "exposed", action = switchAction(r), busy = this.busy.has(r.key), id = `t3-routes-sw-${idOf(r.key)}`;
+    const on = r.status === "exposed", action = switchAction(r), busy = this.busy.has(busyKey(r)), id = `t3-routes-sw-${idOf(r.key)}`;
     const label = on ? (action ? "Stop sharing on the Tailnet (e)" : "Exposed by another tool") : action ? "Expose on the Tailnet (e)" : "Can't expose this one";
     return h_flex().id(id).w(32).h(18).p(2).flex_none().rounded_full().items_center()
       .bg(on ? t.ansi2 : alpha(t.foreground, "24")).when(on, (el) => el.justify_end())
@@ -269,7 +271,7 @@ export default class Routes extends View {
   }
 
   card(t, r) {
-    const id = idOf(r.key), sel = this.sel === r.key, busy = this.busy.has(r.key), live = r.status !== "down";
+    const id = idOf(r.key), sel = this.sel === r.key, busy = this.busy.has(busyKey(r)), live = r.status !== "down";
     const sub = [r.agent, r.port ? `:${r.port}` : null].filter(Boolean).join("  ");
     const killing = this.confirmKill === r.key;
     const act = (label, icon, a, disabled = false) => button(t, `t3-routes-${a}-${id}`, { variant: "outline", size: "compact", text: label, icon: `${MOD}/icons/${icon}.svg`, disabled, act: (cx) => a === "preview" ? this.openPreview(r, cx) : this.openAnnotate(r, cx) })

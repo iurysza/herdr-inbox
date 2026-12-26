@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null };
+const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null, acting: {} };
 const panel = { id: "panel", children: [{ id: "panel-body", active: "routes", children: [] }] };
 const herdr = {
   checking: () => false, layout: () => panel, shared: () => null, setShared() {}, run() {}, notify() {}, settings: () => ({}), theme: () => ({}),
@@ -22,6 +22,7 @@ const herdr = {
       return { code: 0, stdout: JSON.stringify({ ok: true, routes: [{ key: "port:1", port: 1, title: on ?? "here", localUrl: "http://127.0.0.1:1", tailnetUrl: `https://${on ?? "here"}.example/`,
         status: "exposed", canStop: true, canAnnotate: true, agentAddress: agent }] }) };
     }
+    await world.acting[on ?? "here"];
     return { code: 0, stdout: '{"ok":true,"slug":"s"}' };
   },
 };
@@ -96,6 +97,29 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   assert.deepEqual(world.execs.filter((e) => e.args[0] === "route").map((e) => [e.args[1], e.on]), [["restore", "box"]], "Undo goes back to its machine");
   page.look(cx); await settle();
   assert.deepEqual([page.routes[0].machine, await sentTo()], [null, "t1"]);
+
+  // The same port at work on both machines: neither holds up the other's list or press, and each ends its own.
+  const done = {};
+  for (const at of ["box", "here"]) world.acting[at] = new Promise((r) => { done[at] = r; });
+  const acted = () => world.execs.filter((e) => e.args[0] === "route").map((e) => e.on);
+  await look("box", "t1");
+  const far = page.routes[0];
+  world.execs.length = 0;
+  page.flip(far, cx);
+  await look(null, "t1");
+  const near = page.routes[0];
+  assert.deepEqual([near?.machine, near?.key], [null, far.key], "this computer's list comes while the other machine works");
+  page.flip(near, cx); page.flip(near, cx); page.flip(far, cx);
+  assert.deepEqual(acted(), ["box", null], "each once");
+  done.here(); await settle();
+  page.flip(far, cx);
+  assert.deepEqual(acted(), ["box", null], "this computer's end doesn't free the other's");
+  page.flip(near, cx); await settle();
+  assert.deepEqual(acted(), ["box", null, null], "its own is free again");
+  done.box(); await settle();
+  page.flip(far, cx); await settle();
+  assert.deepEqual(acted(), ["box", null, null, "box"]);
+  assert.equal(page.busy.size, 0);
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");
 })().catch((e) => { console.error(e); process.exit(1); });

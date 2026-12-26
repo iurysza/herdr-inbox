@@ -11,7 +11,7 @@ The Routes page (`t3-routes`): the web servers this Mac serves, from `local-web-
 
 ## Names
 
-A route's agent shows by its alias, else its space; a raw hc address (`t29q`) never shows (`agentName`). Annotate's notes go to the route's agent, else the focused terminal, else nowhere (`feedbackTarget`); the bar's chip names that target. Each card keeps the machine its list was read on: its actions, their Undo and its link use that one, and its agent's bare id is that machine's (`agentAt`: `box/t1`, never this Mac's `t1`). An agent on a third machine, or an address that isn't one, gets no notes, and neither does the focused terminal in its place. The focused terminal is read at the press. A space on another machine empties the list until its own is read.
+A route's agent shows by its alias, else its space; a raw hc address (`t29q`) never shows (`agentName`). Annotate's notes go to the route's agent, else the focused terminal, else nowhere (`feedbackTarget`); the bar's chip names that target. Each card keeps the machine its list was read on: its actions, their Undo, its busy mark and its link use that one, and its agent's bare id is that machine's (`agentAt`: `box/t1`, never this Mac's `t1`). An agent on a third machine, or an address that isn't one, gets no notes, and neither does the focused terminal in its place. The focused terminal is read at the press. A space on another machine empties the list until its own is read.
 
 ## Preview and Annotate
 
