@@ -6,10 +6,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null, acting: {}, space: "Web", pid: 111, row: {}, twin: null };
+const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null, acting: {}, space: "Web", pid: 111, row: {}, twin: null, notes: [], killed: null };
 const panel = { id: "panel", children: [{ id: "panel-body", active: "routes", children: [] }] };
 const herdr = {
-  checking: () => false, layout: () => panel, shared: () => null, setShared() {}, run() {}, notify() {}, settings: () => ({}), theme: () => new Proxy({}, { get: () => "#112233" }),
+  checking: () => false, layout: () => panel, shared: () => null, setShared() {}, run() {}, notify: (n) => { world.notes.push(n); }, settings: () => ({}), theme: () => new Proxy({}, { get: () => "#112233" }),
   appHome: () => "/app", readTextFile: async () => null, nextCommand: () => new Promise(() => {}), panes: () => [],
   spaces: () => [{ id: "s", name: world.space, active: true, machine: world.machine, folder: "/w", tabs: [] }],
   focused: () => ({ terminal: world.focus }), terminals: () => world.terminals,
@@ -24,6 +24,7 @@ const herdr = {
         status: "exposed", canStop: true, canAnnotate: true, agentAddress: agent, ...process }, ...(twin ? [{ key: "port:1", port: 1, localUrl: "http://127.0.0.1:1", ...twin }] : [])] }) };
     }
     await world.acting[on ?? "here"];
+    if (args[1] === "kill" && world.killed) return world.killed;
     return { code: 0, stdout: '{"ok":true,"slug":"s"}' };
   },
 };
@@ -158,6 +159,42 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     assert.equal(draw()[YES], undefined, "there and back, it isn't asked again");
     assert.deepEqual(ran(), [], "dropped with its machine, the old button does nothing");
   }
+
+  // Only the gateway's word that this very process ended says Killed. Anything else says so, reads the list again and asks nothing
+  // and signals nothing by itself: the next Kill is asked and confirmed anew.
+  const said = (doc, code = 0) => ({ code, stdout: doc === null ? "" : JSON.stringify(doc), stderr: "" });
+  for (const [why, answer, title] of [
+    ["ended", said({ ok: true, port: 1, pid: 111, killed: true }), null],
+    ["still alive", said({ ok: true, port: 1, pid: 111, killed: false }), /is still running$/],
+    ["no word of it", said({ ok: true, port: 1, pid: 111 }), /^Couldn't confirm/],
+    ["not a yes or no", said({ ok: true, port: 1, pid: 111, killed: "true" }), /^Couldn't confirm/],
+    ["about another process", said({ ok: true, port: 1, pid: 333, killed: true }), /^Couldn't confirm/],
+    ["no ok", said({ pid: 111, killed: true }), /^Couldn't confirm/],
+    ["no answer", said(null), /^Couldn't confirm/],
+    ["timed out", { code: -1, stdout: "", stderr: "Error: timed out" }, /^Couldn't confirm/],
+    ["refused", said({ ok: false, error: "refusing: pid 111 does not listen" }, 1), /^Couldn't kill/],
+  ]) {
+    const yes = await ask();
+    Object.assign(world, { killed: answer, notes: [] }); page.notice = null;
+    let end;
+    world.acting.box = new Promise((r) => { end = r; });
+    page.sel = "port:1";
+    yes.act(cx);
+    page.key({ keystroke: "x" }, cx);
+    assert.equal(page.confirmKill, null, `${why}: not asked again before the answer`);
+    end(); await settle();
+    assert.equal(page.notice?.text ?? null, title ? null : "Killed box", why);
+    assert.equal(world.notes.length, title ? 1 : 0, why);
+    if (title) assert.match(world.notes[0].title, title, why);
+    assert.equal(world.execs.at(-1).args[0], "routes", `${why}: the list is read again`);
+    page.look(cx); await settle(); page.undo(cx); yes.act(cx); await settle();
+    assert.deepEqual(ran(), [["box", "kill", "--port", "1", "--pid", "111"]], `${why}: one signal, no retry`);
+    assert.equal(draw()[YES], undefined, `${why}: no question left open`);
+    if (!title) continue;
+    draw()[ASK].act(cx); draw()[YES].act(cx); await settle();
+    assert.equal(ran().length, 2, `${why}: asked and confirmed anew, it can be`);
+  }
+  Object.assign(world, { killed: null, acting: {} });
 
   // A pin is its space's: Undo in another space, on this machine or another, changes the one it was made in.
   for (const [action, back] of [["pin", "unpin"], ["unpin", "pin"]]) for (const to of ["box", null]) {

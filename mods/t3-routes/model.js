@@ -183,6 +183,19 @@ export function cliError(res) {
   return err || `local-web-gateway exited with ${res?.code ?? "an error"}.`;
 }
 
+/**
+ * What to say of a Kill that isn't known to have worked, or null when the gateway says that very process ended. It asks the process to
+ * quit and waits a little, so `ok` alone isn't an end; and with no clear answer (a timeout, a lost link) it may have been asked or not.
+ */
+export function killProblem(r, res) {
+  const doc = parseJson(res);
+  if (doc?.ok === false) return { title: `Couldn't kill ${r.title}`, body: cliError(res), level: "error" };
+  const answered = res?.code === 0 && doc?.ok === true && doc.pid === r.pid;
+  if (answered && doc.killed === true) return null;
+  if (answered && doc.killed === false) return { title: `${r.title} is still running`, body: `Process ${r.pid} was asked to quit but hasn't yet. Check the list before you kill it again.`, level: "warning" };
+  return { title: `Couldn't confirm that ${r.title} was killed`, body: `${res?.code === 0 ? "" : `${cliError(res)} `}Process ${r.pid} may still be running. Check the list before you try again.`, level: "warning" };
+}
+
 /** Openers tried in turn for a link: Zen, then the default browser. */
 /** @returns {[string, string[]][]} */
 export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]];

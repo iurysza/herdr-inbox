@@ -12,7 +12,7 @@ import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview, CLAIMED, CTX } from "./preview.js";
 import {
   GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
-  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, sameProcess, feedbackTarget, frontTerminal, agentName,
+  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
 const MOD = "mods/t3-routes";
@@ -109,8 +109,9 @@ export default class Routes extends View {
     cx.spawn(async (cx) => {
       const res = await gateway(args, r.machine);
       this.busy.delete(busyKey(r));
-      const doc = parseJson(res);
-      if (res.code !== 0 || doc?.ok === false) {
+      const doc = parseJson(res), unkilled = action === "kill" ? killProblem(r, res) : null;
+      if (unkilled) notify(unkilled);
+      else if (res.code !== 0 || doc?.ok === false) {
         notify({ title: `Couldn't ${action} ${r.title}`, body: cliError(res), level: "error" });
       } else {
         const back = undo ? UNDO[action] ?? null : null;
@@ -201,7 +202,7 @@ export default class Routes extends View {
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
-    else if (k === "x" && r.canKill) { this.confirmKill = r; cx.notify(); }
+    else if (k === "x" && r.canKill && !this.busy.has(busyKey(r))) { this.confirmKill = r; cx.notify(); }
     else return false;
     return true;
   }
