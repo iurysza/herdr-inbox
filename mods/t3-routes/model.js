@@ -186,6 +186,7 @@ export function cliError(res) {
 /**
  * What to say of a Kill that isn't known to have worked, or null when the gateway says that very process ended. It asks the process to
  * quit and waits a little, so `ok` alone isn't an end; and with no clear answer (a timeout, a lost link) it may have been asked or not.
+ * @returns {{ title: string, body: string, level: "error" | "warning" } | null}
  */
 export function killProblem(r, res) {
   const doc = parseJson(res);
