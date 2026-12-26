@@ -37,6 +37,8 @@ import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
 import { badge as tag, blank, chip as chipOf, clearButton, count as tally, dot, field, sectionHead, sectionLabel, segmented } from "./parts.js";
 import { crewBadges } from "./crew-view.js";
+import { renderChief } from "./chief-view.js";
+import { chiefLabels } from "./lists-filter.js";
 import { renderCrewTab } from "./crew-tab.js";
 import { renderChangelogTab } from "./changelog-tab.js";
 import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
@@ -88,6 +90,7 @@ export default class Project extends View {
 
     this.handle = cx.focus_handle();
     /** @type {{ slug: string, by: string } | null} */ this.at = null;
+    /** The focused terminal when it is nexus's Chief, which has no project (chief-view.js). @type {any} */ this.chief = null;
     this.project = null; this.problem = ""; this.loading = false;
     this.room = emptyRoom({ available: false });
     this.roomLoaded = false; this.roomLoading = false; this.roomStaleError = "";
@@ -244,7 +247,7 @@ export default class Project extends View {
     }
 
     if (checking()) return;
-    watchPanelFocus(this, "project", cx, () => (this.tab === "context" && this.browser.listFocus ? this.browser.listFocus : this.handle));
+    watchPanelFocus(this, "project", cx, () => (this.tab === "context" && !this.chief && this.browser.listFocus ? this.browser.listFocus : this.handle));
     cx.timer.every(LOOK, (cx) => this.look(cx));
     cx.spawn(async (cx) => {
       for (;;) {
@@ -698,21 +701,29 @@ export default class Project extends View {
       this.machine = machine; this.projects = []; this.listText = null; this.listAt = 0; this.listing = false; this.listSeq++;
       this.inbox = { base: null, ids: null };
     }
+    const pane = f?.cwd ? null : panes().find((p) => sp.tabs.some((tb) => tb.id === p.tab) && p.cwd);
     // By address first: another machine's terminal may have the same id.
-    const all = terminals();
-    const term = f?.terminal ? all.find((k) => k.address === f.terminal) ?? all.find((k) => k.id === f.terminal) : null;
-    const cwd = f?.cwd || panes().find((p) => sp.tabs.some((tb) => tb.id === p.tab) && p.cwd)?.cwd || sp.folder || "";
-    this.focusedTerminal = term?.address || f?.terminal || "";
+    const all = terminals(), listed = (at) => at ? all.find((k) => k.address === at) ?? all.find((k) => k.id === at) : null;
+    const front = listed(f?.terminal), term = f?.terminal ? front : listed(pane?.terminal);
+    const cwd = f?.cwd || pane?.cwd || sp.folder || "";
+    // Notes go only to the terminal in focus, never to the pane `term` falls back to.
+    this.focusedTerminal = front?.address || f?.terminal || "";
     // The terminal's own machine, not the space's: a local space can show another machine's terminal. Undefined when not listed.
-    this.focusedMachine = term?.address ? (term.address.includes("/") ? term.address.split("/")[0] : null) : undefined;
+    this.focusedMachine = front?.address ? (front.address.includes("/") ? front.address.split("/")[0] : null) : undefined;
     this.focusedPane = f?.pane ?? this.focusedPane;
     this.focusedCwd = cwd;
     const label = typeof term?.labels?.project === "string" ? term.labels.project.trim() : "";
-    if (Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
-    const at = detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
+    // Before its space or folder is looked at: a project may own either.
+    const role = chiefLabels(term);
+    const chief = role && { address: term.address, title: role.title, status: term.status ?? "", machine, folder: cwd };
+    const newChief = (chief?.address ?? null) !== (this.chief?.address ?? null);
+    const chiefChanged = JSON.stringify(chief) !== JSON.stringify(this.chief);
+    this.chief = chief;
+    if (!chief && Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
+    const at = chief ? null : detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     // The same slug on another machine is another project.
-    if (moved || (at?.slug ?? null) !== (this.at?.slug ?? null)) {
+    if (moved || newChief || (at?.slug ?? null) !== (this.at?.slug ?? null)) {
       this.projectSeq++;
       this.loadSeq++;
       this.inflight = 0; this.reloadQueued = false; this.spinning = false; this.forceApply = false; this.sameStreak = 0;
@@ -757,7 +768,7 @@ export default class Project extends View {
       if (activity !== this.activity) { this.activity = activity; this.sameStreak = 0; }
       const every = reshown ? FRESH : Math.min(IDLE_MAX, FRESH * 2 ** Math.min(this.sameStreak, 2));
       if (Date.now() - this.shownAt > every) this.load(cx);
-    }
+    } else if (chiefChanged) cx.notify();
   }
 
   list(cx) {
@@ -1283,6 +1294,7 @@ export default class Project extends View {
         }
         if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
       });
+    if (this.chief) return root.child(renderChief(t, this.chief));
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a nexus project, or one in its folder or space."));
     const p = this.project;
     if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));

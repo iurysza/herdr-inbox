@@ -28,6 +28,7 @@ function loadMod(env, file = "") {
       View: class View {},
       div: () => el("div"),
       svg: (src) => el("svg", src),
+      image: (src) => el("image", src),
     },
     "gpui-base": {
       v_flex: () => el("v_flex"),
@@ -40,7 +41,7 @@ function loadMod(env, file = "") {
       Editor: { new: (state) => el("Editor", state) },
       TextView: { markdown: (id, text) => el("markdown", text).id(id) },
     },
-    herdr: { keys: () => [], window: () => ({ platform: "macos", active: true }), ...env.herdr },
+    herdr: { keys: () => [], shared: () => null, setShared: () => {}, window: () => ({ platform: "macos", active: true }), ...env.herdr },
   };
 
   function resolve(file) {

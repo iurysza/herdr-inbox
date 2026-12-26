@@ -212,6 +212,10 @@ const ROOM_FIXTURE = {
   consolidator: { status: "idle", model: "agy/gemini-4-neon", pending: 2, lastRunAt: "2026-12-18T11:46:00Z", terminal: "", summary: "Proposed 1 item, flagged 1 conflict.", costUsd: 0.012 },
 };
 
+// An await nothing settles would end the process quietly, as if all had passed.
+let finished = false;
+process.on("exit", (code) => { if (!code && !finished) { console.error("the check stopped before its end"); process.exitCode = 1; } });
+
 (async () => {
   const env = {
     runs: [],
@@ -1948,6 +1952,68 @@ const ROOM_FIXTURE = {
     env.herdr.exec = realExec; env.herdr.spaces = realSpaces; env.herdr.focused = realFocused;
   }
 
+  // ---- nexus's Chief: its own read-only view, though its space and folder are a project's ----
+  {
+    const cx = makeCx(), real = { ...env.herdr }, realTerms = env.liveTerminals, calls = [], writes = [];
+    let terminal = "t29a", machine = null, hold = null;
+    const chief = { address: "t204", id: "t204", state: "live", status: "idle", title: "Chief", labels: { "project.role": "chief", "project.title": "Shepherd" } };
+    env.liveTerminals = [{ address: "box/t204", id: "t204", state: "live", labels: { project: "ai" } }, ...realTerms, chief, { address: "sh1", id: "sh1", state: "live", labels: {} },
+      { address: "pc", id: "pc", state: "live", labels: { "project.role": "chief", project: "ai" } }];
+    env.herdr.exec = async (cmd, args, opts) => {
+      calls.push(args);
+      if (args[0] === "show" && hold) await hold;
+      if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, reminders: [{ id: "rem--ai--a", project: "ai", status: "active", terminal: "t204", message: "Check CI" }] }), stderr: "" };
+      return real.exec(cmd, args, opts);
+    };
+    env.herdr.writeTextFile = async (...a) => { writes.push(a); };
+    env.herdr.spaces = () => [{ ...real.spaces()[0], machine }];
+    env.herdr.panes = () => [{ id: "p1", tab: "tab1", cwd: "/h/.projects/ai", terminal: terminal || "t204" }];
+    env.herdr.focused = () => (terminal ? { terminal, pane: "p1", cwd: "/h/.projects/ai" } : null);
+    const Page = loadMod(env), p = new Page();
+    p.init({}, cx);
+    // Not the tree itself: a fake element answers to `then`, so awaiting one never ends.
+    const to = async (next) => { terminal = next; p.look(cx); await cx.flush(); return { tree: p.render(cx) }; };
+    const keys = (tree) => walk(tree).map((n) => n.key).filter(Boolean);
+    let { tree } = await to("t29a");
+    assert.ok(p.project?.reminders.length === 1 && find(tree, "t3-project-config-gear"), "a worker's project, as ever");
+
+    // Half way through a read, with an action armed and an edit open.
+    let release;
+    hold = new Promise((r) => { release = r; });
+    p.load(cx, true); await cx.flush();
+    assert.ok(p.inflight, "still reading");
+    p.reminderArmed = "rem--ai--a"; p.busy.add("x"); p.selectedCrewId = "reviewer"; p.setTab("agents", cx);
+    terminal = "t204"; calls.length = 0;
+    p.look(cx);
+    assert.deepEqual([p.at, p.project, p.room.agents.length, p.reminderArmed, p.busy.size, p.selectedCrewId, p.fileEdit], [null, null, 0, "", 0, "", null], "nothing of the project is left");
+    release(); hold = null; await cx.flush();
+    tree = p.render(cx);
+    assert.equal(p.project, null, "its late answer doesn't bring it back");
+    const view = find(tree, "t3-project-chief");
+    assert.ok(view && ["Shepherd", "t204", "Idle", "~/.projects/ai"].every((x) => strings(view).includes(x)), "who it is and where");
+    assert.deepEqual(keys(tree), ["t3-project", "t3-project-chief"], "no tabs, config, refresh or reminders");
+    assert.ok(!walk(view).some((n) => Object.keys(n.handlers).length), "nothing to press");
+    for (const tab of ["cards", "agents", "crew", "context", "changelog", "config"]) { p.setTab(tab, cx); assert.deepEqual(keys(p.render(cx)), ["t3-project", "t3-project-chief"], tab); }
+    p.handlePanelLink({ action: "refresh" }, cx); p.remindAction("cancel", "rem--ai--a", cx); p.reloadLeadContext(cx); p.crewAction("run", "reviewer", cx);
+    p.listAt = 0; p.shownAt = 0; p.look(cx); await cx.flush();
+    assert.deepEqual([calls, writes], [[], []], "nexus isn't run and nothing is written, whatever asks");
+    chief.status = "working"; p.look(cx);
+    assert.ok(strings(p.render(cx)).includes("Working"), "its status follows");
+    chief.status = "idle";
+    assert.ok(find((await to(null)).tree, "t3-project-chief"), "nor by its folder when no terminal is focused");
+
+    // Every other way to a project still works, straight from the Chief.
+    for (const [address, how] of [["t28c", "the Lead's label"], ["sh1", "a shell in the project's folder"], ["pc", "a chief role inside a project"]]) {
+      ({ tree } = await to(address));
+      assert.ok(p.project?.slug === "ai" && !p.chief && !find(tree, "t3-project-chief") && find(tree, "t3-project-toggle"), how);
+      assert.ok(find((await to("t204")).tree, "t3-project-chief"), "and back to the Chief");
+    }
+    machine = "box";
+    assert.ok(!find((await to("box/t204")).tree, "t3-project-chief") && p.project?.slug === "ai", "another machine's terminal of the same id isn't the Chief");
+    Object.assign(env.herdr, real); env.liveTerminals = realTerms;
+  }
+
+  finished = true;
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {
   console.error(e);

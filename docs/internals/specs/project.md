@@ -14,6 +14,8 @@ The Project page (`t3-project`): the `nexus` project the focused terminal works 
 
 ## Which project
 
+The focused terminal with `project.role=chief` and no `project` label (`lists-filter.js` `chiefLabels`) is `nexus`'s Chief, checked before anything below, as a project may own its space or folder. It clears the project and shows `chief-view.js`: name and badge as Inbox's, status, terminal, machine, folder. No tabs, no controls; `nexus` isn't run while it's up.
+
 `detectProject`, first match wins: the focused terminal's `project=<slug>` label; the active space's name in a project's `spaces` (from `nexus list`) or equal to its name; the focused `cwd` inside a project's folders or its `~/.projects/<slug>` directory, the longest match. Polled every second; a change drops the sheet, edits and row errors.
 
 ## Layout
