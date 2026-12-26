@@ -1857,6 +1857,59 @@ const ROOM_FIXTURE = {
     env.herdr = base; env.liveTerminals = live;
   }
 
+  // ---- Reminders: a section in Sessions, a mark on their terminal's row and a count in the header; never in Crew ----
+  {
+    const cx = makeCx(), at = (m) => new Date(Date.now() + m * 60000 - 1000).toISOString();
+    const reminders = [
+      { id: "rem--ai--a", kind: "oneshot", status: "active", nextRunAt: at(14), expiresAt: at(360), terminal: "t29a", terminalAlive: true, message: "Check CI" },
+      { id: "rem--ai--b", kind: "after", status: "waiting", watchTerminal: "t28c", terminal: "t9zz", terminalAlive: false, message: "Then merge" },
+      { id: "rem--ai--c", kind: "routine", status: "paused", terminal: "t29a", terminalAlive: true, message: "Sweep" },
+    ];
+    const realExec = env.herdr.exec, sent = [];
+    let showing = reminders, remindCode = 0;
+    env.herdr.exec = async (cmd, args, opts) => {
+      if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, ...(showing ? { reminders: showing } : {}) }), stderr: "" };
+      if (args[0] === "remind") { sent.push(args); return { code: remindCode, stdout: "", stderr: remindCode ? "Error: no such reminder" : "" }; }
+      return realExec(cmd, args, opts);
+    };
+    const Page = loadMod(env), p = new Page();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    let tree = p.render(cx);
+    assert.ok(strings(find(tree, "t3-project-reminders-pill")).includes("2"), "the header counts those not paused");
+    p.open.delete("reminders");
+    fire(find(tree, "t3-project-reminders-pill"), "on_click", {}, cx);
+    tree = p.render(cx);
+    assert.equal(p.tab, "agents", "the count opens Sessions");
+    const section = () => find(p.render(cx), "t3-project-reminders");
+    assert.deepEqual(plain(strings(section()).filter((x) => reminders.some((y) => y.message === x))), ["Check CI", "Then merge", "Sweep"], "unfolded, in order");
+    assert.ok(strings(section()).includes("in 14m") && strings(section()).includes("waiting on t28c") && strings(section()).includes("expires in 6h"));
+    const row = walk(tree).find((n) => /^t3-agent-.*-reminders$/.test(n.key ?? ""));
+    assert.ok(row && strings(row).includes("in 14m"), "its terminal's row says when the next is due");
+    env.runs.length = 0;
+    fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", { }, cx);
+    assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "t29a" }]]);
+    fire(find(section(), "t3-reminder-rem--ai--b-terminal"), "on_click", {}, cx);
+    assert.equal(env.runs.length, 1, "a closed terminal isn't focused");
+    const press = async (id, act) => { fire(find(section(), `t3-reminder-${id}`), "on_hover", true, cx); fire(find(section(), `t3-reminder-${id}-${act}`), "on_click", {}, cx); await cx.flush(); };
+    await press("rem--ai--a", "snooze"); await press("rem--ai--a", "pause"); await press("rem--ai--c", "resume");
+    await press("rem--ai--a", "cancel");
+    assert.equal(sent.length, 3, "Cancel waits for a second press");
+    await press("rem--ai--a", "cancel");
+    assert.deepEqual(plain(sent), [["remind", "snooze", "rem--ai--a", "+15m"], ["remind", "pause", "rem--ai--a"], ["remind", "resume", "rem--ai--c"], ["remind", "cancel", "rem--ai--a"]]);
+    remindCode = 1;
+    await press("rem--ai--a", "pause");
+    assert.ok(find(section(), "t3-reminder-rem--ai--a-error"), "a refused action says so on its row");
+    fire(find(section(), "t3-project-reminders-head"), "on_click", {}, cx);
+    assert.equal(find(section(), "t3-reminder-rem--ai--a"), null, "its head folds it");
+    p.setTab("crew", cx);
+    assert.ok(!strings(find(p.render(cx), "t3-project-crew-body")).some((x) => reminders.some((y) => y.message === x)), "never in Crew");
+    showing = null;
+    p.setTab("agents", cx); p.load(cx, true); await cx.flush();
+    tree = p.render(cx);
+    assert.ok(!find(tree, "t3-project-reminders") && !find(tree, "t3-project-reminders-pill") && !p.problem, "a nexus without reminders shows nothing of them");
+    env.herdr.exec = realExec;
+  }
+
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {
   console.error(e);

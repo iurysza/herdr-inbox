@@ -14,10 +14,17 @@ Geometry, constants and edge rules of the Inbox sidebar (`t3-inbox`) and its Sno
 
 ## Shelves
 
-- Pinned and Active cards occupy the top. Working, Snoozed and Settled are bottom-anchored folded shelves when they have entries; when space runs out they follow the cards in the same scrolling list.
+- Pinned and Active cards occupy the top. Working, Reminders, Snoozed and Settled are bottom-anchored folded shelves, in that order, when they have entries; when space runs out they follow the cards in the same scrolling list.
 - Header: 32px, 2px further out than the rows, padding 8, a dim 12px label, a normal-weight count and a 12px chevron. Shelf chevrons switch direction directly (no cross-fade).
 - A folded shelf still shows the row in view, and leaves it out of the hidden count. The row in view also stays visible beyond the Settled page.
 - Settled pages with Show more. A Settle can appear on the shelf immediately; ending settled processes belongs to [Clean up](dialogs.md#clean-up).
+
+## Reminders
+
+- `reminders.js` reads `nexus remind list --all --json` on this computer and each ready machine every 15s while Inbox shows, and again right after an action. Any failure reads as none, with no notice; only a refused action says so, on its row. `proj--*` ids are crew's and are left out.
+- Rows are 44px, 1 apart: a 14px kind icon (`clock`, `repeat`, `hourglass`), the message and when; below, 26 in, its terminal and project, `blocked` when the terminal is closed. Hovered or on the keyboard, the actions take the time's place. Cancel arms for 4s and needs a second press.
+- Order: next due, then waiting on a terminal, then paused. Inbox's filters don't narrow the shelf.
+- A terminal's row has a 12px `clock` before its other marks while a reminder that isn't paused is set for it, with a count from two up.
 
 ## Cards
 

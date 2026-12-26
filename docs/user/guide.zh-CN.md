@@ -64,6 +64,7 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
   - **Sidebar shows**（在 Sidebar 页）：Inbox 或 Lists，和 `cmd-shift-l` 是同一个开关。
 - **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/herdr-inbox.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
 - **Snooze**：鼠标移到卡片上（工作中的也可以，需要你的不行），点时钟选时间。它进 Snoozed 收纳区等待，到点回到原位并标 `Woke`，直到你在选中 Inbox 时看过它，或点一下这个标记。其间需要你时它会出现；这一轮失败、你在查看时给了新工作（Lists 里也算）、置顶或 Settle 都会结束 Snooze。5 秒内可以点 `Undo` 撤回；在收纳区里，悬停一行出现划掉的闹钟（按住划过多行可以一次叫醒整段），也可以把它拖出来。
+- **Reminders**：agent 让 `nexus` 稍后提醒它的事，放在 Reminders 收纳区，写明何时到点。点击一条前往它的终端；悬停可推迟 15 分钟、暂停或恢复、取消。取消不能撤回，所以要按两次。**Project** 在 **Sessions** 顶部列出本项目的提醒。
 
 ## 快捷键
 

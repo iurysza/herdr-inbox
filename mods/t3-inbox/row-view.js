@@ -20,6 +20,7 @@ import { alpha } from "./color.js";
 import { worktreeLabel } from "./worktree.js";
 import { boardCardButton, plannotatorButton, plannotatorCornerStamp } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
+import { reminderMark } from "./reminders.js";
 import { chiefBadge } from "./chief-view.js";
 import { t3Settings } from "./layout-settings.js";
 
@@ -155,6 +156,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
   // Its Board card (a `card=` label), a dim 16 square before its state: there at rest too, so hover moves nothing.
   const cardMark = (address, ghost) => boardCardButton(view, t, { mod: "mods/t3-inbox", address, card: plannotator?.cardFor(address, !ghost), delay, ghost, justDropped });
+  const remindMark = (address, ghost) => reminderMark(view, t, address, { now, delay, ghost });
   // A sub-agent's own details, as a card's: its name, its program and its state with how long.
   const subWords = { working: "Working", blocked: "Needs you", error: "Error occurred", done: "Done", idle: "Idle" };
   const subDetails = (s, rowId) => {
@@ -178,7 +180,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const k = s.k, rowId = `inbox-sub-${k.address}`, { isCrew } = crewLabels(k), face = isCrew ? crewFace(k) : null, name = subAgentName(k);
     const pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
     const on = !ghost && (model.inView === k.address || (isCrew && shown === k.address)), over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
-    const boardMark = cardMark(k.address, ghost);
+    const boardMark = cardMark(k.address, ghost), remindEl = remindMark(k.address, ghost);
     const slot = harnessIcon && !isCrew, pic = slot ? programIcon(k.program, 14, t.muted) : null;
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
@@ -192,6 +194,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         .child(div().flex_none().max_w_full().truncate().text_color(on || over ? t.foreground : t.muted).child(face.role || name))
         .when(Boolean(face.target), (n) => n.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(face.target)))))
       .when(Boolean(face?.hint), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(face.hint)))
+      .when(Boolean(remindEl), (el) => el.child(remindEl))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(h_flex().w(12).flex_none().justify_center().child(mark));
     if (ghost) return base;
@@ -262,7 +265,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     // A Project's own card wears its Inbox as a Corner Stamp on its mark (below), not in its marks.
     const stamped = face.project && !groupedSpace;
     const inboxMark = stamped ? null : plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
-    const boardMark = a.mod ? null : cardMark(a.address, ghost);
+    const boardMark = a.mod ? null : cardMark(a.address, ghost), remindEl = a.mod ? null : remindMark(a.address, ghost);
     // A Project's program shows in its details: its card says the project, its state and its sub-agents.
     const pic = face.project ? null : programIcon(a.program, 14, t.muted);
     // Snooze is offered for anything not needing the person, working too, as T3's. A failed turn counts as needing them
@@ -277,7 +280,8 @@ export function inboxRowView(view, t, model, actions, drag) {
     const showMachine = Boolean(machine) && !groupedMachine;
     // The last mark's glyph ends on the card's right edge, where the corner's time and Settle's check do: each mark's own inset, overhung.
     const tail = pic || showMachine ? 0 : boardMark ? 2 : inboxMark ? 1 : 0;
-    const marks = inboxMark || boardMark || showMachine || pic ? h_flex().gap(4).mr(-tail).flex_none().items_center()
+    const marks = remindEl || inboxMark || boardMark || showMachine || pic ? h_flex().gap(4).mr(-tail).flex_none().items_center()
+      .when(Boolean(remindEl), (el) => el.child(remindEl))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .when(showMachine, (el) => el.child(div().when(!ghost, (m) => m.id(`machine-${a.address}`).accessibility_label(`On ${machine}`))
@@ -442,7 +446,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     const branch = fact.branch && !["main", "master", "trunk"].includes(fact.branch) ? fact.branch : null;
     const linked = checkouts.get(fact, true);
     const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: plannotator?.forAddress(a.address, true), now, delay, ghost: false, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
-    const boardMark = cardMark(a.address, false);
+    const boardMark = cardMark(a.address, false), remindEl = remindMark(a.address, false);
     const pMenu = view.plannotatorMenu === a.address;
     const actId = settled ? `unsettle-${a.address}` : `settle-${a.address}`;
     const actLabel = settled ? "Un-settle" : "Settle agent";
@@ -451,7 +455,8 @@ export function inboxRowView(view, t, model, actions, drag) {
     const offer = over && !busy(a);
     const leads = on || st === "blocked" || showDone;
     const color = leads || over ? t.foreground : t.muted;
-    const marks = inboxMark || boardMark || machine ? h_flex().gap(4).flex_none().items_center()
+    const marks = remindEl || inboxMark || boardMark || machine ? h_flex().gap(4).flex_none().items_center()
+      .when(Boolean(remindEl), (el) => el.child(remindEl))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .when(Boolean(machine), (el) => el.child(div().id(`machine-${a.address}`).accessibility_label(`On ${machine}`).flex_none()
@@ -509,7 +514,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   const slim = (a, ghost) => {
     const inboxInfo = plannotator?.forAddress(a.address, !ghost);
     const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
-    const boardMark = a.mod ? null : cardMark(a.address, ghost);
+    const boardMark = a.mod ? null : cardMark(a.address, ghost), remindEl = a.mod ? null : remindMark(a.address, ghost);
     const pMenu = !ghost && view.plannotatorMenu === a.address;
     const on = viewing(a), over = !dragging && !view.sweep?.moved && (pMenu || view.hovered === a.address || within(view, [`slim-${a.address}`, `wake-${a.address}`, `unsettle-${a.address}`, `plannotator-${a.address}`, `board-card-${a.address}`])), bright = on || over || ghost || swept(a);
     const napping = hidden(a), undoId = `${napping ? "wake" : "unsettle"}-${a.address}`, undoLabel = napping ? "Wake agent" : "Un-settle";
@@ -538,6 +543,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)))
       .child(h_flex().id(`slim-mark-${a.address}`).size(16).flex_none().items_center().justify_center().opacity(bright ? 1 : 0.4).transition("opacity", MOTION).child(ghost ? mark : tipMark(view, t, `slim-space-${a.address}`, a.space_name, mark, { delay })))
       .child(titleEl(a, bright ? t.foreground : t.muted, on))
+      .when(Boolean(remindEl), (el) => el.child(remindEl))
       .when(Boolean(inboxMark), (el) => el.child(inboxMark))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .child(ghost ? (verb ? badge(verb) : div()) : swept(a) ? badge(view.sweep.action === "unsnooze" ? "wake" : "unsettle")

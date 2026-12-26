@@ -935,3 +935,65 @@ export function findProjectFile(project, want) {
   }
   return null;
 }
+
+// ---- Reminders (`nexus show`'s `reminders`: Clockwork jobs that nudge a terminal). Never crew, whose jobs are `proj--*`. ----
+
+export const REMINDER_KINDS = ["oneshot", "routine", "after"];
+export const REMINDER_STATUSES = ["active", "paused", "waiting"];
+const REMINDER_MINUTE = 60000;
+
+/** One reminder, or null for what isn't one: a crew's job, an ended or malformed entry. */
+export function normalizeReminder(raw) {
+  const id = safeId(raw?.id), status = str(raw?.status).trim() || "active";
+  if (!id || id.startsWith("proj--") || !REMINDER_STATUSES.includes(status)) return null;
+  const terminal = str(raw.terminal).trim();
+  return {
+    id, status, kind: oneOf(REMINDER_KINDS, raw.kind) || "oneshot", schedule: str(raw.schedule).trim(),
+    next: ts(raw.nextRunAt), expires: ts(raw.expiresAt), terminal, watch: str(raw.watchTerminal).trim(),
+    alive: Boolean(terminal) && raw.terminalAlive !== false && raw.terminalState !== "dead",
+    message: str(raw.message).trim().replace(/\s+/g, " ") || id,
+  };
+}
+
+/** The next due first, then those waiting on a terminal, then the paused; [] from a nexus without reminders. */
+export function normalizeReminders(list) {
+  const rank = (r) => r.status === "paused" ? 2 : r.next && r.status === "active" ? 0 : 1;
+  return arr(list).map(normalizeReminder).filter(Boolean).sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.id < b.id ? -1 : 1));
+}
+
+/** Those still to come, by terminal, in the list's order. */
+export function remindersByTerminal(list) {
+  const by = new Map();
+  for (const r of arr(list)) if (r.terminal && r.status !== "paused") by.set(r.terminal, [...(by.get(r.terminal) ?? []), r]);
+  return by;
+}
+
+function reminderUntil(at, now) {
+  const m = Math.ceil((at - now) / REMINDER_MINUTE);
+  return m < 60 ? `in ${m}m` : m < 1440 ? `in ${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `in ${Math.ceil(m / 1440)}d`;
+}
+
+/** `in 14m`, `due`, `paused` or `waiting on t3xx`. */
+export function reminderWhen(r, now) {
+  if (r.status === "paused") return "paused";
+  if (r.status === "waiting" || (r.kind === "after" && !r.next)) return r.watch ? `waiting on ${r.watch}` : "waiting";
+  if (!r.next) return r.schedule || "scheduled";
+  return r.next <= now ? "due" : reminderUntil(r.next, now);
+}
+
+/** `expires in 6h`, `expired`, or "" without an end. */
+export const reminderExpiry = (r, now) => !r.expires ? "" : r.expires <= now ? "expired" : `expires ${reminderUntil(r.expires, now)}`;
+
+/** When a drawn countdown or expiry next reads differently (ms); Infinity if none will. */
+export const remindersClock = (list, now) => Math.min(Infinity, ...arr(list).flatMap((r) => [r.status === "active" ? r.next : 0, r.expires])
+  .filter((at) => at > now).map((at) => at - (Math.ceil((at - now) / REMINDER_MINUTE) - 1) * REMINDER_MINUTE));
+
+function remindArgs(verb, id, extra = []) {
+  const r = safeId(id);
+  return r && !r.startsWith("proj--") ? { argv: ["remind", verb, r, ...extra] } : { error: "Missing or invalid reminder ID." };
+}
+/** `nexus remind snooze <id> +15m`. */
+export const remindSnoozeArgs = (id) => remindArgs("snooze", id, ["+15m"]);
+export const remindPauseArgs = (id) => remindArgs("pause", id);
+export const remindResumeArgs = (id) => remindArgs("resume", id);
+export const remindCancelArgs = (id) => remindArgs("cancel", id);

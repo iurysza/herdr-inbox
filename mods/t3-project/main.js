@@ -23,6 +23,7 @@ import {
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
   findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewPicked, crewIsScheduled, roleJsonSchedules,
+  normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs,
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
@@ -112,7 +113,9 @@ export default class Project extends View {
     /** @type {string | null} */ this.picking = null;
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
     /** @type {any} */ this.fileEdit = null;
-    this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust"]);
+    this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust", "reminders"]);
+    /** The reminder the pointer is on, the one whose Cancel was pressed once, and when a drawn countdown next changes (ms). */
+    this.hoveredReminder = ""; this.reminderArmed = ""; this.reminderClock = Infinity;
     /** Changelog tab: the scope it is kept to ("": all). */ this.changelogScope = "";
     this.ctxTarget = "lead";
     this.ctxOpen = new Set(["start", "harness", "skills"]);
@@ -430,6 +433,34 @@ export default class Project extends View {
     });
   }
 
+  showReminders(cx) {
+    this.open.add("reminders");
+    this.setTab("agents", cx);
+    cx.notify();
+  }
+
+  /** @param {"snooze" | "pause" | "resume" | "cancel"} verb */
+  remindAction(verb, id, cx) {
+    const slug = this.project?.slug, key = `remind:${id}`;
+    if (!slug || this.busy.has(key)) return;
+    this.reminderArmed = "";
+    const build = { snooze: remindSnoozeArgs, pause: remindPauseArgs, resume: remindResumeArgs, cancel: remindCancelArgs }[verb];
+    const { argv, error } = build(id);
+    if (error) { this.rowError[key] = error; cx.notify(); return; }
+    const pSeq = this.projectSeq, machine = this.machine;
+    this.busy.add(key);
+    delete this.rowError[key];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await nexus(argv, machine);
+      if (this.closed || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+      this.busy.delete(key);
+      if (res.code !== 0) this.rowError[key] = cliError(res);
+      this.load(cx, true);
+      cx.notify();
+    });
+  }
+
   // Adds a predefined role and opens its page. A scheduled one is synced too, which registers its job turned off; only the switch turns it on.
   addCrewTemplate(tpl, cx) {
     const slug = this.project?.slug, key = `crew-add:${tpl.id}`;
@@ -657,6 +688,7 @@ export default class Project extends View {
     if (!pageShown()) { this.hidden = true; return; }
     const reshown = this.hidden;
     this.hidden = false;
+    if (this.reminderClock <= Date.now()) { this.reminderClock = Infinity; cx.notify(); }
     const f = focused(), sp = spaces().find((s) => s.active);
     if (!sp) return;
     const machine = sp.machine ?? null;
@@ -803,7 +835,7 @@ export default class Project extends View {
         const p = normalizeShow(rawShow, home());
         const budget = p.budget ?? await this.estimate(p);
         if (stale()) return;
-        nextProject = { ...p, budget };
+        nextProject = { ...p, budget, reminders: normalizeReminders(rawShow.reminders) };
       }
 
       this.loading = false;
@@ -1346,6 +1378,13 @@ export default class Project extends View {
         .child(bShort))
       .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(dot(bLevel === "over" ? OVER : WARN))), { below: true });
 
+    const due = (p.reminders ?? []).filter((r) => r.status !== "paused").length;
+    const reminderPill = due > 0 && tipped(this, t, "t3-project-reminders-pill", `${due} active reminder${due === 1 ? "" : "s"} · click to show`, pillHover(statusPill("t3-project-reminders-pill"))
+      .role("button").accessibility_label(`Show ${due} active reminder${due === 1 ? "" : "s"}`)
+      .on_click((_e, cx) => this.showReminders(cx))
+      .child(svg(`${MOD}/icons/clock.svg`).size(12).flex_none().text_color(t.dim))
+      .child(quiet(String(due))), { below: true });
+
     const budgetDrawer = this.budgetExpanded && v_flex().id("t3-project-budget").flex_none().mx(12).mb(8).px(12).py(10).gap(8).rounded(8)
       .bg(alpha(t.foreground, "08"))
       .opacity(1).top(0).transition("opacity", FADE).spring("top", SPRING_SNAPPY)
@@ -1375,11 +1414,12 @@ export default class Project extends View {
           .child(svg(`${MOD}/icons/folder-kanban.svg`).size(14).flex_none().text_color(t.accent))
           .child(tipped(this, t, "t3-project-name", `${p.name || p.slug} (${p.slug})`, div().min_w(0).truncate().text_size(13).font_semibold().child(p.name || p.slug), { shrink: true, below: true })))
         .when(wide, (el) => el
-          .child(h_flex().flex_none().items_center().gap(6).child(leadPill).child(budgetChip))
+          .child(h_flex().flex_none().items_center().gap(6).child(leadPill).when(Boolean(reminderPill), (e) => e.child(reminderPill)).child(budgetChip))
           .child(div().flex_1()))
         .child(actions))
       .when(!wide, (el) => el.child(h_flex().id("t3-project-status-rail").px(12).pb(8).gap(6).items_center().overflow_hidden()
         .child(leadPill)
+        .when(Boolean(reminderPill), (e) => e.child(reminderPill))
         .child(div().flex_1())
         .child(budgetChip)))
       .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
@@ -1501,6 +1541,59 @@ export default class Project extends View {
 
   // ---- Sessions (nexus room's agents) ----
 
+  // Clockwork's reminders to this project's terminals: folded by its head, each row's actions in the time's place on hover.
+  remindersSection(t, p, liveTerms) {
+    const list = p.reminders ?? [], now = Date.now(), open = this.open.has("reminders");
+    this.reminderClock = this.tab === "agents" ? remindersClock(list, now) : Infinity;
+    if (!list.length) return null;
+    return v_flex().id("t3-project-reminders").flex_none().gap(2).mb(8)
+      .child(h_flex().id("t3-project-reminders-head").h(28).px(18).gap(6).items_center().cursor_pointer().text_size(11).font_medium().text_color(t.dim)
+        .hover((s) => s.text_color(t.foreground)).role("button").accessibility_label(`${open ? "Hide" : "Show"} reminders`)
+        .on_click((_e, cx) => { if (open) this.open.delete("reminders"); else this.open.add("reminders"); cx.notify(); })
+        .child(div().flex_1().child("Reminders"))
+        .child(div().font_family(mono()).text_size(10).child(String(list.length)))
+        .child(svg(`${MOD}/icons/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)))
+      .when(open, (el) => el.children(list.map((r) => this.reminderRow(t, r, now, liveTerms))));
+  }
+
+  reminderRow(t, r, now, liveTerms) {
+    const id = `t3-reminder-${r.id}`, key = `remind:${r.id}`, busy = this.busy.has(key), error = this.rowError[key];
+    const armed = this.reminderArmed === r.id, paused = r.status === "paused", over = this.hoveredReminder === r.id;
+    const when = reminderWhen(r, now), expiry = reminderExpiry(r, now);
+    const glyph = r.kind === "routine" ? `${MOD}/icons/repeat.svg` : r.kind === "after" ? `${MOD}/icons/hourglass.svg` : `${MOD}/icons/clock.svg`;
+    // A remote terminal's address carries its machine; nexus there names it alone.
+    const address = liveTerms.find((k) => [r.terminal, `${this.machine}/${r.terminal}`].includes(k?.address) || k?.id === r.terminal)?.address ?? r.terminal;
+    const act = (verb, icon, label) => this.icon(t, `${id}-${verb}`, icon, label, (cx) => this.remindAction(verb, r.id, cx));
+    // A cancelled reminder can't come back, so it takes a second press.
+    const cancel = this.icon(t, `${id}-cancel`, "x", armed ? "Press again to cancel" : "Cancel reminder", (cx) => {
+      if (armed) { this.remindAction("cancel", r.id, cx); return; }
+      this.reminderArmed = r.id;
+      cx.notify();
+    }, armed);
+    return this.rowShell(t, id).gap(3)
+      .on_hover((on, cx) => {
+        if (on) this.hoveredReminder = r.id;
+        else if (this.hoveredReminder === r.id) { this.hoveredReminder = ""; this.reminderArmed = ""; }
+        cx.notify();
+      })
+      .child(h_flex().h(20).items_center().gap(8)
+        .child(svg(glyph).size(12).flex_none().text_color(t.dim))
+        .child(tipped(this, t, `${id}-message`, r.message, div().min_w(0).truncate().text_size(13).text_color(paused ? t.dim : t.foreground).child(r.message), { grow: true }))
+        .when(!over, (el) => el.child(div().id(`${id}-when`).flex_none().whitespace_nowrap().text_size(11).text_color(when === "due" ? t.accent : t.dim).child(when)))
+        .when(over && busy, (el) => el.child(svg(`${MOD}/icons/loader-circle.svg`).size(12).flex_none().text_color(t.dim)))
+        .when(over && !busy, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4)
+          .when(r.status === "active", (e) => e.child(act("snooze", "alarm-clock", "Snooze reminder 15m")))
+          .child(paused ? act("resume", "play", "Resume reminder") : act("pause", "pause", "Pause reminder"))
+          .child(cancel))))
+      .child(h_flex().pl(20).gap(6).min_w(0).items_center().text_size(11).text_color(t.dim)
+        .when(Boolean(r.terminal), (el) => el.child(this.chip(t, `${id}-terminal`, r.terminal, r.alive ? `Focus ${r.terminal}` : `${r.terminal} is closed`, () => {
+          if (r.alive) run("agent.focus", { terminal: address });
+          else notify({ title: "Terminal no longer live", body: r.terminal, level: "info" });
+        }, r.alive ? null : WARN)))
+        .when(Boolean(expiry), (el) => el.child(div().id(`${id}-expiry`).flex_1().min_w(0).truncate().child(expiry))))
+      .when(Boolean(error), (el) => el.child(div().id(`${id}-error`).pl(20).text_size(11).text_color(OVER).child(error)));
+  }
+
   agentsTab(t, p, liveTerms) {
     const query = this.agentQueryInput.value();
     const live = this.liveKey ?? liveKey(liveTerms);
@@ -1559,6 +1652,8 @@ export default class Project extends View {
     const listBody = v_flex().id("t3-agents-list").pt(2).pb(12).gap(2)
       .when(Boolean(this.roomStaleError), (el) => el.child(div().id("t3-agents-stale").mx(8).mb(4).px(10).py(6).rounded(8).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
         .child(`Showing last good snapshot (stale): ${this.roomStaleError}`)));
+    const reminders = this.remindersSection(t, p, liveTerms);
+    if (reminders) listBody.child(reminders);
 
     if (!this.room.available) {
       const projTerms = liveTerms.filter((k) => k?.labels?.project === p.slug);
@@ -1725,6 +1820,8 @@ export default class Project extends View {
     const selected = isSplit && pickedId === a.taskId;
     const hovered = this.hoveredAgentId === a.taskId;
     const meta = agentRowMeta(a, lead, live);
+    const reminders = live ? remindersByTerminal(p.reminders).get(a.terminal) ?? [] : [];
+    const reminderText = reminders.length > 1 ? String(reminders.length) : reminders.length ? reminderWhen(reminders[0], now) : "";
     return this.rowShell(t, id, selected).gap(3).cursor_pointer()
       .on_hover((over, cx) => {
         const next = over ? a.taskId : (this.hoveredAgentId === a.taskId ? "" : this.hoveredAgentId);
@@ -1737,6 +1834,8 @@ export default class Project extends View {
       .child(h_flex().h(20).items_center().gap(8)
         .child(dot(col))
         .child(tipped(this, t, `${id}-title`, `${a.title} (${a.taskId})`, div().min_w(0).truncate().text_size(13).font_medium().child(a.title), { grow: true }))
+        .when(reminders.length > 0, (el) => el.child(this.chip(t, `${id}-reminders`, reminderText,
+          reminders.length > 1 ? `${reminders.length} reminders, next ${reminderWhen(reminders[0], now)}` : `Reminder: ${reminders[0]?.message}`, (cx) => this.showReminders(cx), null, "clock")))
         .when(!hovered, (el) => el
           .child(div().flex_none().text_size(11).font_medium().text_color(col).child(a.status))
           .when(Boolean(age), (e) => e.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim).child(age))))

@@ -10,6 +10,7 @@ import { inboxFacts } from "./facts.js";
 import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
+import { REMINDERS_FRESH, remindersTracker } from "./reminders.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
 import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief, crewTucked } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
@@ -61,6 +62,8 @@ export default class Inbox extends View {
     this.plannotatorWatch?.cancel();
     this.plannotator?.close();
     this.sessionTitles?.close();
+    this.remindersWatch?.cancel();
+    this.reminders?.close();
     stopSidebarFocus(this);
     this.cancelReveal();
     this.listScroll?.release();
@@ -78,6 +81,10 @@ export default class Inbox extends View {
     this.worktrees = inboxWorktrees();
     this.plannotator = plannotatorTracker();
     this.sessionTitles = sessionTitlesTracker();
+    this.reminders = remindersTracker();
+    /** The reminder the pointer is on, and the one whose Cancel was pressed once (reminders.js). */
+    this.overReminder = null;
+    this.reminderArmed = null;
     this.listScroll = ScrollHandle.new();
     this.searchScroll = ScrollHandle.new();
     this.filterScroll = ScrollHandle.new();
@@ -98,6 +105,7 @@ export default class Inbox extends View {
     this.workOpen = localStorage.getItem("working.open") === "true";
     this.workTopOpen = localStorage.getItem("working.topOpen") !== "false";
     this.napOpen = localStorage.getItem("snoozed.open") === "true";
+    this.remindersOpen = localStorage.getItem("reminders.open") === "true";
     this.foldedGroups = readLocal("groups.folded", {});
     // Cards whose sub-agents are folded away; open by default, as the Agents list's.
     this.foldedSubs = readLocal("subs.folded", {});
@@ -240,6 +248,10 @@ export default class Inbox extends View {
       if (!inboxVisible()) return;
       this.plannotator?.tick(cx);
       this.sessionTitles?.tick(cx);
+    });
+    this.reminders.tick(cx);
+    this.remindersWatch = cx.timer.every(REMINDERS_FRESH, (cx) => {
+      if (window()?.visible !== false && inboxVisible()) this.reminders.tick(cx);
     });
     // `t3-inbox.settle`: the settle key standalone (keys.json); the layout binds `t3-tabs.settle`, which the tab bar handles even when hidden.
     // `t3-inbox.custom-snooze:<address>:<wake ms>`: the Custom dialog, a copy of this mod with no loop of its own.

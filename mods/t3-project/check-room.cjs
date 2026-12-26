@@ -9,7 +9,7 @@ const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").repla
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
   context,
 );
 const r = context.r;
@@ -567,6 +567,32 @@ const fullRoomRaw = {
   eq(r.crewEnableArgs("ai", "janitor").argv, ["crew", "enable", "ai", "janitor", "--yes", "--json"]);
   eq(r.crewDisableArgs("ai", "janitor").argv, ["crew", "disable", "ai", "janitor", "--json"]);
   for (const bad of [r.crewRunArgs("ai", "--yes"), r.crewPauseArgs("", "reviewer"), r.crewResumeArgs("ai", "a/b"), r.crewSyncArgs("-x"), r.crewEnableArgs("ai", "--all"), r.crewEnableArgs("", "janitor"), r.crewDisableArgs("ai", "a/b"), r.crewAddArgs("", "hunt"), r.crewAddArgs("-x", "hunt"), r.crewAddArgs("ai", "--force"), r.crewAddArgs("ai", "a/b")]) assert.ok(bad.error && !bad.argv, "unsafe argv is refused");
+}
+
+// ---- Reminders ----
+{
+  const now = Date.parse("2026-12-26T15:42:00Z"), at = (m) => new Date(now + m * 60000).toISOString();
+  const raw = [
+    { id: "rem--ai--p", kind: "routine", status: "paused", nextRunAt: at(1), terminal: "t1", message: "paused" },
+    { id: "rem--ai--w", kind: "after", status: "waiting", watchTerminal: "t3xx", terminal: "t1", message: "wait" },
+    { id: "rem--ai--b", kind: "oneshot", status: "active", nextRunAt: at(90), expiresAt: at(360), terminal: "t2", terminalAlive: false, message: "later" },
+    { id: "rem--ai--a", kind: "oneshot", status: "active", nextRunAt: at(14), terminal: "t1", terminalAlive: true, message: "two\n lines" },
+    { id: "proj--ai--janitor", status: "active", terminal: "t1" }, { id: "--all" }, { id: "rem--x", status: "ended" }, null, "junk",
+  ];
+  const list = r.normalizeReminders(raw);
+  eq(list.map((x) => x.id), ["rem--ai--a", "rem--ai--b", "rem--ai--w", "rem--ai--p"], "next due, waiting, paused; crew's jobs and junk are left out");
+  eq(list.map((x) => r.reminderWhen(x, now)), ["in 14m", "in 1h 30m", "waiting on t3xx", "paused"]);
+  eq(list.map((x) => x.alive), [true, false, true, true]);
+  assert.equal(list[0].message, "two lines");
+  assert.equal(r.reminderWhen(list[0], now + 14 * 60000), "due");
+  eq([r.reminderExpiry(list[0], now), r.reminderExpiry(list[1], now), r.reminderExpiry(list[1], now + 360 * 60000)], ["", "expires in 6h", "expired"]);
+  assert.equal(r.remindersClock([list[0]], now), now + 60000, "a countdown is drawn again when its minute changes");
+  assert.equal(r.remindersClock([list[3]], now), Infinity, "a paused one never is");
+  eq(r.remindersByTerminal(list).get("t1").map((x) => x.id), ["rem--ai--a", "rem--ai--w"], "a terminal's mark leaves out the paused");
+  for (const none of [undefined, null, {}, "x"]) eq(r.normalizeReminders(none), [], "a nexus without reminders has none");
+  eq([r.remindSnoozeArgs, r.remindPauseArgs, r.remindResumeArgs, r.remindCancelArgs].map((f) => f("rem--ai--a").argv),
+    [["remind", "snooze", "rem--ai--a", "+15m"], ["remind", "pause", "rem--ai--a"], ["remind", "resume", "rem--ai--a"], ["remind", "cancel", "rem--ai--a"]]);
+  for (const bad of ["", "--all", "proj--ai--janitor", null]) assert.ok(r.remindCancelArgs(bad).error && !r.remindCancelArgs(bad).argv, "an unsafe or crew id is refused");
 }
 
 console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Sessions views");

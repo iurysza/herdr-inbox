@@ -11,6 +11,7 @@ import { choiceLabel } from "./machine.js";
 import { t3Settings } from "./layout-settings.js";
 import { leaveSidebar } from "./sidebar-nav.js";
 import { alpha } from "./color.js";
+import { REMINDER, reminderRow, remindersClock } from "./reminders.js";
 
 // T3's slim rows and Show more (h-9) and its shelves' headers (h-8), logical px.
 export const SLIM = 36, SHELF = 32;
@@ -52,6 +53,12 @@ export function inboxList(view, t, model, drag, draw, cx) {
   const groupRows = (g) => groupOpen(g) ? g.members : g.members.filter(viewing);
   const { d, dragging, lifted, plan, cardH, rows, hot, aim, gap, others, placeholder, boundary, pinTo } = drag;
   const { card, slim, go } = draw;
+  const reminders = view.reminders?.list() ?? [], reminderRows = view.remindersOpen ? reminders : [];
+  const openReminder = (r) => (cx) => {
+    if (!r.alive) return;
+    leaveSidebar(view, cx);
+    go?.({ address: r.address, peek: !(ps ?? []).some((p) => p.terminal === r.address) });
+  };
   const showMore = view.open && put.length > view.limit;
   const zoom = Number(settings()?.zoom) || 1;
   const lit = (id, color) => view.hot === id ? t.foreground : color;
@@ -59,12 +66,12 @@ export function inboxList(view, t, model, drag, draw, cx) {
   const lane = (section, xs, draw, spacing, endGap = true) => drag.lane(section, xs, draw, spacing, fly, endGap);
   // A shelf's header, folding it: label, then count and chevron at the far edge; the chevron is an indicator, lit with its row.
   // As T3's: 2px in from the rows' edges, the count in normal weight.
-  const shelf = (id, label, count, open, toggle) => {
+  const shelf = (id, label, count, open, toggle, names = `${label.toLowerCase()} agents`) => {
     const header = h_flex().id(id).h(SHELF).mx(2).px(8).gap(8).flex_none().items_center()
       .text_size(12).font_medium().text_color(t.dim)
       .child(div().flex_1().child(label))
       .child(div().font_normal().child(String(count)));
-    return stop(view, t, id, header.role("button").accessibility_label(`${open ? "Hide" : "Show"} ${label.toLowerCase()} agents`)
+    return stop(view, t, id, header.role("button").accessibility_label(`${open ? "Hide" : "Show"} ${names}`)
       .on_hover((on, cx) => {
         if (on) view.overShelf = id;
         else if (view.overShelf === id) view.overShelf = null;
@@ -79,7 +86,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
   // where it was, one that's new fades in from 40px above, one that left fades out where it was; 150ms ease-out. Not
   // while dragging (the lanes' gaps move then), and a change of more than 40 rows just shows. Herdr eases only later
   // changes to an element: a row that moves gets a new id, first drawn where it was, then let go to its place.
-  const heightOf = (kind, key) => view.rowH[`${kind}:${key}`] ?? (kind === "slim" ? SLIM + STACK : kind === "marker" ? SHELF + STACK : (view.cardH ?? 78) + CARD_GAP);
+  const heightOf = (kind, key) => view.rowH[`${kind}:${key}`] ?? (kind === "slim" ? SLIM + STACK : kind === "reminder" ? REMINDER + STACK : kind === "marker" ? SHELF + STACK : (view.cardH ?? 78) + CARD_GAP);
   // Where each row sits in the list (logical px from its top, padding included): Pinned and Active from the top, the
   // shelves from the bottom once there's room, below the rest when there isn't. While dragging, with the labels,
   // the gap and the lifted row as the lanes draw them, so a drop goes on from there. The shelves' headers, Show more
@@ -104,6 +111,10 @@ export function inboxList(view, t, model, drag, draw, cx) {
     const shelf = [];
     let b = 0;
     if (!workingTop && work.length) { shelf.push(["m:working", "marker", b]); b += SHELF + STACK; for (const a of busyRows) { shelf.push([a, "work", b]); b += heightOf("work", a.address); } }
+    if (reminders.length) {
+      shelf.push(["m:reminders", "marker", b]); b += SHELF + STACK;
+      for (const r of reminderRows) { shelf.push([{ address: r.key, reminder: r }, "reminder", b]); b += heightOf("reminder", r.key); }
+    }
     if (nap.length) { shelf.push(["m:snoozed", "marker", b]); b += SHELF + STACK; for (const a of napRows) { shelf.push([a, "slim", b]); b += a.address === d?.from && dragging && plan ? 0 : SLIM + STACK; } }
     if (put.length || dragging) {
       shelf.push(["m:settled", "marker", b]); b += SHELF + STACK;
@@ -127,7 +138,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
     if (x.kind === "marker") return null;
     let drawn;
     if (!kids.has(x.key)) kids.set(x.key, []); // Gone: drawn as it was, with no sub-agents.
-    try { drawn = x.kind === "slim" ? slim(x.a, true) : card(x.a, true); } catch { return null; } // Gone with too much of its state.
+    try { drawn = x.kind === "reminder" ? reminderRow(view, t, x.a.reminder, { now, ghost: true, open: null }) : x.kind === "slim" ? slim(x.a, true) : card(x.a, true); } catch { return null; } // Gone with too much of its state.
     const away = view.motion.leaving;
     return div().id(`leaving-${x.key}-${view.motion.step}`).absolute().left(8).right(8).top(x.y + (away ? x.travel ?? 0 : 0))
       .opacity(away ? 0 : 1).transition("top", MOTION).transition("opacity", MOTION).child(drawn);
@@ -136,7 +147,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
   view.clockAt = Math.min(Infinity, ...[...pinned, ...busyRows].filter(running).map(started).filter((at) => at > 0 && at < Infinity).map((at) => {
     const s = Math.max(0, Math.floor((now - at) / 1000));
     return at + (s < 60 ? s + 1 : (Math.floor(s / 60) + 1) * 60) * 1000;
-  }));
+  }), remindersClock(reminderRows, now));
   // T3 shows the undo notice in the sidebar footer's row, so it covers nothing: the layout's footer (t3-chrome) draws it
   // from shared(KEY.notice). Docked alone, with no footer, it goes over the first shelf's header.
   const n = view.notice;
@@ -313,6 +324,16 @@ export function inboxList(view, t, model, drag, draw, cx) {
       const rowAt = addShelf(fly(a.address, "work", card(a)), a.address, i === 0 ? STACK + 2 : CARD_GAP, i === busyRows.length - 1 ? 2 : 0);
       navItems.push({ id: `card-${a.address}`, parentId: "working-header", activate: activateAgent(a), scrollIndex: rowAt });
     });
+  }
+  if (reminders.length) {
+    const toggleReminders = (open) => { view.remindersOpen = open; localStorage.setItem("reminders.open", String(open)); };
+    const headAt = addShelf(fly("m:reminders", "marker", shelf("reminders-header", "Reminders", reminders.length, view.remindersOpen, () => toggleReminders(!view.remindersOpen), "reminders")
+      .on_mouse_move((_e, cx) => aim(null, cx))));
+    navItems.push({ id: "reminders-header", expanded: Boolean(view.remindersOpen), toggle: toggleReminders, scrollIndex: headAt });
+    for (const r of reminderRows) {
+      const rowAt = addShelf(fly(r.key, "reminder", reminderRow(view, t, r, { now, open: openReminder(r) }).on_mouse_move((_e, cx) => aim(null, cx))));
+      navItems.push({ id: `reminder-${r.key}`, parentId: "reminders-header", activate: openReminder(r), scrollIndex: rowAt });
+    }
   }
   if (nap.length) {
     const toggleNap = (open) => { view.napOpen = open; localStorage.setItem("snoozed.open", String(view.napOpen)); };
