@@ -1,4 +1,4 @@
-// The Project page's seam with proj (model.js): what it reads from `proj show/list`, the budget it works out without one, the
+// The Project page's seam with nexus (model.js): what it reads from `nexus show/list`, the budget it works out without one, the
 // commands it runs, and which project a focus belongs to.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -15,7 +15,7 @@ const buildTreeFromPaths = context.buildTreeFromPaths;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, msg) => assert.deepEqual(plain(a), plain(b), msg);
 
-// `proj show --json` as proj 41ddced prints it (trimmed).
+// `nexus show --json` as 41ddced prints it (trimmed).
 const show = {
   dir: "/h/.projects/ai", plannotatorProjectPath: "/h/.projects/ai",
   manifest: { slug: "ai", name: "Agent Infra", onboarding: "ONBOARDING.md", knowledge: [{ label: "tools.md", path: "/h/.agents/guides/tools.md", load: "reference" }] },
@@ -40,7 +40,7 @@ const show = {
   eq(Object.keys(p.config), ["lead.model", "workerDefaults.model", "herdr.workerMode", "herdr.defaultWorktree", "herdr.spaceName", "policy.blockedModels"], "only the six keys this page sets");
   assert.equal(p.budget.total, 12494); assert.equal(p.budget.estimated, false); assert.equal(p.budget.links[1].url, true);
   const [pj, onb, state] = p.files.core;
-  assert.equal(pj.editable, false, "project.json is proj's, whatever the entry says");
+  assert.equal(pj.editable, false, "project.json is nexus's, whatever the entry says");
   assert.equal(onb.editable, true);
   assert.equal(state.editable, false, "a file that isn't there yet isn't edited from here");
   assert.equal(p.files.links[0].editable, false, "a generated guide (~/.agents) is never written from here");
@@ -66,7 +66,7 @@ const show = {
   eq(m.commitRepoCandidates("agents2", [], ""), [], "nothing to probe");
 }
 
-// An older proj (manifest, projectDir, links; no budget, files or config): still a project, its rows from the manifest.
+// An older nexus (manifest, projectDir, links; no budget, files or config): still a project, its rows from the manifest.
 {
   const p = m.normalizeShow({ projectDir: "/h/.projects/old", manifest: { slug: "old", name: "Old", lead: { model: "x" }, herdr: { workerMode: "tab", defaultWorktree: true }, bootstrap: "bootstrap",
     knowledge: [{ label: "k", path: "/k.md", load: "inline" }] }, bootstrap: { state: "trusted", path: "/h/.projects/old/bootstrap" } }, "/h");
@@ -78,7 +78,7 @@ const show = {
   assert.equal(p.knowledge[0].load, "inline");
 }
 
-// The fallback follows proj's render: a section is its heading plus its body; links inline in order while all fit 8 KB.
+// The fallback follows nexus's render: a section is its heading plus its body; links inline in order while all fit 8 KB.
 {
   const b = m.fallbackBudget({ onboarding: "hi\n", state: "", memory: "é", contract: 100,
     links: [{ label: "a", load: "inline", body: "x".repeat(5000) }, { label: "b", load: "inline", body: "y".repeat(4000) }, { label: "c", load: "reference", body: null }, { label: "u", url: true, load: "inline" }] });
@@ -88,7 +88,7 @@ const show = {
   eq(b.links.map((l) => l.inlined), [true, false, false, false], "b would pass 8 KB together with a; a URL never inlines");
   assert.equal(b.sections.inlineLinks, m.utf8Bytes(`## Link: a\n\n${"x".repeat(5000)}\n\n`));
   assert.equal(b.estimated, true); assert.equal(b.truncated, false);
-  assert.equal(m.fallbackBudget({ onboarding: "z".repeat(20000) }).truncated, true, "past 16 KB proj truncates");
+  assert.equal(m.fallbackBudget({ onboarding: "z".repeat(20000) }).truncated, true, "past 16 KB nexus truncates");
   assert.equal(m.utf8Bytes("é€😀"), 2 + 3 + 4);
 }
 
@@ -128,7 +128,7 @@ const show = {
   assert.equal(m.formatTokensDetail(15384), "~3,846 tokens (15.0 KB, ~4 B/tok)");
 }
 
-// Commands: config set only for the six keys, values checked here first; bootstrap points to proj trust; links flip load.
+// Commands: config set only for the six keys, values checked here first; bootstrap points to nexus trust; links flip load.
 {
   eq(m.configArgs("ai", "herdr.workerMode", "tab").argv, ["config", "set", "ai", "herdr.workerMode", "tab", "--json"]);
   assert.match(m.configArgs("ai", "herdr.workerMode", "bogus").error, /subagent, tab, space/);
@@ -137,7 +137,7 @@ const show = {
   assert.equal(m.configArgs("ai", "herdr.defaultWorktree", "true").argv[4], "true");
   assert.ok(m.configArgs("ai", "herdr.defaultWorktree", "yes").error);
   assert.ok(m.configArgs("ai", "lead.model", "  ").error, "a model can't be empty");
-  assert.match(m.configArgs("ai", "bootstrap", "x").error, /proj trust ai/);
+  assert.match(m.configArgs("ai", "bootstrap", "x").error, /nexus trust ai/);
   assert.ok(m.configArgs("ai", "policy.allowedModels", "x").error, "allowedModels isn't one of the six");
   assert.equal(m.editableKey("bootstrap"), false);
   eq(m.linkArgs("ai", "tools.md", "reference"), ["link", "ai", "tools.md", "--load", "inline", "--json"]);
@@ -161,10 +161,10 @@ const show = {
   assert.equal(bad.write, false); assert.match(bad.error, /subagent, tab, space/);
 }
 
-// proj's answers: JSON on success, its error line without the code and the Next hint on failure.
+// nexus's answers: JSON on success, its error line without the code and the Next hint on failure.
 {
   assert.equal(m.cliError({ code: 2, stderr: 'Error [USAGE]: unknown worker mode "bogus". Next: use subagent, tab or space\n' }), 'unknown worker mode "bogus".');
-  assert.equal(m.cliError({ code: 7, stderr: "" }), "proj exited with code 7");
+  assert.equal(m.cliError({ code: 7, stderr: "" }), "nexus exited with code 7");
   assert.equal(m.parseJson({ code: 2, stdout: "{}" }), null);
   assert.equal(m.parseJson({ code: 0, stdout: "nope" }), null);
   eq(m.parseJson({ code: 0, stdout: '{"a":1}' }), { a: 1 });
@@ -237,19 +237,19 @@ const show = {
   eq(roots[2].children[1].children[0].children[0].name, "b.md");
 }
 
-// Wave 2 budget: 7 parts in proj's contract order; topSection named by proj or worked out; the over line names it.
+// Wave 2 budget: 7 parts in nexus's contract order; topSection named by nexus or worked out; the over line names it.
 {
   eq(m.SECTIONS.map(([k]) => k), ["contract", "openWork", "onboarding", "state", "memory", "inlineLinks", "artifacts"]);
   const b = m.normalizeBudget({ limitBytes: 16384, totalBytes: 18000, truncated: true, topSection: "artifacts", warnings: ["artifacts index trimmed"],
     sections: { contract: 5000, openWork: 1200, onboarding: 4000, state: 300, memory: 900, inlineLinks: 1600, artifacts: 5000 },
     artifactsIndex: { shown: 20, totalDeliverables: 34, collapsedMediaDirs: ["assets/chief-icons"] } });
   eq(m.segments(b).map((s) => s.key), ["contract", "openWork", "onboarding", "state", "memory", "inlineLinks", "artifacts"]);
-  assert.equal(b.topSection, "artifacts", "proj's topSection wins a tie");
+  assert.equal(b.topSection, "artifacts", "nexus's topSection wins a tie");
   eq(b.artifactsIndex, { shown: 20, totalDeliverables: 34, collapsedMediaDirs: ["assets/chief-icons"] });
   eq(b.warnings, ["artifacts index trimmed"]);
-  assert.match(m.overBudgetText(b), /^Over ~4\.1k tok \(16\.0 KB\): proj truncates the agent's context\. Largest: Artifacts \(~1\.3k tok\)\.$/);
+  assert.match(m.overBudgetText(b), /^Over ~4\.1k tok \(16\.0 KB\): nexus truncates the agent's context\. Largest: Artifacts \(~1\.3k tok\)\.$/);
   assert.equal(m.overBudgetText(m.normalizeBudget(show.contextBudget)), "", "fits: no over line");
-  // An older proj: 5 sections, no topSection or artifactsIndex. The two new parts read 0 and the top is worked out.
+  // An older nexus: 5 sections, no topSection or artifactsIndex. The two new parts read 0 and the top is worked out.
   const legacy = m.normalizeBudget(show.contextBudget);
   assert.equal(legacy.sections.openWork, 0); assert.equal(legacy.sections.artifacts, 0);
   assert.equal(legacy.topSection, "onboarding"); assert.equal(legacy.artifactsIndex, null);
@@ -260,9 +260,9 @@ const show = {
   assert.match(m.overBudgetText(fb), /Largest: Onboarding/);
 }
 
-// Preview mode: proj's previewMode, else the extension (older proj); a bundle opens in a browser.
+// Preview mode: nexus's previewMode, else the extension (older nexus); a bundle opens in a browser.
 {
-  assert.equal(m.previewModeOf({ name: "a.bin", previewMode: "markdown" }), "markdown", "proj's mode wins");
+  assert.equal(m.previewModeOf({ name: "a.bin", previewMode: "markdown" }), "markdown", "nexus's mode wins");
   assert.equal(m.previewModeOf({ name: "a.md", previewMode: "bogus" }), "markdown", "an unknown mode falls back to the extension");
   eq(["a.md", "b.json", "c.html", "d.png", "e.mp4", "f.pdf", "g.txt", "h"].map((name) => m.previewModeOf({ name })),
     ["markdown", "json", "browser", "image", "binary", "binary", "text", "text"]);
@@ -307,7 +307,7 @@ const wave2 = {
   const p = m.normalizeShow(wave2, "/h");
   const by = Object.fromEntries(p.files.artifacts.map((f) => [f.name, f]));
   assert.equal(by["old.md"].editable, true, "an existing text deliverable edits");
-  assert.equal(by["demo.mp4"].editable, false, "a video never edits, whatever proj says");
+  assert.equal(by["demo.mp4"].editable, false, "a video never edits, whatever nexus says");
   assert.equal(by["shot.png"].editable, false, "an image never edits");
   assert.equal(by["v1"].editable, false, "a studio bundle never edits");
   assert.equal(by["dead.md"].exists, false, "a broken symlink isn't there");
@@ -357,7 +357,7 @@ const wave2 = {
   assert.equal(m.threadUrl(null, "", "msg_9"), null);
 }
 
-// Graceful fallback: today's proj (boardAvailable, boardCounts, workers with card labels; plain artifacts) reads with no errors.
+// Graceful fallback: today's nexus (boardAvailable, boardCounts, workers with card labels; plain artifacts) reads with no errors.
 {
   const live = { ...show, boardAvailable: true, boardCounts: { todo: 0, in_progress: 0, in_review: 0 },
     workers: [{ terminal: "t1", card: "crd_X" }, { terminal: "t2", card: "" }, { terminal: "t3" }] };
@@ -370,9 +370,9 @@ const wave2 = {
   eq({ category: a.category, previewMode: a.previewMode, mtimeMs: a.mtimeMs, isSymlink: a.isSymlink, broken: a.broken, bundle: a.bundle, empty: a.empty },
     { category: "deliverable", previewMode: "markdown", mtimeMs: 0, isSymlink: false, broken: false, bundle: false, empty: false });
   assert.equal(m.normalizeShow({ ...live, files: { ...live.files, artifacts: [{ name: "z.txt", relPath: "artifacts/z.txt", absPath: "/z", bytes: 0, editable: true }] } }).files.artifacts[0].empty, true,
-    "an older proj's 0-byte file reads as empty");
+    "an older nexus's 0-byte file reads as empty");
   assert.equal(m.normalizeShow({ ...live, files: { ...live.files, artifacts: [{ name: "v.mp4", relPath: "artifacts/v.mp4", absPath: "/v.mp4", bytes: 5, editable: true }] } }).files.artifacts[0].editable, false,
-    "an older proj's video isn't editable by its extension");
+    "an older nexus's video isn't editable by its extension");
 }
 
-console.log("ok: Project reads proj show/list (Wave 2 board, artifacts and 7-part budget, or an older proj's), works out a budget without one, sets only the six keys, flips links, builds file-browser trees and finds the focused project");
+console.log("ok: Project reads nexus show/list (Wave 2 board, artifacts and 7-part budget, or an older nexus's), works out a budget without one, sets only the six keys, flips links, builds file-browser trees and finds the focused project");

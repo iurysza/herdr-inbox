@@ -1,4 +1,4 @@
-// Control Room seam v1 with `proj` (agents, memory, consolidator, session inspect, resume, follow-up).
+// Control Room seam v1 with `nexus` (agents, memory, consolidator, session inspect, resume, follow-up).
 // Pure with zero imports so check-room.cjs loads it standalone via vm.runInContext.
 
 export const ROOM_VERSION = 1;
@@ -12,7 +12,7 @@ export const CREW_VERDICTS = ["approve", "changes", "reject"];
 export const CREW_OUTCOMES = ["noop", "changes", "findings", "violated"];
 export const CREW_TRIGGERS = ["lead", "schedule", "flow", "manual", "event"];
 export const CLOCKWORK_STATES = ["enabled", "disabled", "drift", "none", "unavailable"];
-// proj passes on Clockwork's own word for a job that's on.
+// nexus passes on Clockwork's own word for a job that's on.
 const CLOCKWORK_ON = ["scheduled", "running"];
 export const MAX_CONTEXT_EVENTS = 50;
 export const CONSOLIDATOR_STATUSES = ["idle", "processing", "failed", "unavailable"];
@@ -91,21 +91,21 @@ export function emptyRoom({ available = false, legacy = false, error = "" } = {}
   };
 }
 
-/** Classify a non-zero `proj room` exit into legacy (subcommand absent), offline, or general error. */
+/** Classify a non-zero `nexus room` exit into legacy (subcommand absent), offline, or general error. */
 export function classifyRoomError(res) {
   const text = `${str(res?.stderr)}\n${str(res?.stdout)}`.trim();
   const first = text.split("\n").find((l) => /^Error\b/.test(l)) ?? text.split("\n")[0] ?? "";
   const clean = first.replace(/^Error \[[A-Z_]+\]:\s*/, "").replace(/\s*Next:.*$/, "").trim();
   if (/unknown (command|subcommand)|unrecognized subcommand|no such command|unknown flag/i.test(text)) {
-    return { kind: "legacy", message: clean || "This proj version does not support proj room yet." };
+    return { kind: "legacy", message: clean || "This nexus version does not support nexus room yet." };
   }
   if (/timed? ?out|enoent|command not found|no such file|connection refused|offline|unavailable/i.test(text) || res?.code === -1) {
-    return { kind: "offline", message: clean || "proj room did not respond." };
+    return { kind: "offline", message: clean || "nexus room did not respond." };
   }
-  return { kind: "error", message: clean || `proj room exited with code ${res?.code ?? "?"}` };
+  return { kind: "error", message: clean || `nexus room exited with code ${res?.code ?? "?"}` };
 }
 
-/** Classify a failed `proj room --session` read into an honest user-facing reason. */
+/** Classify a failed `nexus room --session` read into an honest user-facing reason. */
 export function classifySessionError(res, agent) {
   const text = `${str(res?.stderr)}\n${str(res?.stdout)}`.trim();
   const first = text.split("\n").find((l) => /^Error\b/.test(l)) ?? text.split("\n")[0] ?? "";
@@ -297,7 +297,7 @@ function normalizeConsolidator(c) {
 }
 
 /**
- * Normalize `proj room <slug> --json` (shared seam v1).
+ * Normalize `nexus room <slug> --json` (shared seam v1).
  * Fails closed on invalid envelopes or cross-project responses; drops records without stable IDs.
  */
 export function normalizeRoom(raw, expectedSlug = "") {
@@ -320,7 +320,7 @@ export function normalizeRoom(raw, expectedSlug = "") {
   return { available: true, legacy: false, error: "", version: ROOM_VERSION, agents, memory, crew, crewTemplates, contextEvents, consolidator };
 }
 
-/** Normalize `proj room <slug> --session <taskId> --json` -> { messages, truncated }. */
+/** Normalize `nexus room <slug> --session <taskId> --json` -> { messages, truncated }. */
 export function normalizeSession(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const messages = arr(raw.messages)
@@ -330,8 +330,8 @@ export function normalizeSession(raw) {
 }
 
 /**
- * Normalize `proj follow-up <slug> --from <taskId> ... --json`.
- * Real proj nests spawn details under `raw.spawn` (`{ project, parentTaskId, cardId, spawn: { terminal, taskId, card, status, dryRun } }`);
+ * Normalize `nexus follow-up <slug> --from <taskId> ... --json`.
+ * Real nexus nests spawn details under `raw.spawn` (`{ project, parentTaskId, cardId, spawn: { terminal, taskId, card, status, dryRun } }`);
  * also accepts flat fields as fallback. Fails closed on cross-project or parentTaskId mismatch.
  */
 export function normalizeFollowUpResult(raw, expectedSlug = "", expectedParentId = "") {
@@ -355,7 +355,7 @@ export function normalizeFollowUpResult(raw, expectedSlug = "", expectedParentId
 }
 
 /**
- * Normalize `proj room <slug> --resume <taskId> --json`.
+ * Normalize `nexus room <slug> --resume <taskId> --json`.
  * Fails closed on cross-project or taskId mismatch.
  */
 export function normalizeResumeResult(raw, expectedSlug = "", expectedTaskId = "") {
@@ -380,7 +380,7 @@ export function normalizeResumeResult(raw, expectedSlug = "", expectedTaskId = "
   return { ok: true, terminal, taskId: taskId || safeId(expectedTaskId), title, mode, harness, status };
 }
 
-/** Normalize `proj room resolve` JSON response. Fails closed on wrong project or mismatched taskId. */
+/** Normalize `nexus room resolve` JSON response. Fails closed on wrong project or mismatched taskId. */
 export function normalizeResolveResult(raw, expectedSlug = "", expectedTaskId = "") {
   if (!raw || typeof raw !== "object") return { ok: false, error: "Invalid resolve response." };
   if (projectMismatch(raw, expectedSlug)) return { ok: false, error: "Resolve response belonged to a different project." };
@@ -400,7 +400,7 @@ export function normalizeResolveResult(raw, expectedSlug = "", expectedTaskId = 
   };
 }
 
-/** Normalize `proj lead <slug> --reload --focus --json` response. Fails closed on wrong project or error status. */
+/** Normalize `nexus lead <slug> --reload --focus --json` response. Fails closed on wrong project or error status. */
 export function normalizeReloadLeadResult(raw, expectedSlug = "") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { ok: false, error: "Invalid reload response." };
@@ -420,9 +420,9 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
   };
 }
 
-// ---- Pagination helpers (N+1 probe capped at proj's MaxRoomLimit = 200) ----
+// ---- Pagination helpers (N+1 probe capped at nexus's MaxRoomLimit = 200) ----
 
-/** Limit to send to `proj room --limit` so N+1 detects whether another page exists without phantom Load More. */
+/** Limit to send to `nexus room --limit` so N+1 detects whether another page exists without phantom Load More. */
 /** A Sessions list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
 export function agentRowMeta(a, lead, live) {
   const title = String(a?.title ?? "");
@@ -451,7 +451,7 @@ export function applyFirstPage(existingAgents, incomingAgents, desiredLimit) {
   } else {
     hasMore = incoming.length >= MAX_ROOM_LIMIT;
     page = incoming;
-    // Preserve older already-paged agents beyond proj's single-request cap.
+    // Preserve older already-paged agents beyond nexus's single-request cap.
     const existing = arr(existingAgents);
     if (existing.length > MAX_ROOM_LIMIT) {
       const seen = new Set(page.map((a) => a.taskId));
@@ -485,7 +485,7 @@ export function mergeNextPage(existingAgents, incomingAgents, pageSize) {
 
 // ---- Safe CLI argv builders (fail closed) ----
 
-/** `proj room <slug> --json [--task <id>] [--limit <n>] [--offset <n>]`. */
+/** `nexus room <slug> --json [--task <id>] [--limit <n>] [--offset <n>]`. */
 export function roomArgs(slug, opts = {}) {
   const s = safeId(slug);
   if (!s) return { error: "Missing or invalid project slug." };
@@ -508,14 +508,14 @@ export function roomArgs(slug, opts = {}) {
   return { argv };
 }
 
-/** `proj room <slug> --session <taskId> --json`. Bounded read-only history. */
+/** `nexus room <slug> --session <taskId> --json`. Bounded read-only history. */
 export function roomSessionArgs(slug, taskId) {
   const s = safeId(slug), t = safeId(taskId);
   if (!s || !t) return { error: "Missing project slug or task ID." };
   return { argv: ["room", s, "--session", t, "--json"] };
 }
 
-/** `proj room <slug> --resume <taskId> --json`. Explicit action only; fails closed if !canResume. */
+/** `nexus room <slug> --resume <taskId> --json`. Explicit action only; fails closed if !canResume. */
 export function roomResumeArgs(slug, taskId, canResume) {
   if (!canResume) return { error: "This task cannot be resumed." };
   const s = safeId(slug), t = safeId(taskId);
@@ -523,7 +523,7 @@ export function roomResumeArgs(slug, taskId, canResume) {
   return { argv: ["room", s, "--resume", t, "--json"] };
 }
 
-/** `proj room resolve <slug> <taskId> --status <done|failed> [--note <text>] --json`. */
+/** `nexus room resolve <slug> <taskId> --status <done|failed> [--note <text>] --json`. */
 export function roomResolveArgs(slug, taskId, status = "done", note = "") {
   const s = safeId(slug), t = safeId(taskId);
   if (!s || !t) return { error: "Missing project slug or task ID." };
@@ -541,17 +541,17 @@ function crewArgs(verb, slug, id, extra = []) {
   if (!s || !c) return { error: "Missing project slug or crew ID." };
   return { argv: ["crew", verb, s, c, ...extra] };
 }
-/** `proj crew run <slug> <id> --trigger manual`. */
+/** `nexus crew run <slug> <id> --trigger manual`. */
 export const crewRunArgs = (slug, id) => crewArgs("run", slug, id, ["--trigger", "manual"]);
-/** `proj crew add <slug> <id> --from <id> --json`: a role from the predefined one of the same id. */
+/** `nexus crew add <slug> <id> --from <id> --json`: a role from the predefined one of the same id. */
 export const crewAddArgs = (slug, id) => crewArgs("add", slug, id, ["--from", crewId(id), "--json"]);
-/** `proj crew pause|resume <slug> <id>`. */
+/** `nexus crew pause|resume <slug> <id>`. */
 export const crewPauseArgs = (slug, id) => crewArgs("pause", slug, id);
 export const crewResumeArgs = (slug, id) => crewArgs("resume", slug, id);
-/** `proj crew enable <slug> <id> --yes --json`: starts unattended runs, so only a person's click may run it. */
+/** `nexus crew enable <slug> <id> --yes --json`: starts unattended runs, so only a person's click may run it. */
 export const crewEnableArgs = (slug, id) => crewArgs("enable", slug, id, ["--yes", "--json"]);
 export const crewDisableArgs = (slug, id) => crewArgs("disable", slug, id, ["--json"]);
-/** `proj crew sync <slug> --apply --json`: writes the project's Clockwork jobs; a new one starts disabled. */
+/** `nexus crew sync <slug> --apply --json`: writes the project's Clockwork jobs; a new one starts disabled. */
 export function crewSyncArgs(slug) {
   const s = safeId(slug);
   return s ? { argv: ["crew", "sync", s, "--apply", "--json"] } : { error: "Missing or invalid project slug." };
@@ -627,7 +627,7 @@ export function crewGroups(crew) {
 }
 /** The predefined roles this project doesn't have yet. */
 export const crewAvailableTemplates = (room) => arr(room?.crewTemplates).filter((tpl) => !tpl.installed);
-/** The room once a template is added, until proj's own answer: its role in the crew, with no job registered yet. */
+/** The room once a template is added, until nexus's own answer: its role in the crew, with no job registered yet. */
 export function crewWithAdded(room, tpl) {
   const has = room.crew.some((c) => c.id === tpl.id);
   return { ...room, crew: has ? room.crew : [...room.crew, normalizeCrew(tpl, "")],
@@ -673,7 +673,7 @@ export function crewClock(c) {
 }
 /** On, but on an older schedule than role.json's; one that's off is updated as it's turned on. */
 export const crewCanSync = (c) => crewScheduleOn(c) && c.clockworkState === "drift";
-/** Whether a role.json's text asks for a schedule itself; one it inherits shows only in proj's answer. */
+/** Whether a role.json's text asks for a schedule itself; one it inherits shows only in nexus's answer. */
 export function roleJsonSchedules(text) {
   try { return arr(JSON.parse(text)?.triggers).some((x) => (x?.kind ?? x) === "schedule"); } catch { return false; }
 }
@@ -684,7 +684,7 @@ export function untilText(iso, now = Date.now()) {
 }
 export const crewMemoryText = (c) => `${(count(c?.memoryBytes) / 1024).toFixed(1)}${c?.memoryMaxBytes ? ` / ${(c.memoryMaxBytes / 1024).toFixed(1)}` : ""} KB`;
 
-/** `proj lead <slug> --reload --focus --json`. */
+/** `nexus lead <slug> --reload --focus --json`. */
 export function leadReloadArgs(slug) {
   const s = safeId(slug);
   if (!s) return { error: "Missing or invalid project slug." };
@@ -692,7 +692,7 @@ export function leadReloadArgs(slug) {
 }
 
 /**
- * `proj follow-up <slug> --from <taskId> --task <text> [--card <id>|--card-title <title>] [--model <spec>] --json`.
+ * `nexus follow-up <slug> --from <taskId> --task <text> [--card <id>|--card-title <title>] [--model <spec>] --json`.
  * Mutually exclusive cardId vs cardTitle; rejects empty task or unsafe IDs.
  * @param {string} slug
  * @param {{ fromTaskId?: string, task?: string, cardId?: string, cardTitle?: string, model?: string }} [opts]
@@ -727,8 +727,8 @@ export function followUpArgs(slug, opts = {}) {
 
 /**
  * Resolve the persistent Lead shown in the Control Room header.
- * Prefers a live/running Lead in room.agents, then the Lead matching proj show's terminal, then latest Lead in history,
- * finally a view-only fallback from proj show's `lead` when room has no Lead task yet.
+ * Prefers a live/running Lead in room.agents, then the Lead matching nexus show's terminal, then latest Lead in history,
+ * finally a view-only fallback from nexus show's `lead` when room has no Lead task yet.
  */
 export function resolveLead(showProject, room, liveTerms = []) {
   const leads = arr(room?.agents).filter(isLeadAgent);
@@ -871,7 +871,7 @@ export function parsePanelLink(cmd) {
 }
 
 /**
- * Resolve `agent.delegatedBy` cleanly whether `proj` stored a `taskId`, a `<machine>/<terminal>` / `<terminal>` address,
+ * Resolve `agent.delegatedBy` cleanly whether `nexus` stored a `taskId`, a `<machine>/<terminal>` / `<terminal>` address,
  * or a plain label, avoiding broken `--task <terminal>` inspector jumps.
  */
 export function resolveDelegator(agent, agents = [], liveTerms = []) {

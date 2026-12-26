@@ -28,7 +28,7 @@ export function renderChangelogTab(view, t) {
   const events = view.room.contextEvents, body = (el) => v_flex().id("t3-project-changelog-body").flex_1().min_h(0).min_w(0).w_full().child(el);
   if (!events.length) {
     const loading = !view.room.available && view.roomLoading;
-    const [title, hint] = loading ? ["Loading changelog…", ""] : !view.room.available ? ["Changelog unavailable", view.room.error || "proj didn't answer."]
+    const [title, hint] = loading ? ["Loading changelog…", ""] : !view.room.available ? ["Changelog unavailable", view.room.error || "nexus didn't answer."]
       : ["No context edits yet", "Each change to this project's context is listed here."];
     return body(view.empty(t, title, hint, loading));
   }

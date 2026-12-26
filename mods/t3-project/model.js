@@ -1,18 +1,18 @@
-// The Project page's one seam with `proj` (docs/internals/specs/project.md): every command it runs and every field it reads.
+// The Project page's one seam with `nexus` (docs/internals/specs/project.md): every command it runs and every field it reads.
 // Pure, so a renamed field is a one-line change here and in check-project.cjs. No imports: the check loads it alone.
 
 export const LIMIT = 16 * 1024;
-// proj's own caps (internal/domain/context.go), for the fallback when `proj show` has no contextBudget.
+// nexus's own caps (internal/domain/context.go), for the fallback when `nexus show` has no contextBudget.
 const INLINE_MAX = 8 * 1024, CONTRACT_GUESS = 5 * 1024;
 
-// proj's contract order (internal/domain/context.go): what an agent reads first comes first.
+// nexus's contract order (internal/domain/context.go): what an agent reads first comes first.
 export const SECTIONS = [
   ["contract", "Contract"], ["openWork", "Open work"], ["onboarding", "Onboarding"], ["state", "State"], ["memory", "Memory"],
   ["inlineLinks", "Inline links"], ["artifacts", "Artifacts"],
 ];
 const SECTION_LABEL = Object.fromEntries(SECTIONS);
 
-/** The keys `proj config set` takes from this page; `bootstrap` never (trust is `proj trust`, in a terminal). */
+/** The keys `nexus config set` takes from this page; `bootstrap` never (trust is `nexus trust`, in a terminal). */
 export const CONFIG_KEYS = [
   { key: "lead.model", label: "Lead model", kind: "text" },
   { key: "workerDefaults.model", label: "Worker model", kind: "text" },
@@ -27,7 +27,7 @@ const str = (v) => typeof v === "string" ? v : "";
 const num = (v) => Number.isFinite(Number(v)) ? Number(v) : 0;
 const arr = (v) => Array.isArray(v) ? v : [];
 
-/** UTF-8 length of `s`, as proj counts bytes. */
+/** UTF-8 length of `s`, as nexus counts bytes. */
 export function utf8Bytes(s) {
   let n = 0;
   for (const ch of String(s ?? "")) { const c = ch.codePointAt(0); n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; }
@@ -65,7 +65,7 @@ export function formatTokensDetail(bytes) {
     : `~${commas(tok)} tokens (${kb(b)} KB, ~4 B/tok)`;
 }
 
-/** `proj list --json` as [{ slug, name, folders, spaces, leadStatus, workers }]. */
+/** `nexus list --json` as [{ slug, name, folders, spaces, leadStatus, workers }]. */
 export function normalizeList(raw) {
   return arr(raw).filter((p) => str(p?.slug)).map((p) => ({
     slug: p.slug, name: str(p.name) || p.slug, folders: arr(p.folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean),
@@ -73,7 +73,7 @@ export function normalizeList(raw) {
   }));
 }
 
-/** The largest section's key: proj's `topSection` when it names one, else worked out here. */
+/** The largest section's key: nexus's `topSection` when it names one, else worked out here. */
 export function topSectionOf(sections, named = "") {
   if (named && SECTION_LABEL[named]) return named;
   let top = "", most = 0;
@@ -81,7 +81,7 @@ export function topSectionOf(sections, named = "") {
   return top;
 }
 
-/** A budget as the page draws it, from proj's `contextBudget`; null when it has none. An older proj's 5 sections read as 7, the new ones 0. */
+/** A budget as the page draws it, from nexus's `contextBudget`; null when it has none. An older nexus's 5 sections read as 7, the new ones 0. */
 export function normalizeBudget(raw) {
   if (!raw || typeof raw !== "object" || !raw.sections) return null;
   const sections = Object.fromEntries(SECTIONS.map(([k]) => [k, num(raw.sections[k])]));
@@ -96,7 +96,7 @@ export function normalizeBudget(raw) {
 }
 
 /**
- * The budget proj would render, for a proj without `contextBudget`: its render rules (renderBody's heading, links inlined in
+ * The budget nexus would render, for a nexus without `contextBudget`: its render rules (renderBody's heading, links inlined in
  * order while each and all fit 8 KB) over the bodies read here. The contract part is a guess, so it says `estimated`.
  * @param {{ onboarding?: string, state?: string, memory?: string, onboardingFile?: string, stateFile?: string, memoryFile?: string,
  *   links?: { label: string, target?: string, url?: boolean, load?: string, body?: string | null }[], contract?: number }} input
@@ -134,13 +134,13 @@ export function segments(budget) {
 /** "ok", "warn" (past 90%) or "over" the limit. */
 export const budgetLevel = (b) => b.total > b.limit ? "over" : b.total > b.limit * 0.9 ? "warn" : "ok";
 
-/** The over-budget line: what proj does, and the section to trim first. "" while it fits. */
+/** The over-budget line: what nexus does, and the section to trim first. "" while it fits. */
 export function overBudgetText(b) {
   if (!b || (budgetLevel(b) !== "over" && !b.truncated)) return "";
   const top = b.topSection && SECTION_LABEL[b.topSection]
     ? ` Largest: ${SECTION_LABEL[b.topSection]} (${formatTokens(b.sections[b.topSection])}).`
     : "";
-  return `Over ${formatTokens(b.limit)} (${kb(b.limit)} KB): proj truncates the agent's context.${top}`;
+  return `Over ${formatTokens(b.limit)} (${kb(b.limit)} KB): nexus truncates the agent's context.${top}`;
 }
 
 // What agents2 or another tool generates: shown, never written from here (the person's global rule).
@@ -156,7 +156,7 @@ const EXT_MODE = [
   [/\.(mp4|mov|webm|mkv|avi|m4v|mp3|wav|m4a|ogg|flac|aac|opus|pdf|zip|tar|gz|tgz|bz2|xz|7z|dmg|pkg|exe|bin|wasm|dylib|so|jar|sqlite|db|woff2?|ttf|otf|eot|psd|key|pages|numbers|docx?|xlsx?|pptx?)$/i, "binary"],
 ];
 
-/** How a file previews: proj's `previewMode`, else from its extension (an older proj). A studio bundle opens in a browser. */
+/** How a file previews: nexus's `previewMode`, else from its extension (an older nexus). A studio bundle opens in a browser. */
 export function previewModeOf(f) {
   const named = str(f?.previewMode);
   if (PREVIEW_MODES.includes(named)) return named;
@@ -168,7 +168,7 @@ export function previewModeOf(f) {
 /** A preview mode the page can read and write as text. */
 export const isTextMode = (mode) => mode === "markdown" || mode === "json" || mode === "text" || mode === "browser";
 
-/** proj's `files` entry as a row. Editable only where proj says so, it exists, it isn't a URL, nothing generates it, and it's text. */
+/** nexus's `files` entry as a row. Editable only where nexus says so, it exists, it isn't a URL, nothing generates it, and it's text. */
 function fileRow(f, group, home) {
   const abs = str(f?.absPath), url = str(f?.url), previewMode = url ? "browser" : previewModeOf(f);
   const broken = Boolean(f?.broken), bundle = Boolean(f?.bundle), exists = f?.exists !== false && !broken;
@@ -177,13 +177,13 @@ function fileRow(f, group, home) {
     group, label: str(f?.label), load: str(f?.load),
     mtimeMs: num(f?.mtimeMs), category: CATEGORIES.includes(str(f?.category)) ? str(f.category) : "deliverable", previewMode,
     isSymlink: Boolean(f?.isSymlink), linkTarget: str(f?.linkTarget), broken, bundle, childCount: num(f?.childCount),
-    // An older proj says nothing: a file it listed with 0 bytes is empty.
+    // An older nexus says nothing: a file it listed with 0 bytes is empty.
     empty: f?.empty != null ? Boolean(f.empty) : exists && !url && !bundle && f?.bytes != null && num(f.bytes) === 0 };
 }
 
 export const CORE = ["project.json", "ONBOARDING.md", "STATE.md", "MEMORY.md", "hard-rules.md"];
 
-/** `proj show --json` as the page's project. An older proj's show (manifest, projectDir, links) is read too, without a budget. */
+/** `nexus show --json` as the page's project. An older nexus's show (manifest, projectDir, links) is read too, without a budget. */
 export function normalizeShow(raw, home = "") {
   const m = raw?.manifest ?? {}, dir = str(raw?.dir) || str(raw?.projectDir);
   const cfg = raw?.config ?? {
@@ -203,7 +203,7 @@ export function normalizeShow(raw, home = "") {
     links: arr(m.knowledge).map((k) => fileRow({ name: k.label, label: k.label, absPath: k.path, url: k.url, editable: true, load: k.load }, "links", home)),
     artifacts: [],
   };
-  // project.json is proj's to write (proj config set): read-only here whatever an entry says.
+  // project.json is nexus's to write (nexus config set): read-only here whatever an entry says.
   files.core = files.core.map((x) => x.name === "project.json" ? { ...x, editable: false } : x);
   return { slug: str(m.slug) || str(raw?.slug), name: str(m.name) || str(m.slug), summary: str(m.summary), dir, board: normalizeBoard(raw),
     folders: arr(m.folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean),
@@ -243,16 +243,16 @@ export function commitRepoCandidates(repo, folders = [], fallbackDir = "") {
   return out;
 }
 
-/** A config value as its row shows it and as `proj config set` takes it back ("a, b" lists, "true"/"false"). */
+/** A config value as its row shows it and as `nexus config set` takes it back ("a, b" lists, "true"/"false"). */
 export function configText(value) {
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "boolean") return value ? "true" : "false";
   return value == null ? "" : String(value);
 }
 
-/** `proj config set` argv for one key, or an error for one this page doesn't set. Lists go comma-joined, "" clears. */
+/** `nexus config set` argv for one key, or an error for one this page doesn't set. Lists go comma-joined, "" clears. */
 export function configArgs(slug, key, value) {
-  if (!editableKey(key)) return { error: key === "bootstrap" ? "Bootstrap is approved in a terminal: proj trust " + slug : `${key} isn't settable here.` };
+  if (!editableKey(key)) return { error: key === "bootstrap" ? "Bootstrap is approved in a terminal: nexus trust " + slug : `${key} isn't settable here.` };
   const spec = CONFIG_KEYS.find((k) => k.key === key), text = String(value ?? "").trim();
   if (spec.kind === "list") return { argv: ["config", "set", slug, key, text.split(",").map((s) => s.trim()).filter(Boolean).join(","), "--json"] };
   if (spec.kind === "bool" && text !== "true" && text !== "false") return { error: "Use true or false." };
@@ -268,7 +268,7 @@ export function pickerChoices(spec) {
   return null;
 }
 
-/** A picker choice: the current value closes with no write; any other is the `proj config set` argv plus its status line. */
+/** A picker choice: the current value closes with no write; any other is the `nexus config set` argv plus its status line. */
 export function pickChoice(slug, key, current, chosen) {
   if (configText(current) === chosen) return { write: false };
   const { argv, error } = configArgs(slug, key, chosen);
@@ -277,16 +277,16 @@ export function pickChoice(slug, key, current, chosen) {
   return { write: true, argv, note: `Updated ${label} → ${chosen}` };
 }
 
-/** `proj link` argv flipping a link's load: inline <-> reference. */
+/** `nexus link` argv flipping a link's load: inline <-> reference. */
 export const linkArgs = (slug, label, load) => ["link", slug, label, "--load", load === "inline" ? "reference" : "inline", "--json"];
 export const showArgs = (slug) => ["show", slug, "--json"];
 export const LIST_ARGS = ["list", "--json"];
 
-/** proj's error line ("Error [USAGE]: … Next: …") as one short sentence. */
+/** nexus's error line ("Error [USAGE]: … Next: …") as one short sentence. */
 export function cliError(res) {
   const text = `${str(res?.stderr)}\n${str(res?.stdout)}`.trim();
   const line = text.split("\n").find((l) => /^Error\b/.test(l)) ?? text.split("\n")[0] ?? "";
-  return line.replace(/^Error \[[A-Z_]+\]:\s*/, "").replace(/\s*Next:.*$/, "").trim() || `proj exited with code ${res?.code ?? "?"}`;
+  return line.replace(/^Error \[[A-Z_]+\]:\s*/, "").replace(/\s*Next:.*$/, "").trim() || `nexus exited with code ${res?.code ?? "?"}`;
 }
 
 /** Parsed JSON of a successful run, else null. */
@@ -345,7 +345,7 @@ export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]]
 const COLUMNS = ["backlog", "todo", "in_progress", "in_review", "done", "dropped"];
 const OPEN_COLUMNS = new Set(["backlog", "todo", "in_progress", "in_review"]);
 
-/** A card's worker chip: a terminal address with its name and status, from a string or proj's worker entry. */
+/** A card's worker chip: a terminal address with its name and status, from a string or nexus's worker entry. */
 function cardWorker(w) {
   if (typeof w === "string") return w ? { terminal: w, name: "", status: "" } : null;
   const terminal = str(w?.terminal) || str(w?.address);
@@ -359,8 +359,8 @@ function cardArtifact(a) {
 }
 
 /**
- * `proj show`'s `board` as the Tasks tab reads it. An older proj only has `boardAvailable` and `boardCounts`: no cards, and
- * `legacy` so the tab says to update proj rather than "nothing open". Workers with no `card` count as uncarded there.
+ * `nexus show`'s `board` as the Tasks tab reads it. An older nexus only has `boardAvailable` and `boardCounts`: no cards, and
+ * `legacy` so the tab says to update nexus rather than "nothing open". Workers with no `card` count as uncarded there.
  */
 export function normalizeBoard(raw) {
   const b = raw?.board;
@@ -440,7 +440,7 @@ export function fileMeta(f) {
 }
 
 /**
- * Map a normalised `proj` project to the three root folders of the shared FileBrowser:
+ * Map a normalised `nexus` project to the three root folders of the shared FileBrowser:
  * Core (flat), links/ (flat, using label and inline badge), and artifacts/ (nested folder tree via `buildTree`).
  * @param {any} project
  * @param {(entries: any[], opts: any) => any[]} buildTree

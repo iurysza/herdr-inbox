@@ -1,5 +1,5 @@
 // Pure logic for the Project Context tab (`t3-project`): contextProfile normalization,
-// Lead & Worker skill/category/tool/MCP toggle math mirroring `proj` (`internal/domain/{skills,mcp}.go`),
+// Lead & Worker skill/category/tool/MCP toggle math mirroring `nexus` (`internal/domain/{skills,mcp}.go`),
 // live worker argv parsing, startup doc rows, compiled prompt & tool/MCP explainer nodes, and Lead dirty-state tracking.
 import { estTokens, formatTokens, formatTokensShort, formatTokensDetail } from "./model.js";
 export { estTokens, formatTokens, formatTokensShort, formatTokensDetail };
@@ -223,7 +223,7 @@ function sameSet(a, b) {
   return true;
 }
 
-/** Glob match supporting `*`, mirroring `proj` `domain.matchToolPattern`. */
+/** Glob match supporting `*`, mirroring `nexus` `domain.matchToolPattern`. */
 export function matchToolPattern(pattern, target) {
   const p = low(pattern);
   const t = low(target);
@@ -257,18 +257,18 @@ function isExcludedEntryAllowed(entry, allowed) {
   return false;
 }
 
-/** Mirror of `proj` `domain.MCPNamespace`: `mcp__${sanitized}`. */
+/** Mirror of `nexus` `domain.MCPNamespace`: `mcp__${sanitized}`. */
 export function mcpNamespace(serverName) {
   return "mcp__" + str(serverName).replace(/[^A-Za-z0-9_]/g, "_");
 }
 
-/** Mirror of `proj` `domain.MCPToolPattern`: `mcp__${sanitized}__*`. */
+/** Mirror of `nexus` `domain.MCPToolPattern`: `mcp__${sanitized}__*`. */
 export function mcpToolPattern(serverName) {
   return `${mcpNamespace(serverName)}__*`;
 }
 
 /**
- * Pure mirror of `proj` `domain.ResolveMCPSelection`.
+ * Pure mirror of `nexus` `domain.ResolveMCPSelection`.
  * @param {"lead"|"worker"} role
  * @param {string} mode
  * @param {string[]} servers
@@ -303,7 +303,7 @@ export function resolveMcpSelection(role, mode, servers, exclude, discovered) {
   return { enabled, disabled, noMcp, excludeToolPatterns };
 }
 
-/** Mirror of `proj` `domain.ResolveWorkerExcludeTools`. */
+/** Mirror of `nexus` `domain.ResolveWorkerExcludeTools`. */
 export function resolveExcludeTools(overrideExclude, allowTools, fallback = DEFAULT_TOOL_PATTERNS) {
   const base = dedupeStrings(overrideExclude);
   const src = base.length > 0 ? base : dedupeStrings(fallback);
@@ -330,7 +330,7 @@ function skillMatchesItem(item, skill) {
 }
 
 /**
- * Pure mirror of `proj` `domain.SelectSkills`.
+ * Pure mirror of `nexus` `domain.SelectSkills`.
  * @param {any[]} skills
  * @param {{ categories?: string[], explicitSkills?: string[], excludeSkills?: string[], allCategories?: boolean, defaultCategories?: string[] }} opts
  */
@@ -353,10 +353,10 @@ export function selectSkills(skills, opts = {}) {
   return out;
 }
 
-// Render asks for the same profile several times a frame; an answer from proj is a new object, so its identity is the key.
+// Render asks for the same profile several times a frame; an answer from nexus is a new object, so its identity is the key.
 let lastProfileRaw = null, lastProfile = null;
 
-/** Normalize `proj show --json`'s `contextProfile`; null when absent (older `proj`). The result is shared: don't mutate it. */
+/** Normalize `nexus show --json`'s `contextProfile`; null when absent (older `nexus`). The result is shared: don't mutate it. */
 export function normalizeContextProfile(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   if (raw === lastProfileRaw) return lastProfile;
@@ -528,13 +528,13 @@ function normalizeProfile(raw) {
   };
 }
 
-/** Fold `raw.contextProfile` from a `proj config set --json` response onto `project`. */
+/** Fold `raw.contextProfile` from a `nexus config set --json` response onto `project`. */
 export function withContextProfile(project, raw) {
   if (!project || !raw?.contextProfile) return project;
   return { ...project, contextProfile: raw.contextProfile };
 }
 
-/** Build validated `proj config set <slug> <key> <value> --json` argv for any skill, tool or MCP config key. */
+/** Build validated `nexus config set <slug> <key> <value> --json` argv for any skill, tool or MCP config key. */
 export function contextConfigArgs(slug, key, value) {
   const s = str(slug).trim();
   if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Invalid project slug." };
@@ -562,7 +562,7 @@ export function contextConfigArgs(slug, key, value) {
   return { argv: ["config", "set", s, key, clean.join(","), "--json"] };
 }
 
-// ---- Skill & category toggle transitions (exact match with proj's SelectSkills) ----
+// ---- Skill & category toggle transitions (exact match with nexus's SelectSkills) ----
 
 function prefixOf(target) {
   return target === "lead" ? "lead" : "workerDefaults";
@@ -602,7 +602,7 @@ function sortInOrder(items, order) {
 }
 
 /**
- * Compute minimal `proj config set` updates to toggle one skill ON or OFF for `"lead"` or `"worker"`.
+ * Compute minimal `nexus config set` updates to toggle one skill ON or OFF for `"lead"` or `"worker"`.
  * @returns {{ updates: { key: string, value: string[] }[], enabled: boolean }}
  */
 export function toggleSkill(profile, target, skillName) {
@@ -645,12 +645,12 @@ export function toggleSkill(profile, target, skillName) {
 }
 
 /**
- * Compute minimal `proj config set` updates to toggle an entire category ON or OFF for `"lead"` or `"worker"`.
- * Mirrors `proj` rules:
+ * Compute minimal `nexus config set` updates to toggle an entire category ON or OFF for `"lead"` or `"worker"`.
+ * Mirrors `nexus` rules:
  * - Lead `"all"` mode toggling 1 category OFF writes `lead.skillCategories` with all other categories.
  * - Toggling a category ON clears its skills from `excludeSkills`.
  * - Worker defaults: empty `skillCategories` means `defaultWorkerCategories`; turning off the last active
- *   category keeps a non-empty `skillCategories` and excludes its skills so `proj` never silently falls back.
+ *   category keeps a non-empty `skillCategories` and excludes its skills so `nexus` never silently falls back.
  * @returns {{ updates: { key: string, value: string[] }[], enabled: boolean }}
  */
 export function toggleCategory(profile, target, category) {
@@ -776,7 +776,7 @@ export function toggleCategory(profile, target, category) {
         if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
       }
     } else {
-      // Never write empty skillCategories when 0 categories remain, or proj falls back to defaultWorkerCategories.
+      // Never write empty skillCategories when 0 categories remain, or nexus falls back to defaultWorkerCategories.
       cats = [ck];
       for (const s of catSkills.filter((x) => !x.manualOnly || x.projectLocal)) {
         if (!exc.some((x) => skillMatchesItem(x, s))) exc.push(s.name);
@@ -791,7 +791,7 @@ export function toggleCategory(profile, target, category) {
 }
 
 /**
- * Compute minimal `proj config set` updates to toggle a tool pattern excluded <-> allowed.
+ * Compute minimal `nexus config set` updates to toggle a tool pattern excluded <-> allowed.
  * @returns {{ updates: { key: string, value: string[] }[], excluded: boolean }}
  */
 export function toggleToolPattern(profile, target, pattern) {
@@ -845,7 +845,7 @@ export function toggleToolPattern(profile, target, pattern) {
         const stillBlocked = resolveExcludeTools(ex, al, known).some((x) => isExcludedEntryAllowed(x, [pat]));
         if (stillBlocked && !al.some((a) => low(a) === low(pat))) al.push(pat);
       } else {
-        // Keep excludeTools non-empty and allow this pattern so proj doesn't fall back to all 12 built-in defaults.
+        // Keep excludeTools non-empty and allow this pattern so nexus doesn't fall back to all 12 built-in defaults.
         if (!al.some((a) => low(a) === low(pat))) al.push(pat);
       }
     }
@@ -855,8 +855,8 @@ export function toggleToolPattern(profile, target, pattern) {
 }
 
 /**
- * Compute minimal `proj config set` updates to toggle one MCP server ON or OFF for `"lead"` or `"worker"`,
- * mirroring `proj` `domain.ResolveMCPSelection`.
+ * Compute minimal `nexus config set` updates to toggle one MCP server ON or OFF for `"lead"` or `"worker"`,
+ * mirroring `nexus` `domain.ResolveMCPSelection`.
  * @returns {{ updates: { key: string, value: string | string[] }[], enabled: boolean, dirtyKind: "mcps" }}
  */
 export function toggleMcpServer(profile, target, serverName) {
@@ -956,7 +956,7 @@ export function hasCustomOverrides(profile, target) {
     || arr(tp.excludeMcps).length > 0;
 }
 
-/** Build the `proj config set` clear list for Reset defaults on `"lead"` or `"worker"`. */
+/** Build the `nexus config set` clear list for Reset defaults on `"lead"` or `"worker"`. */
 export function resetTargetUpdates(profile, target) {
   if (!profile || (target !== "lead" && target !== "worker")) return [];
   const tp = targetProfileOf(profile, target);
@@ -1273,7 +1273,7 @@ export function computeLeadPending(baseline, profileOrRaw, dirtyDocs = []) {
   return { dirty: items.length > 0, items, hasConfigChanges, hasDocChanges, docs };
 }
 
-/** Build minimal `proj config set` updates to revert Lead skill/tool/MCP keys back to `baseline`. */
+/** Build minimal `nexus config set` updates to revert Lead skill/tool/MCP keys back to `baseline`. */
 export function revertLeadUpdates(baseline, profileOrRaw) {
   const p = asProfile(profileOrRaw);
   if (!baseline || !p?.lead) return [];
@@ -1332,7 +1332,7 @@ export function startupDocRows(project, isLead = true) {
   const memName = project.memoryFile || "MEMORY.md";
 
   const rows = [
-    { key: "contract", label: "Contract", src: "generated by proj", bytes: b.sections.contract ?? 0, generated: true, file: null, warn: false },
+    { key: "contract", label: "Contract", src: "generated by nexus", bytes: b.sections.contract ?? 0, generated: true, file: null, warn: false },
   ];
   if (isLead || (b.sections.openWork ?? 0) > 0) {
     rows.push({
@@ -1355,14 +1355,14 @@ export function startupDocRows(project, isLead = true) {
   return rows;
 }
 
-/** Build `proj lead <slug> --focus --json` argv for waking an offline Lead. */
+/** Build `nexus lead <slug> --focus --json` argv for waking an offline Lead. */
 export function leadWakeArgs(slug) {
   const s = str(slug).trim();
   if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Missing or invalid project slug." };
   return { argv: ["lead", s, "--focus", "--json"] };
 }
 
-/** Build `proj context <slug> --role <lead|worker> --write --json` argv for compiling a startup prompt preview. */
+/** Build `nexus context <slug> --role <lead|worker> --write --json` argv for compiling a startup prompt preview. */
 export function contextCompileArgs(slug, role = "worker") {
   const s = str(slug).trim();
   if (!s || s.startsWith("-") || /[\r\n\0]/.test(s)) return { error: "Missing or invalid project slug." };
@@ -1370,7 +1370,7 @@ export function contextCompileArgs(slug, role = "worker") {
   return { argv: ["context", s, "--role", r, "--write", "--json"] };
 }
 
-/** Normalize `proj context --write --json` output; null when absent or missing `path`. */
+/** Normalize `nexus context --write --json` output; null when absent or missing `path`. */
 export function normalizeCompiledPrompt(raw, fallbackRole = "worker") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const abs = str(raw.path).trim();

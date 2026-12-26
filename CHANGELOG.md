@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-26
+
+- **Project** runs the `nexus` command, the new name of `proj`, and its messages and terminal hints say `nexus`. It needs `nexus` on every machine whose projects you open: `proj` is no longer called. Projects stay in `~/.projects` and keep their labels (`t3-project`, `t3-chrome`).
+
 ## 2026-12-25
 
 - **Project**'s first two tabs have new names: **Tasks** (was Cards) and **Sessions** (was Agents), and their search, filter and empty messages follow. The five tabs are names alone, with no numbers, dots or crew badge (`t3-project`).

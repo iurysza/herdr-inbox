@@ -1,4 +1,4 @@
-// Control Room seam v1 checks (room-model.js): synthetic fixtures for full room, legacy proj,
+// Control Room seam v1 checks (room-model.js): synthetic fixtures for full room, legacy nexus,
 // no-session, expired session, offline/error, cross-project isolation, safe argv builders and bidirectional links.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -35,7 +35,7 @@ const fullRoomRaw = {
       brief: "Coordinate Control Room backend, Pilot and Herdr UI workers.",
       report: "",
       artifacts: ["artifacts/handoffs/control-room.md"],
-      learnings: [{ kind: "decision", text: "Shared seam v1 uses proj room --json." }],
+      learnings: [{ kind: "decision", text: "Shared seam v1 uses nexus room --json." }],
       consolidation: "pending",
       canResume: true,
     },
@@ -230,7 +230,7 @@ const fullRoomRaw = {
   eq(leakedRecords.memory.map((m) => m.id), ["m_ok"], "foreign-project memory dropped");
 }
 
-// 3. Legacy proj, offline/error, unsupported version, and session error states (no session, expired, isolated, offline)
+// 3. Legacy nexus, offline/error, unsupported version, and session error states (no session, expired, isolated, offline)
 {
   assert.equal(r.classifyRoomError({ code: 2, stderr: 'Error [USAGE]: unknown command "room"' }).kind, "legacy");
   assert.equal(r.classifyRoomError({ code: -1, stderr: "Error: timed out" }).kind, "offline");
@@ -244,8 +244,8 @@ const fullRoomRaw = {
   assert.equal(r.classifySessionError({ code: 1, stderr: "Error: session expired or purged" }, { sessionId: "s1" }).kind, "expired");
   assert.equal(r.classifySessionError({ code: 1, stderr: 'Error [NOT_FOUND]: session "s1" not found for project "alpha"' }, { sessionId: "s1" }).kind, "expired");
   assert.equal(r.classifySessionError({ code: 1, stderr: "Error: project mismatch for session" }, { sessionId: "s1" }).kind, "isolated");
-  assert.equal(r.classifySessionError({ code: 2, stderr: 'Error [POLICY_VIOLATION]: session "s2" rejected for project "alpha": belongs to project "beta"' }, { sessionId: "s2" }).kind, "isolated", "real proj/pilot cross-project rejection classified as isolated");
-  assert.equal(r.classifySessionError({ code: 1, stderr: 'Error [NOT_FOUND]: task "tsk_1" has no recorded session (legacy or sessionless task)' }, { sessionId: "" }).kind, "none", "real proj sessionless error classified as none");
+  assert.equal(r.classifySessionError({ code: 2, stderr: 'Error [POLICY_VIOLATION]: session "s2" rejected for project "alpha": belongs to project "beta"' }, { sessionId: "s2" }).kind, "isolated", "real nexus/pilot cross-project rejection classified as isolated");
+  assert.equal(r.classifySessionError({ code: 1, stderr: 'Error [NOT_FOUND]: task "tsk_1" has no recorded session (legacy or sessionless task)' }, { sessionId: "" }).kind, "none", "real nexus sessionless error classified as none");
   assert.equal(r.classifySessionError({ code: 1, stderr: "" }, { sessionId: "" }).kind, "none");
   assert.equal(r.classifySessionError({ code: -1, stderr: "timed out" }, { sessionId: "s1" }).kind, "offline");
 
@@ -300,7 +300,7 @@ const fullRoomRaw = {
   assert.equal(lead.agent.taskId, "tsk_lead_1");
   assert.equal(lead.live, true);
 
-  // Legacy proj fallback: no room agents, still resolves persistent Lead from proj show
+  // Legacy nexus fallback: no room agents, still resolves persistent Lead from nexus show
   const legacyLead = r.resolveLead({ lead: { terminal: "t28c", status: "done" } }, r.emptyRoom({ legacy: true }), liveTerms);
   assert.equal(legacyLead.agent, null);
   assert.equal(legacyLead.terminal, "t28c");
@@ -332,7 +332,7 @@ const fullRoomRaw = {
   assert.equal(r.safeHttpUrl("file:///etc/passwd"), "");
 }
 
-// 7. Real proj response normalizers (follow-up nested spawn, resume) & cross-project rejection
+// 7. Real nexus response normalizers (follow-up nested spawn, resume) & cross-project rejection
 {
   const fu = r.normalizeFollowUpResult({
     project: "alpha",
@@ -470,10 +470,10 @@ const fullRoomRaw = {
   eq(leadGroups[1].agents.map((a) => a.taskId), ["talkto-3way-auto-reply", "talkto-grokbot-fix"], "finished Lead replies go to Recent & former");
 }
 
-// ---- proj crew: the roster, a run's fields, the context edits, and what an older proj leaves out ----
+// ---- nexus crew: the roster, a run's fields, the context edits, and what an older nexus leaves out ----
 {
   const old = r.normalizeRoom({ version: 1, agents: [{ taskId: "tsk_1", role: "worker" }] }, "ai");
-  eq([old.available, old.crew, old.contextEvents], [true, [], []], "an older proj: no crew, no events, still a room");
+  eq([old.available, old.crew, old.contextEvents], [true, [], []], "an older nexus: no crew, no events, still a room");
   eq([old.agents[0].crew, old.agents[0].verdict, old.agents[0].outcome], ["", "", ""]);
   eq([r.emptyRoom().crew, r.emptyRoom().contextEvents], [[], []]);
   eq([r.normalizeRoom({ version: 1, crew: null, contextEvents: {} }, "ai").crew.length, r.normalizeRoom({ version: 1, contextEvents: {} }, "ai").contextEvents.length], [0, 0]);
@@ -523,7 +523,7 @@ const fullRoomRaw = {
     ["Scheduled", "Schedule off", "Schedule outdated", "Not scheduled", "Paused", null]);
   const state = (clockworkState) => r.normalizeRoom({ version: 1, crew: [{ id: "j", triggers: ["schedule"], clockworkState }] }, "ai").crew[0];
   eq(["scheduled", "running", "disabled", "drift", "none", "unavailable"].map((s) => [r.crewClock(state(s)).text, r.crewScheduleOn(state(s))]),
-    [["Scheduled", true], ["Scheduled", true], ["Schedule off", false], ["Schedule outdated", false], ["Not scheduled", false], ["Schedule unknown", false]], "proj's own words, and whether it runs by itself");
+    [["Scheduled", true], ["Scheduled", true], ["Schedule off", false], ["Schedule outdated", false], ["Not scheduled", false], ["Schedule unknown", false]], "nexus's own words, and whether it runs by itself");
   const now = Date.parse("2026-12-24T12:00:00Z"), job = (o) => ({ triggers: ["schedule"], schedule: "0 21 * * *", nextRunAt: "", ...o }), next = "2026-12-24T18:00:00Z";
   const drifted = job({ clockworkState: "drift", nextRunAt: next });
   eq([drifted, job({ clockworkState: "drift" }), job({ clockworkState: "none" }), job({ clockworkState: "enabled" })].map((c) => [r.crewScheduleOn(c), r.crewCanSync(c)]),
@@ -547,7 +547,7 @@ const fullRoomRaw = {
   const noon = Date.parse("2026-12-24T12:00:00Z"), until = (iso) => r.untilText(iso, noon);
   eq([until("2026-12-24T12:05:00Z"), until("2026-12-24T15:00:00Z"), until("2026-12-27T12:00:00Z"), until("2026-12-24T11:00:00Z"), until("")], ["in 5m", "in 3h", "in 3d", "now", ""]);
 
-  // Predefined roles: `[]` from an older proj; an unusable id goes, and one already in the project isn't offered.
+  // Predefined roles: `[]` from an older nexus; an unusable id goes, and one already in the project isn't offered.
   eq([old.crewTemplates, r.emptyRoom().crewTemplates, r.normalizeRoom({ version: 1, crewTemplates: {} }, "ai").crewTemplates], [[], [], []]);
   const offered = r.normalizeRoom({ version: 1, crewTemplates: [
     { id: "hunt", title: " Hunt ", summary: "Find it.", writes: "branch", triggers: ["schedule", { kind: "lead" }, "moon"], schedule: "0 10 * * 0", model: "m", installed: false },

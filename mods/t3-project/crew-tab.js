@@ -213,7 +213,7 @@ function detail(view, t, p, c, liveTerms, back) {
     .child(section("t3-crew-memory", h_flex().flex_none().gap(10).items_center().child(heading(t, "Memory")).child(meter(view, t, c)), doc(view, t, c, "MEMORY.md", "t3-crew-memory-md"), docActions(view, t, c, "MEMORY.md")))
     // Last, as the longest and the setup: what changes from run to run stays above.
     .child(section("t3-crew-role", heading(t, "Role instructions"), doc(view, t, c, "ROLE.md", "t3-crew-role-md"), docActions(view, t, c, "ROLE.md")))
-    // proj's own crew has no role.json: nothing to configure.
+    // nexus's own crew has no role.json: nothing to configure.
     .when(configured, (el) => el.child(section("t3-crew-config", foldHeading(view, t, "config", "Role config · role.json", "its schedule, model and limits"),
       view.crewOpen.has("config") ? doc(view, t, c, "role.json", "t3-crew-config-json") : null, docActions(view, t, c, "role.json"))));
 }
@@ -222,8 +222,8 @@ export function renderCrewTab(view, t, p, liveTerms, wide, cx) {
   const crew = view.room.crew, available = crewAvailableTemplates(view.room), body = (el) => v_flex().id("t3-project-crew-body").flex_1().min_h(0).min_w(0).w_full().child(el);
   if (!crew.length) {
     if (available.length) return body(starterPicker(view, t, available));
-    const [title, hint] = !view.room.available ? view.roomLoading ? ["Loading crew…", ""] : ["Crew unavailable", view.room.error || "proj didn't answer."]
-      : ["No crew yet", `Add one in a terminal: proj crew add ${p.slug} reviewer --from reviewer`];
+    const [title, hint] = !view.room.available ? view.roomLoading ? ["Loading crew…", ""] : ["Crew unavailable", view.room.error || "nexus didn't answer."]
+      : ["No crew yet", `Add one in a terminal: nexus crew add ${p.slug} reviewer --from reviewer`];
     return body(view.empty(t, title, hint, !view.room.available && view.roomLoading));
   }
   const c = crewPicked(crew, view.selectedCrewId, wide);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deterministic synthetic `proj` CLI fixture for isolated native Herdr Control Room visual QA.
+// Deterministic synthetic `nexus` CLI fixture for isolated native Herdr Control Room visual QA.
 // Serves 100% synthetic data for project "beacon-app" (Beacon Mobile); zero live projects or network calls.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -298,7 +298,7 @@ if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].in
   if (args[1] === "pause" || args[1] === "resume") c.paused = args[1] === "pause";
   if (args[1] === "sync") for (const x of s.crew) if (x.schedule && ["none", "drift"].includes(x.clockworkState)) x.clockworkState = x.nextRunAt ? "scheduled" : "disabled";
   if (args[1] === "enable" && ["none", "drift"].includes(c.clockworkState)) {
-    console.error(`Error [USAGE]: the job must be synced first\nhint: proj crew sync ${s.slug} --apply`);
+    console.error(`Error [USAGE]: the job must be synced first\nhint: nexus crew sync ${s.slug} --apply`);
     process.exit(1);
   }
   if (args[1] === "enable" || args[1] === "disable") {
@@ -323,5 +323,5 @@ if (cmd === "config" && args[1] === "set") {
   process.exit(0);
 }
 
-console.error(`Error [UNSUPPORTED]: unsupported synthetic proj command: ${args.join(" ")}`);
+console.error(`Error [UNSUPPORTED]: unsupported synthetic nexus command: ${args.join(" ")}`);
 process.exit(1);

@@ -1,5 +1,5 @@
 // End-to-end UI & overlay integration checks for t3-project Control Room (`main.js` + `inspector.js`).
-// Runs under scripts/render-guard.cjs against synthetic fixtures (full room, legacy proj, offline/stale,
+// Runs under scripts/render-guard.cjs against synthetic fixtures (full room, legacy nexus, offline/stale,
 // no-session, expired session, cross-project isolation, Lead CLI affordances, bidirectional navigation).
 const assert = require("node:assert/strict");
 const { find, walk, strings, fire, plain } = require("../../shared/check-kit.js");
@@ -23,7 +23,7 @@ const CONTEXT_PROFILE_FIXTURE = {
     {
       pattern: "plannotator*",
       summary: "Plannotator Inbox questions, Board cards and agent review tools.",
-      workerDefaultReason: "The Lead owns the Inbox and Board; workers report via proj report instead.",
+      workerDefaultReason: "The Lead owns the Inbox and Board; workers report via nexus report instead.",
       envFlags: ["PLANNOTATOR_INBOX_TOOL=0", "PLANNOTATOR_AGENT_TOOL=0"],
     },
     {
@@ -248,10 +248,10 @@ const ROOM_FIXTURE = {
     exec: async (cmd, args, opts) => {
       env.execs.push([cmd, args]);
       env.execOpts.push([cmd, args, opts]);
-      if (cmd === "proj" && env.gate) await env.gate;
+      if (cmd === "nexus" && env.gate) await env.gate;
       if (cmd === "hc") return { code: 0, stdout: "", stderr: "" };
       if (cmd === "git") return { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)", stderr: "" };
-      if (cmd !== "proj") return { code: 0, stdout: "", stderr: "" };
+      if (cmd !== "nexus") return { code: 0, stdout: "", stderr: "" };
       if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
       if (args[0] === "context") {
@@ -262,7 +262,7 @@ const ROOM_FIXTURE = {
           stdout: JSON.stringify({
             slug: args[1] || "ai",
             role,
-            path: `/tmp/proj-context-${args[1] || "ai"}-${role}.md`,
+            path: `/tmp/nexus-context-${args[1] || "ai"}-${role}.md`,
             bytes: role === "lead" ? 16363 : 13664,
             estimatedTokens: role === "lead" ? 4091 : 3416,
             limitBytes: 16384,
@@ -459,7 +459,7 @@ const ROOM_FIXTURE = {
   // Explicit Resume on resumable task
   fire(find(insTree, "t3-ins-resume"), "on_click", {}, icx);
   await icx.flush();
-  assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["room", "ai", "--resume", "tsk_w2", "--json"]]);
+  assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["room", "ai", "--resume", "tsk_w2", "--json"]]);
 
   // Switch to Session tab -> lazy bounded read-only fetch
   fire(find(ins.render(icx), "t3-ins-tab-session"), "on_click", {}, icx);
@@ -468,10 +468,10 @@ const ROOM_FIXTURE = {
   assert.ok(find(sesTree, "t3-ins-session"), "bounded session dialogue rendered");
   assert.ok(find(sesTree, "t3-ins-session-trunc"), "truncated warning banner rendered");
 
-  // Switch to Follow-up drawer -> defaults to same card crd_02, hides misleading "No card", submits proj follow-up, parses nested spawn result
+  // Switch to Follow-up drawer -> defaults to same card crd_02, hides misleading "No card", submits nexus follow-up, parses nested spawn result
   fire(find(sesTree, "t3-ins-followup"), "on_click", {}, icx);
   const fuOpenTree = ins.render(icx);
-  assert.equal(find(fuOpenTree, "t3-fu-mode-none"), null, "No card mode hidden when parent has a card (proj follow-up inherits parent card)");
+  assert.equal(find(fuOpenTree, "t3-fu-mode-none"), null, "No card mode hidden when parent has a card (nexus follow-up inherits parent card)");
   // Switching to New card title with empty title keeps submit blocked
   fire(find(fuOpenTree, "t3-fu-mode-new"), "on_click", {}, icx);
   ins.insFollowUp.taskInput.set_value("Re-verify tag edge case");
@@ -480,7 +480,7 @@ const ROOM_FIXTURE = {
   fire(find(ins.render(icx), "t3-fu-submit"), "on_click", {}, icx);
   await icx.flush();
   assert.deepEqual(plain(env.execs.at(-1)), [
-    "proj",
+    "nexus",
     ["follow-up", "ai", "--from", "tsk_w2", "--task", "Re-verify tag edge case", "--card", "crd_02", "--json"],
   ]);
   const fuDoneTree = ins.render(icx);
@@ -533,7 +533,7 @@ const ROOM_FIXTURE = {
   assert.ok(find(gone.render(gcx), "t3-project-overlay-gone"), "and renders an empty element instead of throwing");
   env.currentProps = {};
 
-  // ---- 4. Stale / Offline resilience & Legacy proj fallback ----
+  // ---- 4. Stale / Offline resilience & Legacy nexus fallback ----
   env.currentProps = {};
   env.roomResponse = () => ({ code: -1, stdout: "", stderr: "Error: timed out" });
   panel.load(cx, true);
@@ -541,7 +541,7 @@ const ROOM_FIXTURE = {
   assert.equal(panel.room.available, true, "keeps last good room snapshot on transient offline error");
   assert.ok(panel.roomStaleError, "records honest stale error banner");
 
-  // Fresh panel against legacy proj (unknown command "room")
+  // Fresh panel against legacy nexus (unknown command "room")
   env.roomResponse = () => ({ code: 2, stdout: "", stderr: 'Error [USAGE]: unknown command "room"' });
   const legacyPanel = new Project();
   const lgcx = makeCx();
@@ -549,7 +549,7 @@ const ROOM_FIXTURE = {
   legacyPanel.look(lgcx);
   await lgcx.flush();
   assert.equal(legacyPanel.room.legacy, true);
-  assert.ok(find(legacyPanel.render(lgcx), "t3-project-card-crd_01"), "Tasks tab keeps working on legacy proj");
+  assert.ok(find(legacyPanel.render(lgcx), "t3-project-card-crd_01"), "Tasks tab keeps working on legacy nexus");
   legacyPanel.setTab("agents");
   const legacyAgentsTree = legacyPanel.render(lgcx);
   assert.ok(find(legacyAgentsTree, "t3-agents-unavail"), "Sessions tab shows honest legacy state");
@@ -658,8 +658,8 @@ const ROOM_FIXTURE = {
   assert.ok(find(blkInsTree, "t3-ins-resolve"), "closed blocked worker shows Resolve button in inspector");
   fire(find(blkInsTree, "t3-ins-resolve"), "on_click", {}, bicx);
   await bicx.flush();
-  const resolvedExec = env.execs.find(([c, a]) => c === "proj" && a[0] === "room" && a[1] === "resolve" && a[3] === "tsk_blk_closed");
-  assert.ok(resolvedExec, "clicking Resolve runs proj room resolve");
+  const resolvedExec = env.execs.find(([c, a]) => c === "nexus" && a[0] === "room" && a[1] === "resolve" && a[3] === "tsk_blk_closed");
+  assert.ok(resolvedExec, "clicking Resolve runs nexus room resolve");
   const afterResolveTree = blkIns.render(bicx);
   assert.equal(find(afterResolveTree, "t3-ins-resolve"), null, "Resolve button disappears once marked done");
   assert.ok(strings(find(afterResolveTree, "t3-ins-status")).includes("done"), "Inspector status pill updates to done");
@@ -771,8 +771,8 @@ const ROOM_FIXTURE = {
     assert.ok(svgs(busyBtn).some((s) => s.endsWith("/loader-circle.svg")), "busy button shows loader-circle icon");
     assert.equal(busyBtn.handlers?.on_click, undefined, "busy button is disabled");
 
-    const reloadCall = env.execOpts.findLast(([c, a]) => c === "proj" && a[0] === "lead");
-    assert.deepEqual(plain(reloadCall[1]), ["lead", "ai", "--reload", "--focus", "--json"], "invokes proj lead <slug> --reload --focus --json");
+    const reloadCall = env.execOpts.findLast(([c, a]) => c === "nexus" && a[0] === "lead");
+    assert.deepEqual(plain(reloadCall[1]), ["lead", "ai", "--reload", "--focus", "--json"], "invokes nexus lead <slug> --reload --focus --json");
     assert.ok(reloadCall[2]?.timeout >= 45000, `reload timeout is >= 45000ms (got ${reloadCall[2]?.timeout})`);
 
     releaseReload({ code: 1, stdout: "", stderr: "Error [CONFLICT]: cannot reload Lead while 1 worker is live\nNext: close workers first" });
@@ -780,7 +780,7 @@ const ROOM_FIXTURE = {
     assert.equal(rlIns.insReload.busy, false, "busy clears on error");
     const errNode = find(rlIns.render(rlcx), "t3-ins-reload-err");
     assert.ok(errNode, "error banner renders on reload failure");
-    assert.ok(strings(errNode).includes("cannot reload Lead while 1 worker is live"), "error banner displays cleaned proj error");
+    assert.ok(strings(errNode).includes("cannot reload Lead while 1 worker is live"), "error banner displays cleaned nexus error");
 
     // Success with new taskId: clears error, emits panel refresh, re-points inspector to new live Lead
     const freshLead = {
@@ -889,9 +889,9 @@ const ROOM_FIXTURE = {
     assert.ok(find(cTree, "t3-ctx-target-live-t29a"), "live worker pill rendered from Herdr terminals");
     assert.ok(strings(find(cTree, "t3-ctx-preview-pane")).includes("ONBOARDING.md"), "wide Context previews ONBOARDING.md by default");
     assert.ok(strings(find(cTree, "t3-ctx-sec-start")).includes("Project context"), "Section 1 renamed to Project context");
-    assert.ok(strings(find(cTree, "t3-ctx-start-sub")).includes("Added on top by proj"), "Project context shows Added on top by proj subtitle");
+    assert.ok(strings(find(cTree, "t3-ctx-start-sub")).includes("Added on top by nexus"), "Project context shows Added on top by nexus subtitle");
     assert.ok(strings(find(cTree, "t3-ctx-sec-start-right")).includes("~2.0k / ~4.1k tok"), "Project context header displays estimated tokens");
-    assert.match(labelOf(ctxPanel, "t3-ctx-sec-start", ccx), /Added on top by proj · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
+    assert.match(labelOf(ctxPanel, "t3-ctx-sec-start", ccx), /Added on top by nexus · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
     assert.ok(strings(find(cTree, "t3-ctx-doc-contract")).includes("~1.0k tok"), "startup doc Contract displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-openWork")).includes("~250 tok"), "startup doc Open work displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-onboarding")).includes("~500 tok"), "startup doc ONBOARDING.md displays tokens");
@@ -917,7 +917,7 @@ const ROOM_FIXTURE = {
     ctxPanel.refreshRoots(ccx);
     assert.equal(ctxPanel.browser.state.preview?.id, "harness:file:/h/.pi/agent/AGENTS.md", "harness file preview survives refreshRoots");
 
-    // proj also reports extensions and prompt templates; the tab leaves them out.
+    // nexus also reports extensions and prompt templates; the tab leaves them out.
     assert.ok(!strings(cTree).some((s) => /skill-diet|spawn-lead/.test(s)), "no extensions or prompt templates listed");
 
     // Switching to Worker defaults swaps to workerDefaults files + shows worker repo note
@@ -928,10 +928,10 @@ const ROOM_FIXTURE = {
     assert.equal(find(cTree, "t3-ctx-hf-2"), null, "Worker defaults omits Lead-only folder AGENTS.md");
     assert.ok(strings(find(cTree, "t3-ctx-harness-worker-note")).includes("Plus AGENTS.md from the spawned worker repo/worktree."));
 
-    // Missing harnessContext (older proj) omits Harness context section cleanly
+    // Missing harnessContext (older nexus) omits Harness context section cleanly
     const savedHC = ctxPanel.project.contextProfile.harnessContext;
     ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, harnessContext: undefined };
-    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-sec-harness"), null, "older proj without harnessContext renders cleanly without Harness context section");
+    assert.equal(find(ctxPanel.render(ccx), "t3-ctx-sec-harness"), null, "older nexus without harnessContext renders cleanly without Harness context section");
     ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, harnessContext: savedHC };
 
     // Return to Lead target & ONBOARDING.md before continuing with existing assertions
@@ -951,7 +951,7 @@ const ROOM_FIXTURE = {
     const busyCompileBtn = find(ctxPanel.render(ccx), "t3-ctx-preview-prompt");
     assert.ok(strings(busyCompileBtn).includes("Compiling…"), "Preview prompt button shows Compiling… while running");
     assert.equal(busyCompileBtn.handlers?.on_click, undefined, "Preview prompt button disabled while compiling");
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "lead", "--write", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["context", "ai", "--role", "lead", "--write", "--json"]]);
 
     releaseCompile({ code: 1, stdout: "", stderr: "Error [IO]: disk full" });
     await ccx.flush();
@@ -963,7 +963,7 @@ const ROOM_FIXTURE = {
     assert.equal(find(ctxPanel.render(ccx), "t3-ctx-compile-err"), null, "compile error clears on retry success");
     assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead");
     assert.equal(ctxPanel.browser.previewNode()?.editable, false, "compiled Lead prompt is read-only");
-    assert.equal(ctxPanel.browser.previewNode()?.path, "/tmp/proj-context-ai-lead.md");
+    assert.equal(ctxPanel.browser.previewNode()?.path, "/tmp/nexus-context-ai-lead.md");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("Compiled Lead prompt (~4.1k tok)"), "wide split renders compiled Lead prompt");
     ctxPanel.refreshRoots(ccx);
     assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead", "compiled prompt preview survives refreshRoots/rebuildRows");
@@ -972,7 +972,7 @@ const ROOM_FIXTURE = {
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
     fire(find(ctxPanel.render(ccx), "t3-ctx-doc-contract"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "lead", "--write", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["context", "ai", "--role", "lead", "--write", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, "prompt:lead", "clicking Contract compiles and previews Lead prompt");
 
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
@@ -992,7 +992,7 @@ const ROOM_FIXTURE = {
     const previewBeforeCheckbox = ctxPanel.browser.state.preview?.id;
     fire(find(cTree, "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "writing", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeSkills", "writing", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, previewBeforeCheckbox, "clicking skill checkbox toggles without changing preview");
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-ctx-apply-bar"), "Lead edit surfaces Apply changes banner");
@@ -1003,7 +1003,7 @@ const ROOM_FIXTURE = {
     // Toggling `writing` back ON returns Lead to baseline -> Apply changes banner disappears automatically!
     fire(find(cTree, "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeSkills", "", "--json"]]);
     assert.equal(ctxPanel.leadContextDirty.dirty, false, "toggling skill off and back on clears dirty state");
     assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Apply changes banner disappears when diff against baseline is empty");
 
@@ -1016,20 +1016,20 @@ const ROOM_FIXTURE = {
     assert.equal(ctxPanel.leadContextDirty.dirty, false, "Reset defaults back to baseline clears dirty state");
     assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Reset defaults back to baseline clears Apply changes banner");
 
-    // Toggle `writing` off again, then click Revert -> writes baseline keys back via proj config set and clears banner!
+    // Toggle `writing` off again, then click Revert -> writes baseline keys back via nexus config set and clears banner!
     fire(find(ctxPanel.render(ccx), "t3-ctx-skill-toggle-writing"), "on_click", {}, ccx);
     await ccx.flush();
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-revert"), "Revert button shown for pending Lead skill edit");
     fire(find(ctxPanel.render(ccx), "t3-ctx-revert"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeSkills", "", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeSkills", "", "--json"]]);
     assert.equal(ctxPanel.leadContextDirty.dirty, false, "Revert clears dirty state");
     assert.equal(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), null, "Revert clears Apply changes banner");
 
     // Clicking skill name opens SKILL.md preview WITHOUT toggling the skill (wide mode + survives setRoots refresh)
     const execCountBeforeSkillOpen = env.execs.length;
     fire(find(ctxPanel.render(ccx), "t3-ctx-skill-open-writing"), "on_click", {}, ccx);
-    assert.equal(env.execs.length, execCountBeforeSkillOpen, "clicking skill name does NOT invoke proj config set");
+    assert.equal(env.execs.length, execCountBeforeSkillOpen, "clicking skill name does NOT invoke nexus config set");
     assert.equal(ctxPanel.browser.state.preview?.id, "skill:writing");
     assert.equal(ctxPanel.browser.previewNode()?.editable, false, "global generated skill opens read-only");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("writing · SKILL.md"), "wide mode previews skill SKILL.md on the right");
@@ -1047,13 +1047,13 @@ const ROOM_FIXTURE = {
     await ccx.flush();
     cTree = ctxPanel.render(ccx);
 
-    // Clicking Apply changes runs proj lead --reload --focus --json with 45000ms timeout; guard error shows inline, then retry succeeds!
+    // Clicking Apply changes runs nexus lead --reload --focus --json with 45000ms timeout; guard error shows inline, then retry succeeds!
     let releaseApply;
     env.leadResponse = () => new Promise((resolve) => { releaseApply = resolve; });
     fire(find(cTree, "t3-ctx-apply"), "on_click", {}, ccx);
     await new Promise((r) => setImmediate(r));
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply")).includes("Reloading…"), "Apply changes shows Reloading… while busy");
-    const applyCall = env.execOpts.findLast(([c, a]) => c === "proj" && a[0] === "lead");
+    const applyCall = env.execOpts.findLast(([c, a]) => c === "nexus" && a[0] === "lead");
     assert.deepEqual(plain(applyCall[1]), ["lead", "ai", "--reload", "--focus", "--json"]);
     assert.ok(applyCall[2]?.timeout >= 45000, "Apply changes uses >= 45000ms timeout");
 
@@ -1085,7 +1085,7 @@ const ROOM_FIXTURE = {
     // Worker defaults: clicking Preview prompt / Contract runs --role worker
     fire(find(ctxPanel.render(ccx), "t3-ctx-doc-contract"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "worker", "--write", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["context", "ai", "--role", "worker", "--write", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, "prompt:worker", "Worker defaults compiles Worker prompt");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-preview-pane")).includes("Compiled Worker prompt (~3.4k tok)"));
 
@@ -1099,14 +1099,14 @@ const ROOM_FIXTURE = {
     ccx.stop_propagation = prevStop;
     await ccx.flush();
     assert.ok(pillStopped >= 1, "tool pill stops click propagation");
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "workerDefaults.allowTools", "mpl_render", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "workerDefaults.allowTools", "mpl_render", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, previewBeforePill, "clicking tool pill does NOT open/change preview");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-worker-saved")).includes("Saved · applies to next worker spawn"));
 
     // Clicking the tool name opens the read-only tool explainer preview WITHOUT toggling!
     const execsBeforeToolInspect = env.execs.length;
     fire(find(ctxPanel.render(ccx), "t3-ctx-tool-open-plannotator_"), "on_click", {}, ccx);
-    assert.equal(env.execs.length, execsBeforeToolInspect, "clicking tool name does NOT call proj config set");
+    assert.equal(env.execs.length, execsBeforeToolInspect, "clicking tool name does NOT call nexus config set");
     assert.equal(ctxPanel.browser.state.preview?.id, "tool:plannotator*");
     const toolPvTree = find(ctxPanel.render(ccx), "t3-ctx-tool-pv");
     assert.ok(toolPvTree, "tool explainer card renders in preview pane");
@@ -1139,7 +1139,7 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(cTree, "t3-ctx-live-diffs")).some((s) => s.includes("model claude-fable-5-2")));
     fire(find(cTree, "t3-ctx-preview-prompt"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["context", "ai", "--role", "worker", "--write", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["context", "ai", "--role", "worker", "--write", "--json"]]);
 
     // MCP servers section: right under Tool policy, split hit targets, Lead Apply/Revert, Worker toggles, live worker read-only, empty note, narrow preview
     fire(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps"), "on_click", {}, ccx);
@@ -1167,14 +1167,14 @@ const ROOM_FIXTURE = {
     ccx.stop_propagation = prevStopMcp;
     await ccx.flush();
     assert.ok(mcpPillStopped >= 1, "MCP pill stops click propagation");
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "workerDefaults.mcpServers", "cloudflare-docs", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "workerDefaults.mcpServers", "cloudflare-docs", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, previewBeforeMcpPill, "clicking MCP pill toggles WITHOUT opening/changing preview");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("1 of 3"), "Worker MCP summary updates to 1 of 3");
 
-    // Clicking server name opens read-only MCP explainer WITHOUT calling proj config set
+    // Clicking server name opens read-only MCP explainer WITHOUT calling nexus config set
     const execsBeforeMcpInspect = env.execs.length;
     fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
-    assert.equal(env.execs.length, execsBeforeMcpInspect, "clicking MCP server name does NOT call proj config set");
+    assert.equal(env.execs.length, execsBeforeMcpInspect, "clicking MCP server name does NOT call nexus config set");
     assert.equal(ctxPanel.browser.state.preview?.id, "mcp:cloudflare-docs");
     const mcpPvTree = find(ctxPanel.render(ccx), "t3-ctx-mcp-pv");
     assert.ok(mcpPvTree, "MCP explainer card renders in preview pane");
@@ -1208,7 +1208,7 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("3 of 3"));
     fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-pill-notion"), "on_click", {}, ccx);
     await ccx.flush();
-    assert.deepEqual(plain(env.execs.at(-1)), ["proj", ["config", "set", "ai", "lead.excludeMcps", "notion", "--json"]]);
+    assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeMcps", "notion", "--json"]]);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("2 of 3"));
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), "Lead MCP toggle shows Apply changes banner");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply-detail")).some((s) => s.includes("mcps")));
@@ -1350,7 +1350,7 @@ const ROOM_FIXTURE = {
   {
     const layoutWith = (hidden, active) => ({ id: "root", children: [{ id: "work" }, { id: "panel", hidden, children: [{ id: "panel-body", active, children: [{ id: "panel-empty" }, { id: "project" }, { id: "review" }] }] }] });
     const svgs = (node, out = []) => { if (node && typeof node === "object") { if (node.kind === "svg") out.push(node.source); (node.items ?? []).forEach((c) => svgs(c, out)); } return out; };
-    const projReads = () => env.execs.filter(([c, a]) => c === "proj" && (a[0] === "show" || (a[0] === "room" && !a.includes("--session")))).length;
+    const nexusReads = () => env.execs.filter(([c, a]) => c === "nexus" && (a[0] === "show" || (a[0] === "room" && !a.includes("--session")))).length;
     const pp = new Project();
     let notifies = 0;
     const pcx = { ...makeCx(), notify: () => { notifies++; } };
@@ -1359,13 +1359,13 @@ const ROOM_FIXTURE = {
     env.layout = layoutWith(true, "project");
     pp.look(pcx); await pcx.flush();
     assert.equal(pp.at, null, "hidden: not even the project is worked out");
-    const r0 = projReads();
+    const r0 = nexusReads();
     env.layout = layoutWith(false, "review");
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0, "another page in front: no proj reads");
+    assert.equal(nexusReads(), r0, "another page in front: no nexus reads");
     env.layout = layoutWith(false, "project");
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0 + 2, "in front: proj show and proj room once");
+    assert.equal(nexusReads(), r0 + 2, "in front: nexus show and nexus room once");
     assert.ok(pp.project, "project loaded");
 
     // Hidden again for long past the refresh interval: still nothing; the last answer stays.
@@ -1373,42 +1373,42 @@ const ROOM_FIXTURE = {
     pp.shownAt = 0;
     for (let i = 0; i < 5; i++) pp.look(pcx);
     await pcx.flush();
-    assert.equal(projReads(), r0 + 2, "hidden while overdue: no reads");
+    assert.equal(nexusReads(), r0 + 2, "hidden while overdue: no reads");
     assert.ok(pp.project, "hidden keeps the last answer");
     env.layout = layoutWith(false, "project");
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0 + 4, "shown again while overdue: one refresh at once");
+    assert.equal(nexusReads(), r0 + 4, "shown again while overdue: one refresh at once");
 
     // Same bytes as on screen: no new project object and no redraw.
     const projectWas = pp.project, roomWas = pp.room, n0 = notifies;
     pp.shownAt = 0; pp.sameStreak = 0;
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0 + 6, "poll ran");
-    assert.equal(pp.project, projectWas, "unchanged proj show keeps the project");
-    assert.equal(pp.room, roomWas, "unchanged proj room keeps the room");
+    assert.equal(nexusReads(), r0 + 6, "poll ran");
+    assert.equal(pp.project, projectWas, "unchanged nexus show keeps the project");
+    assert.equal(pp.room, roomWas, "unchanged nexus room keeps the room");
     assert.equal(notifies, n0, "unchanged poll doesn't redraw");
 
     // Unchanged answers back off: due at 15 s at first, then 30 s.
     pp.shownAt = Date.now() - 20000;
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0 + 6, "after an unchanged answer, 20 s is not yet due");
+    assert.equal(nexusReads(), r0 + 6, "after an unchanged answer, 20 s is not yet due");
     pp.shownAt = Date.now() - 31000;
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0 + 8, "31 s is due");
+    assert.equal(nexusReads(), r0 + 8, "31 s is due");
 
     // Refresh clicked five times while a read is running: one more read after it, not five.
     let open;
     env.gate = new Promise((r) => { open = r; });
     pp.load(pcx, true);
     await pcx.flush();
-    assert.equal(projReads(), r0 + 10, "first Refresh reads");
+    assert.equal(nexusReads(), r0 + 10, "first Refresh reads");
     for (let i = 0; i < 4; i++) pp.load(pcx, true);
     await pcx.flush();
-    assert.equal(projReads(), r0 + 10, "Refresh during a read waits for it");
+    assert.equal(nexusReads(), r0 + 10, "Refresh during a read waits for it");
     assert.ok(svgs(find(pp.render(pcx), "t3-project-refresh")).some((x) => x.endsWith("/loader-circle.svg")), "Refresh shows it's working");
     env.gate = null; open();
     await pcx.flush();
-    assert.equal(projReads(), r0 + 12, "one queued read runs after");
+    assert.equal(nexusReads(), r0 + 12, "one queued read runs after");
     assert.ok(svgs(find(pp.render(pcx), "t3-project-refresh")).some((x) => x.endsWith("/refresh-cw.svg")), "spinner ends with the reads");
 
     // A background poll doesn't spin the Refresh icon.
@@ -1422,11 +1422,11 @@ const ROOM_FIXTURE = {
     pp.close();
     pp.shownAt = 0;
     pp.look(pcx); await pcx.flush();
-    assert.equal(projReads(), r0 + 14, "closed: no reads");
+    assert.equal(nexusReads(), r0 + 14, "closed: no reads");
     env.layout = null;
   }
 
-  // ---- proj crew: Sessions filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and the Changelog ----
+  // ---- nexus crew: Sessions filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and the Changelog ----
   {
     const crewRoom = { ...ROOM_FIXTURE,
       agents: [...ROOM_FIXTURE.agents, { taskId: "tsk_c1", title: "reviewer-pilot-tags", role: "crew", crew: "reviewer", crewTarget: "pilot-tags", crewTrigger: "lead", verdict: "approve", outcome: "findings", status: "done", cardId: "crd_01", startedAt: "2026-12-18T12:00:00Z", finishedAt: "2026-12-18T12:10:00Z" }],
@@ -1639,7 +1639,7 @@ const ROOM_FIXTURE = {
 
     // Each action runs its one command.
     env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
-    const crewCalls = () => plain(env.execs.filter(([cmd, a]) => cmd === "proj" && a[0] === "crew").map(([, a]) => a));
+    const crewCalls = () => plain(env.execs.filter(([cmd, a]) => cmd === "nexus" && a[0] === "crew").map(([, a]) => a));
     for (const [who, act] of [["reviewer", "run"], ["reviewer", "pause"], ["janitor", "resume"]]) {
       p2.pickCrew(who, c2);
       fire(find(p2.render(c2), `t3-crew-${act}`), "on_click", {}, c2);
@@ -1671,7 +1671,7 @@ const ROOM_FIXTURE = {
     await c2.flush();
     assert.equal(syncs(), 3);
 
-    // The Automatic runs switch: one click either way, syncing first what proj wouldn't enable.
+    // The Automatic runs switch: one click either way, syncing first what nexus wouldn't enable.
     const ENABLE = ["crew", "enable", "ai", "janitor", "--yes", "--json"], DISABLE = ["crew", "disable", "ai", "janitor", "--json"], SYNC = ["crew", "sync", "ai", "--apply", "--json"];
     const flip = async (state, answer = () => ({ code: 0, stdout: "{}", stderr: "" })) => {
       crewRoom.crew[1].clockworkState = state;
@@ -1697,8 +1697,8 @@ const ROOM_FIXTURE = {
     assert.deepEqual(await flip("disabled", (a) => {
       if (a[1] !== "enable" || refused) return { code: 0, stdout: "{}", stderr: "" };
       refused = true;
-      return refuse("Error [USAGE]: job schedule differs from role.json\nhint: proj crew sync ai --apply");
-    }), [ENABLE, SYNC, ENABLE], "off and out of date, which only proj's refusal says");
+      return refuse("Error [USAGE]: job schedule differs from role.json\nhint: nexus crew sync ai --apply");
+    }), [ENABLE, SYNC, ENABLE], "off and out of date, which only nexus's refusal says");
     assert.equal(find(p2.render(c2), "t3-crew-err"), null);
     assert.deepEqual(await flip("disabled", () => refuse("Error [RUNTIME]: no")), [ENABLE], "any other refusal just shows");
     env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
@@ -1728,7 +1728,7 @@ const ROOM_FIXTURE = {
     const serve = async (room) => { env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(room), stderr: "" }); p2.load(c2, true); await c2.flush(); };
     const ok = () => ({ code: 0, stdout: "{}", stderr: "" });
     const addButton = (id) => find(p2.render(c2), `t3-crew-tpl-add-${id}`);
-    // proj's own answer after an add: the role in the crew, its template installed.
+    // nexus's own answer after an add: the role in the crew, its template installed.
     const added = (room, tpl) => ({ ...room, crew: [...room.crew, { ...tpl, clockworkState: tpl.schedule ? "disabled" : "none" }], crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) });
     const stocked = { ...crewRoom, crewTemplates: [hunt, { ...scribe, id: "reviewer", title: "Reviewer", installed: true }, scribe] };
     await serve(stocked);
@@ -1797,7 +1797,7 @@ const ROOM_FIXTURE = {
     assert.deepEqual(crewCalls().slice(from), [["crew", "add", "ai", "scribe", "--from", "scribe", "--json"]], "no schedule, no sync");
     assert.ok(find(p2.render(c2), "t3-crew-detail-scribe"));
 
-    // An older proj: empty sections that say so, and the rest as ever.
+    // An older nexus: empty sections that say so, and the rest as ever.
     env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" });
     p2.load(c2, true);
     await c2.flush();

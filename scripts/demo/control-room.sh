@@ -6,9 +6,9 @@
 #   control-room.sh up              create disposable profile, synthetic project, core & Herdr window
 #   control-room.sh app             reopen the window over the same profile & core
 #   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
-#   control-room.sh do <cmd...>     run herdr-app / hc / proj inside the disposable environment
+#   control-room.sh do <cmd...>     run herdr-app / hc / nexus inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
-#   control-room.sh mode <m>        switch synthetic proj mode: full | legacy | offline
+#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline
 #   control-room.sh shot <png>      capture the disposable Herdr window frame
 #   control-room.sh down            stop disposable Herdr + core and delete $DEMO
 set -eu
@@ -48,7 +48,7 @@ demo() {
     XDG_RUNTIME_DIR="$D/xdg/run" XDG_CACHE_HOME="$D/xdg/cache" \
     HERDR_APP_HOME="$A" HERDR_APP_NO_UPDATE=1 HERDR_APP_NO_SOUND=1 \
     HERDR_TELEMETRY=0 DO_NOT_TRACK=1 PI_SKIP_VERSION_CHECK=1 \
-    CONTROL_ROOM_STATE="$D/proj-state.json" CONTROL_ROOM_MODE="$D/proj-mode" \
+    CONTROL_ROOM_STATE="$D/nexus-state.json" CONTROL_ROOM_MODE="$D/nexus-mode" \
     "$@"
 }
 
@@ -164,15 +164,15 @@ EOF
   printf '{\n  "schemaVersion": 1,\n  "id": "reviewer",\n  "title": "Reviewer",\n  "writes": "none",\n  "triggers": [{ "kind": "lead" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/reviewer/role.json"
   printf '{\n  "schemaVersion": 1,\n  "id": "project-janitor",\n  "title": "Project janitor",\n  "writes": "branch",\n  "triggers": [{ "kind": "schedule", "expr": "0 22 * * *" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/project-janitor/role.json"
 
-  echo "full" > "$D/proj-mode"
+  echo "full" > "$D/nexus-mode"
 }
 
-write_proj_state() {
+write_nexus_state() {
   lead_t=$1
   worker_t=$2
   blocked_t=$3
   crew_t=$4
-  "$NODE_BIN" - "$D/proj-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" "$crew_t" <<'NODE'
+  "$NODE_BIN" - "$D/nexus-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" "$crew_t" <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
 const [outPath, homeDir, leadT, workerT, blockedT, crewT] = process.argv.slice(2);
@@ -656,13 +656,13 @@ up() {
   ln -s "$HC_BIN" "$H/.local/bin/hc"
   ln -s "$HC_BIN" "$H/.local/bin/herdr-core"
   ln -s "$NODE_BIN" "$H/.local/bin/node"
-  cat > "$H/.local/bin/proj" <<EOF
+  cat > "$H/.local/bin/nexus" <<EOF
 #!/bin/sh
-export CONTROL_ROOM_STATE="$D/proj-state.json"
-export CONTROL_ROOM_MODE="$D/proj-mode"
-exec "$NODE_BIN" "$src/scripts/demo/fake-proj.cjs" "\$@"
+export CONTROL_ROOM_STATE="$D/nexus-state.json"
+export CONTROL_ROOM_MODE="$D/nexus-mode"
+exec "$NODE_BIN" "$src/scripts/demo/fake-nexus.cjs" "\$@"
 EOF
-  chmod +x "$H/.local/bin/proj" "$src/scripts/demo/fake-proj.cjs"
+  chmod +x "$H/.local/bin/nexus" "$src/scripts/demo/fake-nexus.cjs"
   for a in claude codex pi; do ln -s "$src/scripts/demo/fake-agent" "$D/bin/$a"; done
 
   seed_fixture
@@ -701,7 +701,7 @@ EOF
     demo hc label "$bg_t" project=beacon-app project.role=crew "project.crew=$id" project.crew.trigger=schedule project.crew.quiet=true "project.title=$title" >/dev/null
   done
 
-  write_proj_state "$lead_t" "$worker_t" "$blocked_t" "$crew_t"
+  write_nexus_state "$lead_t" "$worker_t" "$blocked_t" "$crew_t"
 
   # Open the right-hand space panel directly on the Project Control Room surface.
   demo herdr-app do pane.focus "$(jq -nc --arg t "$lead_t" '{terminal:$t}')" >/dev/null
@@ -746,7 +746,7 @@ case ${1-} in
     ;;
   mode)
     shift
-    echo "$1" > "$D/proj-mode"
+    echo "$1" > "$D/nexus-mode"
     ;;
   shot)
     shift

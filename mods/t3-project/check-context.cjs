@@ -1,5 +1,5 @@
 // Pure unit checks for `context-model.js`: contextProfile normalization, all Lead & Worker
-// skill/category/tool toggle transitions verified against `proj` SelectSkills/ResolveWorkerExcludeTools
+// skill/category/tool toggle transitions verified against `nexus` SelectSkills/ResolveWorkerExcludeTools
 // semantics, live worker argv parsing, startup docs, and Lead dirty tracking.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -24,7 +24,7 @@ const cm = context.cm;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, msg) => assert.deepEqual(plain(a), plain(b), msg);
 
-// Seed a realistic inventory matching proj's context_profile_test.go + manual-only category.
+// Seed a realistic inventory matching nexus's context_profile_test.go + manual-only category.
 const RAW_PROFILE = {
   skills: [
     { name: "activity-recap", dirName: "activity-recap", category: "research", manualOnly: true, projectLocal: false, path: "/h/.pi/agent/skills/activity-recap/SKILL.md" },
@@ -43,7 +43,7 @@ const RAW_PROFILE = {
     {
       pattern: "plannotator*",
       summary: "Plannotator Inbox questions, Board cards and agent review tools.",
-      workerDefaultReason: "The Lead owns the Inbox and Board; workers report via proj report instead.",
+      workerDefaultReason: "The Lead owns the Inbox and Board; workers report via nexus report instead.",
       envFlags: ["PLANNOTATOR_INBOX_TOOL=0", "PLANNOTATOR_AGENT_TOOL=0"],
     },
     {
@@ -132,7 +132,7 @@ const RAW_PROFILE = {
   },
 };
 
-// Helper: apply config updates to a profile and re-resolve exactly as `proj` `buildContextProfile` does!
+// Helper: apply config updates to a profile and re-resolve exactly as `nexus` `buildContextProfile` does!
 function applyUpdates(profile, updates) {
   const next = plain(profile);
   for (const { key, value } of updates) {
@@ -398,7 +398,7 @@ function applyUpdates(profile, updates) {
   p = applyUpdates(p, r.updates);
   assert.ok(p.workerDefaults.effectiveExcludeTools.includes("mpl_render"));
 
-  // Worker custom 1-item excludeTools: allowing last item uses allowTools so proj does NOT revert to all 12 defaults!
+  // Worker custom 1-item excludeTools: allowing last item uses allowTools so nexus does NOT revert to all 12 defaults!
   p = applyUpdates(p, [{ key: "workerDefaults.excludeTools", value: ["ask_user"] }]);
   r = cm.toggleToolPattern(p, "worker", "ask_user");
   assert.equal(r.excluded, false);
@@ -571,7 +571,7 @@ function applyUpdates(profile, updates) {
   const compiled = cm.normalizeCompiledPrompt({
     slug: "ai",
     role: "lead",
-    path: "/tmp/proj-context-ai-lead.md",
+    path: "/tmp/nexus-context-ai-lead.md",
     bytes: 16363,
     estimatedTokens: 4091,
     limitBytes: 16384,
@@ -579,7 +579,7 @@ function applyUpdates(profile, updates) {
     truncated: false,
     warnings: [],
   });
-  assert.equal(compiled.path, "/tmp/proj-context-ai-lead.md");
+  assert.equal(compiled.path, "/tmp/nexus-context-ai-lead.md");
   assert.equal(compiled.estimatedTokens, 4091);
   const pNode = cm.compiledPromptNode(compiled);
   assert.equal(pNode.id, "prompt:lead");
@@ -587,7 +587,7 @@ function applyUpdates(profile, updates) {
   assert.equal(pNode.editable, false, "compiled prompt opens read-only");
   assert.equal(pNode.previewMode, "markdown");
   assert.equal(pNode.name, "Compiled Lead prompt (~4.1k tok)");
-  assert.equal(pNode.path, "/tmp/proj-context-ai-lead.md");
+  assert.equal(pNode.path, "/tmp/nexus-context-ai-lead.md");
 
   const wNode = cm.compiledPromptNode({ role: "worker", path: "/tmp/w.md", bytes: 13664, estimatedTokens: 3416 });
   assert.equal(wNode.id, "prompt:worker");
@@ -809,7 +809,7 @@ function applyUpdates(profile, updates) {
 
 // ---- 10. Harness context normalization, active role selection & read-only file nodes ----
 {
-  // Missing harnessContext (older proj) stays null cleanly
+  // Missing harnessContext (older nexus) stays null cleanly
   const older = cm.normalizeContextProfile(RAW_PROFILE);
   assert.equal(older.harnessContext, null);
   assert.equal(cm.activeHarnessContext(older, "lead"), null);

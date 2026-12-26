@@ -43,7 +43,7 @@ import {
 } from "./inspector.js";
 
 const MOD = "mods/t3-project";
-const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, PROJ_WAIT = 10000, PROJ_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
+const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, NEXUS_WAIT = 10000, NEXUS_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
 const SPRING_SNAPPY = /** @type {const} */ ({ response: 180, damping: 0.9 });
@@ -53,7 +53,7 @@ const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1";
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
-const proj = (args, on, timeout = PROJ_WAIT) => exec("proj", args, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
+const nexus = (args, on, timeout = NEXUS_WAIT) => exec("nexus", args, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
 
 const findNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? findNode(c, id), null);
 /** The page is in front: the panel shown with this slot active. A layout without the slot (or none) counts as shown. */
@@ -386,7 +386,7 @@ export default class Project extends View {
     this.browser.focusList();
   }
 
-  // A saved role.json reaches its background job by itself; proj leaves a new job off and one that's on, on.
+  // A saved role.json reaches its background job by itself; nexus leaves a new job off and one that's on, on.
   syncSavedRole(file, text, cx) {
     const c = this.room.crew.find((x) => file.abs === this.crewDocNode(x.id, "role.json")?.path);
     if (c && (crewIsScheduled(c) || roleJsonSchedules(text))) this.crewAction("sync", c.id, cx);
@@ -399,7 +399,7 @@ export default class Project extends View {
     cx.notify();
   }
 
-  // `proj crew` from its page: one at a time per crew, its error under the actions. Sync is the whole project's.
+  // `nexus crew` from its page: one at a time per crew, its error under the actions. Sync is the whole project's.
   crewAction(verb, id, cx) {
     const slug = this.project?.slug, key = `crew:${verb === "sync" ? "" : id}`;
     if (!slug) return;
@@ -418,7 +418,7 @@ export default class Project extends View {
     delete this.rowError["crew:"];
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, machine, PROJ_RELOAD_WAIT);
+      const res = await nexus(argv, machine, NEXUS_RELOAD_WAIT);
       if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
       this.busy.delete(key);
       if (res.code !== 0) this.rowError[key] = cliError(res);
@@ -439,7 +439,7 @@ export default class Project extends View {
     delete this.rowError[key];
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, machine, PROJ_RELOAD_WAIT);
+      const res = await nexus(argv, machine, NEXUS_RELOAD_WAIT);
       if (this.projectSeq === pSeq) this.busy.delete(key);
       if (this.closed || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
       if (res.code !== 0) this.rowError[key] = cliError(res);
@@ -454,7 +454,7 @@ export default class Project extends View {
     });
   }
 
-  // The Automatic runs switch. proj won't enable a job that's missing or out of date, so that one is synced first; turning on holds the project's sync.
+  // The Automatic runs switch. nexus won't enable a job that's missing or out of date, so that one is synced first; turning on holds the project's sync.
   toggleCrewSchedule(c, cx) {
     const slug = this.project?.slug, key = `crew:${c.id}`;
     if (!slug || this.busy.has(key) || this.busy.has("crew:") || c.clockworkState === "unavailable") return;
@@ -469,14 +469,14 @@ export default class Project extends View {
     delete this.rowError["crew:"];
     cx.notify();
     cx.spawn(async (cx) => {
-      const flip = () => proj(argv, machine, PROJ_RELOAD_WAIT);
+      const flip = () => nexus(argv, machine, NEXUS_RELOAD_WAIT);
       const syncThenFlip = async () => {
-        const synced = await proj(crewSyncArgs(slug).argv, machine, PROJ_RELOAD_WAIT);
+        const synced = await nexus(crewSyncArgs(slug).argv, machine, NEXUS_RELOAD_WAIT);
         return synced.code !== 0 || moved() ? synced : flip();
       };
       let res = await (sync ? syncThenFlip() : flip());
-      // The room says "disabled" even when role.json has changed since; only proj's refusal, by its hint, tells.
-      if (!on && !sync && res.code !== 0 && !moved() && /^hint: proj crew sync /m.test(res.stderr ?? "")) res = await syncThenFlip();
+      // The room says "disabled" even when role.json has changed since; only nexus's refusal, by its hint, tells.
+      if (!on && !sync && res.code !== 0 && !moved() && /^hint: nexus crew sync /m.test(res.stderr ?? "")) res = await syncThenFlip();
       // Another project cleared `busy`: what's in it now isn't this one's.
       if (this.projectSeq === pSeq) for (const k of held) this.busy.delete(k);
       if (moved()) return;
@@ -575,13 +575,13 @@ export default class Project extends View {
     this.ctxCompileError = "";
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, machine);
+      const res = await nexus(argv, machine);
       if (this.ctxCompileSeq !== seq || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
       this.ctxCompiling = false;
       const raw = parseJson(res);
       const compiled = normalizeCompiledPrompt(raw, targetRole);
       if (!compiled) {
-        this.ctxCompileError = raw ? "proj context did not return a file path." : cliError(res);
+        this.ctxCompileError = raw ? "nexus context did not return a file path." : cliError(res);
         cx.notify();
         return;
       }
@@ -724,7 +724,7 @@ export default class Project extends View {
     const seq = ++this.listSeq;
     this.listing = true;
     cx.spawn(async (cx) => {
-      const res = await proj(LIST_ARGS, machine);
+      const res = await nexus(LIST_ARGS, machine);
       if (this.closed || this.listSeq !== seq || this.machine !== machine) return;
       this.listing = false; this.listAt = Date.now();
       if (res.code === 0 && res.stdout === this.listText) return;
@@ -757,8 +757,8 @@ export default class Project extends View {
     cx.spawn(async (cx) => {
       const rArgs = roomArgs(slug, { limit: pageQueryLimit(desiredLimit), offset: 0 });
       const [showRes, roomRes] = await Promise.all([
-        proj(showArgs(slug), machine),
-        rArgs.argv ? proj(rArgs.argv, machine) : Promise.resolve({ code: 1, stdout: "", stderr: rArgs.error }),
+        nexus(showArgs(slug), machine),
+        rArgs.argv ? nexus(rArgs.argv, machine) : Promise.resolve({ code: 1, stdout: "", stderr: rArgs.error }),
       ]);
       const stale = () => {
         if (!(this.closed || this.loadSeq !== seq || this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine)) return false;
@@ -776,7 +776,7 @@ export default class Project extends View {
         if (changed || spun) cx.notify();
       };
 
-      // The same bytes as the answer on screen: nothing to parse, rebuild or draw (proj show is ~280 KB on a busy project).
+      // The same bytes as the answer on screen: nothing to parse, rebuild or draw (nexus show is ~280 KB on a busy project).
       const roomKey = `${desiredLimit}\n${roomRes.stdout ?? ""}`;
       const showSame = !force && showRes.code === 0 && showRes.stdout === this.showText && this.project === this.showFor && !this.problem && !this.refreshLeadBaselineOnLoad;
       const roomSame = !force && roomRes.code === 0 && roomKey === this.roomText && this.room === this.roomFor && !this.roomStaleError && this.pageSeq === pageSeq;
@@ -863,7 +863,7 @@ export default class Project extends View {
     this.loadingMore = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, machine);
+      const res = await nexus(argv, machine);
       if (this.projectSeq !== pSeq || this.at?.slug !== slug || this.machine !== machine) return;
       this.loadingMore = false;
       const raw = parseJson(res);
@@ -890,7 +890,7 @@ export default class Project extends View {
     });
   }
 
-  // An older proj without contextBudget: the budget worked out here from the files (model.js fallbackBudget).
+  // An older nexus without contextBudget: the budget worked out here from the files (model.js fallbackBudget).
   async estimate(p) {
     const on = this.machine, read = (path) => path ? readTextFile(path, { on }).catch(() => null) : Promise.resolve(null);
     const [onboarding, state, memory] = await Promise.all([p.onboardingFile, p.stateFile, p.memoryFile].map((f) => read(f.startsWith("/") ? f : `${p.dir}/${f}`)));
@@ -904,7 +904,7 @@ export default class Project extends View {
     const pSeq = this.projectSeq;
     const machine = this.machine;
     this.busy.add(key); delete this.rowError[key]; cx.notify();
-    const res = await proj(argv, machine);
+    const res = await nexus(argv, machine);
     if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
     this.busy.delete(key);
     const raw = parseJson(res);
@@ -972,7 +972,7 @@ export default class Project extends View {
       for (const u of updates) {
         const { argv, error } = contextConfigArgs(slug, u.key, u.value);
         if (error) { this.ctxError = error; ok = false; break; }
-        const res = await proj(argv, machine);
+        const res = await nexus(argv, machine);
         if (this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
         const raw = parseJson(res);
         if (!raw) { this.ctxError = cliError(res); ok = false; break; }
@@ -1049,7 +1049,7 @@ export default class Project extends View {
     this.leadReload = { busy: true, error: "" };
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, machine, PROJ_RELOAD_WAIT);
+      const res = await nexus(argv, machine, NEXUS_RELOAD_WAIT);
       if (this.leadReloadSeq !== seq || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
       const raw = parseJson(res);
       if (!raw) {
@@ -1195,7 +1195,7 @@ export default class Project extends View {
       const local = typeof cfg?.url === "string" ? cfg.url.replace(/\/+$/, "") : "", tail = typeof cfg?.tailscale?.url === "string" ? cfg.tailscale.url.replace(/\/+$/, "") : "";
       this.inbox.base = (machine ? tail || local : local || tail) || null;
     }
-    if (!this.inbox.ids) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: PROJ_WAIT }).catch(() => null));
+    if (!this.inbox.ids) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: NEXUS_WAIT }).catch(() => null));
     return { base: this.inbox.base, id: plannotatorProjectId(this.inbox.ids, projectPath) };
   }
 
@@ -1242,7 +1242,7 @@ export default class Project extends View {
         }
         if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
       });
-    if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a proj project, or one in its folder or space."));
+    if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a nexus project, or one in its folder or space."));
     const p = this.project;
     if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));
     const liveTerms = terminals();
@@ -1388,7 +1388,7 @@ export default class Project extends View {
   }
 
   // Primary navigation: Tasks | Sessions | Crew | Context | Changelog on one hairline (Config lives in the header gear).
-  // Their keys stay `cards` and `agents`, as proj's fields and the `tab:` commands name them.
+  // Their keys stay `cards` and `agents`, as nexus's fields and the `tab:` commands name them.
   toggle(t) {
     const tab = (id, label) => {
       const on = this.tab === id;
@@ -1438,8 +1438,8 @@ export default class Project extends View {
         .child(focusAction("t3-project-card-focus-board", "Open on Board ↗", (cx) => this.openPlannotator(cx, { card: this.highlightCard })))
         .child(focusAction("t3-project-card-focus-clear", "Clear ×", () => { this.highlightCard = ""; }))));
     const withFooter = (el) => footer ? el.child(footer) : el;
-    if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer proj. Tasks come back when it does.", "inbox")));
-    if (b.legacy) return withFooter(body.child(note("legacy", "No task details from this proj", "Update proj for tasks here; the Board still opens from the header.")));
+    if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer nexus. Tasks come back when it does.", "inbox")));
+    if (b.legacy) return withFooter(body.child(note("legacy", "No task details from this nexus", "Update nexus for tasks here; the Board still opens from the header.")));
     const groups = this.cardGroups(b);
     if (!groups.length) return withFooter(body.child(note("none", "No open tasks", "Nothing on this project's Board is open.")));
     const now = Date.now();
@@ -1510,7 +1510,7 @@ export default class Project extends View {
           .child(crewBadges(this, t, `${id}-crew-${a.taskId}`, a))))));
   }
 
-  // ---- Sessions (proj room's agents) ----
+  // ---- Sessions (nexus room's agents) ----
 
   agentsTab(t, p, liveTerms) {
     const query = this.agentQueryInput.value();
@@ -1583,8 +1583,8 @@ export default class Project extends View {
         ? this.empty(t, "Loading sessions…", "", true)
         : v_flex().id("t3-agents-unavail").px(16).py(18).gap(8).items_center().text_center()
             .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
-            .child(div().font_medium().child(this.room.legacy ? "Control room unavailable in this proj" : "Control room offline"))
-            .child(div().text_size(12).text_color(t.dim).child(this.room.error || "Update proj for session history and the floating inspector."))
+            .child(div().font_medium().child(this.room.legacy ? "Control room unavailable in this nexus" : "Control room offline"))
+            .child(div().text_size(12).text_color(t.dim).child(this.room.error || "Update nexus for session history and the floating inspector."))
             .when(projTerms.length > 0, (el) => el.child(v_flex().w_full().mt(8).gap(4).text_left()
               .child(div().text_size(11).font_medium().text_color(t.dim).child(`Live terminals only (${projTerms.length})`))
               .children(projTerms.map((term, i) => h_flex().id(`t3-legacy-term-${i}`).px(10).py(6).gap(6).items_center().rounded(8).bg(alpha(t.foreground, "08"))
@@ -1656,7 +1656,7 @@ export default class Project extends View {
     this.resolvingTaskId = targetId;
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await proj(argv, this.machine);
+      const res = await nexus(argv, this.machine);
       if (this.projectSeq !== seq) return;
       this.resolvingTaskId = "";
       const raw = parseJson(res);
@@ -1863,7 +1863,7 @@ export default class Project extends View {
         .when(Boolean(tr.sha), (el) => el.child(tipped(this, t, "t3-project-trust-sha", tr.sha, div().font_family(mono()).text_size(11).text_color(t.dim).child(tr.sha.slice(0, 12))))))
       .when(Boolean(tr.reason), (el) => el.child(div().id("t3-project-trust-reason").text_size(11).text_color(t.dim).child(tr.reason)))
       .when(tr.configured && !tr.trusted, (el) => el.child(div().id("t3-project-trust-hint").text_size(11).text_color(t.dim)
-        .child(`Approve in a terminal: proj trust ${p.slug}`)));
+        .child(`Approve in a terminal: nexus trust ${p.slug}`)));
   }
 
   editSheetView(t, s, _cx) {

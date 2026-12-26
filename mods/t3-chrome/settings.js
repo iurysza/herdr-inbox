@@ -31,7 +31,7 @@ const ROWS = [
     options: () => [["center", "Center"], ["sidebar", "Sidebar"]] },
   { section: "sidebar", key: "workingPosition", title: "Working agents", about: "Show the Inbox Working section right below Pinned or at the bottom.",
     options: () => [["top", "Top (below Pinned)"], ["bottom", "Bottom"]] },
-  { section: "sidebar", key: "chiefAlias", title: "Chief name", about: "What the Inbox's Chief row is called. Empty keeps the name proj gives it.", text: "Chief" },
+  { section: "sidebar", key: "chiefAlias", title: "Chief name", about: "What the Inbox's Chief row is called. Empty keeps the name nexus gives it.", text: "Chief" },
   { section: "sidebar", key: "chiefIcon", title: "Chief badge", about: "The mark beside the Inbox's Chief row.",
     options: () => [["shepherd", "Shepherd"], ["hal", "HAL"]] },
 ];

@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-26
+
+- **Project** 改为运行 `nexus` 命令（`proj` 的新名字），提示信息和终端命令也写作 `nexus`。凡是要打开其项目的机器都需要安装 `nexus`，不再调用 `proj`。项目仍在 `~/.projects`，标签不变（`t3-project`、`t3-chrome`）。
+
 ## 2026-12-25
 
 - **Project** 的前两个标签改名：**Tasks**（原 Cards）和 **Sessions**（原 Agents），其中的搜索、筛选和空状态文字也随之更新。五个标签只显示名字，不再有数字、圆点或 crew 标记（`t3-project`）。

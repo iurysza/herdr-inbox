@@ -1,5 +1,5 @@
 // Cross-repo integration check: real t3-project UI (main.js + inspector.js + room-model.js + model.js)
-// driven against the real `proj` and Pilot's real `pilot-sessions-native`, using only isolated synthetic projects & stub hc/herdr-app/plannotator.
+// driven against the real `nexus` and Pilot's real `pilot-sessions-native`, using only isolated synthetic projects & stub hc/herdr-app/plannotator.
 // Zero live config, zero live projects, zero network, zero model calls, zero live Herdr/Pilot state.
 const assert = require("node:assert/strict");
 const { execFile, execFileSync } = require("node:child_process");
@@ -12,14 +12,14 @@ const { loadMod, makeCx, THEME } = require("./harness.cjs");
 const dir = __dirname;
 const repoRoot = path.resolve(dir, "../..");
 
-// The installed tools, else what these name: CONTROL_ROOM_PROJ_DIR is a proj checkout to build, CONTROL_ROOM_PILOT_BIN a binary.
+// The installed tools, else what these name: CONTROL_ROOM_NEXUS_DIR is a nexus checkout to build, CONTROL_ROOM_PILOT_BIN a binary.
 const onPath = (name) => (process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, name)).find((p) => fs.existsSync(p));
-const PROJ_SRC = process.env.CONTROL_ROOM_PROJ_DIR;
-const PROJ_BIN = PROJ_SRC ? null : onPath("proj");
+const NEXUS_SRC = process.env.CONTROL_ROOM_NEXUS_DIR;
+const NEXUS_BIN = NEXUS_SRC ? null : onPath("nexus");
 const PILOT_BIN = process.env.CONTROL_ROOM_PILOT_BIN || onPath("pilot-sessions-native");
 
-if (!(PROJ_SRC || PROJ_BIN) || !PILOT_BIN) {
-  console.log("skipped: needs proj and pilot-sessions-native on PATH, or CONTROL_ROOM_PROJ_DIR and CONTROL_ROOM_PILOT_BIN");
+if (!(NEXUS_SRC || NEXUS_BIN) || !PILOT_BIN) {
+  console.log("skipped: needs nexus and pilot-sessions-native on PATH, or CONTROL_ROOM_NEXUS_DIR and CONTROL_ROOM_PILOT_BIN");
   process.exit(0);
 }
 
@@ -266,15 +266,15 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const stateFile = path.join(tmpDir, "fake-herdr.json");
     const binDir = setupIsolatedStubs(tmpDir, stateFile, alphaDir, betaDir);
 
-    // 1. The `proj` under test, first on the isolated PATH (GOROOT unset so the Go on PATH matches its own).
-    const projBin = path.join(binDir, "proj");
-    if (PROJ_SRC) {
+    // 1. The `nexus` under test, first on the isolated PATH (GOROOT unset so the Go on PATH matches its own).
+    const nexusBin = path.join(binDir, "nexus");
+    if (NEXUS_SRC) {
       const buildEnv = { ...process.env };
       delete buildEnv.GOROOT;
-      execFileSync("go", ["-C", PROJ_SRC, "build", "-o", projBin, "./cmd/proj"], { env: buildEnv, stdio: "pipe" });
+      execFileSync("go", ["-C", NEXUS_SRC, "build", "-o", nexusBin, "./cmd/nexus"], { env: buildEnv, stdio: "pipe" });
     } else {
-      fs.copyFileSync(PROJ_BIN, projBin);
-      fs.chmodSync(projBin, 0o755);
+      fs.copyFileSync(NEXUS_BIN, nexusBin);
+      fs.chmodSync(nexusBin, 0o755);
     }
 
     // 2. Seed synthetic transcripts and index them with the REAL `pilot-sessions-native` binary into isolated XDG_CACHE_HOME.
@@ -322,11 +322,11 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const isolatedEnv = {
       ...process.env,
       HOME: fakeHome,
-      PROJ_ROOT: projRoot,
+      NEXUS_ROOT: projRoot,
       XDG_CACHE_HOME: xdgCache,
       XDG_STATE_HOME: xdgState,
-      PROJ_PILOT_INSPECT_BIN: PILOT_BIN,
-      PROJ_VERIFY_WAIT_SEC: "2",
+      NEXUS_PILOT_INSPECT_BIN: PILOT_BIN,
+      NEXUS_VERIFY_WAIT_SEC: "2",
       PATH: `${binDir}:/usr/bin:/bin`,
     };
     delete isolatedEnv.GOROOT;
@@ -442,13 +442,13 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const waitExecs = async () => {
       while (activeExecs.size > 0) await Promise.allSettled([...activeExecs]);
     };
-    const execRealProj = (cmd, args) => new Promise((resolve) => {
-      if (cmd !== "proj") { resolve({ code: 0, stdout: "", stderr: "" }); return; }
+    const execRealNexus = (cmd, args) => new Promise((resolve) => {
+      if (cmd !== "nexus") { resolve({ code: 0, stdout: "", stderr: "" }); return; }
       const runNow = () => {
         let done;
         const p = new Promise((r) => { done = r; });
         activeExecs.add(p);
-        execFile(projBin, args, { env: isolatedEnv, timeout: 10000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+        execFile(nexusBin, args, { env: isolatedEnv, timeout: 10000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
           activeExecs.delete(p);
           done();
           const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
@@ -482,7 +482,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
         ? { terminal: "t29a", pane: "p_a1", cwd: workAlpha }
         : { terminal: "t50b", pane: "p_b1", cwd: workBeta },
       nextCommand: () => new Promise(() => {}),
-      exec: execRealProj,
+      exec: execRealNexus,
       run: (name, args) => { env.runs.push([name, args]); return null; },
       readTextFile: async (p) => fs.readFileSync(p, "utf8"),
       writeTextFile: async () => {},
@@ -497,7 +497,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
 
     const Project = loadMod(env);
 
-    // ---- 1. Real proj show + proj room pagination (45 tasks -> 40 on page 1, Load more -> 45 total, no phantom Load more) ----
+    // ---- 1. Real nexus show + nexus room pagination (45 tasks -> 40 on page 1, Load more -> 45 total, no phantom Load more) ----
     const panel = new Project();
     const cx = makeCx(waitExecs);
     panel.init({}, cx);
@@ -527,14 +527,14 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
         }
       }
     }
-    // When running against a proj binary with `context --write` and `knownTools`, verify real compiled prompt preview & tool explainer too.
+    // When running against a nexus binary with `context --write` and `knownTools`, verify real compiled prompt preview & tool explainer too.
     if (Array.isArray(panel.project?.contextProfile?.knownTools) && panel.project.contextProfile.knownTools.length > 0) {
       panel.width = 960;
       panel.setTab("context", cx);
       fire(find(panel.render(cx), "t3-ctx-preview-prompt"), "on_click", {}, cx);
       await cx.flush();
       const pNode = panel.browser.previewNode();
-      assert.equal(pNode?.id, "prompt:lead", "real proj context --role lead --write opened compiled prompt preview");
+      assert.equal(pNode?.id, "prompt:lead", "real nexus context --role lead --write opened compiled prompt preview");
       assert.equal(pNode?.editable, false, "compiled prompt preview is read-only");
       assert.ok(pNode?.path && fs.existsSync(pNode.path), "real compiled prompt file exists on disk");
       fire(find(panel.render(cx), "t3-ctx-sec-tools"), "on_click", {}, cx);
@@ -565,7 +565,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(panel.tab, "context");
     assert.ok(env.openedPreviews.at(-1).includes("artifacts/reports/audit.md"), "artifact without artifacts/ prefix resolves to project file");
 
-    // ---- 3. Real Agent Inspector against REAL proj + REAL pilot-sessions-native ----
+    // ---- 3. Real Agent Inspector against REAL nexus + REAL pilot-sessions-native ----
     env.currentProps = { overlayView: "inspector", slug: "alpha", taskId: "tsk_w2", tab: "overview", followUp: false, machine: null, overlay: "ov_w2" };
     const ins = new Project();
     const icx = makeCx(waitExecs);
@@ -578,7 +578,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.ok(delChip, "delegatedBy chip rendered");
     assert.ok(strings(delChip).some((s) => s.includes("Alpha Lead shift #1")), "qualified terminal delegator resolved to Lead title");
 
-    // Tab: Session -> real `proj room alpha --session tsk_w2 --json` -> real `pilot-sessions-native`!
+    // Tab: Session -> real `nexus room alpha --session tsk_w2 --json` -> real `pilot-sessions-native`!
     fire(find(w2Overview, "t3-ins-tab-session"), "on_click", {}, icx);
     await icx.flush();
     const w2SessionTree = ins.render(icx);
@@ -589,15 +589,15 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       assert.ok(!sesText.includes(secret), `session UI must never show leaked secret/internal text: ${secret}`);
     }
 
-    // Explicit Resume -> real `proj room alpha --resume tsk_w2 --json` -> real Pilot resumeArgv validation + stub hc!
+    // Explicit Resume -> real `nexus room alpha --resume tsk_w2 --json` -> real Pilot resumeArgv validation + stub hc!
     fire(find(w2SessionTree, "t3-ins-resume"), "on_click", {}, icx);
     await icx.flush();
     const w2ResumedTree = ins.render(icx);
-    assert.ok(find(w2ResumedTree, "t3-ins-resume-ok"), "real proj --resume succeeded and rendered visible terminal confirmation");
+    assert.ok(find(w2ResumedTree, "t3-ins-resume-ok"), "real nexus --resume succeeded and rendered visible terminal confirmation");
     assert.ok(find(w2ResumedTree, "t3-ins-resume-peek"), "Peek button rendered for resumed terminal");
     assert.match(ins.insResume.terminal, /^t\d+$/, "resumed terminal address parsed from real RoomResumeResult");
 
-    // Explicit Follow-up -> real `proj follow-up alpha --from tsk_w2 --task ... --card crd_alpha_2 --json`!
+    // Explicit Follow-up -> real `nexus follow-up alpha --from tsk_w2 --task ... --card crd_alpha_2 --json`!
     fire(find(w2ResumedTree, "t3-ins-followup"), "on_click", {}, icx);
     const fuForm = ins.render(icx);
     assert.equal(find(fuForm, "t3-fu-mode-none"), null, "No card pill hidden when parent has a card");
@@ -605,13 +605,13 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     fire(find(ins.render(icx), "t3-fu-submit"), "on_click", {}, icx);
     await icx.flush();
     const fuDone = ins.render(icx);
-    assert.ok(find(fuDone, "t3-fu-ok"), "real proj follow-up succeeded");
+    assert.ok(find(fuDone, "t3-fu-ok"), "real nexus follow-up succeeded");
     assert.ok(find(fuDone, "t3-fu-peek"), "real nested spawn.terminal renders Peek button");
     assert.ok(find(fuDone, "t3-fu-inspect"), "real nested spawn.taskId renders Inspect button");
     assert.match(ins.insFollowUp.result.terminal, /^t\d+$/, "nested spawn.terminal parsed");
     assert.match(ins.insFollowUp.result.taskId, /^tsk_/, "nested spawn.taskId parsed");
 
-    // ---- 4. Expired session, Cross-project session rejection, and Sessionless task against real proj + Pilot ----
+    // ---- 4. Expired session, Cross-project session rejection, and Sessionless task against real nexus + Pilot ----
     // 4a. Expired session: dialogue still readable, explicit Resume fails cleanly.
     env.currentProps = { overlayView: "inspector", slug: "alpha", taskId: "tsk_w_exp", tab: "session", followUp: false, machine: null, overlay: "ov_exp" };
     const expIns = new Project();
@@ -632,10 +632,10 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     await ccx.flush();
     const crossTree = crossIns.render(ccx);
     assert.ok(find(crossTree, "t3-ins-session-err"), "cross-project session rejected");
-    assert.equal(crossIns.insSession.kind, "isolated", "real proj/pilot cross-project rejection classified as isolated");
+    assert.equal(crossIns.insSession.kind, "isolated", "real nexus/pilot cross-project rejection classified as isolated");
     assert.ok(!strings(crossTree).join(" ").includes("BETA_CONFIDENTIAL_SECRET_PROMPT"), "beta dialogue never leaked");
 
-    // 4c. Legacy sessionless task: no auto-fetch; manual probe classifies real proj error as `none`.
+    // 4c. Legacy sessionless task: no auto-fetch; manual probe classifies real nexus error as `none`.
     env.currentProps = { overlayView: "inspector", slug: "alpha", taskId: "tsk_w_legacy", tab: "session", followUp: false, machine: null, overlay: "ov_leg" };
     const legIns = new Project();
     const lcx = makeCx(waitExecs);
@@ -644,7 +644,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.ok(find(legIns.render(lcx), "t3-ins-session-none"), "sessionless task shows No session attached without auto-fetching");
     fire(find(legIns.render(lcx), "t3-ins-session-probe"), "on_click", {}, lcx);
     await lcx.flush();
-    assert.equal(legIns.insSession.kind, "none", "real proj sessionless error classified as none");
+    assert.equal(legIns.insSession.kind, "none", "real nexus sessionless error classified as none");
 
     // ---- 6. Stale project switch (alpha -> beta mid-flight) + exact-40 pagination boundary on beta ----
     env.currentProps = {};
@@ -697,7 +697,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       assert.ok(fs.existsSync(path.join(repoRoot, relSvg)), `rendered icon exists on disk: ${relSvg}`);
     }
 
-    console.log("ok: cross-repo integration verified real t3-project UI against real proj + real pilot-sessions-native (pagination, stale switches, links, session/resume/follow-up/consolidate)");
+    console.log("ok: cross-repo integration verified real t3-project UI against real nexus + real pilot-sessions-native (pagination, stale switches, links, session/resume/follow-up/consolidate)");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

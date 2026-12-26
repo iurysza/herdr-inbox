@@ -17,9 +17,9 @@ import {
 } from "./room-model.js";
 
 const MOD = "mods/t3-project";
-const PROJ_WAIT = 15000;
-// proj lead --reload runs verifyStartup (up to 20s) before exiting.
-const PROJ_RELOAD_WAIT = 45000;
+const NEXUS_WAIT = 15000;
+// nexus lead --reload runs verifyStartup (up to 20s) before exiting.
+const NEXUS_RELOAD_WAIT = 45000;
 const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1", PURPLE = "#8a82a6", ART = "#a1748f";
 
 export const STATUS_COLOR = {
@@ -31,7 +31,7 @@ export const STATUS_COLOR = {
 };
 
 const mono = () => /** @type {string} */ (settings().font_family);
-const projExec = (argv, on, timeout = PROJ_WAIT) => exec("proj", argv, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
+const nexusExec = (argv, on, timeout = NEXUS_WAIT) => exec("nexus", argv, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
 const stopDown = (_e, cx) => cx.stop_propagation();
 
 // Shared in-process state between the main Project panel and its floating window overlays (same JS module context).
@@ -176,7 +176,7 @@ function refreshInspectorTask(view, cx) {
   view.insError = "";
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine);
     if (view.insFetchSeq !== seq || view.insTaskId !== targetId) return;
     view.insLoading = false;
     const raw = parseJson(res);
@@ -217,7 +217,7 @@ function loadInspectorSession(view, agent, cx) {
   view.insSession = { loading: true, data: null, error: "", kind: "", taskId: targetId };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine);
     if (view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -250,7 +250,7 @@ function runExplicitResume(view, agent, cx) {
   view.insResume = { busy: true, error: "", terminal: "" };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine);
     if (view.insResumeSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -284,7 +284,7 @@ function runResolveTask(view, agent, cx) {
   view.insResolve = { busy: true, error: "", resolved: false };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine);
     if (view.insResolveSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -322,7 +322,7 @@ function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
   view.insError = "";
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine);
     if (view.insFetchSeq !== seq || view.insTaskId !== targetId) return;
     view.insLoading = false;
     const raw = parseJson(res);
@@ -370,7 +370,7 @@ function runReloadLead(view, agent, cx) {
   view.insReload = { busy: true, error: "" };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine, PROJ_RELOAD_WAIT);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_RELOAD_WAIT);
     if (view.insReloadSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -446,7 +446,7 @@ function submitFollowUp(view, agent, cx) {
   f.error = "";
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await projExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine);
     if (view.insFollowUp !== f || view.insTaskId !== targetId) return;
     f.busy = false;
     const raw = parseJson(res);
@@ -650,7 +650,7 @@ function renderFollowUpDrawer(view, t, agent) {
       .child(div().text_size(11).text_color(t.dim).pr(4).child("Card:"))
       .when(Boolean(f.cardId), (el) => el.child(modePill("same", `Same (${f.cardTitle || f.cardId})`)))
       .child(modePill("new", "New card title"))
-      // proj follow-up always inherits parent.cardId when --card/--card-title are omitted, so "No card" only applies when the parent has none.
+      // nexus follow-up always inherits parent.cardId when --card/--card-title are omitted, so "No card" only applies when the parent has none.
       .when(!f.cardId, (el) => el.child(modePill("none", "No card"))))
     .when(f.cardMode === "new", (el) => el.child(h_flex().h(26).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.cardTitleInput).flex_1().h_full().text_size(12).text_color(t.foreground))))

@@ -205,7 +205,7 @@ function renderRoleMeta(view, t, profile, activeTarget, liveInfo) {
     ? "resolved at spawn · read-only"
     : isLead
       ? (profile?.lead?.skillMode === "filtered" ? "filtered skills" : "full skill set")
-      : "applies to every proj spawn without overrides";
+      : "applies to every nexus spawn without overrides";
 
   const showReset = !isLive && profile && hasCustomOverrides(profile, isLead ? "lead" : "worker");
   const leadToolsNote = isLead && profile
@@ -292,9 +292,9 @@ function renderStartupSection(view, t, p, isLead) {
 
   return v_flex().id("t3-ctx-sec-start-wrap").flex_none().w_full().min_w(0).overflow_hidden()
     .child(bar)
-    .child(renderSectionHead(view, t, "start", "Project context", budgetReadout, warn, `Added on top by proj · ${budgetTip}`))
+    .child(renderSectionHead(view, t, "start", "Project context", budgetReadout, warn, `Added on top by nexus · ${budgetTip}`))
     .when(view.ctxOpen.has("start"), (el) => el.child(v_flex().id("t3-ctx-start-rows").pb(4).gap(1)
-      .child(div().id("t3-ctx-start-sub").px(28).pb(2).text_size(10).text_color(t.dim).child("Added on top by proj"))
+      .child(div().id("t3-ctx-start-sub").px(28).pb(2).text_size(10).text_color(t.dim).child("Added on top by nexus"))
       .children(rowNodes)
       .child(previewRow)));
 }
@@ -393,7 +393,7 @@ function renderSkillsSection(view, t, profile, activeTarget, liveInfo) {
     return v_flex().id("t3-ctx-sec-skills-wrap").flex_none().w_full().min_w(0).overflow_hidden()
       .child(renderSectionHead(view, t, "skills", "Skills", "unavailable"))
       .when(view.ctxOpen.has("skills"), (el) => el.child(div().id("t3-ctx-skills-unavail").px(24).py(6).text_size(11).text_color(t.dim)
-        .child("Update proj for skill and tool visibility.")));
+        .child("Update nexus for skill and tool visibility.")));
   }
 
   const activePreviewId = view.browser?.state?.preview?.id ?? "";
