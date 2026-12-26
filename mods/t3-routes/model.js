@@ -16,21 +16,33 @@ export function agentName(row) {
   return str(row?.spaceName) || null;
 }
 
-/** One card from one CLI row; null for a row without a key or a link. */
-export function normalizeRoute(row) {
+/**
+ * A terminal a gateway named, as this computer's hc addresses it: a gateway on `machine` (null: here) prints its own bare ids, so
+ * its `t1` is `machine/t1`, never this computer's `t1`. Null for none; "" for one that can't be placed, such as a third machine's.
+ */
+export function agentAt(address, machine = null) {
+  const a = str(address), i = a.indexOf("/"), on = i < 0 ? null : a.slice(0, i), id = a.slice(i + 1);
+  if (!a) return null;
+  if (on === "" || !/^t[0-9a-z]+$/i.test(id)) return "";
+  if (!machine) return a;
+  return on === null || on === machine ? `${machine}/${id}` : "";
+}
+
+/** One card from one CLI row, read on `machine` (null: here); null for a row without a key or a link. */
+export function normalizeRoute(row, machine = null) {
   const key = str(row?.key);
   const local = str(row?.localUrl), tailnet = str(row?.tailnetUrl);
   if (!key || (!local && !tailnet)) return null;
   const status = STATUSES.includes(row.status) ? row.status : "local";
   const p = port(row.port) ?? port(row.upstreamPort);
   return {
-    key, status, port: p, upstreamPort: port(row.upstreamPort) ?? p,
+    key, machine, status, port: p, upstreamPort: port(row.upstreamPort) ?? p,
     title: str(row.title) || (p ? `Port ${p}` : key),
     localUrl: local || null, tailnetUrl: tailnet || null,
     owner: str(row.owner) || "local", slug: str(row.slug) || null,
     pid: Number.isInteger(row.pid) && row.pid > 1 ? row.pid : null, process: str(row.process) || null,
     cwd: str(row.cwd) || null, branch: str(row.git?.branch) || null, dirty: Boolean(row.git?.dirty),
-    agentAddress: str(row.agentAddress) || null, agent: agentName(row),
+    agentAddress: agentAt(row.agentAddress, machine), agent: agentName(row),
     inSpace: Boolean(row.inSpace), spaceName: str(row.spaceName) || null,
     hidden: Boolean(row.hidden), pinned: Boolean(row.pinned),
     canExpose: Boolean(row.canExpose), canStop: Boolean(row.canStop), canKill: Boolean(row.canKill),
@@ -41,12 +53,12 @@ export function normalizeRoute(row) {
 const RANK = { exposed: 0, local: 1, down: 2, external: 3 };
 
 /** The document `{ ok, machine, routes: [] }`, or a bare array, as cards: pinned first, then live before down, then port. */
-export function normalizeRoutes(raw) {
+export function normalizeRoutes(raw, machine = null) {
   const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.routes) ? raw.routes : [];
   const seen = new Set();
   const out = [];
   for (const r of rows) {
-    const n = normalizeRoute(r);
+    const n = normalizeRoute(r, machine);
     if (n && !seen.has(n.key)) { seen.add(n.key); out.push(n); }
   }
   return out.sort((a, b) => Number(b.pinned) - Number(a.pinned) || RANK[a.status] - RANK[b.status] || (a.port ?? 0) - (b.port ?? 0) || a.key.localeCompare(b.key));
@@ -131,8 +143,16 @@ export function hue(r) {
   return HUES[h % HUES.length];
 }
 
-/** Where Annotate's feedback goes: the route's agent, else the terminal in front; null when neither. */
+/** The focused terminal's record: by address, else by an id only one has (another machine's may have the same). */
+export function frontTerminal(id, list) {
+  if (!id) return null;
+  const same = list.filter((k) => k.id === id);
+  return list.find((k) => k.address === id) ?? (same.length === 1 ? same[0] : null);
+}
+
+/** Where Annotate's feedback goes: the route's agent, else the terminal in front; null when neither, or when the route's can't be placed. */
 export function feedbackTarget(r, front) {
+  if (r?.agentAddress === "") return null;
   if (r?.agentAddress) return { address: r.agentAddress, name: r.agent || "its agent" };
   if (front?.address) return { address: front.address, name: front.name || "the focused agent" };
   return null;

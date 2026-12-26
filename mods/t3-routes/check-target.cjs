@@ -1,0 +1,101 @@
+// Which machine a Routes card belongs to, through the real page with a fake gateway: a remote gateway's bare `t1` is never this
+// computer's `t1`, and a card's notes, actions and Undo stay with its machine when the space or the focus changes.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const world = { machine: null, focus: "t1", terminals: [], agent: "t1", execs: [], hold: null };
+const panel = { id: "panel", children: [{ id: "panel-body", active: "routes", children: [] }] };
+const herdr = {
+  checking: () => false, layout: () => panel, shared: () => null, setShared() {}, run() {}, notify() {}, settings: () => ({}), theme: () => ({}),
+  appHome: () => "/app", readTextFile: async () => null, nextCommand: () => new Promise(() => {}), panes: () => [],
+  spaces: () => [{ id: "s", name: "Web", active: true, machine: world.machine, folder: "/w", tabs: [] }],
+  focused: () => ({ terminal: world.focus }), terminals: () => world.terminals,
+  exec: async (cmd, args, opts) => {
+    const on = opts?.on ?? null;
+    world.execs.push({ cmd, args: [...args], on });
+    if (cmd !== "local-web-gateway") return { code: 1, stdout: "", stderr: "" };
+    if (args[0] === "routes") {
+      const agent = world.agent;
+      await world.hold;
+      return { code: 0, stdout: JSON.stringify({ ok: true, routes: [{ key: "port:1", port: 1, title: on ?? "here", localUrl: "http://127.0.0.1:1", tailnetUrl: `https://${on ?? "here"}.example/`,
+        status: "exposed", canStop: true, canAnnotate: true, agentAddress: agent }] }) };
+    }
+    return { code: 0, stdout: '{"ok":true,"slug":"s"}' };
+  },
+};
+const cache = new Map(), kit = new Proxy({}, { get: () => class {} });
+function load(file) {
+  if (cache.has(file)) return cache.get(file);
+  const exports = {}, names = [];
+  cache.set(file, exports);
+  const src = fs.readFileSync(file, "utf8")
+    .replace(/^import (\w+) from "([^"]+)";/gm, 'const $1 = need("$2");')
+    .replace(/^import \{([\s\S]*?)\} from "([^"]+)";/gm, (_, list, from) => `const {${list.replace(/ as /g, ": ")}} = need("${from}");`)
+    .replace(/^export default class (\w+)/gm, "exports.default = class $1")
+    .replace(/^export ((?:async )?function|const|class) (\w+)/gm, (_, kind, name) => { names.push(name); return `${kind} ${name}`; });
+  vm.runInThisContext(`(function (exports, need) {${src}\n;Object.assign(exports, { ${names.join(", ")} });})`, { filename: file })(exports,
+    (from) => from === "herdr" ? herdr : from.startsWith(".") ? load(path.resolve(path.dirname(file), from)) : kit);
+  return exports;
+}
+const Routes = load(path.join(__dirname, "main.js")).default;
+
+const jobs = [];
+const cx = { focus_handle: () => ({ focus() {}, is_focused: () => true }), bind_keys() {}, notify() {}, timer: { every() {}, after() {} }, spawn: (fn) => { jobs.push(fn(cx)); } };
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+
+(async () => {
+  world.terminals = [{ address: "t1", title: "Mine" }, { address: "t2", title: "Other" }, { address: "box/t1", title: "Theirs" }];
+  const page = new Routes();
+  page.init({}, cx);
+  const look = async (machine, agent, focus = "t2") => { Object.assign(world, { machine, agent, focus }); page.loadedAt = 0; page.look(cx); await settle(); };
+  const sentTo = async (r = page.routes[0]) => {
+    world.execs.length = 0;
+    page.openAnnotate(r, cx);
+    await settle();
+    const a = world.execs.find((e) => e.args[1] === "start").args, at = a.indexOf("--terminal");
+    page.preview.open = null;
+    return at < 0 ? null : a[at + 1];
+  };
+
+  for (const [why, machine, agent, want] of [
+    ["the same id on both machines, seen from the remote space", "box", "t1", "box/t1"],
+    ["already qualified by its own machine", "box", "box/t1", "box/t1"],
+    ["a third machine's", "box", "mini/t1", null],
+    ["not an address", "box", "--force", null],
+    ["no agent: the terminal in front", "box", null, "t2"],
+    ["this computer's", null, "t1", "t1"],
+    ["this computer's gateway naming a linked machine's", null, "box/t1", "box/t1"],
+  ]) { await look(machine, agent); assert.equal(await sentTo(), want, why); }
+
+  // The focus moved since the last look: the notes go where it is at the press.
+  await look(null, null, "t1");
+  world.focus = "box/t1";
+  assert.equal(await sentTo(), "box/t1");
+
+  // The space moved to another machine: a card taken before it keeps its own, the list empties, and a late answer is dropped.
+  await look("box", "t1");
+  const theirs = page.routes[0];
+  world.execs.length = 0;
+  page.flip(theirs, cx);
+  await settle();
+  let release;
+  world.hold = new Promise((r) => { release = r; });
+  page.loadedAt = 0; page.look(cx);
+  Object.assign(world, { machine: null, agent: "t1" });
+  page.look(cx);
+  assert.deepEqual([page.routes.length, page.sel], [0, null], "no card of the other machine's stays");
+  release(); world.hold = null;
+  await settle();
+  assert.equal(page.routes.length, 0, "the other machine's late answer isn't this one's list");
+  assert.equal(await sentTo(theirs), "box/t1");
+  world.execs.length = 0;
+  page.undo(cx);
+  await settle();
+  assert.deepEqual(world.execs.filter((e) => e.args[0] === "route").map((e) => [e.args[1], e.on]), [["restore", "box"]], "Undo goes back to its machine");
+  page.look(cx); await settle();
+  assert.deepEqual([page.routes[0].machine, await sentTo()], [null, "t1"]);
+  await Promise.all(jobs.slice(1));
+  console.log("routes targets ok");
+})().catch((e) => { console.error(e); process.exit(1); });

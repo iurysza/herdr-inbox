@@ -12,7 +12,7 @@ import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview, CLAIMED, CTX } from "./preview.js";
 import {
   GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
-  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, feedbackTarget, agentName,
+  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
 const MOD = "mods/t3-routes";
@@ -33,7 +33,7 @@ export default class Routes extends View {
     /** @type {any[]} */ this.routes = [];
     this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
-    this.machine = null; this.spaceName = ""; this.folders = []; this.front = null; this.shown = false;
+    this.machine = null; this.spaceName = ""; this.folders = []; this.shown = false;
     this.busy = new Set(); this.hot = null; this.copied = null; this.qr = null; this.confirmKill = null;
     /** @type {null | { text: string, action: string | null, route: any, n: number }} */ this.notice = null;
     this.width = 380;
@@ -66,12 +66,17 @@ export default class Routes extends View {
     const sp = spaces().find((x) => x.active);
     const machine = sp?.machine ?? null, folders = sp ? spaceFolders(sp, panes()) : [], spaceName = sp?.name ?? "";
     const changed = machine !== this.machine || spaceName !== this.spaceName || folders.join(",") !== this.folders.join(",");
+    // Another machine's cards share these keys (`port:4317`): none stays to be pressed as this one's.
+    if (machine !== this.machine) { this.routes = []; this.sel = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
     this.machine = machine; this.spaceName = spaceName; this.folders = folders;
     if (!sp && this.filter === "space" && !this.loadedOnce) this.filter = "all";
-    const f = focused(), term = f?.terminal ? terminals().find((k) => k.address === f.terminal || k.id === f.terminal) : null;
-    const name = agentName({ agentAlias: term?.name || term?.title, spaceName: this.spaceName });
-    this.front = term?.address ? { address: term.address, name } : null;
     if ((changed || Date.now() - this.loadedAt > FRESH) && !this.loading && !this.busy.size) this.load(cx, changed);
+  }
+
+  // Read at the press, so the notes go to the terminal in front then.
+  front() {
+    const term = frontTerminal(focused()?.terminal, terminals());
+    return term?.address ? { address: term.address, name: agentName({ agentAlias: term.name || term.title, spaceName: this.spaceName }) } : null;
   }
 
   load(cx, fresh = false) {
@@ -84,7 +89,7 @@ export default class Routes extends View {
       this.loading = false; this.loadedAt = Date.now(); this.loadedOnce = true;
       const doc = parseJson(res);
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
-      this.problem = ""; this.routes = normalizeRoutes(doc); this.meta = normalizeMeta(doc);
+      this.problem = ""; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
       cx.notify();
     });
@@ -97,7 +102,7 @@ export default class Routes extends View {
     this.busy.add(r.key); this.confirmKill = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      const res = await gateway(args, this.machine);
+      const res = await gateway(args, r.machine);
       this.busy.delete(r.key);
       const doc = parseJson(res);
       if (res.code !== 0 || doc?.ok === false) {
@@ -144,12 +149,12 @@ export default class Routes extends View {
   }
 
   // Preview and Annotate replace the whole page; a remote space's local link isn't this Mac's, so it loads the Tailnet one.
-  urlFor(r) { return this.machine ? shareUrl(r) : viewUrl(r); }
+  urlFor(r) { return r.machine ? shareUrl(r) : viewUrl(r); }
   openPreview(r, cx) { if (!r || r.status === "down") return; this.sel = r.key; this.qr = null; this.preview.preview(r, this.urlFor(r), cx); this.browserFocus.focus(); }
   openAnnotate(r, cx) {
     if (!r?.canAnnotate || r.status === "down") return;
     this.sel = r.key; this.qr = null;
-    this.preview.annotate(r, this.urlFor(r), feedbackTarget(r, this.front), cx);
+    this.preview.annotate(r, this.urlFor(r), feedbackTarget(r, this.front()), cx);
     this.browserFocus.focus();
   }
 

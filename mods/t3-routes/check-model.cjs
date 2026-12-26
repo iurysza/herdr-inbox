@@ -12,7 +12,7 @@ const load = (file, names) => {
   return context.m;
 };
 const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "counts", "shareUrl", "viewUrl", "listArgs",
-  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "letter", "bareUrl", "spaceFolders", "hue", "feedbackTarget"]);
+  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "letter", "bareUrl", "spaceFolders", "hue", "feedbackTarget", "agentAt", "frontTerminal"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, ...msg) => assert.deepEqual(plain(a), plain(b), ...msg);
@@ -98,6 +98,15 @@ eq(m.doneLabel("stop", cam), "Stopped Camera Studio");
 eq(m.feedbackTarget(feed, { address: "t30", name: "Other" }), { address: "t29a", name: "Feed PT · Lead" });
 eq(m.feedbackTarget(sync, { address: "t30", name: "Agent Infra" }), { address: "t30", name: "Agent Infra" });
 eq(m.feedbackTarget(sync, null), null);
+
+// The machine a list came from is part of its agents' addresses: a bare id is that machine's own.
+eq([["t1", null], ["box/t1", null], ["t1", "box"], ["box/t1", "box"], ["", "box"], [undefined, null]].map((a) => m.agentAt(...a)), ["t1", "box/t1", "box/t1", "box/t1", null, null]);
+eq([["mini/t1", "box"], ["/t1", null], ["a/b/t1", null], ["box/", "box"], ["--force", null], ["t1 t2", null]].map((a) => m.agentAt(...a)), ["", "", "", "", "", ""], "can't be placed");
+eq(m.feedbackTarget(m.normalizeRoute({ key: "k", localUrl: "http://x", agentAddress: "mini/t1" }, "box"), { address: "t30" }), null, "never the terminal in front instead");
+eq(m.frontTerminal("t1", [{ address: "box/t1", id: "t1" }, { address: "t1", id: "t1" }]).address, "t1", "by address first");
+eq(m.frontTerminal("x", [{ address: "box/t1", id: "x" }, { address: "t2", id: "x" }]), null, "an id two have is neither's");
+eq(m.frontTerminal("x", [{ address: "box/t1", id: "x" }]).address, "box/t1");
+eq(m.frontTerminal(null, [{ address: "t1" }]), null);
 
 // CLI errors in one line; the missing verb names the fix.
 eq(m.parseJson({ stdout: "nope" }), null);
