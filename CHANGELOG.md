@@ -4,7 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-26
 
-- Notes on another machine's file, sent from the shared file preview's **Annotate**, name the file as it is called there and carry no path from this computer. If the file can't be copied over, **Annotate** says so and no longer opens a local file with the same path.
+- Notes on another machine's file, sent from the shared file preview's **Annotate**, name the file as it is called there and carry no path from this computer. The same goes for notes on this computer's files sent to an agent on another machine (`t3-project`, `t3-routes`). If a file can't be copied over, **Annotate** says so and no longer opens a local file with the same path.
 - **Project** runs the `nexus` command, the new name of `proj`, and its messages and terminal hints say `nexus`. It needs `nexus` on every machine whose projects you open: `proj` is no longer called. Projects stay in `~/.projects` and keep their labels (`t3-project`, `t3-chrome`).
 
 ## 2026-12-25

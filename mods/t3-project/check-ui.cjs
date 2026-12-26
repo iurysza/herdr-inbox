@@ -1808,6 +1808,55 @@ const ROOM_FIXTURE = {
     assert.ok(strings(find(p2.render(c2), "t3-project-changelog-body")).includes("No context edits yet"));
   }
 
+  // ---- Annotate between machines: the space's and the focused terminal's are separate, and either can change ----
+  {
+    const base = env.herdr, live = env.liveTerminals;
+    let machine = null, focus = "t29a", during = null;
+    env.liveTerminals = [...live, { address: "box/t1", id: "far-1", labels: { project: "ai" }, argv: ["pi"] }];
+    env.herdr = {
+      ...base,
+      appHome: () => "/h/app",
+      spaces: () => [{ id: "sp1", name: "Agent Infra", active: true, machine, tabs: [{ id: "tab1" }] }],
+      focused: () => ({ terminal: focus, pane: "p1", cwd: "/h/.projects/ai" }),
+      exec: async (cmd, args, opts) => { if (args[1] !== "start") { during?.(); return base.exec(cmd, args, opts); } env.execs.push([cmd, args]); return { code: 0, stdout: '{"ok":true,"url":"http://127.0.0.1:1/"}', stderr: "" }; },
+    };
+    const p = new (loadMod(env))(), c = makeCx();
+    p.init({}, c);
+    const look = async (m, f) => { machine = m; focus = f; p.look(c); await c.flush(); };
+    const { runDefaultAction } = loadMod(env, "./fb/fb-actions.js");
+    const file = { id: "f", name: "MEMORY.md", kind: "file", path: "/h/.projects/ai/MEMORY.md", exists: true };
+    const annotate = async () => {
+      if (!p.browser.canAct("annotate", file)) return "blocked";
+      const n = env.execs.length;
+      await runDefaultAction("annotate", file, { mod: "mods/t3-project", cx: c, adapter: p.browser.adapter });
+      const args = env.execs.slice(n).find(([, a]) => a[1] === "start")[1];
+      return [args[args.indexOf("--terminal") + 1], args.find((a) => a.startsWith("--feedback-label")) ?? null, args.includes("--cwd")];
+    };
+    const cases = [
+      ["local space, local terminal", null, "t29a", ["t29a", null, true]],
+      ["local space, remote terminal", null, "box/t1", ["box/t1", "--feedback-label=MEMORY.md", false]],
+      ["local space, remote terminal focused by id", null, "far-1", ["box/t1", "--feedback-label=MEMORY.md", false]],
+      ["local space, unlisted terminal", null, "t999", ["t999", "--feedback-label=MEMORY.md", false]],
+      ["back to the local terminal", null, "t29a", ["t29a", null, true]],
+      ["remote space, local terminal", "box", "t29a", "blocked"],
+      ["remote space, remote terminal", "box", "box/t1", "blocked"],
+      ["remote space, unlisted terminal", "box", "t999", "blocked"],
+    ];
+    for (const [why, m, f, want] of cases) { await look(m, f); assert.deepEqual(plain(await annotate()), want, why); }
+
+    await look(null, "box/t1");
+    during = () => { focus = "t29a"; p.look(c); };
+    assert.deepEqual(plain(await annotate()), ["box/t1", "--feedback-label=MEMORY.md", false], "focus moved while it started");
+    during = null;
+
+    await look(null, "t29a");
+    assert.ok(p.project && p.browser.roots.length, "this computer's files are listed");
+    machine = "box"; p.look(c);
+    assert.deepEqual([p.project, p.browser.roots.length], [null, 0], "the same slug on another machine drops them at once");
+    await c.flush();
+    env.herdr = base; env.liveTerminals = live;
+  }
+
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {
   console.error(e);

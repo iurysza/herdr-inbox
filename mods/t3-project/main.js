@@ -93,7 +93,7 @@ export default class Project extends View {
     /** Set once an offset page comes back short: a page-0 refresh then never offers Load more again. */ this.roomExhausted = false;
     this.projectSeq = 0; this.loadSeq = 0; this.listSeq = 0; this.pageSeq = 0;
     this.projects = []; this.listAt = 0; this.shownAt = 0; this.machine = null;
-    this.focusedTerminal = ""; this.focusedPane = null; this.focusedCwd = "";
+    this.focusedTerminal = ""; this.focusedMachine = undefined; this.focusedPane = null; this.focusedCwd = "";
     this.tab = "cards";
     this.lastMainTab = "cards";
     /** @type {string | null} */ this.previewReturnTab = null;
@@ -150,6 +150,7 @@ export default class Project extends View {
       adapter: {
         machine: () => this.machine,
         terminal: () => this.focusedTerminal,
+        terminalMachine: () => this.focusedMachine,
         pane: () => this.focusedPane,
         cwd: () => this.focusedCwd,
         homeDir: () => home(),
@@ -659,20 +660,26 @@ export default class Project extends View {
     const f = focused(), sp = spaces().find((s) => s.active);
     if (!sp) return;
     const machine = sp.machine ?? null;
-    if (machine !== this.machine) {
+    const moved = machine !== this.machine;
+    if (moved) {
       this.machine = machine; this.projects = []; this.listText = null; this.listAt = 0; this.listing = false; this.listSeq++;
       this.inbox = { base: null, ids: null };
     }
-    const term = f?.terminal ? terminals().find((k) => k.address === f.terminal || k.id === f.terminal) : null;
+    // By address first: another machine's terminal may have the same id.
+    const all = terminals();
+    const term = f?.terminal ? all.find((k) => k.address === f.terminal) ?? all.find((k) => k.id === f.terminal) : null;
     const cwd = f?.cwd || panes().find((p) => sp.tabs.some((tb) => tb.id === p.tab) && p.cwd)?.cwd || sp.folder || "";
-    this.focusedTerminal = f?.terminal || term?.address || "";
+    this.focusedTerminal = term?.address || f?.terminal || "";
+    // The terminal's own machine, not the space's: a local space can show another machine's terminal. Undefined when not listed.
+    this.focusedMachine = term?.address ? (term.address.includes("/") ? term.address.split("/")[0] : null) : undefined;
     this.focusedPane = f?.pane ?? this.focusedPane;
     this.focusedCwd = cwd;
     const label = typeof term?.labels?.project === "string" ? term.labels.project.trim() : "";
     if (Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
     const at = detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
-    if ((at?.slug ?? null) !== (this.at?.slug ?? null)) {
+    // The same slug on another machine is another project.
+    if (moved || (at?.slug ?? null) !== (this.at?.slug ?? null)) {
       this.projectSeq++;
       this.loadSeq++;
       this.inflight = 0; this.reloadQueued = false; this.spinning = false; this.forceApply = false; this.sameStreak = 0;
