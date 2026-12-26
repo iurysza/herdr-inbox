@@ -4,7 +4,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify, props, layout } from "herdr";
-import { closeSurface } from "./panel.js";
+import { closeSurface, surfaceBorn } from "./panel.js";
+import { uiSurface } from "./ui-surface.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
@@ -43,6 +44,8 @@ import {
 } from "./inspector.js";
 
 const MOD = "mods/t3-project";
+// The tab bar, in order: its keys and the names drawn (and read by herdr-ctl).
+const MAIN_TABS = [["cards", "Tasks"], ["agents", "Sessions"], ["crew", "Crew"], ["context", "Context"], ["changelog", "Changelog"]];
 const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, PROJ_WAIT = 10000, PROJ_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
@@ -140,6 +143,8 @@ export default class Project extends View {
 
     this.agentQueryInput = InputState.new({ placeholder: "Search sessions, tasks, roles, models…" });
     this.agentQueryInput.on("change", (_e, cx) => cx.notify());
+    this.agentQueryInput.on("focus", () => { this.querying = true; });
+    this.agentQueryInput.on("blur", () => { this.querying = false; });
 
     this.browser = new FileBrowser({
       mod: MOD,
@@ -240,9 +245,11 @@ export default class Project extends View {
     if (checking()) return;
     watchPanelFocus(this, "project", cx, () => (this.tab === "context" && this.browser.listFocus ? this.browser.listFocus : this.handle));
     cx.timer.every(LOOK, (cx) => this.look(cx));
+    const ui = uiSurface({ mod: "t3-project", read: () => this.uiRead(), born: () => `${surfaceBorn("project")}:${this.project?.slug ?? ""}` });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (ui(c, cx)) continue;
         if (c === "close") {
           if (closeProjectOverlays()) { /* overlay closed first */ }
           else if (this.fileEdit) this.cancelFileEdit(cx);
@@ -270,6 +277,22 @@ export default class Project extends View {
     this.stopFileEdit();
     this.agentQueryInput?.release();
     this.browser?.release();
+  }
+
+  /** This page for herdr-ctl (ui-surface.js): the tab bar, and the rows of the tab in front. Left alone while the person types here. */
+  uiRead() {
+    const p = this.project;
+    // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.
+    if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
+    const busy = this.editing || this.picking || this.fileEdit || this.querying ? "someone is typing in it" : undefined;
+    /** @type {any[]} */ const elements = MAIN_TABS.map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
+    if (this.tab === "cards") for (const c of p.board?.cards ?? []) elements.push({ key: `card:${c.id}`, role: "row", label: c.title, value: c.column });
+    if (this.tab === "agents") {
+      elements.push({ key: "query", role: "textbox", label: "Search sessions", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
+      const { status, role, cardId } = this.agentFilter, live = terminals();
+      for (const a of filterAgents(this.room.agents, { query: this.agentQueryInput.value(), status, role, cardId }, live)) elements.push({ key: `session:${a.taskId}`, role: "row", label: a.title, value: a.status });
+    }
+    return { info: p.name ?? p.slug, elements };
   }
 
   setTab(id, cx = null) {
@@ -1404,11 +1427,7 @@ export default class Project extends View {
 
     return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
-      .child(tab("cards", "Tasks"))
-      .child(tab("agents", "Sessions"))
-      .child(tab("crew", "Crew"))
-      .child(tab("context", "Context"))
-      .child(tab("changelog", "Changelog"));
+      .children(MAIN_TABS.map(([id, label]) => tab(id, label)));
   }
 
   // ---- Tasks (the Board's open cards) ----

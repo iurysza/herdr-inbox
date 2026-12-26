@@ -2,13 +2,14 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
-import { SETTINGS, t3Settings } from "./layout-settings.js";
+import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
 import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
 import { glow, tip } from "./tip.js";
 import { stop } from "./focus.js";
+import { filterElements, withFixedSwitches } from "./ui-surface.js";
 import { KEY } from "./store.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf, DISABLED } from "./button.js";
@@ -397,6 +398,17 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
 
 export function sidebarFilterItems(view, model) {
   return filterNavOrder(filterMode(), sidebarFilterSections(view, model));
+}
+
+/** The filter for herdr-ctl (ui-surface.js): every switch the open filter lists, and the title search. Left alone while it is open. */
+export function sidebarFilterElements(view) {
+  const model = sidebarFilterModel();
+  const busy = view.filterOpen || shared(FILTER_CENTER) ? "the filter is open" : undefined;
+  return { elements: [
+    { key: "title", role: "textbox", label: "Search titles", value: model.filters.titleQuery ?? "",
+      fill: (text) => { view.titleInput.set_value(text); writeListsFilter({ titleQuery: text }); } },
+    ...filterElements(withFixedSwitches((filters) => filterNavOrder("all", sidebarFilterSections(view, { ...model, filters })), model.filters), (item, cx) => activateSidebarFilterItem(view, item, cx)),
+  ].map((el) => ({ ...el, busy })) };
 }
 
 export function pickSidebarGrouping(view, value, cx, current = null) {

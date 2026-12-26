@@ -11,6 +11,7 @@ import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
+import { uiSurface, filterElements, withFixedSwitches } from "./ui-surface.js";
 import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief, crewTucked } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
@@ -244,9 +245,11 @@ export default class Inbox extends View {
     // `t3-inbox.settle`: the settle key standalone (keys.json); the layout binds `t3-tabs.settle`, which the tab bar handles even when hidden.
     // `t3-inbox.custom-snooze:<address>:<wake ms>`: the Custom dialog, a copy of this mod with no loop of its own.
     // `t3-inbox.undo`: the undo notice's Undo, when the sidebar footer (t3-chrome) shows it.
+    const ui = uiSurface({ mod: "t3-inbox", read: (cx) => this.uiRead(cx) });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
+        if (ui(command, cx)) continue;
         if (command === "settle") this.settleKey(cx);
         else if (command.startsWith("custom-snooze:")) this.customSnooze(command.slice("custom-snooze:".length), cx);
         else if (command === "undo") await this.undo(cx);
@@ -301,6 +304,19 @@ export default class Inbox extends View {
         this.knownAgentsLoading = false;
       }
     });
+  }
+
+  /** The Inbox for herdr-ctl (ui-surface.js): the filter, where it is this mod's own, and the cards as listed. */
+  uiRead(cx) {
+    const model = this.compute(cx, false), titles = new Map(model.entries.map((x) => [x.address, x]));
+    const busy = this.scopeOpen ? "the filter is open" : undefined;
+    const filter = model.sharedFilter ? [] : [
+      { key: "title", role: "textbox", label: "Search titles", value: this.titleFilter ?? "", busy, fill: (text) => { this.titleInput.set_value(text); this.titleFilter = text; } },
+      ...filterElements(withFixedSwitches((filters) => inboxFilterItems(this, { ...model, filters }), model.filters), (item, cx) => activateFilterItem(this, item, cx)).map((el) => ({ ...el, busy })),
+    ];
+    const cards = [...new Map([...(model.chief ? [model.chief] : []), ...model.pinned, ...model.busyRows, ...model.visibleOut, ...model.napRows, ...model.rows].map((a) => [a.address, a])).values()];
+    return { needs: model.sharedFilter ? ["t3-chrome"] : [], info: `${cards.length} of ${model.entries.length} listed`, elements: [...filter, ...cards.map((a) => ({
+      key: `card:${a.address}`, role: "row", label: titles.get(a.address)?.title ?? model.nameOf(a), value: model.state(a), detail: a.space_name || undefined }))] };
   }
 
   matches(cx) { return inboxFilterItems(this, this.compute(cx, false)); }
