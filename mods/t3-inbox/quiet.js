@@ -17,11 +17,13 @@ export const quietState = (st) => ({ working: "live", blocked: "blocked", error:
 
 /**
  * What a folded card or band shows: a glyph per active state, its count from 2 up; with nothing active, the bare `total` from 2 up.
- * @param {{ name: string, state: string, when?: string }[]} items
+ * A `hushed` item is only in the words.
+ * @param {{ name: string, state: string, when?: string, hushed?: boolean }[]} items
  */
 export function rollup(items) {
   const groups = QUIET_GROUPS.map((g) => ({ ...g, items: items.filter((x) => x.state === g.state) })).filter((g) => g.items.length);
-  const active = groups.filter((g) => !g.quiet).map((g) => ({ state: g.state, count: g.items.length > 1 ? String(g.items.length) : "" }));
+  const active = groups.filter((g) => !g.quiet).map((g) => ({ state: g.state, n: g.items.filter((x) => !x.hushed).length })).filter((g) => g.n)
+    .map((g) => ({ state: g.state, count: g.n > 1 ? String(g.n) : "" }));
   const named = (g) => `${g.one[0].toUpperCase()}${g.one.slice(1)}: ${g.items.map((x) => [x.name, g.state === "scheduled" && x.when].filter(Boolean).join(" ")).join(", ")}`;
   return { active, total: !active.length && items.length > 1 ? String(items.length) : "",
     says: groups.map((g) => `${g.items.length} ${g.items.length > 1 ? g.many ?? g.one : g.one}`).join(", "), names: groups.map(named).join(" · ") };
@@ -59,9 +61,6 @@ export function metaColor(t, ground) {
   }
   return ink;
 }
-
-/** A Project card's own fill at rest: its hover and selection are the theme's. */
-export const cardFill = (t) => alpha(t.foreground, "0d");
 
 const SPIN = 1800;
 // Waiting is amber: some themes' `blocked` is the red that failed has.

@@ -141,6 +141,24 @@ const gutterOf = (row) => row.items[0].items.length;
   assert.ok(find(card({ groupedSpace: true }), "plannotator-t1") && icons(card({ a: "solo" })).includes("mail"), "a grouped Project and a plain card have theirs too");
 }
 
+// At rest a card is the sidebar itself, a Project's as any other's; only the one in view is raised, and hover tints.
+{
+  const kids = [worker("w1", "idle")], crewOn = roles(role("nightly"));
+  scene({ kids, roles: crewOn });
+  for (const a of ["t1", "solo"]) for (const groupedSpace of [false, true]) {
+    const el = find(card({ a, groupedSpace }), `card-${a}`);
+    assert.deepEqual([el.style.bg, el.style.border_1, el.style.border_color, el.hoverStyle.bg], [undefined, undefined, undefined, t.hover], `${a} has no box at rest`);
+  }
+  // What the actions cover the name with is the ground they stand on, or they'd draw a box of their own.
+  const corner = () => find(card(), "corner-t1").style.bg;
+  view.hovered = "t1";
+  assert.equal(corner(), api.opaqueOver(t.hover, t.chrome));
+  scene({ kids, roles: crewOn, inView: "t1" });
+  assert.equal(find(card(), "card-t1").style.bg, t.selected);
+  view.hovered = "t1";
+  assert.equal(corner(), api.opaqueOver(t.selected, t.chrome));
+}
+
 // Workers: flat and always there, blank at rest, a glyph and a bare time only at work.
 {
   scene({ kids: [worker("w1", "working"), worker("w2", "blocked"), worker("w3", "error"), worker("w4", "done"), worker("w5", "idle")] });
@@ -176,7 +194,7 @@ const gutterOf = (row) => row.items[0].items.length;
   assert.deepEqual(JSON.parse(stored["cards.folded"]), { t1: true });
   const el = card(), says = find(el, "card-says-t1");
   assert.deepEqual(printed(says), ["2", "!"]);
-  assert.deepEqual(icons(says), ["running-arc", "x"]);
+  assert.deepEqual(icons(says), ["running-arc"], "a crew's past failure is only in the words");
   assert.equal(walk(says).find((n) => n.style.accessibility_label).style.accessibility_label, "2 running, 1 needs you, 1 failed, 1 finished or idle");
   assert.ok(!find(el, "inbox-sub-w3") && !find(el, "automation-t1") && !strings(el).includes("feat/x"), "one row");
   assert.ok(find(el, "plannotator-t1") && find(el, "state-t1"), "its envelope and time stay");
@@ -221,14 +239,29 @@ const gutterOf = (row) => row.items[0].items.length;
   assert.deepEqual(Object.keys(tray("reminder-rem::b")), ["Resume reminder", "Cancel reminder"]);
   assert.deepEqual(acts.splice(0), ["nightly run", "nightly pause", "a snooze"]);
 
+  // A past failure is for the hover: not on the row, the folded band or the folded card. A worker's own still shows.
+  scene({ kids: [worker("w1", "idle")], roles: roles(role("broke", { failStreak: 3 }), role("nightly")) });
+  assert.deepEqual([printed(head()), icons(head()).filter((i) => !i.startsWith("chevron"))], [["Automation", "2"], ["zap"]]);
+  assert.ok(walk(head()).some((n) => /1 failed/.test(n.style.accessibility_label ?? "")), "its words still say so");
+  view.foldedCards = { t1: true };
+  assert.deepEqual(icons(find(card(), "card-says-t1") ?? element("div")), []);
+  world.kids = [worker("w1", "error")];
+  assert.deepEqual([icons(find(card(), "card-says-t1")), printed(find(card(), "card-says-t1"))], [["x"], []], "the worker's alone, uncounted with the crew's");
+  view.foldedCards = {}; view.openAutomation = { t1: true };
+  const failedRow = "crew-row-:demo:broke";
+  assert.deepEqual([gutterOf(line(failedRow)), icons(line(failedRow))], [0, []]);
+  view.details = failedRow;
+  assert.ok(strings(line(failedRow)).includes("Last run failed") && icons(line(failedRow)).includes("x"), "hovered, it says so");
+  view.details = null;
+
   // At work, retrying, failed; and crew that is only here while it runs.
   scene({ kids: [crew("c1", "nightly", "working"), { ...crew("c2", "reviewer", "working"), pane: "p" }],
     roles: roles(role("nightly", { running: 1 }), role("broke", { failStreak: 1 }), role("held", { paused: true }), role("reviewer", { schedule: null, clockworkState: "none" })), reminders: [rem("a", { held: true, next: now - 1 })] });
-  assert.deepEqual([printed(head()), icons(head()).filter((i) => !i.startsWith("chevron"))], [["Automation", "2"], ["zap", "running-arc", "x", "repeat"]]);
+  assert.deepEqual([printed(head()), icons(head()).filter((i) => !i.startsWith("chevron"))], [["Automation", "2"], ["zap", "running-arc"]], "only what runs is marked");
   fire(head(), "on_click", {}, cx);
   assert.equal(find(card(), "card-workers-t1"), null, "crew is no worker");
   assert.deepEqual([printed(line("crew-row-:demo:nightly")), printed(line("crew-row-:demo:reviewer"))], [["nightly", "6m"], ["reviewer", "6m"]]);
-  assert.deepEqual(["crew-row-:demo:nightly", "crew-row-:demo:broke", "crew-row-:demo:held", "reminder-rem::a"].map((id) => gutterOf(line(id))), [1, 1, 0, 1]);
+  assert.deepEqual(["crew-row-:demo:nightly", "crew-row-:demo:broke", "crew-row-:demo:held", "reminder-rem::a"].map((id) => gutterOf(line(id))), [1, 0, 0, 0]);
   assert.deepEqual([Object.keys(tray("crew-row-:demo:nightly")), Object.keys(tray("crew-row-:demo:broke")), Object.keys(tray("crew-row-:demo:held")), Object.keys(tray("crew-row-:demo:reviewer") ?? {})],
     [["Pause schedule"], ["Run again", "Pause schedule"], ["Resume schedule"], []], "nexus won't run a paused role, and one with no schedule has none to pause");
   fire(line("crew-row-:demo:reviewer"), "on_click", {}, cx);

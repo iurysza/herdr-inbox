@@ -18,6 +18,8 @@ import { leaveSidebar } from "./sidebar-nav.js";
 import { RADIUS, ROW, TEXT } from "./tokens.js";
 
 const AUTOMATION_WORDS = { live: "Running", blocked: "Needs you", failed: "Last run failed", retrying: "Retrying, its terminal is busy", paused: "Paused", scheduled: "Scheduled" };
+// Not at work now, so the sidebar draws no mark for it: only its hover says it.
+const hushed = (state) => state === "failed" || state === "retrying";
 const foldId = (address) => `automation-fold-${address}`;
 
 /** Which cards' Automation is unfolded, kept by card address; folded by default. */
@@ -38,7 +40,7 @@ export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPa
   const crewItem = ({ role, run: job, state }) => {
     const face = job && crewFace(job.k), next = role?.scheduled ? nextClock(role.next, now) : "", since = job && state === "live" ? elapsed(sinceOf(job.k.address), now) : "";
     const words = [AUTOMATION_WORDS[state], since && `for ${since}`].filter(Boolean).join(" ");
-    return { kind: "crew", id: `crew-row-${role?.key ?? job.k.address}`, state, when: next, role, error: role ? view.roster?.error(role.key) : "", busy: Boolean(role && view.roster?.busy(role.key)),
+    return { kind: "crew", id: `crew-row-${role?.key ?? job.k.address}`, state, hushed: hushed(state), when: next, role, error: role ? view.roster?.error(role.key) : "", busy: Boolean(role && view.roster?.busy(role.key)),
       name: [role?.title || face?.role || subAgentName(job.k), face?.target].filter(Boolean).join(" · "), time: state === "live" ? since : next, on: Boolean(job && job.k.address === shown),
       open: job ? (cx) => { leaveSidebar(view, cx); if (hasPane(job.k.address)) go({ address: job.k.address }); else run("terminal.peek", { terminal: job.k.address }); } : null,
       lines: () => [
@@ -57,7 +59,7 @@ export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPa
   const reminderItem = (r) => {
     const state = reminderState(r, now), when = reminderWhen(r, now), armed = view.reminderArmed === r.key;
     const send = (verb) => (cx) => { view.reminderArmed = null; view.reminders.act(cx, r, verb); };
-    return { kind: "reminder", id: `reminder-${r.key}`, state, name: r.message, when, time: when, error: view.reminders?.error(r.key), busy: Boolean(view.reminders?.busy(r.key)),
+    return { kind: "reminder", id: `reminder-${r.key}`, state, hushed: hushed(state), name: r.message, when, time: when, error: view.reminders?.error(r.key), busy: Boolean(view.reminders?.busy(r.key)),
       open: r.alive ? openReminder(view, r, ps, go) : null, wrap: true,
       left: () => { if (view.reminderArmed === r.key) view.reminderArmed = null; },
       lines: () => [
@@ -81,7 +83,7 @@ export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPa
   const row = (item, { ground, meta, ghost }) => {
     const { id, state } = item, over = !ghost && (view.hovered === id || within(view, [id, ...TRAY.map((k) => `${id}-${k}`)]));
     if (!ghost) drawn.add(id);
-    return quietRow(view, t, id, { state, name: item.name, meta, ground, over, ghost, on: item.on, faint: state === "paused",
+    return quietRow(view, t, id, { state: item.hushed ? "rest" : state, name: item.name, meta, ground, over, ghost, on: item.on, faint: state === "paused",
       label: [item.name, state === "scheduled" ? item.when : AUTOMATION_WORDS[state]].filter(Boolean).join(", "),
       time: item.error ? div().text_color(t.ansi1).child(item.error) : state === "paused" ? svg("mods/t3-inbox/icons/pause.svg").size(11).flex_none().text_color(meta) : item.time,
       tray: over ? item.tray(id, item.busy) : [],

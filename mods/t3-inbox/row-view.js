@@ -23,7 +23,7 @@ import { boardCardButton, plannotatorButton } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
 import { reminderMark, reminderWhen } from "./reminders.js";
 import { automationBands } from "./automation.js";
-import { cardFill, elapsed, metaColor, opaqueOver, quietGlyph, quietRow, quietState, rollupMark } from "./quiet.js";
+import { elapsed, metaColor, opaqueOver, quietGlyph, quietRow, quietState, rollupMark } from "./quiet.js";
 import { RADIUS } from "./tokens.js";
 import { chiefBadge } from "./chief-view.js";
 import { t3Settings } from "./layout-settings.js";
@@ -152,9 +152,9 @@ export function inboxRowView(view, t, model, actions, drag) {
   const toggleSubs = (a, cx) => { foldCard(a, !isFolded(a)); cx.notify(); };
   // The card's ground, solid: what lies over its words stands on it. The pointer on a row inside is on the card too.
   const groundOf = (a, ghost) => {
-    const { rows, items } = subsOf(a), project = isProject(a);
+    const { rows, items } = subsOf(a);
     const inside = [a.address, ...rows.map((s) => `inbox-sub-${s.k.address}`), ...items.map((x) => x.id)].includes(view.hovered) || view.napMenu === a.address || view.plannotatorMenu === a.address;
-    const wash = ghost || viewing(a) ? t.selected : inside && !dragging && !view.sweep?.moved ? t.hover : project ? cardFill(t) : t.chrome;
+    const wash = ghost || viewing(a) ? t.selected : inside && !dragging && !view.sweep?.moved ? t.hover : t.chrome;
     return opaqueOver(wash, t.chrome);
   };
   // Read against the hovered ground, so a time keeps its color as the pointer comes and goes.
@@ -366,8 +366,7 @@ export function inboxRowView(view, t, model, actions, drag) {
     // T3's card row, 8 in, not T3's 10, so its words and icons end where the buttons' icons above do (t3-tokens「规则」R3).
     const base = v_flex().id(`${ghost ? "ghost-" : ""}card-${a.address}`).px(8).py(groupedSpace ? 6 : 8).flex_none().rounded(6)
       // A working row recedes until it's hovered or in view, as T3's.
-      .when(!ghost, (el) => el.opacity(!face.project && running(a) && !woke(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION))
-      .when(face.project && !on && !ghost, (el) => el.bg(cardFill(t)));
+      .when(!ghost, (el) => el.opacity(!face.project && running(a) && !woke(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION));
     const shell = (ghost ? base : row(base, a, details).role("button").accessibility_label(title(a)).on_hover(hover(a)).when(Boolean(menuMod), context(a))
       .on_click(open(a)).on_size_change((size) => { view.cardH = size.height / zoom; }))
       .when(on, (el) => el.bg(t.selected))
