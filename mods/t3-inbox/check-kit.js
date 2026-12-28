@@ -9,6 +9,12 @@
  * @param {{ args?: "first" | "auto" | "all", adds?: string[] }} [o]
  */
 function elements({ args = "first", adds = ["child", "content", "trigger"] } = {}) {
+  // The host takes an element once: a second parent fails the whole draw, though neither `herdr-app check` nor its status says so.
+  const placed = new WeakSet();
+  const place = (x) => {
+    if (x && typeof x === "object") { if (placed.has(x)) throw new Error("element was already added to a parent"); placed.add(x); }
+    return x;
+  };
   /** @returns {any} */
   function element(kind = "div", source = undefined) {
     const node = { kind, source, key: null, items: [], handlers: {}, style: {}, hoverStyle: {} };
@@ -16,8 +22,8 @@ function elements({ args = "first", adds = ["child", "content", "trigger"] } = {
       if (key in target) return target[key];
       return (...a) => {
         if (key === "when") { if (a[0]) a[1](proxy); }
-        else if (adds.includes(String(key))) node.items.push(a[0]);
-        else if (key === "children") node.items.push(...a[0]);
+        else if (adds.includes(String(key))) node.items.push(place(a[0]));
+        else if (key === "children") node.items.push(...a[0].map(place));
         else if (key === "id") node.key = a[0];
         else if (key === "hover") { const hovered = element(); a[0](hovered); node.hoverStyle = hovered.style; }
         else if (key === "on_mouse_down" || key === "on_mouse_up" || key === "on_action") {

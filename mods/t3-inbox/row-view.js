@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popup } from "gpui-base";
 import { settings, props, run } from "herdr";
 import { namer, subAgentName } from "./name.js";
-import { isDark, projectMark } from "./project.js";
+import { projectMark } from "./project.js";
 import { glow, tip, tipMark, keyOf } from "./tip.js";
 import { MOTION, foldArrow } from "./motion.js";
 import { detailsLive, detailsFor, detailsLine, detailsCard, detailsAt } from "./details.js";
@@ -11,27 +11,25 @@ import { statusMark, took } from "./status-mark.js";
 import { stop, within } from "./focus.js";
 import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
-import { ago, crewFace, inboxCardFace, inboxSubRows, overSubRow } from "./row-model.js";
+import { ago, inboxCardFace, inboxSubRows, overSubRow } from "./row-model.js";
 import { projectLabels } from "./lists-filter.js";
-import { crewLabels } from "./tree.js";
+import { ownStatus } from "./tree.js";
+import { machineOf } from "./machine.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { worktreeLabel } from "./worktree.js";
-import { boardCardButton, plannotatorButton, plannotatorCornerStamp } from "./plannotator.js";
+import { boardCardButton, plannotatorButton } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
-import { REMINDER_ICON, openReminder, reminderMark, reminderRow, reminderWhen, remindersFoldId, toggleCardReminders } from "./reminders.js";
-import { TEXT, RADIUS, ROW } from "./tokens.js";
+import { reminderMark, reminderWhen } from "./reminders.js";
+import { automationBands } from "./automation.js";
+import { cardFill, elapsed, metaColor, opaqueOver, quietGlyph, quietRow, quietState, rollupMark } from "./quiet.js";
+import { RADIUS } from "./tokens.js";
 import { chiefBadge } from "./chief-view.js";
 import { t3Settings } from "./layout-settings.js";
 
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
-
-// The footer for crew and reminders: its corners are the card's, its rows' those less its inset. The kit clips to a box, not to its corners.
-const BAND = { radius: RADIUS.md, inset: 2, row: RADIUS.sm };
-// Darker than whatever ground the card is on, so it reads as sunk at rest, hovered and in view.
-const recessed = (t) => alpha("#000000", isDark(t) ? "30" : "0a");
 
 // Time left on a snooze, rounded up as T3's: 10m, 3h, 2d.
 function left(ms, now) {
@@ -127,22 +125,41 @@ export function inboxRowView(view, t, model, actions, drag) {
   const drawnSubs = new Set();
   // The one the person is in: its own row lights too, where it has one under the card in view.
   const shown = model.f?.pane ? model.f.terminal : null;
-  const subsOf = (a) => a.mod ? { count: 0, rows: [], crew: null }
-    : inboxSubRows(model.all, a.address, { leadsOnly: !isChief(a) && Boolean(model.filters?.leadsOnly), folded: Boolean(view.foldedSubs?.[a.address]), listed,
-      hideCrew: model.filters?.crew === "hide", crewOpen: Boolean(view.openCrew?.[a.address]), shown });
-  const toggleCrewRow = (a, cx) => {
-    view.openCrew = { ...(view.openCrew ?? {}), [a.address]: !view.openCrew?.[a.address] };
-    if (!view.openCrew[a.address]) delete view.openCrew[a.address];
-    localStorage.setItem("crew.open", JSON.stringify(view.openCrew));
-    cx.notify();
+  const isProject = (a) => { const { lead, projectSlug } = projectLabels(model.term?.get(a.address)); return !a.mod && lead && Boolean(projectSlug); };
+  // A Project folds whole, any other card only its sub-agents.
+  const foldsOf = (a) => isProject(a) ? ["foldedCards", "cards.folded"] : ["foldedSubs", "subs.folded"];
+  const isFolded = (a) => Boolean(view[foldsOf(a)[0]]?.[a.address]);
+  const roster = view.roster?.frame();
+  const sinceOf = model.sinceOf ?? (() => 0);
+  const bands = automationBands(view, t, { now, delay, ps, shown, sinceOf, go: actions.go, justDropped, drawn: drawnSubs, hasPane: (address) => model.every.some((x) => x.address === address && !x.peek) });
+  // What stands under a card: its workers, and its Automation's items. A folded Project shows neither, only what its rollup says.
+  const contents = new Map();
+  const subsOf = (a) => {
+    if (contents.has(a.address)) return contents.get(a.address);
+    const project = isProject(a), leadsOnly = !isChief(a) && Boolean(model.filters?.leadsOnly);
+    const { count, rows, crew } = a.mod ? { count: 0, rows: [], crew: [] } : inboxSubRows(model.all, a.address, { leadsOnly, folded: !project && isFolded(a), listed });
+    const roles = project && !leadsOnly ? roster?.roles(machineOf(a.address), projectLabels(model.term?.get(a.address)).projectSlug) ?? [] : [];
+    const found = { count, rows, items: a.mod ? [] : bands.items(roles, crew, model.reminders?.get(a.address) ?? [], model.filters?.crew === "hide") };
+    contents.set(a.address, found);
+    return found;
   };
-  const toggleSubs = (a, cx) => {
-    view.foldedSubs = { ...(view.foldedSubs ?? {}), [a.address]: !view.foldedSubs?.[a.address] };
-    if (!view.foldedSubs[a.address]) delete view.foldedSubs[a.address];
-    localStorage.setItem("subs.folded", JSON.stringify(view.foldedSubs));
-    cx.notify();
+  const foldCard = (a, folded) => {
+    const [key, stored] = foldsOf(a);
+    view[key] = { ...(view[key] ?? {}), [a.address]: folded };
+    if (!folded) delete view[key][a.address];
+    localStorage.setItem(stored, JSON.stringify(view[key]));
   };
-  // A chip, ruled and lit on hover, so it reads as something to open; a Project's sits right after its name.
+  const toggleSubs = (a, cx) => { foldCard(a, !isFolded(a)); cx.notify(); };
+  // The card's ground, solid: what lies over its words stands on it. The pointer on a row inside is on the card too.
+  const groundOf = (a, ghost) => {
+    const { rows, items } = subsOf(a), project = isProject(a);
+    const inside = [a.address, ...rows.map((s) => `inbox-sub-${s.k.address}`), ...items.map((x) => x.id)].includes(view.hovered) || view.napMenu === a.address || view.plannotatorMenu === a.address;
+    const wash = ghost || viewing(a) ? t.selected : inside && !dragging && !view.sweep?.moved ? t.hover : project ? cardFill(t) : t.chrome;
+    return opaqueOver(wash, t.chrome);
+  };
+  // Read against the hovered ground, so a time keeps its color as the pointer comes and goes.
+  const metaOf = (a, ghost) => metaColor(t, opaqueOver(ghost || viewing(a) ? t.selected : t.hover, t.chrome));
+  // A chip, ruled and lit on hover, so it reads as something to open; a Project's card folds by its own chevron (cardFold).
   const fold = (a, count, ghost) => {
     const open = !view.foldedSubs?.[a.address], id = `subs-fold-${a.address}`, hot = !ghost && view.hot === id, color = hot ? t.foreground : t.dim;
     const label = `${open ? "Hide" : "Show"} ${count} ${count === 1 ? "agent" : "agents"}`;
@@ -155,13 +172,14 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; view.hot = null; toggleSubs(a, cx); }), radiusOf("micro")), { delay });
   };
-  // Its Board card (a `card=` label), a dim 16 square before its state: there at rest too, so hover moves nothing.
+  // Its Board card (a `card=` label).
   const cardMark = (address, ghost) => boardCardButton(view, t, { mod: "mods/t3-inbox", address, card: plannotator?.cardFor(address, !ghost), delay, ghost, justDropped });
   const remindMark = (address, ghost) => reminderMark(view, t, address, { slug: projectLabels(model.term?.get(address)).projectSlug, now, delay, ghost });
   // A sub-agent's own details, as a card's: its name, its program and its state with how long.
   const subWords = { working: "Working", blocked: "Needs you", error: "Error occurred", done: "Done", idle: "Idle" };
   const subDetails = (s, rowId) => {
-    const k = s.k, pic = programIcon(k.program, 12, t.muted), started = crewLabels(k).isCrew && crewFace(k).started, at = Number(k.status_ms) || 0;
+    const k = s.k, pic = programIcon(k.program, 12, t.muted), at = sinceOf(k.address), slug = projectLabels(k).projectSlug;
+    const reminder = view.reminders?.forAddress(k.address, slug)[0];
     const when = !at ? "" : s.st === "working" ? took(at, now) : ago(at, now) === "just now" ? "just now" : `${ago(at, now)} ago`;
     const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
       : div().size(8).mx(2).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
@@ -169,117 +187,67 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(view.details === rowId || view.detailsOut === rowId, (pop) => pop.content(detailsCard(view, t, rowId, subAgentName(k), [
         pic && detailsLine(t, div().flex_none().opacity(0.6).child(pic), k.program?.name ?? ""),
         detailsLine(t, mark, [subWords[s.st] ?? "Idle", when].filter(Boolean).join(" · ")),
-        started && detailsLine(t, svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).flex_none().text_color(t.muted), started),
+        reminder && detailsLine(t, svg("mods/t3-inbox/icons/clock.svg").size(12).flex_none().text_color(t.muted), `Reminder ${reminderWhen(reminder, now)}: ${reminder.message}`),
       ], { hide: Boolean(view.hot) }).ml(4)));
   };
-  const guides = (lines) => lines.flatMap((l, j) => [
-    l === "│" || l === "├" ? div().absolute().left(7.25 + 20 * j).top(0).bottom(0).w(1.5).bg(t.input) : null,
-    l === "├" || l === "└" ? div().absolute().left(7.25 + 20 * j).top(-2).h(14).w(9.75).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(t.input) : null,
-  ].filter(Boolean));
   const harnessIcon = Boolean(t3Settings().workerHarnessIcon);
-  const subRow = (s, ghost) => {
-    const k = s.k, rowId = `inbox-sub-${k.address}`, { isCrew } = crewLabels(k), face = isCrew ? crewFace(k) : null, name = subAgentName(k);
-    const pane = isCrew && model.every.some((x) => x.address === k.address && !x.peek);
-    const on = !ghost && (model.inView === k.address || (isCrew && shown === k.address)), over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
-    const boardMark = cardMark(k.address, ghost), remindEl = remindMark(k.address, ghost);
-    const slot = harnessIcon && !isCrew, pic = slot ? programIcon(k.program, 14, t.muted) : null;
-    const mark = s.st === "working" || s.st === "blocked" || s.st === "error" || s.st === "done" ? statusMark("mods/t3-inbox", t, s.st)
-      : div().size(8).flex_none().rounded_full().border(1.5).border_color(t.idle ?? t.dim);
-    // The guides hang from the card's 16px program column, 20px a level, as the Agents list's.
-    // Without the icon slot a name starts 5 past its guide's turn; crew, which has none, under the word "Crew".
-    const base = h_flex().relative().h(24).pl((isCrew ? 30 : slot ? 20 : 22) + s.depth * 20).pr(6).gap(8).flex_none().items_center().rounded(isCrew ? BAND.row : 6).text_size(13)
-      .children(guides(s.lines))
-      .when(slot, (el) => el.child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (i) => i.child(pic))))
-      .when(!face, (el) => el.child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name)))
-      .when(Boolean(face), (el) => el.child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().flex_none().max_w_full().truncate().text_color(on || over ? t.foreground : t.muted).child(face.role || name))
-        .when(Boolean(face.target), (n) => n.child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(face.target)))))
-      .when(Boolean(face?.hint), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(face.hint)))
-      .when(Boolean(remindEl), (el) => el.child(remindEl))
-      .when(Boolean(boardMark), (el) => el.child(boardMark))
-      .child(h_flex().w(12).flex_none().justify_center().child(mark));
-    if (ghost) return base;
-    drawnSubs.add(rowId);
-    return stop(view, t, rowId, base.id(rowId).role("button").accessibility_label(name)
-      .when(on, (el) => el.bg(t.selected))
-      .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
-      .relative().when([view.hovered, view.details, view.detailsOut].includes(rowId), (el) => el.child(subDetails(s, rowId)))
+  // A worker's name starts on the card's name edge, 12 further in for each level under it. Its Board card shows only hovered.
+  const subRow = (s, { ghost, ground, meta }) => {
+    const k = s.k, rowId = `inbox-sub-${k.address}`, name = subAgentName(k), state = quietState(s.st);
+    const over = !ghost && (view.hovered === rowId || within(view, [rowId, `board-card-${k.address}`]));
+    const boardMark = ghost ? null : cardMark(k.address, false), pic = harnessIcon ? programIcon(k.program, 14, t.muted) : null;
+    const lead = harnessIcon || s.depth > 0 ? h_flex().pl(s.depth * 12).flex_none().items_center()
+      .when(harnessIcon, (el) => el.child(h_flex().size(16).flex_none().items_center().justify_center().opacity(0.8).when(Boolean(pic), (i) => i.child(pic)))) : null;
+    if (!ghost) drawnSubs.add(rowId);
+    return quietRow(view, t, rowId, { state, name, ghost, ground, meta, over, on: !ghost && model.inView === k.address, icon: lead, gap: 8,
+      label: `${name}, ${subWords[s.st] ?? "Idle"}`, time: state === "live" ? elapsed(sinceOf(k.address), now) : null,
+      tray: boardMark ? [h_flex().h(20).px(2).items_center().child(boardMark)] : [],
+      details: () => subDetails(s, rowId),
       // Its own details, not its card's: the card's go while the pointer is on it.
-      .on_hover((o, cx) => {
+      hover: (o, cx) => {
         if (o) { view.hovered = rowId; detailsFor(view, rowId, cx); }
         else if (view.hovered === rowId) { view.hovered = null; detailsFor(view, null, cx); }
         cx.notify();
-      })
-      .on_mouse_move((e) => detailsAt(view, rowId, e))
-      .when(Boolean(menuMod), context({ address: k.address }))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
+      },
+      move: (e) => detailsAt(view, rowId, e),
+      also: (el) => el.when(Boolean(menuMod), context({ address: k.address })),
+      open: (cx) => {
         if (justDropped()) return;
         detailsFor(view, null, cx);
-        if (pane) actions.go({ address: k.address });
-        else run("terminal.peek", { terminal: k.address });
-      }), isCrew ? BAND.row : 6);
+        run("terminal.peek", { terminal: k.address });
+      } });
   };
-  // A footer part's own row, always there to fold and unfold it.
-  const bandHead = (id, { icon, label, says, strong, open, toggle }, ghost) => {
-    const hot = !ghost && (view.hot === id || within(view, [id])), color = hot ? t.foreground : t.dim;
-    const base = h_flex().h(ROW.sm).pl(6).pr(6).gap(8).flex_none().items_center().rounded(BAND.row).text_size(TEXT.body)
-      .child(h_flex().size(16).flex_none().items_center().justify_center().child(svg(icon).size(12).text_color(color)))
-      .child(div().flex_1().min_w(0).truncate().text_color(hot ? t.foreground : t.muted).child(label))
-      .child(div().flex_none().whitespace_nowrap().text_color(strong ? t.muted : t.dim).child(says))
-      .child(h_flex().w(12).flex_none().justify_center().child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, color)));
-    if (ghost) return base;
-    return stop(view, t, id, base.id(id).role("button").accessibility_label(`${open ? "Hide" : "Show"} ${label.toLowerCase()}, ${says}`).cursor_pointer()
-      .hover((st) => st.bg(t.hover)).on_hover(glow(view, id))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggle(cx); }), BAND.row);
-  };
-  // How many are at work, else how many there are.
-  const crewHead = (a, crew, ghost) => bandHead(`crew-fold-${a.address}`, { icon: "mods/t3-inbox/icons/refresh-cw.svg", label: "Crew",
-    says: crew.running ? `${crew.running} live` : String(crew.count), strong: Boolean(crew.running), open: crew.open, toggle: (cx) => toggleCrewRow(a, cx) }, ghost);
-  // Its project's reminders (reminders.js remindersByCard): how many and when the next is due, then a line each.
-  const remindRows = (a, ghost) => {
-    const list = model.reminders?.get(a.address) ?? [];
-    if (!list.length) return [];
-    const open = Boolean(view.openReminders?.[a.address]), next = list[0];
-    const head = bandHead(remindersFoldId(a.address), { icon: "mods/t3-inbox/icons/clock.svg", label: "Reminders", says: `${list.length} · ${reminderWhen(next, now)}`,
-      strong: next.status === "active", open, toggle: (cx) => { toggleCardReminders(view, a.address, !open); cx.notify(); } }, ghost);
-    return [head, ...(open ? list : []).map((r) => {
-      const rowId = `reminder-${r.key}`, go = openReminder(view, r, ps, actions.go);
-      if (!ghost) drawnSubs.add(rowId);
-      return reminderRow(view, t, r, { now, ghost, delay, open: (cx) => { if (justDropped()) return; detailsFor(view, null, cx); go(cx); },
-        radius: BAND.row, details: () => reminderDetails(r, rowId), move: (e) => detailsAt(view, rowId, e), hover: hover({ address: rowId }) });
-    })];
-  };
-  // The whole message, as its row cuts it, with where it goes and how often.
-  const reminderDetails = (r, rowId) => {
-    const k = model.term?.get(r.address), icon = (path) => svg(path).size(12).flex_none().text_color(t.muted);
-    const where = [r.address, !r.alive ? "closed" : k && subAgentName(k)].filter(Boolean).join(" · ");
-    return Popup.new(`details-${rowId}`, div()).absolute().top(-1).right(-1).size(1)
-      .when(view.details === rowId || view.detailsOut === rowId, (pop) => pop.content(detailsCard(view, t, rowId, r.message, [
-        where && detailsLine(t, icon("mods/t3-inbox/icons/terminal.svg"), where),
-        detailsLine(t, icon(REMINDER_ICON[r.kind]), [reminderWhen(r, now), r.kind === "routine" && r.schedule].filter(Boolean).join(" · ")),
-      ], { wrap: true, hide: Boolean(view.hot) }).ml(4)));
-  };
-  // How many of its project's crew are at work, for a card with no footer to say it.
-  const crewBadge = (a, ghost) => {
-    const { lead, projectSlug } = projectLabels(model.term?.get(a.address)), n = lead ? model.crewRunning?.get(projectSlug) ?? 0 : 0;
-    if (!n) return null;
-    const label = `${n} crew running`;
-    const el = h_flex().h(20).gap(2).flex_none().items_center().text_size(12).text_color(t.dim)
-      .child(svg("mods/t3-inbox/icons/refresh-cw.svg").size(12).flex_none().text_color(t.dim)).child(String(n));
-    return ghost ? el : tipMark(view, t, `crew-${a.address}`, label, el.role("image").accessibility_label(label), { delay });
-  };
-  // `pad`: the card's own padding below its words. The footer takes it over, to end on the card's edge.
+  // `pad`: the card's own padding below its words, which the rows and the band take over, to end on the card's edge.
   const withSubs = (a, ghost, el, pad) => {
-    const { rows, crew } = subsOf(a);
-    const band = [...(crew ? [crewHead(a, crew, ghost), ...crew.rows.map((s) => subRow(s, ghost))] : []), ...remindRows(a, ghost)];
+    const { rows, items } = subsOf(a), project = isProject(a);
+    if (project && isFolded(a)) return el;
+    const o = { ghost, ground: groundOf(a, ghost), meta: metaOf(a, ghost) };
     return el
-      .when(rows.length > 0, (c) => c.child(v_flex().mt(4).mx(-6).children(rows.map((s) => subRow(s, ghost)))))
-      .when(band.length > 0, (c) => c.pb(0).child(v_flex().when(!ghost, (b) => b.id(`card-band-${a.address}`)).mt(rows.length ? 6 : pad).mx(-8).p(BAND.inset)
-        .border_t(1).border_color(alpha(t.foreground, "14")).bg(recessed(t)).rounded_bl(BAND.radius).rounded_br(BAND.radius)
-        .children(band)));
+      .when(rows.length > 0, (c) => c.pb(items.length ? 0 : 6).child(v_flex().when(!ghost, (w) => w.id(`card-workers-${a.address}`)).mt(project ? pad : 4).mx(-6).children(rows.map((s) => subRow(s, o)))))
+      .when(items.length > 0, (c) => c.pb(0).child(bands.band(a.address, items, o).mt(rows.length ? 6 : pad)));
+  };
+  const foldable = (a) => { const { rows, items } = subsOf(a); return rows.length + items.length > 0; };
+  // A Project card's chevron, in a slot of its own so the times line up on cards with nothing to fold.
+  const cardFold = (a, ghost, can) => {
+    const slot = h_flex().size(12).flex_none().items_center().justify_center();
+    if (!can) return slot;
+    const id = `card-fold-${a.address}`, open = !isFolded(a), label = open ? "Collapse card" : "Expand card", hot = !ghost && (view.hot === id || within(view, [id]));
+    const arrow = foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, hot ? t.foreground : t.dim);
+    if (ghost) return slot.child(arrow);
+    return tip(view, t, id, label, stop(view, t, id, h_flex().id(id).h(20).w(20).mx(-4).flex_none().items_center().justify_center().rounded(RADIUS.sm).cursor_pointer()
+      .role("button").accessibility_label(label).on_hover(glow(view, id))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleSubs(a, cx); })
+      .child(arrow), RADIUS.sm), { delay });
+  };
+  // The Lead's own state, not its workers': a glyph and how long, the words on hover.
+  const leadState = (a, fact, meta, ghost) => {
+    const own = ownStatus(a.status, a.address, model.all), state = fact.failed ? "failed" : quietState(own), at = sinceOf(a.address) || since(a);
+    const time = state === "live" ? elapsed(at, now) : state === "rest" && at > 0 ? ago(at, now).replace("just now", "now") : "";
+    const says = state === "live" ? `Lead working${time && ` for ${time}`}` : state === "rest" ? [own === "done" ? "Lead done, not seen yet" : "Lead idle", time].filter(Boolean).join(" · ") : `Lead: ${fact.attention ?? "Needs you"}`;
+    const glyph = quietGlyph(t, state);
+    const el = h_flex().h(20).gap(4).flex_none().items_center().whitespace_nowrap().text_size(12).text_color(meta).when(Boolean(glyph), (x) => x.child(glyph)).when(Boolean(time), (x) => x.child(time));
+    return ghost ? el : tipMark(view, t, `state-${a.address}`, says, el.role("image").accessibility_label(says), { delay });
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
@@ -290,10 +258,9 @@ export function inboxRowView(view, t, model, actions, drag) {
     const face = faceOf(a, fact.branch), branch = face.branch;
     const linked = checkouts.get(fact, !ghost);
     const inboxInfo = plannotator?.forAddress(a.address, !ghost);
-    // A Project's own card wears its Inbox as a Corner Stamp on its mark (below), not in its marks.
-    const stamped = face.project && !groupedSpace;
-    const inboxMark = stamped ? null : plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
-    const boardMark = a.mod ? null : cardMark(a.address, ghost), remindEl = a.mod ? null : remindMark(a.address, ghost);
+    // A Project's envelope stands before its Lead's time (projectLine), colored while threads wait; any other card's is among its marks.
+    const inboxMark = plannotatorButton(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, delay, ghost, tint: face.project, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
+    const boardMark = a.mod ? null : cardMark(a.address, ghost), remindEl = a.mod || face.project ? null : remindMark(a.address, ghost);
     // A Project's program shows in its details: its card says the project, its state and its sub-agents.
     const pic = face.project ? null : programIcon(a.program, 14, t.muted);
     // Snooze is offered for anything not needing the person, working too, as T3's. A failed turn counts as needing them
@@ -302,15 +269,16 @@ export function inboxRowView(view, t, model, actions, drag) {
     const pMenu = !ghost && view.plannotatorMenu === a.address;
     // The pointer or keys going into its menu leave the card, but it stays as it was: the menu hangs from the clock, and
     // Settle going would pull the clock, and the menu with it, out from under the pointer.
-    const over = !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address || within(view, [`card-${a.address}`, `unpin-${a.address}`, `pin-${a.address}`, `settle-${a.address}`, `snooze-${a.address}`, `woke-${a.address}`, `plannotator-${a.address}`, `board-card-${a.address}`]));
+    const over = !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address || within(view, [`card-${a.address}`, `unpin-${a.address}`, `pin-${a.address}`, `settle-${a.address}`, `snooze-${a.address}`, `woke-${a.address}`, `plannotator-${a.address}`, `board-card-${a.address}`, `card-fold-${a.address}`]));
     // As T3's rows: what you're on or what wants you leads; the rest recede until hovered, in color only so nothing reflows.
     const leads = on || ghost || st === "blocked" || st === "done" || woke(a);
     const showMachine = Boolean(machine) && !groupedMachine;
     // The last mark's glyph ends on the card's right edge, where the corner's time and Settle's check do: each mark's own inset, overhung.
-    const tail = pic || showMachine ? 0 : boardMark ? 2 : inboxMark ? 1 : 0;
-    const marks = remindEl || inboxMark || boardMark || showMachine || pic ? h_flex().gap(4).mr(-tail).flex_none().items_center()
+    const own = face.project ? null : inboxMark;
+    const tail = pic || showMachine ? 0 : boardMark ? 2 : own ? 1 : 0;
+    const marks = remindEl || own || boardMark || showMachine || pic ? h_flex().gap(4).mr(-tail).flex_none().items_center()
       .when(Boolean(remindEl), (el) => el.child(remindEl))
-      .when(Boolean(inboxMark), (el) => el.child(inboxMark))
+      .when(Boolean(own), (el) => el.child(own))
       .when(Boolean(boardMark), (el) => el.child(boardMark))
       .when(showMachine, (el) => el.child(div().when(!ghost, (m) => m.id(`machine-${a.address}`).accessibility_label(`On ${machine}`))
         .flex_none().child(svg("mods/t3-inbox/icons/server.svg").size(14).text_color(t.dim))))
@@ -350,21 +318,13 @@ export function inboxRowView(view, t, model, actions, drag) {
               ? pill(t.ansi2, svg("mods/t3-inbox/icons/circle-check.svg").size(16).flex_none().text_color(t.ansi2), "Done")
               : div().id(`state-${a.address}`).flex_none().child(since(a) > 0 ? ago(since(a), now) : ""));
     // Still at work when it wakes, it says both, as T3's row; hovered, Woke stays and Working makes way.
-    const status = running(a) && wokeMark ? h_flex().gap(4).flex_none().items_center().when(!acting, (el) => el.child(word)).child(wokeMark) : word;
+    const status = !face.project && running(a) && wokeMark ? h_flex().gap(4).flex_none().items_center().when(!acting, (el) => el.child(word)).child(wokeMark) : word;
     // T3's align="end" with its flip, here since Popover only clamps: right edges together if the menu fits left of the clock, else out over the sidebar.
     const clock = canNap && snoozeButton(view, t, a, { now, offer: napOffer, delay }, pick);
     // The corner is as wide as what it shows: the state at rest, the controls hovered, the other laid over it. Nothing else
     // shares its line but the name, which only truncates, so no width is held empty.
     const pinnable = !ghost && !a.mod && !pins.includes(a.address);
-    const corner = ghost ? (verb ? badge(verb) : div())
-      : swept(a) ? badge("settle")
-      // As T3's corner: hovered, the controls take the slot and the state fades out from under them, but for Woke.
-      : h_flex().id(`corner-${a.address}`).relative().h(20).gap(4).flex_none().items_center().justify_end()
-        .when(acting, (el) => el.on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); }))
-        // Hovered, the controls take the state's place; it goes at once, so a wide one never fades over the name.
-        .child(div().flex_none().when(quiet, (s) => s.absolute().top(0).right(0).opacity(0)).when(!quiet, (s) => s.opacity(1).transition("opacity", MOTION)).child(status))
-        // Only Woke, which stays, keeps its place beside them.
-        .child(h_flex().id(`controls-${a.address}`).h(20).flex_none().items_center().when(!acting, (el) => el.absolute().top(0).right(0))
+    const controls = h_flex().id(`controls-${a.address}`).h(20).flex_none().items_center().when(!acting, (el) => el.absolute().top(0).right(0))
         .when(pinnable, (el) => el.child(div().when(!pinOffer, (p) => p.absolute().top(0).right(0)).child(tip(view, t, pinId, "Pin agent",
           button(t, pinId, { size: "tiny", surface: "row", label: "Pin agent", icon: "mods/t3-inbox/icons/pin.svg", hot: view.hot === pinId })
             .opacity(pinOffer ? 1 : 0).transition("opacity", MOTION)
@@ -392,27 +352,58 @@ export function inboxRowView(view, t, model, actions, drag) {
           cx.notify();
         }))
         .child(svg("mods/t3-inbox/icons/check.svg").size(14).flex_none().text_color(lit(id, t.muted)))
-        .when(offer, (el) => stop(view, t, id, el, 6)), { action: on ? settleKey() : undefined, delay }))));
+        .when(offer, (el) => stop(view, t, id, el, 6)), { action: on ? settleKey() : undefined, delay })));
+    // A Project's line places the controls and Woke itself (projectLine), and an element goes in one place only.
+    const corner = face.project ? null : ghost ? (verb ? badge(verb) : div())
+      : swept(a) ? badge("settle")
+      // As T3's corner: hovered, the controls take the slot and the state fades out from under them, but for Woke.
+      : h_flex().id(`corner-${a.address}`).relative().h(20).gap(4).flex_none().items_center().justify_end()
+        .when(acting, (el) => el.on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); }))
+        // Hovered, the controls take the state's place; it goes at once, so a wide one never fades over the name.
+        .child(div().flex_none().when(quiet, (s) => s.absolute().top(0).right(0).opacity(0)).when(!quiet, (s) => s.opacity(1).transition("opacity", MOTION)).child(status))
+        // Only Woke, which stays, keeps its place beside them.
+        .child(controls);
     // T3's card row, 8 in, not T3's 10, so its words and icons end where the buttons' icons above do (t3-tokens「规则」R3).
     const base = v_flex().id(`${ghost ? "ghost-" : ""}card-${a.address}`).px(8).py(groupedSpace ? 6 : 8).flex_none().rounded(6)
       // A working row recedes until it's hovered or in view, as T3's.
-      .when(!ghost, (el) => el.opacity(running(a) && !woke(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION));
+      .when(!ghost, (el) => el.opacity(!face.project && running(a) && !woke(a) && !on && !over ? 0.7 : 1).transition("opacity", MOTION))
+      .when(face.project && !on && !ghost, (el) => el.bg(cardFill(t)));
     const shell = (ghost ? base : row(base, a, details).role("button").accessibility_label(title(a)).on_hover(hover(a)).when(Boolean(menuMod), context(a))
       .on_click(open(a)).on_size_change((size) => { view.cardH = size.height / zoom; }))
       .when(on, (el) => el.bg(t.selected))
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu || pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)));
-    const { count: subCount, crew: footer } = subsOf(a);
-    const foldEl = subCount ? fold(a, subCount, ghost) : null, crewEl = footer ? null : crewBadge(a, ghost);
+    const { count: subCount, rows: workers, items } = subsOf(a);
+    const foldEl = subCount && !face.project ? fold(a, subCount, ghost) : null;
+    // A Project's line: its name, then what a folded one holds, its envelope, its Lead's state and the chevron, which all stay put:
+    // hovered, the controls open over the name's end, on the card's own ground.
+    const projectLine = (name, color, can, lead = null) => {
+      const meta = metaOf(a, ghost), moving = ghost ? verb && badge(verb) : swept(a) && badge("settle");
+      const says = isFolded(a) ? rollupMark(view, t, `card-says-${a.address}`, [...workers.map((s) => ({ name: subAgentName(s.k), state: quietState(s.st) })), ...items], { meta, ghost, delay }) : null;
+      return h_flex().h(20).gap(says ? 6 : 8).items_center().when(Boolean(lead), (el) => el.child(says ? lead.mr(2) : lead))
+        .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
+        .child(h_flex().relative().h(20).flex_1().min_w(0).gap(6).items_center()
+          .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(name))
+          .when(Boolean(marks), (el) => el.child(marks.mr(0)))
+          .when(!ghost && !swept(a), (el) => el.child(div().id(`corner-${a.address}`).absolute().top(0).right(0).h(20).rounded(RADIUS.sm)
+            .when(acting, (c) => c.pl(4).bg(groundOf(a, ghost)).on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); })).child(controls))))
+        .when(Boolean(says), (el) => el.child(says))
+        .when(Boolean(inboxMark), (el) => el.child(inboxMark))
+        .child(moving || (wokeMark ? div().flex_none().text_size(12).child(wokeMark) : leadState(a, fact, meta, ghost)))
+        .child(cardFold(a, ghost, can));
+    };
     if (groupedSpace) {
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       // The group's header names the space: a Project's card doesn't say it again.
       const own = face.name !== a.space_name ? face.name : face.detail || "Lead";
+      if (face.project) return withSubs(a, ghost, shell.child(projectLine(own, color, foldable(a)))
+        .when(Boolean(branch) && !isFolded(a), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
+          .when(Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
+          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(branch)))), 6)
+        .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
       return withSubs(a, ghost, shell
         .child(h_flex().h(20).gap(6).items_center()
-          .when(face.project, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(14).when(leads, (n) => n.font_medium()).text_color(color).child(own)))
-          .when(!face.project, (el) => el.child(titleEl(a, color, leads)))
+          .child(titleEl(a, color, leads))
           .when(Boolean(foldEl), (el) => el.child(foldEl))
-          .when(Boolean(crewEl), (el) => el.child(crewEl))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
         .when(Boolean(branch) || Boolean(marks), (el) => el.child(h_flex().h(16).mt(2).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
@@ -421,27 +412,14 @@ export function inboxRowView(view, t, model, actions, drag) {
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
     if (face.project) {
-      // A Project: one line, its ringed mark, its name with the fold and marks right after it, and the corner, so hover
-      // changes only the corner and nothing is held empty. A branch or detail, when it has one, goes under the name.
+      // A Project: its ringed mark and one line, 40 high; a branch or detail, when it has one, under the name. Folded, the line alone.
       const color = leads || over || swept(a) ? t.foreground : t.muted;
       const under = branch || face.detail;
-      // The stamp's ring is the row's own fill, as the shell below draws it; the lifted copy's is the ghost's.
-      const ground = ghost || on ? t.selected : !dragging && !view.sweep?.moved && (menu || pMenu || view.hovered === a.address) ? t.hover : t.chrome;
-      const stamp = plannotatorCornerStamp(view, t, { mod: "mods/t3-inbox", address: a.address, info: inboxInfo, now, ground, delay, ghost, justDropped, keyContext: "InboxPlannotatorMenu", actionName: "t3_inbox_plannotator_pick" });
-      // One line stands 48 high, so it doesn't read thinner than a two-line card; two, 10.
-      return withSubs(a, ghost, shell.py(under ? 10 : 14)
-        .child(h_flex().h(20).gap(stamp ? 8 : 6).items_center()
-          .child(projectFrame(avatar(a.space, a.space_name, 16)).when(Boolean(stamp), (f) => f.child(stamp)))
-          .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
-          .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-            .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(face.name))
-            .when(Boolean(foldEl), (el) => el.child(foldEl))
-            .when(Boolean(crewEl), (el) => el.child(crewEl))
-            .when(Boolean(marks), (el) => el.child(marks.mr(0))))
-          .child(div().flex_none().text_size(12).text_color(t.dim).child(corner)))
-        .when(Boolean(under), (el) => el.child(h_flex().h(20).mt(2).pl(stamp ? 24 : 22).gap(6).items_center().text_size(12).text_color(t.dim)
+      return withSubs(a, ghost, shell.py(10)
+        .child(projectLine(face.name, color, foldable(a) || Boolean(under), projectFrame(avatar(a.space, a.space_name, 16))))
+        .when(Boolean(under) && !isFolded(a), (el) => el.child(h_flex().h(20).mt(2).pl(24).gap(6).items_center().text_size(12).text_color(t.dim)
           .when(Boolean(branch) && Boolean(linked), (m) => m.child(worktreeMark(a, linked, branch, ghost)))
-          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(under)))), under ? 10 : 14)
+          .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(under)))), 10)
         .when(!ghost, (el) => stop(view, t, `card-${a.address}`, el));
     }
     return withSubs(a, ghost, shell
@@ -583,5 +561,9 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
 
 
-  return { card, slim, go: actions.go, hasSub: (id) => drawnSubs.has(id), flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
+  return { card, slim, go: actions.go, hasSub: (id) => drawnSubs.has(id), flushRoster: (cx) => roster?.flush(cx),
+    /** The keys' part of a card: a Project folds and unfolds with them, and its Automation is under it. */
+    navCard: (a) => isProject(a) && foldable(a) ? { expanded: !isFolded(a), toggle: (open) => foldCard(a, !open) } : {},
+    navRows: (a, scrollIndex) => isProject(a) && isFolded(a) ? [] : bands.nav(a.address, subsOf(a).items, scrollIndex),
+    flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
 }

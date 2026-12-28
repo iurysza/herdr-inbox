@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const src = fs.readFileSync(path.join(__dirname, "room-model.js"), "utf8").replace(/^export /gm, "");
+const src = ["schedule.js", "room-model.js"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8").replace(/^import .*\n/gm, "").replace(/^export /gm, "")).join("\n");
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +

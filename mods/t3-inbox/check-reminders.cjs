@@ -102,70 +102,72 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.deepEqual(plain(execs), [[["remind", "list", "--all", "--json"], null], [["remind", "list", "--all", "--json"], "jetson"]], "each ready machine is asked");
 
   const draw = () => inbox.render(cx);
-  const heads = () => Object.fromEntries(walk(draw()).filter((n) => /^reminders-fold-(?!.*-arrow)/.test(n.key ?? "")).map((n) => [n.key.slice(15), strings(n)[1]]));
+  const heads = () => Object.fromEntries(walk(draw()).filter((n) => /^automation-fold-(?!.*-arrow)/.test(n.key ?? "")).map((n) => [n.key.slice(16), strings(n)[1] ?? ""]));
   const rowsOf = (address) => walk(find(draw(), `card-${address}`)).filter((n) => /^reminder-rem:[^-]*--(\w+)$/.test(n.key ?? "")).map((n) => n.key.split("--").pop());
   const everyRow = () => walk(draw()).filter((n) => /^reminder-rem:[^-]*--(\w+)$/.test(n.key ?? "")).map((n) => n.key.split("--").pop()).sort();
-  const all = { t1: "3 · in 14m", t5: "2 · in 30m", "jetson/t1": "1 · in 50m" };
-  const toggle = (address) => fire(find(draw(), `reminders-fold-${address}`), "on_click", {}, cx);
-  assert.deepEqual(heads(), all, "each project's own count and next due, folded");
+  const all = { t1: "3", t5: "2", "jetson/t1": "" }, shut = (want) => { for (const a of Object.keys(all)) if (inbox.openAutomation[a]) toggle(a); assert.deepEqual(heads(), want); for (const a of Object.keys(want)) toggle(a); };
+  const toggle = (address) => fire(find(draw(), `automation-fold-${address}`), "on_click", {}, cx);
+  assert.deepEqual(heads(), all, "each project's own count, folded; none for one alone");
   assert.deepEqual(everyRow(), []);
   for (const address of Object.keys(all)) toggle(address);
-  assert.deepEqual(JSON.parse(stored["reminders.open"]), { t1: true, t5: true, "jetson/t1": true }, "which are unfolded is kept by card");
+  assert.deepEqual(JSON.parse(stored["automation.open"]), { t1: true, t5: true, "jetson/t1": true }, "which are unfolded is kept by card");
   assert.deepEqual(rowsOf("t1"), ["ai1", "ai2", "ai3"]);
   assert.deepEqual(rowsOf("t5"), ["web1", "cross"], "one set for another project's terminal stays with who set it");
   assert.deepEqual(rowsOf("jetson/t1"), ["jet1"], "the same slug and terminal id on another machine are another project's");
   assert.deepEqual(everyRow(), ["ai1", "ai2", "ai3", "cross", "jet1", "web1"], "each once; none for no project or one with no card");
   assert.ok(!walk(draw()).some((n) => /reminders-header/.test(n.key ?? "")), "no shelf");
 
-  // The mark on a terminal's row counts only its own project's.
+  // No clock on the rows: solo's own is of no project.
   const marks = () => walk(draw()).filter((n) => /^reminder-mark-/.test(n.key ?? "") && n.kind !== "popup").map((n) => n.key.slice(14));
-  assert.deepEqual([...new Set(marks())].sort(), ["jetson/t1", "t2", "t5"], "not t1, which only others' or paused ones name, nor solo");
+  assert.deepEqual([...new Set(marks())].sort(), [], "a Project's reminders are in its Automation, and a worker's in its details");
 
   // The filters: a hidden project's reminders go with its card, rows, counts and keys; back, they're as they were.
-  const navs = () => plain(inbox.navItems.map((x) => x.id).filter((id) => /^reminder/.test(id)));
+  const navs = () => plain(inbox.navItems.map((x) => x.id).filter((id) => /^(automation|reminder)-/.test(id)));
   const only = (set, want) => {
     const was = { scope: inbox.scope, machine: inbox.machine, titleFilter: inbox.titleFilter };
     Object.assign(inbox, set);
-    assert.deepEqual(heads(), Object.fromEntries(want.map((a) => [a, all[a]])), JSON.stringify(set));
-    assert.equal(navs().filter((id) => id.startsWith("reminders-fold-")).length, want.length, "the keys skip what's hidden");
+    assert.deepEqual(Object.keys(heads()).sort(), [...want].sort(), JSON.stringify(set));
+    assert.equal(navs().filter((id) => id.startsWith("automation-fold-")).length, want.length, "the keys skip what's hidden");
     Object.assign(inbox, was);
   };
   only({ machine: ["jetson"] }, ["jetson/t1"]); only({ machine: [""] }, ["t1", "t5"]);
   only({ scope: ["s-web"] }, ["t5"]); only({ scope: ["s-solo"] }, []);
   only({ scope: ["s-ai"], machine: [""] }, ["t1"]); only({ scope: ["s-ai"], machine: ["jetson"] }, ["jetson/t1"]);
   only({ scope: ["s-web"], machine: ["jetson"] }, []);
-  assert.deepEqual(heads(), all, "every filter off again");
+  shut(all);
   world.terminals.find((k) => k.address === "t5").labels.settled = `${now}:0`;
   assert.deepEqual(Object.keys(heads()).sort(), ["jetson/t1", "t1"], "a settled project's go with its card");
   delete world.terminals.find((k) => k.address === "t5").labels.settled;
   // At work and folded away in Working, then unfolded.
   for (const x of [world.agents, world.terminals]) x.find((a) => a.address === "t5").status = "working";
   inbox.workOpen = false; draw(); inbox.changed.t5 = { ...inbox.changed.t5, s: "working" };
-  assert.ok(!heads().t5, "nor from inside the folded Working shelf");
+  assert.ok(!("t5" in heads()), "nor from inside the folded Working shelf");
   inbox.workOpen = true;
-  assert.equal(heads().t5, all.t5);
+  assert.ok("t5" in heads());
   for (const x of [world.agents, world.terminals]) x.find((a) => a.address === "t5").status = "idle";
   inbox.changed.t5 = { ...inbox.changed.t5, s: "idle" };
 
   // The keys: under its card, folding as a click does.
   draw();
   const nav = (id) => inbox.navItems.find((x) => x.id === id), order = navs();
-  assert.deepEqual(order.slice(order.indexOf("reminders-fold-t1"), order.indexOf("reminders-fold-t1") + 4), ["reminders-fold-t1", "reminder-rem::rem--ai1", "reminder-rem::rem--ai2", "reminder-rem::rem--ai3"]);
-  assert.equal(nav("reminders-fold-t1").parentId, "card-t1");
-  nav("reminders-fold-t1").toggle(false, cx);
+  assert.deepEqual(order.slice(order.indexOf("automation-fold-t1"), order.indexOf("automation-fold-t1") + 4), ["automation-fold-t1", "reminder-rem::rem--ai1", "reminder-rem::rem--ai2", "reminder-rem::rem--ai3"]);
+  assert.equal(nav("automation-fold-t1").parentId, "card-t1");
+  nav("automation-fold-t1").toggle(false, cx);
   assert.deepEqual(rowsOf("t1"), []);
-  nav("reminders-fold-t1").toggle(true, cx);
+  nav("automation-fold-t1").toggle(true, cx);
 
   // A click goes to the terminal of its own machine: a pane is focused, one without peeks, a closed one goes nowhere.
   const key = (id, on = "") => `reminder-rem:${on}:rem--${id}`, row = (id, on) => find(draw(), key(id, on));
+  const over = (id, on) => fire(row(id, on), "on_hover", true, cx);
   const press = (id, on) => { ran.length = 0; fire(row(id, on), "on_click", {}, cx); return plain(ran); };
   assert.deepEqual(press("ai1"), [["terminal.peek", { terminal: "t2" }]]);
   assert.ok(JSON.stringify(press("jet1", "jetson")).includes('"jetson/t1"'));
   assert.deepEqual(press("ai2"), []);
-  assert.ok(strings(row("ai2")).includes("closed"));
+  over("ai2"); inbox.details = key("ai2");
+  assert.ok(strings(row("ai2")).some((x) => x.includes("closed")), "its details say so");
+  inbox.details = null;
 
   // The actions run where the reminder is, with a read of that machine straight after.
-  const over = (id, on) => fire(row(id, on), "on_hover", true, cx);
   const act = async (id, verb, on) => { over(id, on); fire(find(draw(), `${key(id, on)}-${verb}`), "on_click", {}, cx); await flush(); };
   execs.length = 0;
   await act("ai1", "snooze"); await act("ai1", "pause"); await act("ai3", "pause"); await act("jet1", "snooze", "jetson");
@@ -196,7 +198,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   inbox.reminders.act(cx, inbox.reminders.list().find((r) => r.id === "rem--ai1"), "cancel");
   await jobs.at(-1);
   release(); await flush();
-  assert.deepEqual(heads(), { t5: "1 · in 30m", "jetson/t1": all["jetson/t1"] }, "the older answer doesn't bring a cancelled one back");
+  assert.deepEqual(Object.keys(heads()).sort(), ["jetson/t1", "t5"], "the older answer doesn't bring a cancelled one back");
 
   // A machine that goes while it answers takes its reminders with it, however late the answer.
   held = new Promise((r) => { release = r; });

@@ -11,8 +11,9 @@ import { inboxWorktrees } from "./worktree.js";
 import { plannotatorTracker } from "./plannotator.js";
 import { sessionTitlesTracker } from "./session-titles.js";
 import { REMINDERS_FRESH, remindersByCard, remindersTracker } from "./reminders.js";
+import { rosterTracker } from "./crew-roster.js";
 import { stopsInit, stopsEnd, focusRoot, enter } from "./focus.js";
-import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief, crewTucked } from "./row-model.js";
+import { FIRST, trackInboxRows, inboxInView, inboxFields, inboxSections, splitChief, crewTucked, sinceSeen } from "./row-model.js";
 import { DAY, initCustom, customView } from "./snooze.js";
 import { SEARCH_KEYS, inboxFilterItems, inboxSearchResults, pickInboxSpace, clearAllFilters, applyCustomRange, activateFilterItem, matchesFilters, hasActiveFilters } from "./filter.js";
 import { normalizeGrouping, normalizeOrdering, effectiveGrouping } from "./view-order.js";
@@ -64,6 +65,7 @@ export default class Inbox extends View {
     this.sessionTitles?.close();
     this.remindersWatch?.cancel();
     this.reminders?.close();
+    this.roster?.close();
     stopSidebarFocus(this);
     this.cancelReveal();
     this.listScroll?.release();
@@ -82,6 +84,9 @@ export default class Inbox extends View {
     this.plannotator = plannotatorTracker();
     this.sessionTitles = sessionTitlesTracker();
     this.reminders = remindersTracker();
+    this.roster = rosterTracker();
+    /** Since when each terminal has been in its state (row-model.js sinceSeen). */
+    this.stateSeen = new Map();
     /** The reminder whose Cancel was pressed once (reminders.js). */
     this.reminderArmed = null;
     this.listScroll = ScrollHandle.new();
@@ -104,13 +109,13 @@ export default class Inbox extends View {
     this.workOpen = localStorage.getItem("working.open") === "true";
     this.workTopOpen = localStorage.getItem("working.topOpen") !== "false";
     this.napOpen = localStorage.getItem("snoozed.open") === "true";
-    // Cards whose project's reminders are unfolded; folded by default.
-    this.openReminders = readLocal("reminders.open", {});
+    // Cards whose Automation is unfolded; folded by default.
+    this.openAutomation = readLocal("automation.open", {});
     this.foldedGroups = readLocal("groups.folded", {});
-    // Cards whose sub-agents are folded away; open by default, as the Agents list's.
+    // Project cards folded to one row; open by default.
+    this.foldedCards = readLocal("cards.folded", {});
+    // Other cards whose sub-agents are folded away; open by default, as the Agents list's.
     this.foldedSubs = readLocal("subs.folded", {});
-    // Cards whose background crew is unfolded; folded by default.
-    this.openCrew = readLocal("crew.open", {});
     // The card whose snooze menu is open, and the row its keys are on.
     this.napMenu = null;
     this.napAt = -1;
@@ -251,7 +256,7 @@ export default class Inbox extends View {
     });
     this.reminders.tick(cx);
     this.remindersWatch = cx.timer.every(REMINDERS_FRESH, (cx) => {
-      if (window()?.visible !== false && inboxVisible()) this.reminders.tick(cx);
+      if (window()?.visible !== false && inboxVisible()) { this.reminders.tick(cx); this.roster.tick(cx); }
     });
     // `t3-inbox.settle`: the settle key standalone (keys.json); the layout binds `t3-tabs.settle`, which the tab bar handles even when hidden.
     // `t3-inbox.custom-snooze:<address>:<wake ms>`: the Custom dialog, a copy of this mod with no loop of its own.
@@ -671,9 +676,8 @@ export default class Inbox extends View {
       }
     }
     const filters = currentFilters();
-    // Live crew, for the filter's rows, and how many are at work in each project, for its card's badge.
-    const crew = crewRuns(runs, all), crewRunning = new Map();
-    if (filters.crew !== "hide") for (const { k, running: on } of crew) if (on) crewRunning.set(k.labels.project, (crewRunning.get(k.labels.project) ?? 0) + 1);
+    // Live crew, for the filter's rows.
+    const crew = crewRuns(runs, all);
     const { scope, machine } = filters;
     const workingTop = t3Settings().workingPosition === "top";
     const workExpanded = workingTop ? this.workTopOpen : this.workOpen;
@@ -705,7 +709,7 @@ export default class Inbox extends View {
     const reminders = remindersByCard(this.reminders?.list() ?? [], entries, new Set(orderedCards.map((a) => a.address)));
     const idle = orderedCards.filter((a) => !working(a) && !a.mod && !settledAt(a) && !a.peek && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, nameOf, entries, crew, crewRunning, chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle, reminders };
+    return { now, all, ps, sp, f, every, nameOf, entries, crew, sinceOf: sinceSeen(this.stateSeen, all, runs, now), chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle, reminders };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -760,7 +764,7 @@ export default class Inbox extends View {
       hasSub = rows.hasSub;
       const { top, list } = inboxList(this, t, model, drag, rows, cx);
       // The Chief's card is the first stop, above the list's (list-view.js), as it's drawn above them.
-      if (model.chief) this.navItems = [{ id: `card-${model.chief.address}`, activate: (cx) => { leaveSidebar(this, cx); rows.go?.(model.chief); } }, ...this.navItems];
+      if (model.chief) this.navItems = [{ id: `card-${model.chief.address}`, ...rows.navCard?.(model.chief), activate: (cx) => { leaveSidebar(this, cx); rows.go?.(model.chief); } }, ...this.navItems];
       this.navInView = inView;
       const navWrap = v_flex().id("inbox-nav-wrap").flex_1().min_h(0)
         .track_focus(this.navHandle).tab_index(0)
@@ -779,6 +783,7 @@ export default class Inbox extends View {
       if (ghost) tree.child(ghost);
       rows.flushCheckouts(cx);
       rows.flushPlannotator(cx);
+      rows.flushRoster(cx);
       sessionTitles?.flush(cx);
     }
     if (!checking()) {

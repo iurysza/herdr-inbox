@@ -156,7 +156,7 @@
 - 文件树没有折叠箭头：目录图标开合两态已经表示展开，再加 chevron 是同一件事说两遍；T3 的 Pierre 树是 chevron。Files 与 Review 两棵树是同一种行。
 - Spaces 行之间 1，T3 的文件夹之间 8：space 多了太占高度。
 - 子 agent 的 Failed 用 `!` 徽章，`ansi1` 的 15% 底，和 Needs you 同形只换颜色：两者共用一个标记（`shared/status-mark.js`），12px 的底不会成一块粉色。
-- 加载标记是 T3 `ui/spinner.tsx` 的 `LoaderCircleIcon`，画成静止：T3 只在看得见时转，宿主没有这道开关，转动的 svg 让整个窗口每帧重绘。工作中的 `CircleDashedIcon` 在 T3 本来就是静止的。
+- 加载标记是 T3 `ui/spinner.tsx` 的 `LoaderCircleIcon`，画成静止：T3 只在看得见时转，宿主没有这道开关，转动的 svg 让整个窗口每帧重绘。工作中的 `CircleDashedIcon` 在 T3 本来就是静止的。例外：Inbox 卡片里运行中的行和汇总用转动的弧（`quiet.js`，`running-arc.svg`），由宿主 `spin()` 原生驱动，约 30fps、只在画出时转，不触发 render；运行结束即消失。
 
 ## 做不到
 

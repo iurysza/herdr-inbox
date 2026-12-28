@@ -1,13 +1,11 @@
 // Clockwork's in-session reminders (`nexus remind`), from this computer and each linked machine: memory only.
 // A machine whose nexus has no `remind`, or doesn't answer, simply has none.
-import { div, svg } from "gpui-kit";
+import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, exec, machines } from "herdr";
-import { button, radiusOf } from "./button.js";
-import { stop, within } from "./focus.js";
-import { glow, tip, tipMark } from "./tip.js";
+import { tipMark } from "./tip.js";
 import { machineOf } from "./machine.js";
-import { TEXT, ROW } from "./tokens.js";
+import { TEXT } from "./tokens.js";
 import { leaveSidebar } from "./sidebar-nav.js";
 
 export const REMINDERS_FRESH = 15_000;
@@ -29,6 +27,8 @@ export function normalizeReminder(raw, on = "") {
     kind: REMINDER_KINDS.includes(raw.kind) ? raw.kind : "oneshot",
     schedule: reminderText(raw.schedule), next: reminderTime(raw.nextRunAt),
     terminal, watch, address: terminal && on && !terminal.includes("/") ? `${on}/${terminal}` : terminal,
+    // Nothing is sent to a terminal at work or waiting on the person: it's tried again until it can be.
+    held: ["working", "blocked"].includes(raw.terminalState), late: 0,
     alive: Boolean(terminal) && raw.terminalAlive !== false && raw.terminalState !== "dead",
     project: reminderText(raw.project), message: reminderText(raw.message).replace(/\s+/g, " ") || id,
   };
@@ -49,12 +49,23 @@ export function orderReminders(list) {
   return [...list].sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
+// The most a retry is ahead: while a one-off is tried again, its next time is the next try's.
+const REMINDER_RETRY = 60_000;
+/** One read again: `late` is when it was first due, kept while its next time is only the next try's. */
+export function carryLate(r, was, now) {
+  const due = was && was.status === "active" && (was.late || was.next);
+  return r.kind === "oneshot" && r.status === "active" && due && due <= now && r.next - now <= REMINDER_RETRY ? { ...r, late: due } : r;
+}
+/** @returns {"paused" | "retrying" | "scheduled"} */
+export const reminderState = (r, now) => r.status === "paused" ? "paused"
+  : r.held && r.status === "active" && (r.late > 0 || (r.next > 0 && r.next <= now)) ? "retrying" : "scheduled";
+
 /** `in 14m`, `due`, `paused` or `after t3xx`. */
 export function reminderWhen(r, now) {
   if (r.status === "paused") return "paused";
   if (r.status === "waiting" || (r.kind === "after" && !r.next)) return r.watch ? `after ${r.watch}` : "waiting";
   if (!r.next) return r.schedule || "scheduled";
-  if (r.next <= now) return "due";
+  if (r.late || r.next <= now) return "due";
   const m = Math.ceil((r.next - now) / REMINDER_MINUTE);
   return m < 60 ? `in ${m}m` : m < 1440 ? `in ${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `in ${Math.ceil(m / 1440)}d`;
 }
@@ -88,23 +99,6 @@ export const openReminder = (view, r, ps, go) => (cx) => {
   go?.({ address: r.address, peek: !(ps ?? []).some((p) => p.terminal === r.address) });
 };
 
-/** Which cards' reminders are unfolded, kept by card address; folded by default. */
-export function toggleCardReminders(view, address, open) {
-  view.openReminders = { ...(view.openReminders ?? {}), [address]: open };
-  if (!open) delete view.openReminders[address];
-  localStorage.setItem("reminders.open", JSON.stringify(view.openReminders));
-}
-
-export const remindersFoldId = (address) => `reminders-fold-${address}`;
-
-/** What the sidebar's keys walk under a card: its Reminders line, and each one while unfolded. */
-export function cardReminderNav(view, address, list, { ps, go, scrollIndex }) {
-  if (!list?.length) return [];
-  const id = remindersFoldId(address), expanded = Boolean(view.openReminders?.[address]);
-  return [{ id, parentId: `card-${address}`, expanded, toggle: (open) => toggleCardReminders(view, address, open), scrollIndex },
-    ...(expanded ? list.map((r) => ({ id: `reminder-${r.key}`, parentId: id, activate: openReminder(view, r, ps, go), scrollIndex })) : [])];
-}
-
 const reminderArgs = (r, verb) => ["remind", verb, r.id, ...(verb === "snooze" ? ["+15m"] : [])];
 
 export function remindersTracker() {
@@ -114,7 +108,8 @@ export function remindersTracker() {
   const busy = new Set();
   let closed = false, all = [], byAddress = new Map(), ready = new Set([""]);
 
-  const keep = (on, next) => {
+  const keep = (on, read) => {
+    const now = Date.now(), before = new Map((lists.get(on) ?? []).map((r) => [r.key, r])), next = read.map((r) => carryLate(r, before.get(r.key), now));
     if (JSON.stringify(next) === JSON.stringify(lists.get(on) ?? [])) return false;
     lists.set(on, next);
     all = orderReminders([...lists.values()].flat());
@@ -183,48 +178,10 @@ export function reminderMark(view, t, address, { slug, now, delay = 150, ghost =
   return ghost ? el : tipMark(view, t, `reminder-mark-${address}`, label, el.role("image").accessibility_label(label), { delay });
 }
 
-/**
- * A reminder's line in its project's card: what it says and when. Hovered or on the keyboard, its actions take the time's
- * place. `open`: goes to its terminal. `ghost`: drawn inert, with the lifted card.
- * @param {any} view @param {any} t @param {any} r
- * @param {{ now: number, open: (cx: any) => void, ghost?: boolean, delay?: number, radius: number, details: () => any, hover: (on: boolean, cx: any) => void, move: (e: any) => void }} o
- */
-export function reminderRow(view, t, r, { now, open, ghost = false, delay = 150, radius, details, hover, move }) {
-  const id = `reminder-${r.key}`, ids = { snooze: `${id}-snooze`, pause: `${id}-pause`, cancel: `${id}-cancel` };
-  const over = !ghost && (view.hovered === id || within(view, [id, ...Object.values(ids)]));
-  const busy = Boolean(view.reminders?.busy(r.key)), error = view.reminders?.error(r.key), armed = view.reminderArmed === r.key;
-  const paused = r.status === "paused", when = reminderWhen(r, now);
-  const action = (key, icon, label, act, color) => {
-    const at = ids[key];
-    const el = button(t, at, { size: "micro", surface: "row", icon, label, color, disabled: busy, hot: view.hot === at }).on_hover(glow(view, at))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); if (!busy) act(cx); });
-    return tip(view, t, at, label, stop(view, t, at, el, radiusOf("micro")), { delay });
-  };
-  const send = (verb) => (cx) => { view.reminderArmed = null; view.reminders.act(cx, r, verb); };
-  // A cancelled reminder can't come back, so it takes a second press.
-  const cancel = (cx) => {
-    if (armed) return send("cancel")(cx);
-    view.reminderArmed = r.key;
-    cx.timer.after(REMINDER_ARMED, (cx) => { if (view.reminderArmed === r.key) { view.reminderArmed = null; cx.notify(); } });
-    cx.notify();
-  };
-  const corner = over
-    ? h_flex().id(`${id}-actions`).h(20).mr(-4).flex_none().items_center()
-      .when(r.status === "active", (el) => el.child(action("snooze", "mods/t3-inbox/icons/alarm-clock.svg", "Snooze reminder 15m", send("snooze"))))
-      .child(paused ? action("pause", "mods/t3-inbox/icons/play.svg", "Resume reminder", send("resume")) : action("pause", "mods/t3-inbox/icons/pause.svg", "Pause reminder", send("pause")))
-      .child(action("cancel", "mods/t3-inbox/icons/x.svg", armed ? "Press again to cancel" : "Cancel reminder", cancel, armed ? t.ansi1 : undefined))
-    : div().flex_none().whitespace_nowrap().text_size(TEXT.body).text_color(error ? t.ansi1 : when === "due" ? t.accent : t.dim).child(error || when);
-  const line = h_flex().h(ROW.sm).pl(30).pr(6).gap(8).flex_none().items_center().rounded(radius).text_size(TEXT.title)
-    .child(div().flex_1().min_w(0).truncate().text_color(over ? t.foreground : paused ? t.dim : t.muted).child(r.message))
-    .when(!r.alive, (el) => el.child(div().flex_none().text_size(TEXT.label).text_color(t.blocked).child("closed")))
-    .child(corner);
-  if (ghost) return line;
-  return stop(view, t, id, line.id(id).relative().role("button").accessibility_label(`Reminder ${when}: ${r.message}`)
-    .hover((s) => s.bg(t.hover)).when(r.alive, (el) => el.cursor_pointer())
-    .when([view.hovered, view.details, view.detailsOut].includes(id), (el) => el.child(details()))
-    .on_hover((on, cx) => { if (!on && view.reminderArmed === r.key) view.reminderArmed = null; hover(on, cx); })
-    .on_mouse_move(move)
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); open(cx); }), radius);
+/** Cancel's press: the first arms it for a moment, the second cancels. */
+export function pressCancel(view, cx, r) {
+  if (view.reminderArmed === r.key) { view.reminderArmed = null; return view.reminders.act(cx, r, "cancel"); }
+  view.reminderArmed = r.key;
+  cx.timer.after(REMINDER_ARMED, (cx) => { if (view.reminderArmed === r.key) { view.reminderArmed = null; cx.notify(); } });
+  cx.notify();
 }

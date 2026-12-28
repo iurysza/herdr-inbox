@@ -2,6 +2,12 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-28
+
+- Project cards in **Inbox** are quiet at rest. Workers stand right under the project's name, with no drawer and no status words: a mark shows only while one is running, needs you or failed, and only a running one has a time. Hover a row for its full status and its Board card (`t3-inbox`).
+- Crew and reminders share one **Automation** line at the bottom of the card, folded until you click it. It lists only crew whose schedule is on, any other crew while it runs or needs you, and the project's reminders. Hover a crew row to run it now, or pause or resume its schedule. It replaces the **Crew** and **Reminders** lines, and starts folded on every card (`t3-inbox`).
+- The Plannotator envelope moved off the project's mark to just before the time: blue while threads wait on you, gray when clear. A chevron at the end folds the whole card to one line, whose marks have a number only from two up (`t3-inbox`).
+
 ## 2026-12-26
 
 - **Routes** kills only the process you were asked about: if another one takes its port before you confirm, the question goes away. It says Killed only when the process has ended, else that it is still running or that it couldn't tell. **Undo** of a pin changes the space you pinned it in, even after you switch spaces (`t3-routes`).

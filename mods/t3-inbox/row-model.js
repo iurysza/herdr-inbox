@@ -97,44 +97,50 @@ export function crewTucked(all, cards, address, blocked) {
   return crew.crewBackground && !blocked;
 }
 
-/** The pointer is on a row inside a card (a sub-agent's, a reminder's), which has details of its own. */
-export const overSubRow = (view) => /^(inbox-sub|reminder)-/.test(view.hovered ?? "");
+/** The pointer is on a row inside a card (a sub-agent's, a crew's, a reminder's), which has details of its own. */
+export const overSubRow = (view) => /^(inbox-sub|crew-row|reminder)-/.test(view.hovered ?? "");
 
 const needsPerson = (s) => s.st === "blocked" || s.st === "error";
-const flat = (rows) => rows.map((s, j) => ({ ...s, depth: 0, lines: [j === rows.length - 1 ? "└" : "├"] }));
 
-// A card's sub-agent rows, as the Agents list's: the whole tree open, folded only the ones that need the person (hung straight
-// from the card). Leads only shows the Leads themselves. `count` is that tree's, for the fold's label. Crew, whoever started it
-// and whichever worker it follows, is out of the tree: it stands in the card's footer (`crew`), which folds on its own by
-// `crewOpen`; folded, only who needs the person, or is `shown`. A crew row has no guide; what it started hangs from it.
-export function inboxSubRows(all, address, { leadsOnly = false, folded = false, listed = new Map(), hideCrew = false, crewOpen = false, shown = null } = {}) {
-  if (leadsOnly) return { count: 0, rows: [], crew: null };
+// A card's sub-agent rows: the whole tree open, folded only the ones that need the person. Leads only shows the Leads themselves.
+// `count` is that tree's. Crew, whoever started it and whichever worker it follows, is out of the tree: `crew` has each run with
+// its own state and that of what it started, for the card's Automation (crew-roster.js crewItems).
+/** @returns {{ count: number, rows: any[], crew: { k: any, st: string }[] }} */
+export function inboxSubRows(all, address, { leadsOnly = false, folded = false, listed = new Map() } = {}) {
+  if (leadsOnly) return { count: 0, rows: [], crew: [] };
   const marked = (rows) => rows.map((s) => ({ ...s, st: kidStatus(s.k, listed) }));
-  const isCrew = (k) => crewLabels(k).isCrew, left = (k) => hideCrew && isCrew(k) && !needsPerson({ st: kidStatus(k, listed) });
-  const workers = marked(kidTree(all, address, { skip: isCrew }));
-  const rows = folded ? flat(workers.filter(needsPerson)) : workers;
-  // Depth first, so what follows a deeper crew row is under it.
-  const roots = [];
+  const isCrew = (k) => crewLabels(k).isCrew, workers = marked(kidTree(all, address, { skip: isCrew }));
+  const crew = [];
   let within = Infinity;
-  for (const s of marked(kidTree(all, address, { skip: left }))) {
-    if (s.depth > within) continue;
+  for (const s of marked(kidTree(all, address))) {
+    // Depth first, so what follows a deeper crew row is under it.
+    if (s.depth > within) { const run = crew.at(-1); if (needsPerson(s) || (s.st === "working" && !needsPerson(run))) run.st = s.st; continue; }
     within = isCrew(s.k) ? s.depth : Infinity;
-    if (isCrew(s.k)) roots.push(s);
+    if (isCrew(s.k)) crew.push({ k: s.k, st: s.st });
   }
-  if (!roots.length) return { count: workers.length, rows, crew: null };
-  const alone = (s) => ({ ...s, depth: 0, lines: [] });
-  const under = roots.flatMap((s) => [alone(s), ...marked(kidTree(all, s.k.address, { lead: [""], skip: left }))]);
-  const running = roots.filter((s) => s.st === "working" || kidTree(all, s.k.address).some((d) => kidStatus(d.k, listed) === "working")).length;
-  return { count: workers.length, rows, crew: { count: roots.length, running, open: crewOpen,
-    rows: crewOpen ? under : under.filter((s) => needsPerson(s) || s.k.address === shown).map(alone) } };
+  return { count: workers.length, rows: folded ? workers.filter(needsPerson).map((s) => ({ ...s, depth: 0 })) : workers, crew };
 }
 
-// What a crew row says: its role, what it was pointed at, and how it came to run.
-const TRIGGERS = { schedule: ["sched", "Started on schedule"], lead: ["manual", "Started by the Lead"], manual: ["manual", "Started by hand"], flow: ["flow", "Started by a flow"], event: ["event", "Started by an event"] };
+// Since when each terminal has been in its state: agents() says so live; terminals() only as of the app's start, so for one
+// without a pane a change is timed as it's seen. `seen` is kept from draw to draw.
+/** @param {Map<string, { status: any, at: number }>} seen */
+export function sinceSeen(seen, all, every, now) {
+  const own = new Map(every.map((a) => [a.address, a.since])), live = new Set();
+  for (const k of all) {
+    if (k.state !== "live") continue;
+    live.add(k.address);
+    const was = seen.get(k.address);
+    if (!was || was.status !== k.status) seen.set(k.address, { status: k.status, at: was ? now : Number(k.status_ms) || 0 });
+  }
+  for (const address of seen.keys()) if (!live.has(address)) seen.delete(address);
+  return (address) => own.get(address) || seen.get(address)?.at || 0;
+}
+
+// What a crew run is: its role, what it was pointed at, and how it came to run.
+const TRIGGERS = { schedule: "Started on schedule", lead: "Started by the Lead", manual: "Started by hand", flow: "Started by a flow", event: "Started by an event" };
 export function crewFace(k) {
   const { crewId, crewTarget, crewTrigger } = crewLabels(k), role = crewId.replace(/[-_\s]+/g, " ").trim();
-  const [hint, started] = TRIGGERS[crewTrigger] ?? ["", ""];
-  return { role: role ? role[0].toUpperCase() + role.slice(1) : "", target: role ? crewTarget : "", hint, started };
+  return { role: role ? role[0].toUpperCase() + role.slice(1) : "", target: role ? crewTarget : "", started: TRIGGERS[crewTrigger] ?? "" };
 }
 
 const words = (s) => String(s ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

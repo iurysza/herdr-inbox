@@ -709,60 +709,23 @@ export function boardCardButton(view, t, { mod, address, card, delay = 150, ghos
 }
 
 // Clean Triage: nothing actionable, the dim mail opens the project's Inbox in one click; else a popover lists only the
-// actionable threads, then a hairline and the Inbox as its last row.
-export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
+// actionable threads, then a hairline and the Inbox as its last row. `tint`: waiting colors the envelope instead of adding a dot.
+export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, tint = false, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
   if (!info?.projectInboxUrl) return null;
   const lit = (info.actionable ?? []).length > 0;
   const id = `plannotator-${address}`;
   const dot = () => div().when(!ghost, (d) => d.id(`${id}-dot`)).absolute().top(0).right(0).size(5).flex_none().rounded_full().bg(t.muted);
   if (ghost) {
     return h_flex().relative().size(16).flex_none().items_center().justify_center()
-      .child(svg(`${mod}/icons/mail.svg`).size(iconSize).flex_none().text_color(t.dim))
-      .when(lit, (el) => el.child(dot()));
+      .child(svg(`${mod}/icons/mail.svg`).size(iconSize).flex_none().text_color(tint && lit ? t.accent : t.dim))
+      .when(lit && !tint, (el) => el.child(dot()));
   }
   return plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius: radiusOf("tiny") },
-    ({ label, hot, on }) => button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot, on })
-      .when(lit, (el) => el.relative().child(dot())));
+    ({ label, hot, on }) => button(t, id, { size: "tiny", surface: "row", label, icon: `${mod}/icons/mail.svg`, iconSize, hot, on, color: tint && lit && !hot && !on ? t.accent : undefined })
+      .when(lit && !tint, (el) => el.relative().child(dot())));
 }
 
-/** `fg` (`#rrggbbaa`) laid over opaque `bg` (`#rrggbb`) as one opaque `#rrggbb`; anything else comes back as `fg`. */
-export function opaqueOver(fg, bg) {
-  const f = /^#([0-9a-f]{6})([0-9a-f]{2})$/i.exec(fg ?? ""), b = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(bg ?? "");
-  if (!f || !b) return fg;
-  const a = parseInt(f[2], 16) / 255;
-  const ch = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
-  return "#" + [0, 2, 4].map((i) => Math.round(ch(f[1], i) * a + ch(b[1], i) * (1 - a)).toString(16).padStart(2, "0")).join("");
-}
-
-/** The Corner Stamp's colors: quiet, a ground-filled envelope in `muted`; waiting, filled `accent`; hot, `foreground`. */
-// `hover` and `selected` are translucent washes over `chrome`: the ring and fill take them composited, or the Project mark
-// shows through, and the waiting flap is cut in `chrome` so it keeps its contrast on every row state.
-export function cornerStampColors(t, { lit, hot, ground }) {
-  const base = t.chrome ?? t.background, solid = opaqueOver(ground, base), cut = base ?? solid;
-  if (lit) return hot ? { fill: t.foreground, rule: t.foreground, glyph: cut } : { fill: t.accent, rule: t.accent, glyph: cut };
-  return { fill: solid, rule: hot ? t.foreground : t.muted, glyph: hot ? t.foreground : t.muted };
-}
-
-// The Corner Stamp: the Inbox mark as an 11x9 envelope on a Project mark's bottom right, cut out of it by a 1.5 ring in
-// `ground`, the row's own fill (rest, hover or selected): a ring can't be transparent, so the caller says which it is.
-// The caller puts it in a relative 16 square; it ends 5.5 past it, so the title stands 8 off.
-export function plannotatorCornerStamp(view, t, { mod, address, info, now, ground, delay = 150, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
-  if (!info?.projectInboxUrl) return null;
-  const lit = (info.actionable ?? []).length > 0;
-  const id = `plannotator-${address}`;
-  const stamp = (hot) => {
-    const c = cornerStampColors(t, { lit, hot, ground });
-    return div().w(11).h(9).flex_none().relative().rounded(2).border_1().border_color(c.rule).bg(c.fill)
-      .child(svg(`${mod}/icons/mail-flap.svg`).absolute().left(1).top(1.25).w(7).h(4).text_color(c.glyph));
-  };
-  const ring = () => h_flex().p(1.5).flex_none().rounded(3.5).bg(opaqueOver(ground, t.chrome ?? t.background));
-  const at = (el) => div().absolute().right(-5.5).bottom(-5.5).child(el);
-  if (ghost) return at(ring().child(stamp(false)));
-  return at(plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius: 3.5 },
-    ({ label, hot }) => ring().id(id).role("button").accessibility_label(label).child(stamp(hot))));
-}
-
-// What the mail mark and the Corner Stamp share: the label, one click to the Inbox when quiet, else the actionable
+// The mail mark's behaviour: the label, one click to the Inbox when quiet, else the actionable
 // popover with its keys. `face` draws the trigger, id included, for `{ label, hot, on }`.
 function plannotatorControl(view, t, { mod, address, info, now, delay, justDropped, keyContext, actionName, radius }, face) {
   const actionable = info.actionable ?? [];

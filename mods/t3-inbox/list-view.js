@@ -11,7 +11,7 @@ import { choiceLabel } from "./machine.js";
 import { t3Settings } from "./layout-settings.js";
 import { leaveSidebar } from "./sidebar-nav.js";
 import { alpha } from "./color.js";
-import { cardReminderNav, remindersClock } from "./reminders.js";
+import { remindersClock } from "./reminders.js";
 
 // T3's slim rows and Show more (h-9) and its shelves' headers (h-8), logical px.
 export const SLIM = 36, SHELF = 32;
@@ -52,7 +52,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
   const groupOpen = (g) => g.headless || !view.foldedGroups?.[g.id];
   const groupRows = (g) => groupOpen(g) ? g.members : g.members.filter(viewing);
   const { d, dragging, lifted, plan, cardH, rows, hot, aim, gap, others, placeholder, boundary, pinTo } = drag;
-  const { card, slim, go } = draw;
+  const { card, slim, go, navCard, navRows } = draw;
   const showMore = view.open && put.length > view.limit;
   const zoom = Number(settings()?.zoom) || 1;
   const lit = (id, color) => view.hot === id ? t.foreground : color;
@@ -192,18 +192,17 @@ export function inboxList(view, t, model, drag, draw, cx) {
     index++;
     return at;
   };
-  const remindersNav = (a, scrollIndex) => cardReminderNav(view, a.address, model.reminders?.get(a.address), { ps, go, scrollIndex });
   const activateAgent = (a) => (cx) => { leaveSidebar(view, cx); go?.(a); };
   const addLane = (section, agents, drawRow, gap, append, endGap = true, navMeta = null) =>
     lane(section, agents, drawRow, gap, endGap).forEach((el, i) => {
       const at = append(el, agents[i].address);
-      if (navMeta) navItems.push({ ...navMeta(agents[i]), scrollIndex: at }, ...(drawRow === card ? remindersNav(agents[i], at) : []));
+      if (navMeta) navItems.push({ ...navMeta(agents[i]), scrollIndex: at }, ...(drawRow === card ? navRows(agents[i], at) : []));
     });
   add(div().absolute().left(0).right(0).top(0).children(view.motion.exits.map(leaving).filter(Boolean)));
   add(div().id("inbox-top-pad").flex_none().h(LIST_TOP));
   add(boundary("pinned", "Pinned", "pinned", pinTo(others(pinned)[0]?.address)));
   add(gap("head-pinned"));
-  addLane("pinned", pinned, card, CARD_GAP, add, true, (a) => ({ id: `card-${a.address}`, activate: activateAgent(a) }));
+  addLane("pinned", pinned, card, CARD_GAP, add, true, (a) => ({ id: `card-${a.address}`, ...navCard(a), activate: activateAgent(a) }));
   const { groupIndent, compactGroups } = t3Settings();
   const indent = Math.max(0, Number(groupIndent) || 0);
   if (workingTop && work.length) {
@@ -215,7 +214,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
       const el = fly(a.address, "work", card(a));
       const rowAt = add(v_flex().flex_none().when(i === 0, (r) => r.mt(STACK + 2)).when(i > 0, (r) => r.mt(CARD_GAP)).when(i === busyRows.length - 1, (r) => r.mb(CARD_GAP))
         .when(indent > 0, (r) => r.pl(indent)).child(el), a.address);
-      navItems.push({ id: `card-${a.address}`, parentId: "working-header", activate: activateAgent(a), scrollIndex: rowAt }, ...remindersNav(a, rowAt));
+      navItems.push({ id: `card-${a.address}`, parentId: "working-header", ...navCard(a), activate: activateAgent(a), scrollIndex: rowAt }, ...navRows(a, rowAt));
     });
   }
   add(boundary("active", "Active", "active", { section: "active" }));
@@ -271,7 +270,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
     lane("active", members, drawCard, CARD_GAP, gi === outGroups.length - 1).forEach((el, i) => {
       const wrapped = nest ? div().id(`inbox-nest-${members[i].address}`).pl(indent).child(el) : el;
       const rowAt = add(wrapped, members[i].address);
-      navItems.push({ id: `card-${members[i].address}`, parentId: g.headless ? undefined : grpId, activate: activateAgent(members[i]), scrollIndex: rowAt }, ...remindersNav(members[i], rowAt));
+      navItems.push({ id: `card-${members[i].address}`, parentId: g.headless ? undefined : grpId, ...navCard(members[i]), activate: activateAgent(members[i]), scrollIndex: rowAt }, ...navRows(members[i], rowAt));
     });
   }
   // Only a list with nothing in it says so; Active alone being empty stays blank.
@@ -313,7 +312,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
     navItems.push({ id: "working-header", expanded: view.workOpen, toggle: toggleWork, scrollIndex: headAt });
     busyRows.forEach((a, i) => {
       const rowAt = addShelf(fly(a.address, "work", card(a)), a.address, i === 0 ? STACK + 2 : CARD_GAP, i === busyRows.length - 1 ? 2 : 0);
-      navItems.push({ id: `card-${a.address}`, parentId: "working-header", activate: activateAgent(a), scrollIndex: rowAt }, ...remindersNav(a, rowAt));
+      navItems.push({ id: `card-${a.address}`, parentId: "working-header", ...navCard(a), activate: activateAgent(a), scrollIndex: rowAt }, ...navRows(a, rowAt));
     });
   }
   if (nap.length) {

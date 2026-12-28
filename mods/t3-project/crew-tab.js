@@ -11,7 +11,8 @@ import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
 import { ageText, crewBadges, cycle, pill, resultPill, TONE } from "./crew-view.js";
 import { tipped } from "./tipped.js";
-import { crewAvailableTemplates, crewCanSync, crewClock, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, formatSchedule, isAgentLive, scheduleTip, untilText } from "./room-model.js";
+import { crewAvailableTemplates, crewCanSync, crewClock, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, isAgentLive, scheduleTip, untilText } from "./room-model.js";
+import { formatSchedule } from "./schedule.js";
 
 const MOD = "mods/t3-project";
 const RUNS = 6;

@@ -40,9 +40,9 @@
 
 在 Inbox 的 **Search** 中输入名字，侧栏会显示紧凑的结果列表。↑、↓ 选结果，Enter 打开，Esc 清空。`cmd-p` 仍可在整个窗口里跳转。顶部品牌栏（模式切换按钮左侧，快捷键 `cmd-k`）的 **Filter** 按钮在 Inbox 与 Lists 之间共享同一份筛选、分组与排序状态：顶部为 **Grouping**（`Space`、`Updated` 含 3 天档的按天分组、`Status`、`Machine`；再次选择当前项取消分组）和 **Ordering**（`Updated`、`Status`）子菜单，下方为 **Filters**（**Title...**、**Not seen**、**Updated** 预设与自定义日期、**Agent**、连接多台机器时的可叠加 **Machine**、可搜索的 **Project**）及底部固定的 **Clear filters**。可用方向键或 Vim 键（`j`/`k`/`h`/`l`）浏览、`Enter` 切换选中项、`/` 跳至标题筛选。点选条件可组合筛选而不关闭弹层；**Clear filters** 清空筛选但保留 Grouping 与 Ordering。
 
-由 `nexus` 启动的 agent 带有标签，筛选会跟随它们。**Leads only** 在 **Not seen** 下方，只留下各项目的负责人本身，不带子 agent，Spaces 也只留下有负责人的 space。**Projects only** 保留项目里的所有 agent（负责人和 worker），项目卡片下仍有可折叠的子 agent；不属于项目的 agent 隐藏。若有 `nexus` 的 Chief 在运行，它在 Inbox 顶部单独占一行，不受筛选影响。子 agent 显示 `nexus` 给它的可读标题。在 Inbox 中，负责人的卡片就是它的项目：带细边框的标记、项目名和一个展开或收起子 agent 的小标签，子 agent 在下方；普通 Space 的卡片则是 space 在上、agent 标题在下。在 **Project** 中选一个 space 时，也会留下在那里运行的 `nexus` 项目的 agent 和 space，所以负责人和它的 worker 即使在不同的 space 里也会一起显示。
+由 `nexus` 启动的 agent 带有标签，筛选会跟随它们。**Leads only** 在 **Not seen** 下方，只留下各项目的负责人本身，不带子 agent，Spaces 也只留下有负责人的 space。**Projects only** 保留项目里的所有 agent（负责人和 worker），项目卡片下仍有可折叠的子 agent；不属于项目的 agent 隐藏。若有 `nexus` 的 Chief 在运行，它在 Inbox 顶部单独占一行，不受筛选影响。子 agent 显示 `nexus` 给它的可读标题。在 Inbox 中，负责人的卡片就是它的项目：带细边框的标记、项目名，子 agent 在下方；普通 Space 的卡片则是 space 在上、agent 标题在下。在 **Project** 中选一个 space 时，也会留下在那里运行的 `nexus` 项目的 agent 和 space，所以负责人和它的 worker 即使在不同的 space 里也会一起显示。
 
-项目的 `nexus crew` 也显示在它的卡片上。无论是定时的还是负责人叫来的，都放在卡片底部颜色更深的 **Crew** 一栏，与 worker 分开：点击 **Crew** 展开或收起，再点其中一个即可打开。worker 用项目名后的数字单独折叠。安静的 crew 不打扰你，卡片不会因它显示 Working 或 Done，但卡住或失败的即使收起也会露出来。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Tasks** 列出项目在 Board 上未关闭的卡片，**Sessions** 列出负责人、worker 和 crew 的运行（进行中和已结束的），**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**。
+worker 直接列在项目名下方。空闲的行只有名字；运行中（蓝）、需要你（琥珀）或失败（红）时才出现标记，悬停可看详情并打开它的 Board 卡片。下方的 **Automation** 收着已开启定时的 `nexus crew`、正在运行或需要你的其他 crew，以及项目的提醒：点击展开或收起，悬停一行可立即运行、暂停或恢复。时间前的信封打开项目的 Plannotator Inbox，有话题等你时为蓝色。行末的箭头把整张卡片折成一行标记，同类有两个以上才写数字。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Tasks** 列出项目在 Board 上未关闭的卡片，**Sessions** 列出负责人、worker 和 crew 的运行（进行中和已结束的），**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**。
 
 置顶的 agent 也遵循筛选：符合的仍然置顶，不符合的会隐藏，直到你清除筛选。
 
@@ -64,7 +64,7 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
   - **Sidebar shows**（在 Sidebar 页）：Inbox 或 Lists，和 `cmd-shift-l` 是同一个开关。
 - **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/herdr-inbox.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
 - **Snooze**：鼠标移到卡片上（工作中的也可以，需要你的不行），点时钟选时间。它进 Snoozed 收纳区等待，到点回到原位并标 `Woke`，直到你在选中 Inbox 时看过它，或点一下这个标记。其间需要你时它会出现；这一轮失败、你在查看时给了新工作（Lists 里也算）、置顶或 Settle 都会结束 Snooze。5 秒内可以点 `Undo` 撤回；在收纳区里，悬停一行出现划掉的闹钟（按住划过多行可以一次叫醒整段），也可以把它拖出来。
-- **Reminders**：agent 让 `nexus` 稍后提醒它的事，放在所属项目的卡片上，**Crew** 下的 **Reminders** 一行；点击这一行列出各条。不属于任何项目的提醒只在 `nexus remind list` 中显示。点击一条前往它的终端；悬停可推迟 15 分钟、暂停或恢复、取消。取消不能撤回，所以要按两次。**Project** 在 **Sessions** 顶部列出本项目的提醒。
+- **Reminders**：agent 让 `nexus` 稍后提醒它的事，放在所属项目的卡片上，**Automation** 里，排在 crew 之后。不属于任何项目的提醒只在 `nexus remind list` 中显示。点击一条前往它的终端；悬停可推迟 15 分钟、暂停或恢复、取消。取消不能撤回，所以要按两次。**Project** 在 **Sessions** 顶部列出本项目的提醒。
 
 ## 快捷键
 

@@ -271,6 +271,30 @@ if (cmd === "memory") {
   }
 }
 
+if (cmd === "crew" && args[1] === "list") {
+  const s = readState();
+  if (args[2] !== s.slug) {
+    console.error(`Error [NOT_FOUND]: project "${args[2]}" not found`);
+    process.exit(1);
+  }
+  console.log(JSON.stringify({ project: s.slug, crew: s.crew }));
+  process.exit(0);
+}
+
+if (cmd === "remind") {
+  const s = readState(), list = s.reminders ?? [], r = list.find((x) => x.id === args[2]);
+  if (args[1] === "list") console.log(JSON.stringify({ reminders: list }));
+  else if (!r) {
+    console.error(`Error [NOT_FOUND]: no reminder "${args[2]}"`);
+    process.exit(1);
+  }
+  if (args[1] === "snooze") r.nextRunAt = new Date(Date.parse(r.nextRunAt) + 15 * 60000).toISOString();
+  if (args[1] === "pause" || args[1] === "resume") Object.assign(r, args[1] === "pause" ? { status: "paused", nextRunAt: null } : { status: "active", nextRunAt: new Date(Date.now() + 5 * 60000).toISOString() });
+  if (args[1] === "cancel") s.reminders = list.filter((x) => x !== r);
+  if (args[1] !== "list") writeState(s);
+  process.exit(0);
+}
+
 if (cmd === "crew" && args[1] === "add") {
   const s = readState(), id = args[3], from = s.crewTemplates.find((x) => x.id === flagValue(args, "--from"));
   if (args[2] !== s.slug || !from || s.crew.some((c) => c.id === id)) {

@@ -16,7 +16,7 @@ function offScale(src) {
 assert.deepEqual(offScale("a.text_size(12).rounded(5)\n// b.rounded(7)\nc.text_size(12.5).rounded_l(6)"), ["1: .rounded(5)", "2: .text_size(12.5)"].map((s, i) => i ? s.replace("2:", "3:") : s));
 
 // Corners drawn inside a border or round a shape, and one letter in a 12px disc: each follows what it sits in, not the scale.
-const FITTED = { "shared/palette.js": [".rounded_b(15)"], "shared/plannotator.js": [".rounded(3.5)"], "mods/t3-inbox/snooze.js": [".rounded_l(7)", ".rounded_r(7)"],
+const FITTED = { "shared/palette.js": [".rounded_b(15)"], "mods/t3-inbox/snooze.js": [".rounded_l(7)", ".rounded_r(7)"],
   "extras/mods/pulls-review/bar.js": [".text_size(8)"] };
 const skip = new Set(["vendor", "fb", "node_modules"]);
 const sources = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (skip.has(e.name) ? [] : sources(path.join(dir, e.name)))

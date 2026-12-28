@@ -1,5 +1,7 @@
 // Control Room seam v1 with `nexus` (agents, memory, consolidator, session inspect, resume, follow-up).
-// Pure with zero imports so check-room.cjs loads it standalone via vm.runInContext.
+// Pure, with schedule.js its only import, so check-room.cjs loads the two standalone via vm.runInContext.
+
+import { formatSchedule } from "./schedule.js";
 
 export const ROOM_VERSION = 1;
 export const MAX_ROOM_LIMIT = 200;
@@ -575,47 +577,6 @@ export function crewResultTip(run) {
   return !word ? "" : (word === run.verdict ? VERDICT_TIPS : OUTCOME_TIPS)[word] ?? `Result: ${word}`;
 }
 export const crewTriggerTip = (trigger) => ({ lead: "Triggered by Lead", schedule: "Triggered on schedule", flow: "Triggered by a flow", manual: "Triggered manually", event: "Triggered by an event" })[trigger] ?? "";
-const UNITS = { m: "minute", h: "hour", d: "day", w: "week" };
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const everyText = (n, unit) => (n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`);
-const ordinal = (n) => `${n}${(n % 100 > 10 && n % 100 < 14 ? "" : ["", "st", "nd", "rd"][n % 10]) || "th"}`;
-const within = (s, max) => (/^\d{1,2}$/.test(s) && Number(s) <= max ? Number(s) : null);
-/** A cron weekday field as days 0-6, Sunday 0; null for one it can't read. */
-function weekdays(field) {
-  const day = (s) => within(s, 7) ?? [DAYS.findIndex((d) => d.slice(0, 3).toUpperCase() === s.toUpperCase())].find((i) => i >= 0) ?? null;
-  const days = new Set();
-  for (const part of field.split(",")) {
-    const ends = part.split("-").map(day), from = ends[0], to = ends.at(-1);
-    if (ends.length > 2 || from == null || to == null || from > to) return null;
-    for (let d = from; d <= to; d++) days.add(d % 7);
-  }
-  return [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-}
-/** A schedule in plain words: `every 6h` or a common 5-field cron. One it can't say exactly comes back as written. */
-export function formatSchedule(expr) {
-  const raw = str(expr).trim(), every = /^every\s+(\d+)\s*([mhdw])$/i.exec(raw);
-  if (every) return Number(every[1]) ? everyText(Number(every[1]), UNITS[every[2].toLowerCase()]) : raw;
-  const fields = raw.split(/\s+/);
-  if (fields.length !== 5 || fields[3] !== "*") return raw;
-  const [min, hour, dom, , dow] = fields, daily = dom === "*" && dow === "*";
-  // A step that doesn't divide its hour or day starts over, so it isn't "every N".
-  const step = (s, of) => { const n = s === "*" ? 1 : Number(/^\*\/(\d+)$/.exec(s)?.[1]); return n && of % n === 0 && n < of ? n : null; };
-  const m = within(min, 59), h = within(hour, 23);
-  if (daily && hour === "*" && step(min, 60)) return everyText(step(min, 60), "minute");
-  if (daily && m === 0 && step(hour, 24)) return everyText(step(hour, 24), "hour");
-  if (m == null) return raw;
-  if (daily && hour === "*") return `Hourly at :${String(m).padStart(2, "0")}`;
-  if (h == null) return raw;
-  const at = `at ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-  if (daily) return `Daily ${at}`;
-  if (dow === "*") return within(dom, 31) ? `Monthly on the ${ordinal(Number(dom))} ${at}` : raw;
-  const days = dom === "*" && weekdays(dow);
-  if (!days) return raw;
-  if (days.length === 7) return `Daily ${at}`;
-  if (days.join() === "1,2,3,4,5") return `Weekdays ${at}`;
-  if (days.join() === "6,0") return `Weekends ${at}`;
-  return `${days.length === 1 ? `${DAYS[days[0]]}s` : days.map((d) => DAYS[d].slice(0, 3)).join(", ")} ${at}`;
-}
 /** The cron behind the words, for a hover; "" when the words say it all. */
 export const scheduleTip = (expr) => (/^every\s/i.test(str(expr)) || formatSchedule(expr) === str(expr).trim() ? "" : `Cron: ${str(expr).trim()}`);
 export const crewIsScheduled = (c) => Boolean(c?.schedule) || arr(c?.triggers).includes("schedule");
