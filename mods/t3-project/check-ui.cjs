@@ -344,6 +344,27 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   fire(find(panel.render(cx), "t3-project-config-gear"), "on_click", {}, cx);
   assert.equal(panel.tab, "cards", "Config gear toggles back to previous tab");
 
+  // herdr-ctl's read of Tasks: cards told apart by id, each worker by its card and terminal, and asking changes nothing.
+  {
+    const cards = panel.project.board.cards, shown = panel.tab, on = panel.machine, runs = env.runs.length, execs = env.execs.length;
+    const worker = (terminal, status) => ({ terminal, name: "w", status });
+    panel.tab = "cards";
+    panel.project.board.cards = [{ ...cards[0], id: "crd_a", title: "Same", workers: [worker("t29a", "blocked"), worker("t0", "blocked")] }, { ...cards[0], id: "crd_b", title: "Same", workers: [worker("t28c", "blocked")] }];
+    const said = () => plain(panel.uiRead().elements.filter((e) => e.role !== "tab").map((e) => [e.role, e.label, e.value, e.detail]));
+    assert.deepEqual(said(), [
+      ["row", "Same", cards[0].column, "crd_a"], ["worker", "t29a w", "blocked", "on crd_a"], ["worker", "t0 w", "not live", "on crd_a"],
+      ["row", "Same", cards[0].column, "crd_b"], ["worker", "t28c w", "blocked", "on crd_b"]]);
+    assert.ok(panel.uiRead().elements.every((e) => e.role === "tab" || (!e.act && !e.fill)), "read only");
+    const lit = panel.highlightCard;
+    panel.highlightCard = "crd_b";
+    assert.deepEqual(plain(panel.uiRead().elements.filter((e) => e.selected).map((e) => e.key)), ["card:crd_b"], "the highlighted card, by id");
+    panel.highlightCard = lit;
+    panel.machine = "box";
+    assert.equal(said()[2][2], "blocked", "another machine's terminals aren't called gone");
+    assert.deepEqual([env.runs.length, env.execs.length, panel.tab], [runs, execs, "cards"]);
+    panel.project.board.cards = cards; panel.tab = shown; panel.machine = on;
+  }
+
   // Task -> its sessions
   const cardTree = panel.render(cx);
   fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);
@@ -1993,6 +2014,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(view && ["Shepherd", "t204", "Idle", "~/.projects/ai"].every((x) => strings(view).includes(x)), "who it is and where");
     assert.deepEqual(keys(tree), ["t3-project", "t3-project-chief"], "no tabs, config, refresh or reminders");
     assert.ok(!walk(view).some((n) => Object.keys(n.handlers).length), "nothing to press");
+    p.listAt = 0;
+    assert.deepEqual(plain(p.uiRead()), { info: "the Chief, which has no project", elements: [] }, "herdr-ctl is told so at once, never to wait for a project");
     for (const tab of ["cards", "agents", "crew", "context", "changelog", "config"]) { p.setTab(tab, cx); assert.deepEqual(keys(p.render(cx)), ["t3-project", "t3-project-chief"], tab); }
     p.handlePanelLink({ action: "refresh" }, cx); p.remindAction("cancel", "rem--ai--a", cx); p.reloadLeadContext(cx); p.crewAction("run", "reviewer", cx);
     p.listAt = 0; p.shownAt = 0; p.look(cx); await cx.flush();

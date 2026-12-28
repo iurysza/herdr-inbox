@@ -22,7 +22,8 @@ import { rememberNotice, undoNotice } from "./notice.js";
 import { pinList, pin, unpin, putBack } from "./pins.js";
 import { writeLabel } from "./labels.js";
 import { openMenu } from "./menu.js";
-import { panelState, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge } from "./panel.js";
+import { uiSurface } from "./ui-surface.js";
+import { panelState, showPage, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge } from "./panel.js";
 import { rememberTerminal } from "./terminal-context.js";
 import { stripAt, stripWheel, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, tint as ghostTint, GROUP_GAP } from "./button.js";
@@ -114,10 +115,19 @@ export default class Tabs extends View {
       this.fitRow(window(), space === shared(KEY.home), Boolean(pending));
       if (space !== source || pending?.space) restorePanel(this, space, source);
     });
+    // The panel's pages for herdr-ctl. `showPage` and never `enterPanel`: the page shows, the keyboard stays where it is.
+    const ui = uiSurface({ mod: "t3-tabs", read: () => {
+      const p = panelState(), at = p.open ? (p.owns ? p.active : p.page) : null;
+      // The mod filling the page in front, for its own part: a page is whatever the layout puts there.
+      const front = p.open && p.page !== "panel-empty" ? layoutNode(layout(), "panel-body")?.children?.find((c) => c.id === p.page)?.content?.mod : undefined;
+      return { front, info: p.open ? "open" : "closed", elements: p.pages.filter((id) => id !== "panel-empty").map((id) => ({
+        key: `page:${id}`, role: "tab", label: id, value: id === at, pick: true, act: () => { showPage(id, true); } })) };
+    } });
     // Only this copy answers: every other copy would open its own dialog.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
+        if (ui(command, cx)) continue;
         // One at a time: a second press finds the first's pane gone.
         if (command === "sidebar") this.switchSidebar();
         else if (command === "toggle-sidebar") this.toggleSidebar();

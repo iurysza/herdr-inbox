@@ -20,9 +20,10 @@ import { statusMark } from "./status-mark.js";
 import { tab as closableTab } from "./tab.js";
 import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
-import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger, filterBody, sidebarFilterModel, filterTab } from "./filter.js";
+import { initSidebarFilter, closeSidebarFilter, sidebarFilterTrigger, filterBody, sidebarFilterModel, sidebarFilterElements, filterTab } from "./filter.js";
 import { tabAction } from "./filter-mode.js";
 import { FILTER_CENTER } from "./layout-settings.js";
+import { uiSurface } from "./ui-surface.js";
 import { launcherItems, launcherPick } from "./surface-launcher.js";
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
@@ -82,9 +83,12 @@ export default class WorkspaceChrome extends View {
   // Tab in mod:t3-chrome (keys.json): every copy hears it, one acts (filter-mode.js tabAction).
   listenTab(cx) {
     if (checking()) return;
-    cx.spawn(async () => {
+    // The Lists filter for herdr-ctl, from the copy that is always there: the brand bar's.
+    const ui = !props()?.view && !props()?.part && !props()?.footer ? uiSurface({ mod: "t3-chrome", read: () => sidebarFilterElements(this) }) : null;
+    cx.spawn(async (task) => {
       for (;;) {
         const command = await nextCommand();
+        if (ui?.(command, task)) continue;
         if (command !== "filter-mode" && command !== "filter-mode:back") continue;
         const act = tabAction({ view: props()?.view, part: props()?.part, footer: props()?.footer, filterOpen: Boolean(this.filterOpen),
           centerOpen: Boolean(shared(FILTER_CENTER)), sidebarHidden: Boolean(sidebarParts(layout()).rail?.hidden) });
