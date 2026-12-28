@@ -9,7 +9,7 @@ const ids = (items) => [...items.map((it) => it.id)];
 const all = ["files", "project", "routes", "mentions", "chats", "review", "panel-empty"];
 const items = m.launcherItems(all);
 assert.deepEqual(ids(items), ["mentions", "project", "chats", "routes", "files", "review"], "numbered first, then Files and Review");
-assert.deepEqual([...items.map((it) => it.label)], ["Mentions", "Project", "Agent Chat", "Routes", "Files", "Review"]);
+assert.deepEqual([...items.map((it) => it.label)], ["Artifacts", "Project", "Agent Chat", "Routes", "Files", "Review"]);
 assert.deepEqual([...items.slice(0, 4).map((it) => it.key)], ["1", "2", "3", "4"]);
 
 const key = (k, mods = {}) => ({ key: k, modifiers: mods });

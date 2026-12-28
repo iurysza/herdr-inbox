@@ -1,7 +1,7 @@
 // The space panel's + menu (t3-chrome) and its keys (t3-tabs ⌥T, ⌥1…⌥4): one order, so a row's number is the key that opens it.
 // A number stays with its surface when an earlier one is missing from the layout. Files is always offered.
 export const LAUNCHER = [
-  { id: "mentions", label: "Mentions", key: "1", alias: "m" },
+  { id: "mentions", label: "Artifacts", key: "1", alias: "m" },
   { id: "project", label: "Project", key: "2", alias: "p" },
   { id: "chats", label: "Agent Chat", key: "3", alias: "c" },
   { id: "routes", label: "Routes", key: "4", alias: "o" },

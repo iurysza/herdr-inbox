@@ -28,7 +28,7 @@ import { launcherItems, launcherPick } from "./surface-launcher.js";
 
 // The space panel's surfaces (docs/adr/0017) that aren't a file: their names and icons. Review wears pulls.review's own mark,
 // as the Review bar does: a review, not a git command. In its colors, so an image.
-const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Mentions", "at-sign"], chats: ["Agent Chat", "message-square"], project: ["Project", "folder-kanban"], routes: ["Routes", "radio-tower"], review: ["Review", "pulls-review", true] };
+const SURFACE_PAGES = { files: ["Files", "folder-tree"], mentions: ["Artifacts", "at-sign"], chats: ["Agent Chat", "message-square"], project: ["Project", "folder-kanban"], routes: ["Routes", "radio-tower"], review: ["Review", "pulls-review", true] };
 // The surface menus: as wide as t3-menu's, as tall as their rows and their 4 in (docs/internals/t3-tokens.md「菜单行」).
 const MENU_W = 220, menuHeight = (rows) => rows * MENU_ROW + 8;
 const zoomOf = () => Number(settings()?.zoom) || 1;

@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-28
 
+- The right panel's **Mentions** tab is now called **Artifacts**, in the tab strip, the + menu and its notices. Its keys are the same: `cmd-2`, `alt-1`, and `1` or `M` in the menu (`t3-chrome`, `t3-tabs`).
 - Only the card you are viewing is raised in **Inbox**. Project cards no longer sit in gray boxes at rest: like every other card they share the sidebar's background, and tint when you hover them (`t3-inbox`).
 - Project cards in **Inbox** are quiet at rest. Workers stand right under the project's name, with no drawer and no status words: a mark shows only while one is running, needs you or failed, and only a running one has a time. Hover a row for its full status and its Board card (`t3-inbox`).
 - Crew and reminders share one **Automation** line at the bottom of the card, folded until you click it. It lists only crew whose schedule is on, any other crew while it runs or needs you, and the project's reminders. Hover a crew row to run it now, or pause or resume its schedule. A crew's failed last run shows only when you hover it. It replaces the **Crew** and **Reminders** lines, and starts folded on every card (`t3-inbox`).

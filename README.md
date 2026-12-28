@@ -29,7 +29,7 @@ flowchart LR
   Agents["Running agents"] -->|"finish, fail or ask"| Inbox["Inbox sidebar<br/>Needs you, Done, Working"]
   Inbox -->|"Settle or Snooze"| Home["Quiet Home"]
   Inbox -->|"Enter or click"| Terminal["Active terminal pane"]
-  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Files, Project, Mentions, Chats, Review"]
+  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Files, Project, Artifacts, Chats, Review"]
 ```
 
 Switch between **Inbox** and **Lists** from the brand bar or with `cmd-shift-l`. **Inbox** orders agents by attention and supports **Settle** (`cmd-shift-s`), **Snooze**, **Pin** and **Mark unread** with 5-second **Undo** (`cmd-shift-z`). **Lists** shows spaces, linked worktrees and agents across local and remote machines.
@@ -42,7 +42,7 @@ Open **Settings** (`cmd-shift-,`) to place the **Working** shelf at the top or b
 
 Herdr Inbox ships hooks for four optional companions. Install only the ones you use:
 
-- [Herdr Mentions](https://github.com/iurysza/herdr-mentions) docks a live file, image and URL rail in the right panel (`cmd-2`).
+- [Herdr Mentions](https://github.com/iurysza/herdr-mentions) docks a live file, image and URL rail in the right panel's **Artifacts** tab (`cmd-2`).
 - [Herdr Chats](https://github.com/iurysza/herdr-chats) docks 1:1 agent-to-agent message threads in the right panel.
 - [Herdr Pilot](https://github.com/iurysza/herdr-pilot) runs alongside Herdr Inbox as a global chord palette (`cmd-shift-k`) for skills, cross-harness session search and Plannotator.
 - [Plannotator Inbox](https://plannotator.ai) links appear directly on Inbox cards and Lists agent rows for Pi and Antigravity sessions, routing remote agents to their Tailnet URL when available.
@@ -79,8 +79,8 @@ herdr-inbox/scripts/update.sh
 | `cmd-shift-j` | Toggle Project in the right panel |
 | `cmd-shift-o` | Toggle Routes in the right panel |
 | `cmd-shift-g` | Toggle Review in the right panel (Review extra) |
-| `alt-t` | Open the right-panel surface menu, even with the panel hidden (`1` Mentions, `2` Project, `3` Agent Chat, `4` Routes) |
-| `alt-1` … `alt-4` | Open Mentions, Project, Agent Chat or Routes in the right panel |
+| `alt-t` | Open the right-panel surface menu, even with the panel hidden (`1` Artifacts, `2` Project, `3` Agent Chat, `4` Routes) |
+| `alt-1` … `alt-4` | Open Artifacts, Project, Agent Chat or Routes in the right panel |
 | `alt-tab` | Hide both sidebars and Details for the terminal; again, bring them back |
 | `cmd-shift-,` | Open Herdr Inbox settings |
 | `cmd-t` (in panel) | Open right-panel surface menu (`1`-`4`, `F`, `R`) |

@@ -6,12 +6,12 @@
 
 面向 [Herdr App](https://herdr.dev) 的收件箱优先布局，灵感来自 [T3 Code](https://github.com/pingdotgg/t3code) 与 [Plannotator Inbox](https://plannotator.ai)：同时运行多个 agent，只把需要你注意的留在眼前。
 
-正在工作的 agent 保持安静，直到完成、失败或需要输入。看完用 Settle 或 Snooze 收起，通过顶部统一的筛选与分组菜单控制两个侧栏，并在同一窗口内查看文件、Mentions 或 diff。
+正在工作的 agent 保持安静，直到完成、失败或需要输入。看完用 Settle 或 Snooze 收起，通过顶部统一的筛选与分组菜单控制两个侧栏，并在同一窗口内查看文件、Artifacts 或 diff。
 
 - **Inbox 与 Lists 双侧栏**：用品牌栏按钮或 `cmd-shift-l` 切换。Inbox 按注意力排列 agent，支持 Settle、Snooze、悬停置顶（Pin）与 Mark unread；Lists 列出本机与远程机器上的 space、工作树和 agent。
 - **顶部品牌栏共享 Filter（`cmd-k`）**：一个弹层同时控制 Inbox、Spaces 与 Agents 的 **Grouping**（`Space`、`Updated`、`Status`、`Machine`）、**Ordering**（`Updated`、`Status`）和分面 **Filters**（**Title...**、**Not seen**、**Leads only**、**Projects only**、**Updated** 时间范围、**Agent**、**Machine**、**Project**），支持方向键与 Vim 键（`j`/`k`/`h`/`l`、`Enter`、`/`）导航。
 - **安静的 Home 与 Clean up**：收起当前 agent 后回到 Home 而不是抢走焦点；`cmd-shift-r` 一键清理已 Settle 的 agent、空闲 shell 与残留程序。
-- **右侧可折叠面板**：在同一标签栏中切换只读 **Files**（支持预览 space 外的绝对路径）、**Mentions**（`cmd-2`）和可选的 **Review**（`cmd-shift-g`）。
+- **右侧可折叠面板**：在同一标签栏中切换只读 **Files**（支持预览 space 外的绝对路径）、**Artifacts**（`cmd-2`）和可选的 **Review**（`cmd-shift-g`）。
 
 ![Herdr T3 工作区](./preview.png)
 
@@ -71,8 +71,8 @@ flowchart LR
 | `cmd-shift-j` | 在右侧面板打开 Project |
 | `cmd-shift-o` | 在右侧面板打开 Routes |
 | `cmd-shift-g` | 在右侧面板打开 Review（Review 扩展） |
-| `alt-t` | 打开右侧面板的 surface 菜单，面板隐藏时也可用（`1` Mentions、`2` Project、`3` Agent Chat、`4` Routes） |
-| `alt-1` … `alt-4` | 在右侧面板打开 Mentions、Project、Agent Chat 或 Routes |
+| `alt-t` | 打开右侧面板的 surface 菜单，面板隐藏时也可用（`1` Artifacts、`2` Project、`3` Agent Chat、`4` Routes） |
+| `alt-1` … `alt-4` | 在右侧面板打开 Artifacts、Project、Agent Chat 或 Routes |
 | `alt-tab` | 收起两侧侧栏和 Details，专注终端；再按一次恢复 |
 | `cmd-shift-z` | 撤销上次 Settle、Snooze 或 Unpin |
 | `cmd-shift-,` | 打开布局设置 |
