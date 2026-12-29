@@ -28,26 +28,22 @@ const ctx = vm.createContext({
   window: Object.assign(() => ({ platform: "macos", visible: true, active: true }), { mouse_position: () => ({ x: 0, y: 0 }), viewport_size: () => ({ width: 1200, height: 800 }) }),
   localStorage: { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; } },
 });
-vm.runInContext(kit.bundle(read) + "\nglobalThis.api = { parseReminders, orderReminders, reminderWhen, remindersClock, remindersTracker };", ctx);
+vm.runInContext(kit.bundle(read) + "\nglobalThis.api = { parseReminders, orderReminders, remindersTracker };", ctx);
 const api = ctx.api;
 
 const now = Date.now(), at = (m) => new Date(now + m * 60000).toISOString();
-const rem = (id, project, o = {}) => ({ id: `rem--${id}`, kind: "oneshot", status: "active", nextRunAt: at(14), terminal: "t1", terminalAlive: true, project, message: `say ${id}`, ...o });
+const rem = (id, project, o = {}) => ({ id: `rem--${id}`, kind: "oneshot", status: "running", nextRunAt: at(14), terminal: "t1", terminalAlive: true, project, message: `say ${id}`, ...o });
 const ok = (list) => ({ code: 0, stdout: JSON.stringify({ reminders: list }), stderr: "" });
 const ids = (list) => plain(list.map((r) => r.id.replace("rem--", "")));
 
 // The answer.
 {
   const raw = [rem("p", "ai", { kind: "routine", status: "paused", nextRunAt: at(1) }), rem("w", "ai", { kind: "after", status: "waiting", nextRunAt: null, watchTerminal: "t3xx" }),
-    rem("a", "ai", { message: "Check\n CI" }), rem("d", null, { nextRunAt: at(90), terminal: "t9", terminalState: "dead" })];
+    rem("a", "ai", { status: "active", message: "Check\n CI" }), rem("r", "ai", { nextRunAt: null }), rem("d", null, { status: "active", nextRunAt: at(90), terminal: "t9", terminalState: "dead" })];
   const list = api.orderReminders(api.parseReminders(ok([...raw, { id: "proj--ai--janitor" }, { id: "--all" }, { id: "rem--x", status: "ended" }, null])));
-  assert.deepEqual(ids(list), ["a", "d", "w", "p"], "next due, waiting, paused; no crew, no junk");
-  assert.deepEqual(plain(list.map((r) => api.reminderWhen(r, now))), ["in 14m", "in 1h 30m", "after t3xx", "paused"]);
-  assert.deepEqual(plain(list.map((r) => r.alive)), [true, false, true, true]);
-  assert.equal(list[0].message, "Check CI");
-  assert.equal(api.reminderWhen(list[0], now + 14 * 60000), "due");
-  assert.equal(api.remindersClock([list[0]], now), now + 60000);
-  assert.equal(api.remindersClock([list[2], list[3]], now), Infinity, "nothing counting down, nothing to redraw");
+  assert.deepEqual(ids(list), ["r", "a", "d", "w", "p"], "running, next due, waiting, paused; no crew, no junk");
+  assert.deepEqual(plain(list.map((r) => r.alive)), [true, true, false, true, true]);
+  assert.equal(list[1].message, "Check CI");
   assert.equal(api.parseReminders(ok(raw), "jetson")[2].address, "jetson/t1", "a linked machine's terminal goes by its address here");
   for (const bad of [null, { code: 2, stdout: "", stderr: 'Error [USAGE]: unknown subcommand "remind"' }, { code: 2, stdout: JSON.stringify({ reminders: raw }) }, { code: 0, stdout: "nope" }, { code: 0, stdout: "null" }, { code: 0, stdout: '{"reminders":{}}' }])
     assert.deepEqual(plain(api.parseReminders(bad)), [], "any failure is no reminders");
@@ -83,7 +79,9 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   world.spaces = [["s-ai", null], ["s-web", null], ["s-jet", "jetson"], ["s-solo", null]].map(([id, machine]) => ({ id, name: id, machine, tabs: world.panes.filter((p) => p.space === id).map((p) => ({ id: p.tab })) }));
   linked = [{ name: null, layout: "ready" }, { name: "jetson", layout: "ready" }];
   const here = [
-    rem("ai1", "ai", { terminal: "t2" }), rem("ai2", "ai", { nextRunAt: at(90), terminal: "t9", terminalAlive: false }), rem("ai3", "ai", { status: "paused" }),
+    rem("ai1", "ai", { terminal: "t2" }), rem("ai2", "ai", { nextRunAt: at(90), terminal: "t9", terminalAlive: false }), rem("ai3", "ai", { nextRunAt: at(100) }),
+    // Not running, each its own way: none shows.
+    rem("next", "ai", { status: "active" }), rem("due", "ai", { status: "active", nextRunAt: at(-1), terminalState: "working" }), rem("held", "web", { status: "paused" }), rem("wait", "web", { kind: "after", status: "waiting" }),
     rem("web1", "web", { terminal: "t5", nextRunAt: at(30) }),
     // Set by web for ai's terminal; by a project with no card; by none.
     rem("cross", "web", { terminal: "t1", nextRunAt: at(40) }), rem("ghost", "gone", { terminal: "t1" }), rem("none", null, { terminal: "t1" }), rem("solo", null, { terminal: "solo" }),
@@ -105,16 +103,17 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   const heads = () => Object.fromEntries(walk(draw()).filter((n) => /^automation-fold-(?!.*-arrow)/.test(n.key ?? "")).map((n) => [n.key.slice(16), strings(n)[1] ?? ""]));
   const rowsOf = (address) => walk(find(draw(), `card-${address}`)).filter((n) => /^reminder-rem:[^-]*--(\w+)$/.test(n.key ?? "")).map((n) => n.key.split("--").pop());
   const everyRow = () => walk(draw()).filter((n) => /^reminder-rem:[^-]*--(\w+)$/.test(n.key ?? "")).map((n) => n.key.split("--").pop()).sort();
-  const all = { t1: "3", t5: "2", "jetson/t1": "" }, shut = (want) => { for (const a of Object.keys(all)) if (inbox.openAutomation[a]) toggle(a); assert.deepEqual(heads(), want); for (const a of Object.keys(want)) toggle(a); };
+  const all = { t1: "3", t5: "2", "jetson/t1": "" }, open = { t1: "", t5: "", "jetson/t1": "" }, shut = (want) => { for (const a of Object.keys(want)) toggle(a); assert.deepEqual(heads(), want); for (const a of Object.keys(want)) toggle(a); };
   const toggle = (address) => fire(find(draw(), `automation-fold-${address}`), "on_click", {}, cx);
-  assert.deepEqual(heads(), all, "each project's own count, folded; none for one alone");
-  assert.deepEqual(everyRow(), []);
+  assert.deepEqual(heads(), open, "open by default");
   for (const address of Object.keys(all)) toggle(address);
-  assert.deepEqual(JSON.parse(stored["automation.open"]), { t1: true, t5: true, "jetson/t1": true }, "which are unfolded is kept by card");
+  assert.deepEqual([heads(), everyRow()], [all, []], "each project's own count, folded; none for one alone");
+  assert.deepEqual(JSON.parse(stored["automation.folded"]), { t1: true, t5: true, "jetson/t1": true }, "which are folded is kept by card");
+  for (const address of Object.keys(all)) toggle(address);
   assert.deepEqual(rowsOf("t1"), ["ai1", "ai2", "ai3"]);
   assert.deepEqual(rowsOf("t5"), ["web1", "cross"], "one set for another project's terminal stays with who set it");
   assert.deepEqual(rowsOf("jetson/t1"), ["jet1"], "the same slug and terminal id on another machine are another project's");
-  assert.deepEqual(everyRow(), ["ai1", "ai2", "ai3", "cross", "jet1", "web1"], "each once; none for no project or one with no card");
+  assert.deepEqual(everyRow(), ["ai1", "ai2", "ai3", "cross", "jet1", "web1"], "each once; none for no project, one with no card, or one not running");
   assert.ok(!walk(draw()).some((n) => /reminders-header/.test(n.key ?? "")), "no shelf");
 
   // No clock on the rows: solo's own is of no project.
@@ -170,13 +169,12 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   // The actions run where the reminder is, with a read of that machine straight after.
   const act = async (id, verb, on) => { over(id, on); fire(find(draw(), `${key(id, on)}-${verb}`), "on_click", {}, cx); await flush(); };
   execs.length = 0;
-  await act("ai1", "snooze"); await act("ai1", "pause"); await act("ai3", "pause"); await act("jet1", "snooze", "jetson");
+  await act("ai1", "pause"); await act("jet1", "pause", "jetson");
   await act("ai1", "cancel");
-  assert.equal(execs.length, 8, "Cancel waits for a second press");
+  assert.equal(execs.length, 4, "Cancel waits for a second press");
   await act("ai1", "cancel");
-  assert.deepEqual(plain(execs.filter(([a]) => a[1] !== "list")), [[["remind", "snooze", "rem--ai1", "+15m"], null], [["remind", "pause", "rem--ai1"], null],
-    [["remind", "resume", "rem--ai3"], null], [["remind", "snooze", "rem--jet1", "+15m"], "jetson"], [["remind", "cancel", "rem--ai1"], null]]);
-  assert.deepEqual(execs.filter(([a]) => a[1] === "list").map((e) => e[1]), [null, null, null, "jetson", null]);
+  assert.deepEqual(plain(execs.filter(([a]) => a[1] !== "list")), [[["remind", "pause", "rem--ai1"], null], [["remind", "pause", "rem--jet1"], "jetson"], [["remind", "cancel", "rem--ai1"], null]]);
+  assert.deepEqual(execs.filter(([a]) => a[1] === "list").map((e) => e[1]), [null, "jetson", null]);
 
   // Armed, then filtered away: back, one press doesn't cancel.
   await act("ai1", "cancel");
@@ -193,7 +191,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
   // A read under way when something changes is thrown away for a newer one.
   let release, held = new Promise((r) => { release = r; }), reads = 0;
-  answer = async (args, on) => { if (args[1] !== "list") return { code: 0 }; if (!on && reads++ === 0) { await held; return ok(here); } return ok(on ? remote : [here[3]]); };
+  answer = async (args, on) => { if (args[1] !== "list") return { code: 0 }; if (!on && reads++ === 0) { await held; return ok(here); } return ok(on ? remote : [here.find((r) => r.id === "rem--web1")]); };
   inbox.reminders.tick(cx);
   inbox.reminders.act(cx, inbox.reminders.list().find((r) => r.id === "rem--ai1"), "cancel");
   await jobs.at(-1);
@@ -208,8 +206,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   inbox.reminders.tick(cx); release(); await flush();
   assert.equal(inbox.reminders.list().filter((r) => r.on === "jetson").length, 0);
   assert.deepEqual(Object.keys(heads()).sort(), ["t1", "t5"]);
-  local = []; await poll();
-  assert.deepEqual(heads(), {}, "no reminders, no line on any card");
+  local = here.map((r) => ({ ...r, status: "active" })); await poll();
+  assert.deepEqual(heads(), {}, "run and scheduled again, no line on any card");
+  local = [here[0]]; await poll();
+  assert.deepEqual(heads(), { t1: "" }, "started, it's back");
   await inbox.close();
   finished = true;
   console.log("ok: reminders stand on their own project's card alone, through filters, machines and late answers, and act where they are");

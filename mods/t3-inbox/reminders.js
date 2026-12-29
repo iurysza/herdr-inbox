@@ -9,10 +9,9 @@ import { TEXT } from "./tokens.js";
 import { leaveSidebar } from "./sidebar-nav.js";
 
 export const REMINDERS_FRESH = 15_000;
-const REMINDERS_TIMEOUT = 10_000, REMINDER_ARMED = 4_000, REMINDER_MINUTE = 60_000;
+const REMINDERS_TIMEOUT = 10_000, REMINDER_ARMED = 4_000;
 const REMINDER_LIST_ARGS = ["remind", "list", "--all", "--json"];
-const REMINDER_KINDS = ["oneshot", "routine", "after"], REMINDER_STATES = ["active", "paused", "waiting"];
-export const REMINDER_ICON = { oneshot: "mods/t3-inbox/icons/clock.svg", routine: "mods/t3-inbox/icons/repeat.svg", after: "mods/t3-inbox/icons/hourglass.svg" };
+const REMINDER_KINDS = ["oneshot", "routine", "after"], REMINDER_STATES = ["active", "running", "paused", "waiting"];
 
 const reminderText = (v) => (typeof v === "string" ? v.trim() : "");
 const reminderTime = (v) => Date.parse(reminderText(v)) || 0;
@@ -27,8 +26,6 @@ export function normalizeReminder(raw, on = "") {
     kind: REMINDER_KINDS.includes(raw.kind) ? raw.kind : "oneshot",
     schedule: reminderText(raw.schedule), next: reminderTime(raw.nextRunAt),
     terminal, watch, address: terminal && on && !terminal.includes("/") ? `${on}/${terminal}` : terminal,
-    // Nothing is sent to a terminal at work or waiting on the person: it's tried again until it can be.
-    held: ["working", "blocked"].includes(raw.terminalState), late: 0,
     alive: Boolean(terminal) && raw.terminalAlive !== false && raw.terminalState !== "dead",
     project: reminderText(raw.project), message: reminderText(raw.message).replace(/\s+/g, " ") || id,
   };
@@ -43,40 +40,15 @@ export function parseReminders(res, on = "") {
   } catch { return []; }
 }
 
-/** The next due first, then those waiting on a terminal, then the paused. */
+/** The running first, the next due, then those waiting on a terminal, then the paused. */
 export function orderReminders(list) {
-  const rank = (r) => r.status === "paused" ? 2 : r.next && r.status === "active" ? 0 : 1;
+  const rank = (r) => r.status === "running" ? -1 : r.status === "paused" ? 2 : r.next && r.status === "active" ? 0 : 1;
   return [...list].sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
-// The most a retry is ahead: while a one-off is tried again, its next time is the next try's.
-const REMINDER_RETRY = 60_000;
-/** One read again: `late` is when it was first due, kept while its next time is only the next try's. */
-export function carryLate(r, was, now) {
-  const due = was && was.status === "active" && (was.late || was.next);
-  return r.kind === "oneshot" && r.status === "active" && due && due <= now && r.next - now <= REMINDER_RETRY ? { ...r, late: due } : r;
-}
-/** @returns {"paused" | "retrying" | "scheduled"} */
-export const reminderState = (r, now) => r.status === "paused" ? "paused"
-  : r.held && r.status === "active" && (r.late > 0 || (r.next > 0 && r.next <= now)) ? "retrying" : "scheduled";
-
-/** `in 14m`, `due`, `paused` or `after t3xx`. */
-export function reminderWhen(r, now) {
-  if (r.status === "paused") return "paused";
-  if (r.status === "waiting" || (r.kind === "after" && !r.next)) return r.watch ? `after ${r.watch}` : "waiting";
-  if (!r.next) return r.schedule || "scheduled";
-  if (r.late || r.next <= now) return "due";
-  const m = Math.ceil((r.next - now) / REMINDER_MINUTE);
-  return m < 60 ? `in ${m}m` : m < 1440 ? `in ${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `in ${Math.ceil(m / 1440)}d`;
-}
-
-/** When a drawn countdown next reads differently (ms); Infinity if none will. */
-export const remindersClock = (list, now) => Math.min(Infinity, ...list.filter((r) => r.status === "active" && r.next > now)
-  .map((r) => r.next - (Math.ceil((r.next - now) / REMINDER_MINUTE) - 1) * REMINDER_MINUTE));
-
 /**
- * Each project's reminders by its Lead's card: the same slug on the same machine, never by terminal, as one belongs to the
- * project that set it. One of no project, or whose Lead has no card in `drawn`, shows nowhere here; `nexus remind list` has it.
+ * Each project's running reminders by its Lead's card: the same slug on the same machine, never by terminal, as one belongs to the
+ * project that set it. One of no project, or whose Lead has no card in `drawn`, shows nowhere here, nor does one not running; `nexus remind list` has it.
  * @param {any[]} list @param {any[]} entries the listed agents @param {Set<string>} drawn the addresses drawn as cards now
  */
 export function remindersByCard(list, entries, drawn) {
@@ -86,7 +58,7 @@ export function remindersByCard(list, entries, drawn) {
     if (x.lead && x.projectSlug && drawn.has(x.address) && !leads.has(key)) leads.set(key, x.address);
   }
   for (const r of list) {
-    const home = r.project && leads.get(`${r.on}\0${r.project}`);
+    const home = r.status === "running" && r.project && leads.get(`${r.on}\0${r.project}`);
     if (home) by.set(home, [...(by.get(home) ?? []), r]);
   }
   return by;
@@ -99,8 +71,6 @@ export const openReminder = (view, r, ps, go) => (cx) => {
   go?.({ address: r.address, peek: !(ps ?? []).some((p) => p.terminal === r.address) });
 };
 
-const reminderArgs = (r, verb) => ["remind", verb, r.id, ...(verb === "snooze" ? ["+15m"] : [])];
-
 export function remindersTracker() {
   /** @type {Map<string, any[]>} */ const lists = new Map();
   /** Reads under way, by machine; true: read again after, as something changed meanwhile. @type {Map<string, boolean>} */ const lanes = new Map();
@@ -109,12 +79,11 @@ export function remindersTracker() {
   let closed = false, all = [], byAddress = new Map(), ready = new Set([""]);
 
   const keep = (on, read) => {
-    const now = Date.now(), before = new Map((lists.get(on) ?? []).map((r) => [r.key, r])), next = read.map((r) => carryLate(r, before.get(r.key), now));
-    if (JSON.stringify(next) === JSON.stringify(lists.get(on) ?? [])) return false;
-    lists.set(on, next);
+    if (JSON.stringify(read) === JSON.stringify(lists.get(on) ?? [])) return false;
+    lists.set(on, read);
     all = orderReminders([...lists.values()].flat());
     byAddress = new Map();
-    for (const r of all) if (r.address && r.status !== "paused") byAddress.set(r.address, [...(byAddress.get(r.address) ?? []), r]);
+    for (const r of all) if (r.address && r.status === "running") byAddress.set(r.address, [...(byAddress.get(r.address) ?? []), r]);
     for (const key of errors.keys()) if (!all.some((r) => r.key === key)) errors.delete(key);
     return true;
   };
@@ -136,7 +105,7 @@ export function remindersTracker() {
 
   return {
     list: () => all,
-    /** The reminders still to come that a terminal's own project set for it, next due first. */
+    /** The running reminders a terminal's own project set for it. */
     forAddress: (address, slug) => slug ? (byAddress.get(address) ?? []).filter((r) => r.project === slug && r.on === machineOf(address)) : [],
     busy: (key) => busy.has(key),
     error: (key) => errors.get(key) ?? "",
@@ -148,14 +117,14 @@ export function remindersTracker() {
       if (gone) cx.notify();
       for (const on of ready) poll(cx, on);
     },
-    /** @param {"snooze" | "pause" | "resume" | "cancel"} verb */
+    /** @param {"pause" | "cancel"} verb */
     act(cx, r, verb) {
       if (closed || busy.has(r.key)) return;
       busy.add(r.key);
       errors.delete(r.key);
       cx.notify();
       cx.spawn(async (cx) => {
-        const res = await nexus(r.on, reminderArgs(r, verb));
+        const res = await nexus(r.on, ["remind", verb, r.id]);
         busy.delete(r.key);
         if (closed) return;
         if (res?.code !== 0) errors.set(r.key, `Couldn't ${verb}`);
@@ -167,11 +136,11 @@ export function remindersTracker() {
   };
 }
 
-/** A row's mark for the reminders its project (`slug`) set for its terminal: a clock, with how many when there are several. Null for none. */
-export function reminderMark(view, t, address, { slug, now, delay = 150, ghost = false }) {
+/** A row's mark for the running reminders its project (`slug`) set for its terminal: a clock, with how many when there are several. Null for none. */
+export function reminderMark(view, t, address, { slug, delay = 150, ghost = false }) {
   const list = view.reminders?.forAddress(address, slug) ?? [];
   if (!list.length) return null;
-  const when = reminderWhen(list[0], now), label = list.length === 1 ? `Reminder ${when}: ${list[0].message}` : `${list.length} reminders, next ${when}`;
+  const label = list.length === 1 ? `Reminder running: ${list[0].message}` : `${list.length} reminders running`;
   const el = h_flex().h(16).gap(2).flex_none().items_center().text_size(TEXT.body).text_color(t.dim)
     .child(svg("mods/t3-inbox/icons/clock.svg").size(12).flex_none().text_color(t.dim))
     .when(list.length > 1, (m) => m.child(String(list.length)));

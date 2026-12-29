@@ -106,7 +106,7 @@ Markdown 文件显示预览还是源码是 `t3-files.markdown`（`"code"` 或 `"
 
 ## `localStorage` 的键名
 
-小写单词，用点连接，写成 `<东西>.<状态>`：`settled.open`、`repos.folded`、`groups.folded`、`filter.notSeen`、`filter.grouping`、`filter.ordering`、`filter.updated`、`filter.range`、`filter.agents`、`filter.leads`、`filter.projects`、`cards.folded`、`automation.open`；只有一个词就够时用一个词：`scope`、`changes`。每个 mod 副本各有一份，不加 mod 前缀。
+小写单词，用点连接，写成 `<东西>.<状态>`：`settled.open`、`repos.folded`、`groups.folded`、`filter.notSeen`、`filter.grouping`、`filter.ordering`、`filter.updated`、`filter.range`、`filter.agents`、`filter.leads`、`filter.projects`、`cards.folded`、`automation.folded`；只有一个词就够时用一个词：`scope`、`changes`。每个 mod 副本各有一份，不加 mod 前缀。
 
 Files 和 Review 各自保存 `lines.wrap`（布尔字符串）、`nav.width`（逻辑 px）和 `nav.open`。两页复用读写函数，但只访问自己副本的 `localStorage`。
 

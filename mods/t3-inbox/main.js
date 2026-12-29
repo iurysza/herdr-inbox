@@ -110,8 +110,8 @@ export default class Inbox extends View {
     this.workOpen = localStorage.getItem("working.open") === "true";
     this.workTopOpen = localStorage.getItem("working.topOpen") !== "false";
     this.napOpen = localStorage.getItem("snoozed.open") === "true";
-    // Cards whose Automation is unfolded; folded by default.
-    this.openAutomation = readLocal("automation.open", {});
+    // Cards whose Automation is folded; open by default, as it's there only while something runs.
+    this.foldedAutomation = readLocal("automation.folded", {});
     this.foldedGroups = readLocal("groups.folded", {});
     // Project cards folded to one row; open by default.
     this.foldedCards = readLocal("cards.folded", {});

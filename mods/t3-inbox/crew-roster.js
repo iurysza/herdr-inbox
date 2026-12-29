@@ -31,21 +31,16 @@ export function parseRoster(res, on, slug) {
   } catch { return null; }
 }
 
-const RUN_RANK = { blocked: 0, error: 0, working: 1 };
+const RUN_STATE = { blocked: "blocked", working: "live" };
 /**
- * A card's crew: each role on a schedule, with its live run if it has one, then any other crew at work or that needs the person.
+ * A card's crew at work, those that need the person first, each with its role where the roster has it. Only a live terminal says
+ * so: nexus's own count is as old as its last read, and would keep a finished run on the card.
  * `runs`: the live crew under the card (row-model.js inboxSubRows). `hide`: Hide crew, which leaves those that need the person.
  * @param {any[]} roles @param {{ k: any, st: string }[]} runs @param {{ hide?: boolean }} [o]
  */
 export function crewItems(roles, runs, { hide = false } = {}) {
-  const left = [...runs].sort((a, b) => (RUN_RANK[a.st] ?? 2) - (RUN_RANK[b.st] ?? 2));
-  const take = (id) => { const i = left.findIndex((r) => crewLabels(r.k).crewId === id); return i < 0 ? null : left.splice(i, 1)[0]; };
-  // Its terminal says best whether it runs; nexus's own count only counts with none.
-  const state = (role, run) => run?.st === "blocked" ? "blocked" : run?.st === "error" ? "failed" : run?.st === "working" ? "live"
-    : role.paused ? "paused" : role.running && !run ? "live" : role.failed ? "failed" : "scheduled";
-  const items = roles.filter((r) => r.scheduled).map((role) => { const run = take(role.id); return { role, run, state: state(role, run) }; });
-  for (const run of left) if (run.st in RUN_RANK) items.push({ role: roles.find((r) => r.id === crewLabels(run.k).crewId) ?? null, run, state: state(null, run) });
-  return hide ? items.filter((x) => RUN_RANK[x.run?.st] === 0) : items;
+  const items = runs.filter((run) => run.st in RUN_STATE).map((run) => ({ role: roles.find((r) => r.id === crewLabels(run.k).crewId) ?? null, run, state: RUN_STATE[run.st] }));
+  return [...items.filter((x) => x.state === "blocked"), ...(hide ? [] : items.filter((x) => x.state === "live"))];
 }
 
 /** When a role runs next, on this machine's clock: `22:00`, within a week `Sun 10:00`, else `3 Jan`. */

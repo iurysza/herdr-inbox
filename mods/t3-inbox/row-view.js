@@ -21,7 +21,7 @@ import { alpha } from "./color.js";
 import { worktreeLabel } from "./worktree.js";
 import { boardCardButton, plannotatorButton } from "./plannotator.js";
 import { pin as pinAgent } from "./pins.js";
-import { reminderMark, reminderWhen } from "./reminders.js";
+import { reminderMark } from "./reminders.js";
 import { automationBands } from "./automation.js";
 import { elapsed, metaColor, opaqueOver, quietGlyph, quietRow, quietState, rollupMark } from "./quiet.js";
 import { RADIUS } from "./tokens.js";
@@ -174,7 +174,7 @@ export function inboxRowView(view, t, model, actions, drag) {
   };
   // Its Board card (a `card=` label).
   const cardMark = (address, ghost) => boardCardButton(view, t, { mod: "mods/t3-inbox", address, card: plannotator?.cardFor(address, !ghost), delay, ghost, justDropped });
-  const remindMark = (address, ghost) => reminderMark(view, t, address, { slug: projectLabels(model.term?.get(address)).projectSlug, now, delay, ghost });
+  const remindMark = (address, ghost) => reminderMark(view, t, address, { slug: projectLabels(model.term?.get(address)).projectSlug, delay, ghost });
   // A sub-agent's own details, as a card's: its name, its program and its state with how long.
   const subWords = { working: "Working", blocked: "Needs you", error: "Error occurred", done: "Done", idle: "Idle" };
   const subDetails = (s, rowId) => {
@@ -187,7 +187,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(view.details === rowId || view.detailsOut === rowId, (pop) => pop.content(detailsCard(view, t, rowId, subAgentName(k), [
         pic && detailsLine(t, div().flex_none().opacity(0.6).child(pic), k.program?.name ?? ""),
         detailsLine(t, mark, [subWords[s.st] ?? "Idle", when].filter(Boolean).join(" · ")),
-        reminder && detailsLine(t, svg("mods/t3-inbox/icons/clock.svg").size(12).flex_none().text_color(t.muted), `Reminder ${reminderWhen(reminder, now)}: ${reminder.message}`),
+        reminder && detailsLine(t, svg("mods/t3-inbox/icons/clock.svg").size(12).flex_none().text_color(t.muted), `Reminder running: ${reminder.message}`),
       ], { hide: Boolean(view.hot) }).ml(4)));
   };
   const harnessIcon = Boolean(t3Settings().workerHarnessIcon);

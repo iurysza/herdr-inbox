@@ -1,5 +1,5 @@
 // The quiet rows of a card (its workers, crew and reminders) and what stands for them folded: nothing at rest, a glyph only for
-// what runs, retries, needs the person or failed. The words are for the hover.
+// what runs, needs the person or failed. The words are for the hover.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { stop } from "./focus.js";
@@ -9,23 +9,21 @@ import { RADIUS, ROW, TEXT } from "./tokens.js";
 
 /** Each item is in exactly one, in the order a rollup lists them. `quiet`: draws no glyph. */
 const QUIET_GROUPS = [
-  { state: "live", one: "running" }, { state: "blocked", one: "needs you", many: "need you" }, { state: "failed", one: "failed" }, { state: "retrying", one: "retrying" },
-  { state: "scheduled", one: "scheduled", quiet: true }, { state: "paused", one: "paused", quiet: true }, { state: "rest", one: "finished or idle", quiet: true },
+  { state: "live", one: "running" }, { state: "blocked", one: "needs you", many: "need you" }, { state: "failed", one: "failed" },
+  { state: "rest", one: "finished or idle", quiet: true },
 ];
 /** A sub-agent's word (tree.js kidStatus) as a quiet state. */
 export const quietState = (st) => ({ working: "live", blocked: "blocked", error: "failed" })[st] ?? "rest";
 
 /**
- * What a folded card or band shows: a glyph per active state, its count from 2 up; with nothing active, the bare `total` from 2 up.
- * A `hushed` item is only in the words.
- * @param {{ name: string, state: string, when?: string, hushed?: boolean }[]} items
+ * What a folded card or band shows: a glyph per active state, its count from 2 up.
+ * @param {{ name: string, state: string }[]} items
  */
 export function rollup(items) {
   const groups = QUIET_GROUPS.map((g) => ({ ...g, items: items.filter((x) => x.state === g.state) })).filter((g) => g.items.length);
-  const active = groups.filter((g) => !g.quiet).map((g) => ({ state: g.state, n: g.items.filter((x) => !x.hushed).length })).filter((g) => g.n)
-    .map((g) => ({ state: g.state, count: g.n > 1 ? String(g.n) : "" }));
-  const named = (g) => `${g.one[0].toUpperCase()}${g.one.slice(1)}: ${g.items.map((x) => [x.name, g.state === "scheduled" && x.when].filter(Boolean).join(" ")).join(", ")}`;
-  return { active, total: !active.length && items.length > 1 ? String(items.length) : "",
+  const active = groups.filter((g) => !g.quiet).map((g) => ({ state: g.state, count: g.items.length > 1 ? String(g.items.length) : "" }));
+  const named = (g) => `${g.one[0].toUpperCase()}${g.one.slice(1)}: ${g.items.map((x) => x.name).join(", ")}`;
+  return { active,
     says: groups.map((g) => `${g.items.length} ${g.items.length > 1 ? g.many ?? g.one : g.one}`).join(", "), names: groups.map(named).join(" · ") };
 }
 
@@ -72,18 +70,15 @@ export function quietGlyph(t, state) {
     .text_size(TEXT.micro).font_bold().text_color(amber(t)).child("!");
   if (state === "failed") return h_flex().size(13).flex_none().items_center().justify_center().rounded(RADIUS.sm).bg(alpha(t.ansi1, "2e"))
     .child(svg("mods/t3-inbox/icons/x.svg").size(10).flex_none().text_color(t.ansi1));
-  if (state === "retrying") return svg("mods/t3-inbox/icons/repeat.svg").size(12).flex_none().text_color(amber(t));
   return null;
 }
 
-/** rollup() drawn, its words on hover; null with nothing to show. `count`: also the bare total, as a folded band's. */
-export function rollupMark(view, t, id, items, { meta, count = false, ghost = false, delay = 150 }) {
+/** rollup() drawn, its words on hover; null with nothing active. */
+export function rollupMark(view, t, id, items, { meta, ghost = false, delay = 150 }) {
   const r = rollup(items);
-  if (!r.active.length && !(count && r.total)) return null;
-  const text = (s) => div().flex_none().child(s);
+  if (!r.active.length) return null;
   const el = h_flex().h(20).gap(5).flex_none().items_center().text_size(TEXT.label).text_color(meta)
-    .children(r.active.map((g) => h_flex().gap(3).flex_none().items_center().child(quietGlyph(t, g.state)).when(Boolean(g.count), (x) => x.child(text(g.count)))))
-    .when(!r.active.length, (x) => x.child(text(r.total)));
+    .children(r.active.map((g) => h_flex().gap(3).flex_none().items_center().child(quietGlyph(t, g.state)).when(Boolean(g.count), (x) => x.child(div().flex_none().child(g.count)))));
   return ghost ? el : tipMark(view, t, id, r.says, el.role("image").accessibility_label(r.says), { delay, hint: r.names });
 }
 
@@ -94,15 +89,15 @@ export const gutter = (child = null) => h_flex().size(16).flex_none().items_cent
  * One row: its glyph under the card's mark, its name on the card's name edge, its time at the right. `tray`: the actions of one
  * hovered or on the keyboard, laid over the time on the row's own ground, so nothing moves. `ghost`: inert, for a lifted card.
  * @param {any} view @param {any} t @param {string} id
- * @param {{ state: string, name: string, label: string, time?: any, icon?: any, tray?: any[], over?: boolean, on?: boolean, faint?: boolean, ghost?: boolean, gap?: number,
+ * @param {{ state: string, name: string, label: string, time?: any, icon?: any, tray?: any[], over?: boolean, on?: boolean, ghost?: boolean, gap?: number,
  *   meta: string, ground: string, details?: () => any, hover?: (on: boolean, cx: any) => void, move?: (e: any) => void, open?: ((cx: any) => void) | null, also?: (el: any) => any }} o
  */
-export function quietRow(view, t, id, { state, name, label, time = null, icon = null, tray = [], over = false, on = false, faint = false, ghost = false, gap = 8, meta, ground, details, hover, move, open, also = (el) => el }) {
+export function quietRow(view, t, id, { state, name, label, time = null, icon = null, tray = [], over = false, on = false, ghost = false, gap = 8, meta, ground, details, hover, move, open, also = (el) => el }) {
   const acting = over && tray.length > 0, fill = on ? t.selected : t.hover;
   const line = h_flex().relative().h(ROW.sm).px(6).gap(gap).flex_none().items_center().rounded(RADIUS.sm).text_size(TEXT.title)
     .child(gutter(quietGlyph(t, state)))
     .when(Boolean(icon), (el) => el.child(icon))
-    .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : faint ? meta : t.muted).child(name))
+    .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name))
     .when(Boolean(time), (el) => el.child(h_flex().h(16).flex_none().items_center().whitespace_nowrap().text_size(TEXT.label).text_color(meta).opacity(acting ? 0 : 1).child(time)));
   if (ghost) return line;
   return stop(view, t, id, also(line.id(id).role("button").accessibility_label(label)

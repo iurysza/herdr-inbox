@@ -11,7 +11,6 @@ import { choiceLabel } from "./machine.js";
 import { t3Settings } from "./layout-settings.js";
 import { leaveSidebar } from "./sidebar-nav.js";
 import { alpha } from "./color.js";
-import { remindersClock } from "./reminders.js";
 
 // T3's slim rows and Show more (h-9) and its shelves' headers (h-8), logical px.
 export const SLIM = 36, SHELF = 32;
@@ -137,7 +136,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
   view.clockAt = Math.min(Infinity, ...[...pinned, ...busyRows].filter(running).map(started).filter((at) => at > 0 && at < Infinity).map((at) => {
     const s = Math.max(0, Math.floor((now - at) / 1000));
     return at + (s < 60 ? s + 1 : (Math.floor(s / 60) + 1) * 60) * 1000;
-  }), remindersClock([...(model.reminders?.values() ?? [])].flat(), now));
+  }));
   // T3 shows the undo notice in the sidebar footer's row, so it covers nothing: the layout's footer (t3-chrome) draws it
   // from shared(KEY.notice). Docked alone, with no footer, it goes over the first shelf's header.
   const n = view.notice;
