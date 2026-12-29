@@ -5,7 +5,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 ## 2026-12-29
 
 - **Automation** on a project's card in **Inbox** shows only while something runs: a crew run at work or waiting on you, or a running reminder. With none there is no line, no header and no mark on a folded card; scheduled, paused, failed and finished ones no longer show. It is open when it appears, and a card where you fold it stays folded. **Run now**, **Resume** and **Snooze** are gone from the card, as what they act on isn't there: schedules are in the **Project** page's **Crew**, reminders in its **Sessions**. The clock on other cards, and the reminder in a worker's details, also show only while it runs (`t3-inbox`).
-- A page open in **Routes** follows your pointer, typing and scrolling sooner and uses less CPU. It keeps one picture quality whether it moves or stands still, so it no longer flickers between soft and sharp (`t3-routes`).
+- A page open in **Routes** follows your pointer, typing and scrolling sooner and uses less CPU. It keeps one picture quality whether it moves or stands still, so it no longer flickers between soft and sharp. Scrolling past its top or bottom stops dead, with no bounce (`t3-routes`).
 
 ## 2026-12-28
 

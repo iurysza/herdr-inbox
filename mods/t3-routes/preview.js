@@ -10,7 +10,7 @@ import { resolveNodeBin, startPlannotatorSession, stopPlannotatorSession } from 
 
 const MOD = "mods/t3-routes";
 // browserd.mjs is Mentions' own, byte for byte: the version is its ENGINE_VERSION, the folder the one Mentions' daemon writes.
-const ENGINE = 8, DAEMON = "data/mentions-browser";
+const ENGINE = 9, DAEMON = "data/mentions-browser";
 const STACK = 2, PROMOTE_MS = 18, POLL_MS = 600;
 const KEYS = {
   enter: ["Enter", "Enter", 13], backspace: ["Backspace", "Backspace", 8], tab: ["Tab", "Tab", 9],
