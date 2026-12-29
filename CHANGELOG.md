@@ -4,7 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-29
 
-- A page open in **Routes** follows your pointer, typing and scrolling sooner and uses less CPU. It is slightly softer while it moves, and sharp again a moment after it stops (`t3-routes`).
+- A page open in **Routes** follows your pointer, typing and scrolling sooner and uses less CPU. It keeps one picture quality whether it moves or stands still, so it no longer flickers between soft and sharp (`t3-routes`).
 
 ## 2026-12-28
 
