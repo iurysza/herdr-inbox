@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-29
+
+- A page open in **Routes** follows your pointer, typing and scrolling sooner and uses less CPU. It is slightly softer while it moves, and sharp again a moment after it stops (`t3-routes`).
+
 ## 2026-12-28
 
 - The right panel's **Mentions** tab is now called **Artifacts**, in the tab strip, the + menu and its notices. Its keys are the same: `cmd-2`, `alt-1`, and `1` or `M` in the menu (`t3-chrome`, `t3-tabs`).
