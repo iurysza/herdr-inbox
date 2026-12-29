@@ -31,6 +31,9 @@ import { t3Settings } from "./layout-settings.js";
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
 
+// A Project card's time slot: fits `<1m`, `59m`, `now` and `99d` at 12px.
+const AGE_W = 28;
+
 // Time left on a snooze, rounded up as T3's: 10m, 3h, 2d.
 function left(ms, now) {
   const m = Math.max(1, Math.ceil((ms - now) / 60000));
@@ -240,14 +243,18 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleSubs(a, cx); })
       .child(arrow), RADIUS.sm), { delay });
   };
-  // The Lead's own state, not its workers': a glyph and how long, the words on hover.
+  // The Lead's own state, not its workers', the words on hover. `slot` is always AGE_W wide, so every card's envelope, just before
+  // it, is in one column: the time, or the glyph of a state that has none. `mark`: a running Lead's arc, for before the envelope.
   const leadState = (a, fact, meta, ghost) => {
     const own = ownStatus(a.status, a.address, model.all), state = fact.failed ? "failed" : quietState(own), at = sinceOf(a.address) || since(a);
     const time = state === "live" ? elapsed(at, now) : state === "rest" && at > 0 ? ago(at, now).replace("just now", "now") : "";
     const says = state === "live" ? `Lead working${time && ` for ${time}`}` : state === "rest" ? [own === "done" ? "Lead done, not seen yet" : "Lead idle", time].filter(Boolean).join(" · ") : `Lead: ${fact.attention ?? "Needs you"}`;
-    const glyph = quietGlyph(t, state);
-    const el = h_flex().h(20).gap(4).flex_none().items_center().whitespace_nowrap().text_size(12).text_color(meta).when(Boolean(glyph), (x) => x.child(glyph)).when(Boolean(time), (x) => x.child(time));
-    return ghost ? el : tipMark(view, t, `state-${a.address}`, says, el.role("image").accessibility_label(says), { delay });
+    const glyph = quietGlyph(t, state), short = time.split(" ")[0];
+    const slot = h_flex().w(AGE_W).h(20).flex_none().items_center().justify_end().whitespace_nowrap().text_size(12).text_color(meta).child(short || glyph || "");
+    const mark = short && glyph ? h_flex().h(20).flex_none().items_center().child(glyph) : null;
+    if (ghost) return { mark, slot };
+    return { mark: mark && tipMark(view, t, `state-mark-${a.address}`, says, mark, { delay }),
+      slot: tipMark(view, t, `state-${a.address}`, says, slot.role("image").accessibility_label(says), { delay }) };
   };
 
   // `ghost`: the copy that follows the pointer, drawn without handlers or ids the list already uses.
@@ -373,12 +380,13 @@ export function inboxRowView(view, t, model, actions, drag) {
       .when(!on && !ghost && !dragging && !view.sweep?.moved, (el) => el.when(menu || pMenu, (m) => m.bg(t.hover)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)));
     const { count: subCount, rows: workers, items } = subsOf(a);
     const foldEl = subCount && !face.project ? fold(a, subCount, ghost) : null;
-    // A Project's line: its name, then what a folded one holds, its envelope, its Lead's state and the chevron, which all stay put:
+    // A Project's line: its name, then what a folded one holds, its Lead's arc, its envelope, time and chevron, which all stay put:
     // hovered, the controls open over the name's end, on the card's own ground.
     const projectLine = (name, color, can, lead = null) => {
       const meta = metaOf(a, ghost), moving = ghost ? verb && badge(verb) : swept(a) && badge("settle");
       const says = isFolded(a) ? rollupMark(view, t, `card-says-${a.address}`, [...workers.map((s) => ({ name: subAgentName(s.k), state: quietState(s.st) })), ...items], { meta, ghost, delay }) : null;
-      return h_flex().h(20).gap(says ? 6 : 8).items_center().when(Boolean(lead), (el) => el.child(says ? lead.mr(2) : lead))
+      const own = leadState(a, fact, meta, ghost), before = moving || (wokeMark ? div().flex_none().text_size(12).child(wokeMark) : own.mark);
+      return h_flex().h(20).gap(8).items_center().when(Boolean(lead), (el) => el.child(lead))
         .when(pins.includes(a.address) && (!ghost || plan?.section === "pinned" || !plan), (el) => el.child(pin(a, ghost)))
         .child(h_flex().relative().h(20).flex_1().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().text_size(14).font_medium().text_color(color).child(name))
@@ -386,8 +394,9 @@ export function inboxRowView(view, t, model, actions, drag) {
           .when(!ghost && !swept(a), (el) => el.child(div().id(`corner-${a.address}`).absolute().top(0).right(0).h(20).rounded(RADIUS.sm)
             .when(acting, (c) => c.pl(4).bg(groundOf(a, ghost)).on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); })).child(controls))))
         .when(Boolean(says), (el) => el.child(says))
-        .when(Boolean(inboxMark), (el) => el.child(inboxMark))
-        .child(moving || (wokeMark ? div().flex_none().text_size(12).child(wokeMark) : leadState(a, fact, meta, ghost)))
+        // Whatever has a width of its own goes before the envelope: from there on, every card's columns are the same.
+        .when(Boolean(before), (el) => el.child(before))
+        .child(h_flex().gap(4).flex_none().items_center().when(Boolean(inboxMark), (el) => el.child(inboxMark)).child(own.slot))
         .child(cardFold(a, ghost, can));
     };
     if (groupedSpace) {

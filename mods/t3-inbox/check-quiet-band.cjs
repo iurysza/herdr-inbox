@@ -96,13 +96,13 @@ const scene = (o = {}) => { world = { kids: [], roles: [], reminders: [], waitin
 const rowsFor = () => {
   const all = [{ ...lead, status: world.lead ?? "idle" }, solo, ...world.kids];
   const model = { nameOf: Object.assign((x) => x.space_name ?? x.address, { parts: (x) => ({ title: x.address }) }), chiefFace: null, now, ps: [], sp: [{ id: "s1", name: "Demo" }], all, every: [all[0], solo, ...world.kids.filter((k) => k.pane)], pins: [], chief: null, inView: world.inView ?? null,
-    term: new Map(all.map((x) => [x.address, x])), reminders: new Map([["t1", world.reminders]]), filters: world.filters, sinceOf: () => now - 6 * MIN,
-    facts: () => ({ machine: null, attention: null, failed: false, branch: world.branch }), state: () => "idle", viewing: (x) => x.address === world.inView, running: () => false, woke: () => false, busy: () => false,
+    term: new Map(all.map((x) => [x.address, x])), reminders: new Map([["t1", world.reminders]]), filters: world.filters, sinceOf: () => now - (world.age ?? 6) * MIN,
+    facts: () => ({ machine: null, attention: null, failed: false, branch: world.branch }), state: () => "idle", viewing: (x) => x.address === world.inView, running: () => false, woke: () => Boolean(world.woke), busy: () => false,
     started: () => 0, since: () => 0, wake: noop, hidden: () => false, napUntil: () => 0, settledAt: () => null };
   const drag = { dragging: false, plan: null, verb: null, badge: () => element("div"), swept: () => false, row: (el) => el, open: () => noop, sweepFrom: () => noop, justDropped: () => false };
   return api.inboxRowView(view, t, model, { settle: noop, unsettle: noop, away: noop, pick: noop, unpinRow: noop, go: (a) => went.push(a.address) }, drag);
 };
-const card = (o, ghost = false) => rowsFor().card(world.kids.concat(lead, solo).find((x) => x.address === (o?.a ?? "t1")), ghost, o);
+const card = (o, ghost = false) => rowsFor().card(world.kids.concat({ ...lead, status: world.lead ?? "idle" }, solo).find((x) => x.address === (o?.a ?? "t1")), ghost, o);
 const icons = (el) => walk(el).map((n) => n.source).filter(Boolean).map((s) => s.split("/").pop().replace(".svg", ""));
 const HOVER_ONLY = new Set(["popup"]);
 /** The words a row or header itself prints, without its popups'. */
@@ -123,6 +123,24 @@ const gutterOf = (row) => row.items[0].items.length;
   assert.equal(find(card(), "card-workers-t1"), null, "no workers, no empty block");
   assert.equal(find(card(), "automation-t1"), null, "nor an empty band");
   assert.ok(find(card({ groupedSpace: true }), "plannotator-t1") && icons(card({ a: "solo" })).includes("mail"), "a grouped Project and a plain card have theirs too");
+}
+
+// Every card's envelope is in one column: what follows it is as wide whatever the card's age, state, fold or selection.
+{
+  const kids = [worker("w1", "working"), worker("w2", "working")];
+  const after = (o, folded = false, ghost = false) => {
+    scene(o); if (folded) view.foldedCards = { t1: true };
+    const el = card({}, ghost), line = (find(el, "card-t1") ?? find(el, "ghost-card-t1")).items[0];
+    const [pair, chevron] = line.items.slice(-2), slot = pair.items.at(-1);
+    const time = walk(slot).find((n) => n.style.w === 28);
+    assert.ok(icons(pair).at(0) === "mail" && time?.style.justify_end && pair.items.length === 2, "the envelope, then its time at the right of a fixed slot");
+    const fold = walk(chevron).find((n) => n.style.w === 20 || n.style.size === 12);
+    return { says: printed(slot).join(""), rail: [line.style.gap, pair.style.gap, time.style.w, (fold.style.size ?? fold.style.w) + 2 * (fold.style.mx ?? 0)] };
+  };
+  const seen = [[0, "now"], [5, "5m"], [1200, "20h"], [1445, "1d"], [17300, "12d"]].map(([age, says]) => { const x = after({ age }); assert.equal(x.says, says); return x; });
+  for (const [age, says] of [[0, "<1m"], [125, "2h"]]) { const x = after({ age, lead: "working", kids }); assert.equal(x.says, says, "one part; the rest is on hover"); seen.push(x); }
+  seen.push(after({ kids }), after({ kids }, true), after({ inView: "t1" }), after({ woke: true }), after({ lead: "blocked" }), after({ kids, lead: "working" }, true, true));
+  for (const x of seen) assert.deepEqual(x.rail, [8, 4, 28, 12]);
 }
 
 // At rest a card is the sidebar itself, a Project's as any other's; only the one in view is raised, and hover tints.

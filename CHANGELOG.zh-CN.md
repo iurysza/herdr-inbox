@@ -5,6 +5,7 @@
 ## 2026-12-29
 
 - 在 macOS 上，Herdr T3 打开的网页都先用 Zen Browser，没有时用默认浏览器：在终端中按 Cmd 点击的任何 `http` 或 `https` 链接（以前只有 Tailscale 和 localhost 链接）、**Files**、**Project**、**Routes** 和 Review 中 Markdown 正文里的链接、对链接或 `.html` 文件使用的 **Default app**，以及 pulls.review 的页面。例外是已安装的 jin.review 应用，以及官方 `pulls.review` CLI 的第一个页面，它由 CLI 自己在默认浏览器中打开（`t3-inbox`、`t3-files`、`t3-project`、`t3-routes`、`review`、`pulls-review`）。
+- **Inbox** 项目卡片上的信封和时间现在各自对齐成一列，不受时间长短、是否选中、是否折叠或有无可折叠内容的影响。Lead 运行中的标记移到信封之前，时间只写最大的单位（`2h`），悬停可看完整时长（`t3-inbox`）。
 - **Inbox** 项目卡片上的 **Automation** 只在有东西运行时出现：正在运行或等你处理的 crew，或正在运行的提醒。没有时不显示分隔线、标题，折叠的卡片上也没有标记；已定时、已暂停、失败和已结束的都不再显示。它出现时默认展开，在某张卡片上收起后会保持收起。卡片上不再有 **Run now**、**Resume** 和 **Snooze**，因为它们针对的条目已不在卡片上：定时在 **Project** 页面的 **Crew** 中，提醒在 **Sessions** 中。其他卡片上的时钟标记和 worker 详情里的提醒也只在运行时显示（`t3-inbox`）。
 - 在 **Routes** 中打开的页面对指针、输入和滚动的响应更快，占用的 CPU 更少。无论移动还是静止，画质始终一致，不再在模糊和清晰之间闪烁。滚动到顶部或底部后会直接停住，不再回弹（`t3-routes`）。
 
