@@ -31,8 +31,8 @@ import { t3Settings } from "./layout-settings.js";
 // The settle key: the layout's tab bar holds it; a standalone Inbox, its own command.
 const settleKey = () => keyOf("t3-tabs.settle") ? "t3-tabs.settle" : "t3-inbox.settle";
 
-// A Project card's time slot: fits `<1m`, `59m`, `now` and `99d` at 12px.
-const AGE_W = 28;
+// A Project card's time slot: the widest time there is, `44m`, draws 24.5 wide at 12px in Geist.
+const AGE_W = 26;
 
 // Time left on a snooze, rounded up as T3's: 10m, 3h, 2d.
 function left(ms, now) {
@@ -232,12 +232,13 @@ export function inboxRowView(view, t, model, actions, drag) {
   const foldable = (a) => { const { rows, items } = subsOf(a); return rows.length + items.length > 0; };
   // A Project card's chevron, in a slot of its own so the times line up on cards with nothing to fold.
   const cardFold = (a, ghost, can) => {
-    const slot = h_flex().size(12).flex_none().items_center().justify_center();
+    // 14 wide, 1 over the card's inset, so its 12px glyph stays in the sidebar's chevron column.
+    const slot = h_flex().h(20).w(14).mr(-1).flex_none().items_center().justify_center();
     if (!can) return slot;
     const id = `card-fold-${a.address}`, open = !isFolded(a), label = open ? "Collapse card" : "Expand card", hot = !ghost && (view.hot === id || within(view, [id]));
     const arrow = foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, hot ? t.foreground : t.dim);
     if (ghost) return slot.child(arrow);
-    return tip(view, t, id, label, stop(view, t, id, h_flex().id(id).h(20).w(20).mx(-4).flex_none().items_center().justify_center().rounded(RADIUS.sm).cursor_pointer()
+    return tip(view, t, id, label, stop(view, t, id, slot.id(id).rounded(RADIUS.sm).cursor_pointer()
       .role("button").accessibility_label(label).on_hover(glow(view, id))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleSubs(a, cx); })
@@ -396,8 +397,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         .when(Boolean(says), (el) => el.child(says))
         // Whatever has a width of its own goes before the envelope: from there on, every card's columns are the same.
         .when(Boolean(before), (el) => el.child(before))
-        .child(h_flex().gap(4).flex_none().items_center().when(Boolean(inboxMark), (el) => el.child(inboxMark)).child(own.slot))
-        .child(cardFold(a, ghost, can));
+        .child(h_flex().gap(2).flex_none().items_center().when(Boolean(inboxMark), (el) => el.child(inboxMark)).child(own.slot).child(cardFold(a, ghost, can)));
     };
     if (groupedSpace) {
       const color = leads || over || swept(a) ? t.foreground : t.muted;
