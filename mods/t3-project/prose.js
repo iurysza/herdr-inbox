@@ -1,6 +1,7 @@
 // Markdown prose (briefs, reports, notes) drawn by Herdr's TextView, the renderer the file preview uses.
 import { div } from "gpui-kit";
 import { TextView } from "gpui-base";
+import { openLink } from "./fb/fb-actions.js";
 
 const MAX = 64;
 const sources = new Map();
@@ -34,7 +35,8 @@ export const markdownSourceStats = () => ({ size: sources.size, misses });
 export function markdownProse(id, text, { size = 13, lineHeight = "21px", color } = {}) {
   return div().id(id).w_full().min_w(0).text_size(size).line_height(lineHeight)
     .when(color != null, (el) => el.text_color(color))
-    .child(TextView.markdown(`${id}-md`, markdownSource(text)).selectable(true).scrollable(false).raw_html(false).text_size(size));
+    .child(TextView.markdown(`${id}-md`, markdownSource(text)).selectable(true).scrollable(false).raw_html(false).text_size(size)
+      .on_link_click((url) => { openLink(url); }));
 }
 
 /** `text` as it is in the file, in a code block; its fence is longer than any inside, so Markdown's own can't end it. @param {string} font */

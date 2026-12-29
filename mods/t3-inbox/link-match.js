@@ -2,25 +2,11 @@ export const ZEN = "app.zen-browser.zen";
 
 const HTML = /\.html?$/i;
 
-/** True for a Tailscale (`*.ts.net`, 100.64.0.0/10) or loopback host, as URL.hostname gives it. */
-export function zenHost(host) {
-  const h = String(host ?? "").toLowerCase().replace(/\.$/, "");
-  if (!h) return false;
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".ts.net")) return true;
-  if (h === "[::1]" || h === "::1") return true;
-  const ip = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!ip) return false;
-  const [a, b, c, d] = ip.slice(1).map(Number);
-  if ([a, b, c, d].some(n => n > 255)) return false;
-  return a === 127 || (a === 0 && b === 0 && c === 0 && d === 0) || (a === 100 && b >= 64 && b <= 127);
-}
-
-/** The URL to give Zen, or null: http(s) to a Tailscale/loopback host, or a file:// .html/.htm. */
+/** The URL to give Zen, or null: any http(s) page, or a file:// .html/.htm. */
 export function zenUrl(raw) {
   const s = String(raw ?? "").trim();
   if (/\s/.test(s)) return null;
-  const web = s.match(/^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)(?::\d*)?(?:[/?#]|$)/i);
-  if (web) return zenHost(web[1]) ? s : null;
+  if (/^https?:\/\/[^/?#]/i.test(s)) return s;
   const file = s.match(/^file:\/\/[^?#]*/i);
   return file && HTML.test(file[0]) ? s : null;
 }

@@ -1,4 +1,4 @@
-// link.js: HTML files and Tailscale/localhost URLs open in Zen; every other link passes to Herdr.
+// link.js: web URLs and HTML files open in Zen; every other link passes to Herdr.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -19,6 +19,9 @@ const strip = (f) => fs.readFileSync(`${__dirname}/${f}`, "utf8").replace(/^impo
   const target = (c) => context.zenTarget(c, "/Users/me");
 
   const urls = {
+    "https://github.com/foo/bar": "https://github.com/foo/bar",
+    "https://google.com": "https://google.com",
+    "HTTP://100.128.0.1/": "HTTP://100.128.0.1/",
     "https://box.tail1234.ts.net:8443/a?b=1#c": "https://box.tail1234.ts.net:8443/a?b=1#c",
     "http://BOX.Tail1234.TS.NET/": "http://BOX.Tail1234.TS.NET/",
     "http://user@localhost:5173": "http://user@localhost:5173",
@@ -34,8 +37,7 @@ const strip = (f) => fs.readFileSync(`${__dirname}/${f}`, "utf8").replace(/^impo
     "file:///tmp/page.HTM?q=1": "file:///tmp/page.HTM?q=1",
   };
   for (const [u, want] of Object.entries(urls)) assert.equal(target(url(u)), want, u);
-  for (const u of ["https://github.com/foo/bar", "https://google.com", "http://100.63.0.1/", "http://100.128.0.1/", "http://localhost.evil.com/",
-    "http://evil.ts.net.example.com/", "http://256.0.0.1/", "herdr-chat://a/b", "file:///tmp/notes.md", "ftp://localhost/x", "not a url", "http://localhost@evil.com/", "http://localhost.:3000/x y"])
+  for (const u of ["herdr-chat://a/b", "file:///tmp/notes.md", "ftp://localhost/x", "mailto:a@b.co", "not a url", "https://", "http:///x", "http://localhost:3000/x y"])
     assert.equal(target(url(u)), null, `${u} passes`);
 
   const files = {
@@ -65,21 +67,24 @@ const strip = (f) => fs.readFileSync(`${__dirname}/${f}`, "utf8").replace(/^impo
   const claims = (kind, s) => rx.some(r => r.kind === kind && r.re.test(s));
   for (const p of ["/x/studio.html", "/x/page.HTM", "/x/studio.html#top", "/x/studio.html:12", "/x/studio.html:12:3", "studio.html"]) assert.ok(claims("file", p), `file rule claims ${p}`);
   for (const p of ["/tmp/foo.md", "/x/a.html.bak", "/x/html"]) assert.ok(!claims("file", p), `file rule skips ${p}`);
-  for (const u of ["file:///Users/me/studio.html", "https://foo.ts.net:61726/#project=x", "http://100.64.0.1:8080", "http://localhost:3000", "http://127.0.0.1:5173", "http://[::1]:8080", "http://0.0.0.0:8000/"])
+  for (const u of ["file:///Users/me/studio.html", "https://foo.ts.net:61726/#project=x", "http://100.64.0.1:8080", "http://localhost:3000", "http://127.0.0.1:5173", "http://[::1]:8080", "http://0.0.0.0:8000/", "https://github.com/a/b", "HTTPS://example.com?q=1"])
     assert.ok(claims("url", u), `url rule claims ${u}`);
-  for (const u of ["https://github.com/a/b", "http://100.128.0.1/", "http://localhost.evil.com/", "file:///tmp/foo.md"]) assert.ok(!claims("url", u), `url rule skips ${u}`);
+  for (const u of ["herdr-chat://a/b", "mailto:a@b.co", "https://", "file:///tmp/foo.md"]) assert.ok(!claims("url", u), `url rule skips ${u}`);
 
-  assert.equal(await context.handleLink(url("https://github.com/x")), "pass");
+  assert.equal(await context.handleLink(url("herdr-chat://a/b")), "pass");
   assert.equal(calls.length, 0, "a passed link runs nothing");
   assert.equal(await context.handleLink(url("http://localhost:3000/")), "handled");
-  assert.deepEqual(calls, [["open", "-b", "app.zen-browser.zen", "http://localhost:3000/"]], "Zen opens it alone");
+  assert.equal(await context.handleLink(url("https://github.com/x")), "handled");
+  assert.deepEqual(calls, ["http://localhost:3000/", "https://github.com/x"].map((u) => ["open", "-b", "app.zen-browser.zen", u]), "Zen opens each alone");
   calls.length = 0;
   zenCode = 1;
   assert.equal(await context.handleLink(file("-dash.html")), "handled");
   assert.deepEqual(calls, [["open", "-b", "app.zen-browser.zen", "--", "/repo/-dash.html"], ["open", "--", "/repo/-dash.html"]], "without Zen the default app opens it; -- guards the path");
   calls.length = 0;
+  assert.equal(await context.handleLink(url("https://github.com/x")), "handled");
+  assert.deepEqual(calls, [["open", "-b", "app.zen-browser.zen", "https://github.com/x"], ["open", "https://github.com/x"]], "without Zen the default browser opens it");
   context.exec = async () => { throw new Error("no open"); };
   assert.equal(await context.handleLink(url("http://127.0.0.1/")), "handled", "a failed launch still claims the link");
 
-  console.log("ok: Zen link routing for HTML files, Tailscale and localhost URLs");
+  console.log("ok: Zen link routing for web URLs and HTML files");
 })().catch(e => { console.error(e); process.exitCode = 1; });

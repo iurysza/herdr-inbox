@@ -68,7 +68,7 @@ Language, Agent and Model are settings submenus (Model searchable); a pick close
 ## Standalone Review bar
 
 - A count or `mod.open:pulls-review` keeps the space and working directory it was invoked for. The logo's menu opens only if that source is still current after Git returns, and its rows inherit that source. Switching spaces cannot carry an old selection into the new space, even if both show the same working directory.
-- In Herdr mode the count may request analysis; a commit or branch picked from the menu never does. The menu closes after the panel handoff, not before it. PWA, browser and official CLI modes still open outside Herdr with the selected repository and range.
+- In Herdr mode the count may request analysis; a commit or branch picked from the menu never does. The menu closes after the panel handoff, not before it. PWA, browser and official CLI modes still open outside Herdr with the selected repository and range. On macOS browser mode runs `jin.review -d --no-open` and gives the link it prints to Zen, then the default browser. A new official server's first page is opened by the CLI itself, in the default browser: its sign-in code is in that link and printed nowhere.
 
 ## Programs
 

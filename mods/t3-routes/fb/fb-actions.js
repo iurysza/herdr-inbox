@@ -58,12 +58,11 @@ export function openInNvim(absPath, { line = null, pane = null } = {}) {
   });
 }
 
-/** Open a file or URL with the macOS default app. URLs always open locally. */
+/** Open a file with the macOS default app; a URL or an HTML file goes to the browser (openInBrowser). URLs always open locally. */
 export async function openDefaultApp(target, { on = null } = {}) {
   if (!target) return;
-  const isUrl = /^https?:\/\//i.test(target);
-  const args = isUrl ? [target] : ["--", target];
-  const r = await exec("/usr/bin/open", args, { on: isUrl ? null : on }).catch((e) => ({
+  if (/^https?:\/\/|\.html?$/i.test(target)) { await openInBrowser(target, { on }); return; }
+  const r = await exec("/usr/bin/open", ["--", target], { on }).catch((e) => ({
     code: -1,
     stderr: String(e?.message ?? e),
   }));
@@ -82,6 +81,13 @@ export async function openInBrowser(target, { on = null } = {}) {
   }
   notify({ title: "Couldn't open it", body: target, level: "warning" });
   return false;
+}
+
+/** A link pressed in rendered Markdown. Its text isn't ours, so only web pages, HTML files and mail addresses reach `open`. @param {string} url */
+export async function openLink(url) {
+  if (/^https?:\/\/[^/]/i.test(url) || /^file:\/\/[^?#]*\.html?(?:[?#]|$)/i.test(url)) { await openInBrowser(url); return; }
+  if (/^mailto:/i.test(url) && (await exec("/usr/bin/open", [url]).catch(() => null))?.code === 0) return;
+  notify({ title: "Couldn't open the link", body: url, level: "warning" });
 }
 
 /**

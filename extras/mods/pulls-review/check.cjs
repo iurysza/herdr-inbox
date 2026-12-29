@@ -18,7 +18,7 @@ const env = {
   View: class {}, div: () => element(), h_flex: () => element("h"), v_flex: () => element("v"),
   svg: (source) => element("svg", source), image: (source) => element("image", source), Input: { new: () => element("input") }, HoverCard: { new: (id) => element("hovercard").id(id) }, Popup: { new: (id, trigger) => element("popup").id(id).child(trigger) },
   InputState: { new: () => ({ on() {}, value: () => "", focus() {} }) },
-  theme: () => theme, settings: () => ({ zoom }), keys: () => [], window: () => ({ platform: "macos", active: true }),
+  theme: () => theme, settings: () => ({ zoom }), keys: () => [], window: () => ({ platform: "macos", active: true }), appWindow: () => ({ platform: "macos" }),
   spaces: () => [{ id: "s", active: true, folder: "/space", tabs: [{ id: "b" }] }], panes: () => [{ pane: "p1", tab: "b", cwd: "/repo/src" }],
   focused: () => shown, exec: async () => ({ code: 1, stdout: "" }), hc: async () => ({ code: 1 }), watchFolder: () => new Promise(() => {}),
   shared: (key) => state[key], setShared: (key, value) => { state[key] = value; },
@@ -30,7 +30,7 @@ const env = {
   // Herdr T3's layout: the space panel, its pages Files and Review.
   layout: () => ({ id: "root", children: [{ id: "work" }, { id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "files" }, { id: "review" }] }] }] }),
 };
-const source = ["color.js", "button.js", "store.js", "details.js", "tip.js", "list.js", "menu-row.js", "focus.js", "trigger.js", "terminal-context.js", "surfaces.js", "panel.js", "review-git.js", "status-mark.js", "bar.js", "open.js", "main.js"].map(file => fs.readFileSync(path.join(__dirname, file), "utf8")).join("\n")
+const source = ["color.js", "button.js", "store.js", "details.js", "tip.js", "list.js", "menu-row.js", "focus.js", "trigger.js", "terminal-context.js", "surfaces.js", "panel.js", "review-git.js", "status-mark.js", "bar.js", "open-url.js", "open.js", "main.js"].map(file => fs.readFileSync(path.join(__dirname, file), "utf8")).join("\n")
   .replace(/^import [^;]*;\r?\n/gm, "").replace("export default class", "globalThis.Mod = class").replace(/^export /gm, "");
 // Timers fire at once: a card that waits 150ms is up by the next render.
 const cx = { notify() {}, stop_propagation() {}, spawn: (f) => f(cx), focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { every() {}, after: (_ms, f) => (f(cx), { cancel() {} }) } };
@@ -586,8 +586,22 @@ const launch = (scope, input) => scope.launch({ source: scope.reviewLocation(), 
     if (mode === "official") {
       assert.deepEqual(external, [["hc", ["ls", "--json", "--label", "pulls-review.root=/repo"]], ["pulls.review", ["--help"], undefined],
         ["hc", ["run", "--json", "--bg", "--no-parent", "--rm", "--cwd", "/repo", "--label", "pulls-review.root=/repo", "--", "pulls.review", "--worktree"]]]);
-    } else assert.deepEqual(external, [["jin.review", ["-d", ...(mode === "pwa" ? ["--pwa"] : []), "--analyze", "--worktree"], "/repo"]]);
+    } else assert.deepEqual(external, [...(mode === "browser" ? [["jin.review", ["-d", "--no-open", "--analyze", "--worktree"], "/repo"]] : []),
+      ["jin.review", ["-d", ...(mode === "pwa" ? ["--pwa"] : []), "--analyze", "--worktree"], "/repo"]], "a CLI that prints no link opens it itself");
     assert.deepEqual([calls, state.review, plain(notes)], [[], undefined, []], mode);
+  }
+
+  // The signed-in link the daemon's CLI prints, and a running official server's page, open in Zen, else the default browser.
+  for (const [mode, page] of [["browser", "http://127.0.0.1:7855/launch?token=t"], ["official", "http://127.0.0.1:9000/worktree"]]) for (const zen of [true, false]) {
+    const opened = [], { scope } = load({}, null);
+    scope.readTextFile = async () => JSON.stringify({ open: mode });
+    scope.exec = async (command, args) => {
+      if (command === "open") { opened.push(plain(args)); return { code: args[0] === "-b" && !zen ? 1 : 0 }; }
+      return { code: 0, stdout: "", stderr: `One-time login credential (expires in 60 seconds): ${page}\n` };
+    };
+    scope.hc = async ([command]) => ({ code: 0, stdout: JSON.stringify(command === "ls" ? { terminals: [{ address: "t1" }] } : { text: `pulls.review is serving ${page}` }) });
+    await launch(scope, { root: "/repo", args: ["--worktree"], page: "/worktree" });
+    assert.deepEqual([opened, plain(notes)], [[["-b", "app.zen-browser.zen", page], ...(zen ? [] : [[page]])], []], `${mode}, Zen ${zen}`);
   }
 
   // Both spaces have the same cwd. Exercise the rendered count, the logo/menu and mod.open with real launch and panel code.

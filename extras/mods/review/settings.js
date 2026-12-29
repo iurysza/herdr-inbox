@@ -1,7 +1,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, Switch } from "gpui-base";
-import { exec, window as appWindow } from "herdr";
 import { request } from "./daemon.js";
+import { openUrl } from "./open-url.js";
 import { scrollList, openLit } from "./list.js";
 import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { menuRow, menuHint } from "./menu-row.js";
@@ -14,14 +14,6 @@ const LISTED = 200;
 // As the app's LOCALES (core/locales.ts): the languages an analysis can write in, by their own names.
 const LOCALES = [["en", "English"], ["zh-CN", "简体中文"], ["zh-TW", "繁體中文"], ["ja", "日本語"], ["ko", "한국어"], ["es", "Español"], ["fr", "Français"],
   ["de", "Deutsch"], ["pt-BR", "Português (Brasil)"], ["ru", "Русский"], ["it", "Italiano"], ["id", "Bahasa Indonesia"]];
-
-// In the browser, as mods/pulls-review opens one.
-function openUrl(url) {
-  const platform = appWindow()?.platform;
-  const [command, args] = platform === "macos" ? ["open", [url]]
-    : platform === "windows" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-  exec(command, args).catch(() => {});
-}
 
 // The settings panel reads the daemon's agents and shared settings each time it opens: the browser may have changed them.
 // Each lands on its own: the agents take seconds after the daemon starts, settings shown meanwhile can be picked. Only the

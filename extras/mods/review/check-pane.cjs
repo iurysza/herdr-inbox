@@ -582,7 +582,7 @@ const timers = [], tick = () => timers.splice(0).forEach(f => f(cx));
   // The settings credit pulls.review and its author, and the fork and its author, each a link.
   assert.ok(["credit-upstream", "credit-antfu", "credit-fork", "credit-jinjie"].every(id => drawn.has(id)));
   press("credit-fork");
-  assert.deepEqual(plain(browsed), [["open", ["https://github.com/JinJieBeWater/pulls.review"]]]);
+  assert.deepEqual(plain(browsed), [["open", ["-b", "app.zen-browser.zen", "https://github.com/JinJieBeWater/pulls.review"]]]);
   // Where a review opens isn't a setting: it's the panel's page.
   pane.closePopup(cx); drawn.clear(); pane.render(cx);
   // The switch at the header's end closes the column and opens it again, kept in the page's own localStorage.

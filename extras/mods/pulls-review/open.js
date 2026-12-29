@@ -4,6 +4,7 @@
 import { checking, exec, hc, window, notify, closeOverlay, appHome, readTextFile } from "herdr";
 import { argPage, changedFiles, git } from "./review-git.js";
 import { openReview } from "./panel.js";
+import { openUrl } from "./open-url.js";
 
 // `open` in this folder's config.json (mods/README.md); none or "herdr" is the fork's daemon in the panel's review page.
 // "pwa":      the fork's `jin.review -d --pwa`, in the installed jin.review app.
@@ -41,12 +42,8 @@ async function pageFor(root, args) {
   return branch && branch !== main && (main || !["main", "master"].includes(branch)) ? argPage([], branch) : "/";
 }
 
-async function openUrl(url) {
-  const platform = window()?.platform;
-  const [command, args] = platform === "macos" ? ["open", [url]]
-    : platform === "windows" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-  const r = await exec(command, args);
-  if (r.code !== 0) throw new Error(`Could not open ${url}`);
+async function browse(url) {
+  if (!await openUrl(url)) throw new Error(`Could not open ${url}`);
 }
 
 // The official CLI is a foreground server: herdr-core keeps one per worktree, found again by its label.
@@ -61,7 +58,7 @@ async function official(root, args, page) {
   const { text } = await core(["read", live.address, "--lines", "5000"]);
   const origin = /pulls\.review is serving (http:\/\/[^/\s]+)/.exec(text)?.[1];
   if (!origin) throw new Error(`pulls.review is still starting. Its output: hc read ${live.address}`);
-  await openUrl(origin + (page ?? await pageFor(root, args)));
+  await browse(origin + (page ?? await pageFor(root, args)));
 }
 
 // A space's review is the `review` page of the window's one panel (docs/adr/0011): the request names the space, and the
@@ -96,7 +93,14 @@ export async function launch(input) {
     // The pane starts the analysis itself, and only with its Analyze automatically setting on, as the app never does unasked.
     if (mode === "herdr") return herdr(root, input.page ?? await pageFor(root, args), input.analyze, source.space);
     // `--analyze` starts the AI analysis, or follows the one running; the official CLI has no such flag.
-    const r = await cli("jin.review", ["-d", ...(mode === "pwa" ? ["--pwa"] : []), ...(input.analyze ? ["--analyze"] : []), ...args], { cwd: root });
+    const jin = (...flags) => cli("jin.review", ["-d", ...flags, ...(input.analyze ? ["--analyze"] : []), ...args], { cwd: root });
+    // The CLI opens only the default browser. On macOS it prints its signed-in link instead (stderr, good for 60 s) and Zen gets it.
+    if (mode === "browser" && window()?.platform === "macos") {
+      const made = await jin("--no-open");
+      const url = made.code === 0 && /One-time login credential[^:]*: (https?:\/\/\S+)/.exec(made.stderr ?? "")?.[1];
+      if (url) return await browse(url);
+    }
+    const r = await jin(...(mode === "pwa" ? ["--pwa"] : []));
     if (r.code !== 0) fail((r.stderr || r.stdout).trim() || `exit ${r.code}`);
   } catch (error) { fail(error?.message ?? String(error)); }
   finally { if (input.overlay) closeOverlay(input.overlay); }

@@ -28,6 +28,7 @@ import { wrapLines } from "./store.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { initMenu, closeMenu, menuView, closeMenus } from "./menus.js";
 import { installedTargets } from "./open-in.js";
+import { openLink } from "./open-url.js";
 
 // A request this young when its space's review starts is the click that opened the panel; an older one was already shown.
 const FRESH = 10000;
@@ -548,7 +549,7 @@ export default class ReviewPanel extends View {
             // A rule-based group's summary is the daemon's boilerplate for its folder rule.
             .when(Boolean(group?.summary) && this.review.source !== "rule-based", el => el.child(v_flex().id("group-summary").flex_none().max_h(160).overflow_hidden().px(12).py(10).gap(4)
               .child(div().text_size(13).font_medium().child(group.label))
-              .child(TextView.markdown(`summary-${group.key}`, group.summary).selectable(true).scrollable(false).text_size(12).text_color(t.muted))))
+              .child(TextView.markdown(`summary-${group.key}`, group.summary).selectable(true).scrollable(false).text_size(12).text_color(t.muted).on_link_click((url) => { openLink(url); }))))
             .child(div().flex_1().min_h(0).child(diffView(this, t))) }))).when(Boolean(this.switching), el => el.opacity(DISABLED)))
       // Built only while open: render runs on every live change, and a catalog runs to hundreds of rows.
       // Each 4 under its button (T3's sideOffset) in the header.

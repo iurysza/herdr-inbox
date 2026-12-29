@@ -14,6 +14,7 @@ import { KEY, wrapLines, setWrapLines } from "./store.js";
 import { installedTargets, knownTargets, targetIcon, openInHeight } from "./open-in.js";
 import { split, ghostButton, tint, GROUP_GAP } from "./button.js";
 import { loadingState, noticeBar } from "./panel-states.js";
+import { openLink } from "./open-url.js";
 import { stopsInit, stopsEnd, enter, focusRoot, stop, within } from "./focus.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { opener, popupOpen, hang } from "./trigger.js";
@@ -792,7 +793,7 @@ export default class Files extends View {
               }))))
           : v.image ? div().size_full().p(16).flex().items_center().justify_center().child(image(v.image).max_w_full().max_h_full())
           // The page's edge (t3-tokens「规则」R1), not T3's px-6.
-          : md && !code ? div().id("t3-files-md").size_full().overflow_y_scrollbar().px(12).py(16).child(TextView.markdown(`t3-files-md-${st.id}-${st.file}`, v.text).selectable(true).scrollable(false).text_size(14))
+          : md && !code ? div().id("t3-files-md").size_full().overflow_y_scrollbar().px(12).py(16).child(TextView.markdown(`t3-files-md-${st.id}-${st.file}`, v.text).selectable(true).scrollable(false).text_size(14).on_link_click((url) => { openLink(url); }))
           // Laid out at the width its room last held (nav-column.js holdWidth), cut off or short of it while the room moves.
           : v.code && v.lang && !v.colored && !this.fits(v) ? v_flex().size_full().min_h(0)
             .child(noticeBar(t, "t3-files-highlight", `Syntax highlighting is off for files over ${AUTO_MAX / 1024} KB.`, t.ansi3, "anyway", "Highlight anyway", (cx) => { v.force = true; this.editor(v, st.file, true); cx.notify(); }, this))

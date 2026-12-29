@@ -24,7 +24,7 @@ import {
   extOf,
   previewSequence,
 } from "./fb-model.js";
-import { DEFAULT_ACTIONS, annotateRoute, defaultCanAct, runDefaultAction, openInBrowser } from "./fb-actions.js";
+import { DEFAULT_ACTIONS, annotateRoute, defaultCanAct, runDefaultAction, openInBrowser, openLink } from "./fb-actions.js";
 
 const ROW_H = 24;
 const INDENT = 16;
@@ -712,7 +712,7 @@ export class FileBrowser {
       body = this.renderMetaCard(t, node, kind, shownPath);
     } else if (kind === "markdown" && preview.mode === "preview") {
       body = div().id(`${this.id}-pv-md`).flex_1().min_h(0).overflow_y_scrollbar().px(12).py(10)
-        .child(TextView.markdown(`${this.id}-md-${this.previewSeq}-${node.id}`, data.text ?? "").selectable(true).scrollable(false).text_size(13));
+        .child(TextView.markdown(`${this.id}-md-${this.previewSeq}-${node.id}`, data.text ?? "").selectable(true).scrollable(false).text_size(13).on_link_click((url) => { openLink(url); }));
     } else {
       const lang = codeFenceLang(node.name);
       const fence = "```" + lang + "\n" + (data.text ?? "") + "\n```";

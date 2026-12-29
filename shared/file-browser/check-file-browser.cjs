@@ -424,7 +424,7 @@ const viewCheck = (() => {
     const local = path.join(__dirname, name);
     return fs.readFileSync(fs.existsSync(local) ? local : path.join(__dirname, "..", name), "utf8");
   };
-  const src = kit.bundle(read, "fb-view.js") + "\nglobalThis.FileBrowser = FileBrowser; globalThis.runDefaultAction = runDefaultAction;";
+  const src = kit.bundle(read, "fb-view.js") + "\nglobalThis.FileBrowser = FileBrowser; globalThis.runDefaultAction = runDefaultAction; globalThis.openLink = openLink;";
   const vctx = vm.createContext({
     Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Promise, Date, console,
     div: () => element("div"), svg: (s) => element("svg", s), image: (s) => element("image", s),
@@ -464,6 +464,31 @@ const viewCheck = (() => {
     kit.fire(kit.find(pane, "fbt-pv-card-browser"), "on_click", {}, cx);
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(kit.plain(execs.at(-1)), ["/usr/bin/open", ["-b", "app.zen-browser.zen", "/a/page.html"]], "Open in browser tries Zen first");
+
+    // Default app and Markdown links: pages go to Zen, then the default browser; other files and mail to their own app.
+    const opened = async (act, code = 0) => {
+      const was = vctx.exec, seen = [];
+      vctx.exec = async (_cmd, args) => { seen.push(args); return { code: args[0] === "-b" ? code : 0, stdout: "" }; };
+      await act(); vctx.exec = was;
+      return kit.plain(seen);
+    };
+    const zen = (u) => ["-b", "app.zen-browser.zen", u], open = (n, code) => opened(() => vctx.runDefaultAction("open", n, { mod: "mods/x", cx, adapter: {} }), code);
+    const web = "https://x.dev/p", site = { id: "u", name: "u", kind: "url", url: web };
+    eq(await open(site), [zen(web)]);
+    eq(await open(site, 1), [zen(web), [web]], "without Zen, the default browser");
+    eq(await open(html), [zen("/a/page.html")]);
+    eq(await open(node("doc.pdf")), [["--", "/a/doc.pdf"]]);
+    const follow = (u, code) => opened(() => vctx.openLink(u), code);
+    eq(await follow(web, 1), [zen(web), [web]]);
+    eq(await follow("file:///a/page.html#x"), [zen("file:///a/page.html#x")]);
+    eq(await follow("mailto:a@b.co"), [["mailto:a@b.co"]]);
+    for (const u of ["file:///Applications/X.app", "-a", "notes.md", "x-app://go"]) eq(await follow(u), [], `${u} isn't opened`);
+    const read = node("read.md"); files["/a/read.md"] = `[x](${web})`;
+    browser.setRoots([...nodes, read], cx);
+    browser.openPreview(read.id, cx); await Promise.all(spawned.splice(0));
+    const prose = kit.walk(browser.renderPreviewPane(t, read, browser.state.preview, cx)).find((n) => n.kind === "markdown");
+    eq(await opened(() => kit.fire(prose, "on_link_click", web, cx)), [zen(web)], "a link in the preview");
+    browser.openPreview(html.id, cx); await Promise.all(spawned.splice(0));
     assert.ok(kit.find(pane, "fbt-pv-card-annotate"), "Annotate offered for HTML");
     kit.fire(kit.find(pane, "fbt-pv-card-source"), "on_click", {}, cx);
     assert.equal(browser.state.preview.mode, "source");

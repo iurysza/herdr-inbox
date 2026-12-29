@@ -9,6 +9,7 @@ import { fileStatus } from "./files.js";
 import { emptyState } from "./panel-states.js";
 import { holdWidth } from "./nav-column.js";
 import { alpha } from "./color.js";
+import { openLink } from "./open-url.js";
 
 // The runs measured for a character's width, and a wide one's: long enough that rounding the whole to a pixel doesn't matter.
 const MEASURED = "0".repeat(100), MEASURED_WIDE = "中".repeat(100);
@@ -244,7 +245,8 @@ function diffItem(view, t, item) {
           : svg(`${LU}/sparkles.svg`).size(12).mt(3).flex_none().text_color(t.dim))
         // Markdown in a row wraps at the row's width, past the mark and padding: a column of the measured width holds it.
         .child(v_flex().w(noteWidth(view.view, item.anchored)).flex_none()
-          .child(TextView.markdown(`note-${item.key}`, note.text).selectable(true).scrollable(false).text_size(12).text_color(t.foreground)));
+          .child(TextView.markdown(`note-${item.key}`, note.text).selectable(true).scrollable(false).text_size(12).text_color(t.foreground)
+            .on_link_click((url) => { openLink(url); })));
       return item.anchored
         ? div().w_full().h(item.size).px(12).py(3)
           .child(body.w_full().max_w(800).h_full().px(10).py(4).rounded(8).bg(critical ? alpha(t.blocked, "1a") : alpha(t.foreground, "0a")))
