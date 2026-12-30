@@ -9,7 +9,7 @@ const { strip, plain } = require("../../shared/check-kit.js");
 
 const c = vm.createContext({ encodeURIComponent });
 vm.runInContext(["schedule.js", "press-model.js"].map((f) => strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n"), c);
-const m = vm.runInContext("({ PRESS_JOBS, pressReadArgs, pressRunArgs, parsePress, pressCreateArgs, pressEnableArgs, pressDisableArgs, previewArgs, applyArgs, revisionOf, clockworkError, parseJobs, parseHistory, lastRun, runNote, scheduleLine, editionLabel, editionAt, fileUrl, pressText })", c);
+const m = vm.runInContext("({ PRESS_JOBS, pressReadArgs, pressRunArgs, parsePress, pressCreateArgs, pressEnableArgs, pressDisableArgs, previewArgs, applyArgs, revisionOf, clockworkError, parseJobs, parseHistory, lastRun, runNote, scheduleLine, editionLabel, editionAt, fileUrl, pressText, PRESS_TEMPLATES, parsePressConfig, pressConfigPath, promptOf, promptLabel, withPrompt })", c);
 const [daily, weekly] = m.PRESS_JOBS;
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "press-check-")));
@@ -85,4 +85,23 @@ assert.ok(page.includes("pro%20jects"));
 assert.equal(m.editionAt(got.editions, `${page}#top`).id, "project:2026-12-28");
 assert.equal(m.editionAt(got.editions, "https://example.com/"), null);
 assert.equal(m.pressText("---\na: b\n---\n\n# T\n\n---\n"), "\n# T\n\n---\n");
-console.log("ok: Press finds its editions and runs, writes press-schedule's jobs with Clockwork's own revision, and says how each stands");
+
+// ---- Prompts: one is set or taken out of press.json, and all else in it stays ----
+assert.equal(m.pressConfigPath(dir), `${root}/_journal/press.json`);
+const CONFIG = { timeZone: "Europe/Berlin", model: "m", future: { a: [1] }, prompts: { weekly: { template: "weekly-digest", prompt: "W", note: "n" } }, projectPrompts: { other: { template: "ship-log", prompt: "O" } } };
+const set = (doc, ...a) => plain(m.withPrompt(typeof doc === "string" || doc === null ? doc : JSON.stringify(doc), ...a)), P = { template: "finance-ops", prompt: "Mine" };
+assert.deepEqual(JSON.parse(set(CONFIG, "daily", "ai", P, null).text), { ...CONFIG, prompts: { ...CONFIG.prompts, daily: P } });
+assert.deepEqual(Object.keys(JSON.parse(set(CONFIG, "daily", "ai", P, null).text)), Object.keys(CONFIG), "in the order it had");
+assert.deepEqual(JSON.parse(set(CONFIG, "project", "ai", P, null).text).projectPrompts, { ...CONFIG.projectPrompts, ai: P });
+assert.deepEqual(JSON.parse(set(CONFIG, "weekly", "ai", P, CONFIG.prompts.weekly).text).prompts.weekly, { ...P, note: "n" }, "a field it doesn't know stays");
+assert.deepEqual(JSON.parse(set(CONFIG, "weekly", "ai", null, CONFIG.prompts.weekly).text), { timeZone: "Europe/Berlin", model: "m", future: { a: [1] }, projectPrompts: CONFIG.projectPrompts });
+assert.deepEqual(JSON.parse(set(null, "daily", "ai", P, null).text), { prompts: { daily: P } }, "no file yet");
+assert.match(set(CONFIG, "weekly", "ai", P, null).error, /changed on disk/);
+assert.match(set("{ nope", "daily", "ai", P, null).error, /isn't valid JSON/);
+assert.match(set("[]", "daily", "ai", P, null).error, /isn't a JSON object/);
+assert.match(set({ prompts: [] }, "daily", "ai", P, null).error, /"prompts" in press\.json/);
+const used = (target, slug = "ai") => m.promptLabel(m.promptOf(CONFIG, target, slug));
+assert.deepEqual([used("daily"), used("weekly"), used("project"), used("project", "other"), used("project", "toString")], ["Default prompt", "Weekly digest", "Default prompt", "Ship log, edited", "Default prompt"]);
+assert.equal(m.promptOf({ prompts: { daily: { template: "ship-log", prompt: " " } } }, "daily", "ai"), null, "Press ignores a template without a prompt");
+assert.deepEqual([m.promptLabel({ template: "finance-ops", prompt: m.PRESS_TEMPLATES[3].prompt }), m.promptLabel({ template: "custom", prompt: "x" })], ["Finance & ops", "Custom prompt"]);
+console.log("ok: Press finds its editions and runs, writes press-schedule's jobs with Clockwork's own revision, says how each stands, and changes one prompt in press.json without touching the rest");

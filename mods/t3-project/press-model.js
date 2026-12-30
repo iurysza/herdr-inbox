@@ -169,3 +169,95 @@ export function editionAt(editions, url) {
 }
 /** Markdown without its front matter. */
 export const pressText = (text) => str(text).replace(/^---\n[\s\S]*?\n---\n/, "");
+
+// ---- Prompts ----
+
+// What a template puts in the editor. Press's writer sees only the prompt, as guidance on emphasis, order and tone for a day, a week or one project.
+export const PRESS_TEMPLATES = [
+  { id: "news-desk", label: "News desk", prompt: `Write a balanced news page.
+
+- Lead with the change that matters most to me, and say why it matters.
+- Then cover the other key changes, most important first.
+- Name each blocker and what it waits for.
+- Point out Inbox items that need my answer.
+- Skip routine upkeep unless nothing else happened.` },
+  { id: "executive-brief", label: "Executive brief", prompt: `Write for someone with 30 seconds.
+
+- Give the status in at most three short points, one sentence each.
+- List only the decisions I need to make.
+- List only the risks that could cost time, money or data.
+- Leave out background, process and minor changes.` },
+  { id: "ship-log", label: "Ship log", prompt: `Write a release log.
+
+- Lead with merged code, and say what a user can now do or see.
+- Call out regressions, reverts and fixes for something that broke.
+- List open pull requests apart from what merged, with what each waits for.
+- Skip plans, discussion and research that changed no code.` },
+  { id: "finance-ops", label: "Finance & ops", prompt: `Write for running a household or a business.
+
+- Lead with the nearest deadline, and give its date and amount.
+- Cover bills, taxes, contracts and messages from authorities or banks.
+- List upcoming renewals and what I must do before each one.
+- Say what is paid, filed or settled, so I can stop tracking it.
+- Mention code and tooling only when it affects one of these.` },
+  { id: "research-digest", label: "Research & notes", prompt: `Write a research digest.
+
+- Lead with the strongest finding and what it rests on.
+- Keep findings, hypotheses and opinions clearly apart.
+- List open questions and what would answer each one.
+- Name new reports, notes and other artifacts, and what each is for.
+- Say what was ruled out, and why.` },
+];
+const template = (id) => PRESS_TEMPLATES.find((x) => x.id === id);
+export const isTemplateText = (text) => PRESS_TEMPLATES.some((x) => x.prompt === text.trim());
+
+const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const own = (o, key) => (isObject(o) && Object.hasOwn(o, key) ? o[key] : undefined);
+/** Where a prompt stands in press.json: `daily` or `weekly`, or `project` by its slug. */
+const placeOf = (target, slug) => (target === "project" ? ["projectPrompts", slug] : ["prompts", target]);
+
+export const pressConfigPath = (projectDir) => `${pressRoot(projectDir)}/_journal/press.json`;
+/** press.json as an object, `{}` with no file; `doc` is null when it can't be used, and `error` says why. */
+export function parsePressConfig(text) {
+  if (text === null) return { doc: {}, error: "" };
+  let doc = null;
+  try { doc = JSON.parse(text); } catch { return { doc: null, error: "press.json isn't valid JSON. Fix the file, then try again." }; }
+  return isObject(doc) ? { doc, error: "" } : { doc: null, error: "press.json isn't a JSON object. Fix the file, then try again." };
+}
+/** What press.json has for a prompt, as written; null for none. */
+export function promptEntry(doc, target, slug) {
+  const [group, key] = placeOf(target, slug);
+  return own(own(doc, group), key) ?? null;
+}
+/** The prompt in use; null when Press uses its own, which it also does for a template named without a prompt. */
+export function promptOf(doc, target, slug) {
+  const entry = promptEntry(doc, target, slug), prompt = str(own(entry, "prompt")).trim();
+  return prompt ? { template: str(own(entry, "template")).trim(), prompt } : null;
+}
+/** "Default prompt", "News desk", "News desk, edited", "Custom prompt". */
+export function promptLabel(used) {
+  if (!used) return "Default prompt";
+  const known = template(used.template);
+  if (known) return known.prompt === used.prompt ? known.label : `${known.label}, edited`;
+  const words = used.template.replace(/[-_]+/g, " ").trim();
+  return words && words !== "custom" ? words[0].toUpperCase() + words.slice(1) : "Custom prompt";
+}
+/**
+ * press.json with one prompt set, or taken out when `entry` is null; all else in it stays as it was. Refused when that prompt is no longer
+ * `was`, what it was when the editor opened.
+ */
+export function withPrompt(text, target, slug, entry, was) {
+  const { doc, error } = parsePressConfig(text), [group, key] = placeOf(target, slug);
+  if (error) return { error };
+  if (!key) return { error: "This project has no ID." };
+  if (doc[group] !== undefined && !isObject(doc[group])) return { error: `"${group}" in press.json isn't an object. Fix the file, then try again.` };
+  const now = promptEntry(doc, target, slug);
+  if (JSON.stringify(now) !== JSON.stringify(was)) return { error: "This prompt changed on disk since you opened it. Copy your text, then cancel and open it again." };
+  const next = { ...doc, [group]: { ...doc[group] } };
+  if (entry) next[group][key] = isObject(entry) ? { ...(isObject(now) ? now : {}), ...entry } : entry;
+  else {
+    delete next[group][key];
+    if (!Object.keys(next[group]).length) delete next[group];
+  }
+  return { doc: next, text: `${JSON.stringify(next, null, 2)}\n`, error: "" };
+}

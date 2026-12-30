@@ -171,6 +171,8 @@ EOF
     printf '<!doctype html><title>Front Page %s</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:40em;margin:3em auto;padding:0 1em}</style><h1>Front Page</h1><h2>Offline sync replays without losing an event</h2><p>The retry queue now backs off and replays in order.</p>\n' "$day" > "$front/$day.html"
   done
 
+  printf '{\n  "timeZone": "Europe/Berlin",\n  "deskProject": "beacon-app",\n  "prompts": {\n    "weekly": { "template": "weekly-digest", "prompt": "Group the week by theme, and lead with what shipped." }\n  }\n}\n' > "$H/.projects/_journal/press.json"
+
   echo "full" > "$D/nexus-mode"
 }
 

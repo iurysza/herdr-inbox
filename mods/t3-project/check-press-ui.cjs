@@ -115,6 +115,65 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
   assert.ok(find(draw(), "t3-press-page") && !find(draw(), "t3-press-rail"));
   press("t3-press-back"); assert.ok(find(draw(), "t3-press-rail"));
 
+  // ---- Prompts: a template fills the editor, and Save, Reset and Undo change only their own entry of press.json ----
+  const CONFIG = "/h/.projects/_journal/press.json", other = { template: "ship-log", prompt: "O" }, saved = () => JSON.parse(files[CONFIG]);
+  const again = async () => { p.press.refresh(cx); await cx.flush(); }, box = () => p.press.form.text;
+  files[CONFIG] = JSON.stringify({ timeZone: "Europe/Berlin", extra: [1], projectPrompts: { other } });
+  p.width = 1000; await again(); calls();
+  assert.match(text("t3-press-prompt-daily"), /Default prompt Edit prompt/);
+  assert.match(text("t3-press-project"), /This project prompt Default prompt Edit prompt/);
+  press("t3-press-prompt-daily-edit"); await cx.flush();
+  assert.ok(find(draw(), "t3-press-form") && find(draw(), "t3-press-rail") && !find(draw(), "t3-press-page"), "in the page's place, beside the list");
+  assert.equal(sent.at(-1).t, "pause", "the page under it stops drawing");
+  assert.match(text("t3-press-form-templates"), /News desk Executive brief Ship log Finance & ops Research & notes/);
+  assert.match(box().value(), /balanced/, "starts from the default template");
+  assert.equal(find(draw(), "t3-press-form-reset").handlers.on_click, undefined, "nothing to reset");
+  press("t3-press-form-template-finance-ops");
+  assert.match(box().value(), /deadline/);
+  assert.equal(find(draw(), "t3-press-form-restore"), null, "an untouched template needs no way back");
+  box().set_value("My own words"); press("t3-press-form-template-ship-log"); press("t3-press-form-restore");
+  assert.deepEqual([box().value(), p.press.form.template], ["My own words", "finance-ops"], "written words come back");
+  press("t3-press-edition-front-2026-12-27"); press("t3-press-prompt-weekly-edit");
+  assert.equal(p.press.form.target, "daily", "neither an edition nor another prompt throws them away");
+  assert.equal(inbox.splice(0).length, 2);
+  box().set_value("  "); press("t3-press-form-save"); await cx.flush();
+  assert.match(text("t3-press-form-err"), /Write a prompt/); assert.deepEqual(calls(), []);
+  box().set_value("My own words"); press("t3-press-form-save");
+  assert.match(text("t3-press-form-save"), /Saving…/);
+  await cx.flush();
+  assert.deepEqual(calls(), [["write", CONFIG]]);
+  assert.deepEqual(saved(), { timeZone: "Europe/Berlin", extra: [1], projectPrompts: { other }, prompts: { daily: { template: "finance-ops", prompt: "My own words" } } });
+  assert.match(text("t3-press-prompt-daily"), /Saved for the next run/);
+  assert.ok(!p.press.form && find(draw(), "t3-press-page"));
+
+  // This project's, narrow: in the list's place, and Cancel writes nothing.
+  p.width = 500; press("t3-press-prompt-project-edit");
+  assert.ok(find(draw(), "t3-press-form") && !find(draw(), "t3-press-rail"));
+  assert.match(text("t3-press-form-title"), /^AI prompt$/);
+  press("t3-press-form-cancel"); assert.ok(find(draw(), "t3-press-rail"));
+  press("t3-press-prompt-project-edit"); press("t3-press-form-template-research-digest"); press("t3-press-form-save"); await cx.flush();
+  assert.deepEqual([saved().projectPrompts.other, saved().projectPrompts.ai.template, saved().prompts.daily.prompt], [other, "research-digest", "My own words"]);
+  p.press.said = null; assert.match(text("t3-press-prompt-project"), /Research & notes/);
+
+  // Reset takes its entry out, and Undo puts it back.
+  press("t3-press-prompt-daily-edit"); press("t3-press-form-reset"); await cx.flush();
+  assert.equal(saved().prompts, undefined); assert.equal(Object.keys(saved().projectPrompts).length, 2);
+  press("t3-press-prompt-daily-undo"); await cx.flush();
+  assert.deepEqual(saved().prompts.daily, { template: "finance-ops", prompt: "My own words" });
+
+  // Changed or broken under the open editor: said there, with the words still in it, and the file left alone.
+  for (const [now, why] of [[{ ...saved(), prompts: { daily: other } }, /changed on disk/], ["{ nope", /isn't valid JSON/]]) {
+    press("t3-press-prompt-daily-edit"); box().set_value("Kept");
+    files[CONFIG] = typeof now === "string" ? now : JSON.stringify(now); const before = files[CONFIG];
+    press("t3-press-form-save"); await cx.flush();
+    assert.match(text("t3-press-form-err"), why);
+    assert.deepEqual([files[CONFIG], box().value()], [before, "Kept"]);
+    press("t3-press-form-cancel"); await again();
+  }
+  assert.match(text("t3-press-prompt-daily"), /Can't read press\.json/);
+  press("t3-press-prompt-daily-edit"); assert.doesNotMatch(text("t3-press-form-hint"), /In use/, "what's in use isn't known"); press("t3-press-form-cancel");
+  delete files[CONFIG]; p.press.said = null; await again(); inbox.length = 0;
+
   // ---- Crew: a new agent ----
   p.width = 1000; p.setTab("crew", cx); await cx.flush(); calls();
   assert.match(text("t3-crew-press"), /Daily on · latest Tue 29 Dec Open Press/);
@@ -156,5 +215,5 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
   assert.deepEqual(got.ran, [SHOW, ["crew", "disable", "ai", "janitor", "--json"], ["write", file]], "its job is off before its schedule goes");
   assert.deepEqual(JSON.parse(files[file]).triggers, [{ kind: "lead" }]);
   assert.deepEqual(inbox, []);
-  console.log("ok: Press reads, runs and schedules through the real commands, and Crew adds an agent and changes a schedule without turning one on");
+  console.log("ok: Press reads, runs and schedules through the real commands and edits its prompts, and Crew adds an agent and changes a schedule without turning one on");
 })().catch((e) => { console.error(e); process.exit(1); });

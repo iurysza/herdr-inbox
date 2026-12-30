@@ -1,14 +1,16 @@
 // What the Press tab knows and does: Press's editions and jobs, read while the tab or Crew is in front, and the page beside them.
-import { exec, readTextFile } from "herdr";
+import { TextareaState } from "gpui-base";
+import { exec, notify, readTextFile, writeTextFile } from "herdr";
 import { BrowserView } from "./browser-view.js";
 import { openInBrowser } from "./fb/fb-actions.js";
 import {
   PRESS_JOBS, pressReadArgs, pressRoot, pressRunArgs, parsePress, pressListArgs, pressHistoryArgs, pressCreateArgs, pressEnableArgs, pressDisableArgs, previewArgs, applyArgs,
   revisionOf, clockworkError, parseJobs, parseHistory, editionAt, fileUrl, pressText,
+  PRESS_TEMPLATES, isTemplateText, parsePressConfig, pressConfigPath, promptEntry, promptOf, withPrompt,
 } from "./press-model.js";
 
 export const PRESS_SPLIT_WIDTH = 860;
-const FRESH = 15000, BUSY = 3000, WAIT = 15000;
+const FRESH = 15000, BUSY = 3000, WAIT = 15000, SAID = 8000;
 const EMPTY = { editions: { front: [], project: [], weekly: [] }, bins: {}, runs: {}, locked: false };
 const answer = (command, args, on) => exec(command, args, { on, timeout: WAIT }).catch((e) => ({ code: -1, stdout: "", stderr: String(e?.message ?? e) }));
 
@@ -32,6 +34,9 @@ export class Press {
     /** The edition the browser was last sent to, with its file's time. */ this.live = "";
     /** @type {{ id: string, text: string | null } | null} */ this.text = null; this.asText = false;
     this.busy = new Set(); this.errors = {}; this.started = new Set();
+    /** press.json as last read (parsePressConfig). */ this.config = { doc: {}, error: "" };
+    /** What the last save or reset did, for a while, on its row. @type {{ target: string, text: string, bad?: boolean, undo?: any } | null} */ this.said = null;
+    this.dropForm();
   }
 
   wide() { return this.view.width >= PRESS_SPLIT_WIDTH; }
@@ -62,14 +67,15 @@ export class Press {
     const n = ++this.readSeq;
     this.reading = true;
     cx.spawn(async (cx) => {
-      const [files, list] = await Promise.all([answer("sh", pressReadArgs(pressRoot(dir), dir), on), answer("clockwork", pressListArgs(), on)]);
+      const [files, config, list] = await Promise.all([answer("sh", pressReadArgs(pressRoot(dir), dir), on),
+        readTextFile(pressConfigPath(dir), { on }).then(parsePressConfig).catch((e) => ({ doc: null, error: `Couldn't read press.json: ${e?.message ?? e}` })), answer("clockwork", pressListArgs(), on)]);
       const jobs = parseJobs(list), history = {};
       await Promise.all(PRESS_JOBS.filter((x) => jobs?.[x.id]).map(async (x) => { history[x.id] = parseHistory(await answer("clockwork", pressHistoryArgs(x), on)); }));
       if (this.view.closed || this.seq !== seq || this.readSeq !== n) return;
       this.reading = false; this.readAt = Date.now(); this.loaded = true;
       this.problem = files.code === 0 ? "" : files.stderr.trim() || "Couldn't read the editions.";
       if (files.code === 0) this.data = parsePress(files.stdout, dir);
-      this.jobs = jobs; this.history = history;
+      this.jobs = jobs; this.history = history; this.config = config;
       for (const id of [...this.started]) if (!this.running(id)) { this.started.delete(id); this.picked = {}; }
       this.follow(true, cx);
       cx.notify();
@@ -81,7 +87,7 @@ export class Press {
 
   // The page beside the list: the browser for HTML on this computer, else the Markdown.
   follow(shown, cx) {
-    const v = this.view, e = this.current(), seen = shown && v.tab === "press" && Boolean(e) && (this.wide() || this.opened);
+    const v = this.view, e = this.current(), seen = shown && v.tab === "press" && !this.form && Boolean(e) && (this.wide() || this.opened);
     if (!seen || !this.asPage(e)) {
       if (this.live) { this.page.pause(); this.live = ""; }
       if (seen) this.readText(e, cx);
@@ -118,6 +124,8 @@ export class Press {
   mark(e) { this.picked = { ...this.picked, [e.scope]: e.key === this.data.editions[e.scope][0]?.key ? "" : e.key }; }
 
   pick(e, cx) {
+    if (this.unsaved()) return;
+    this.dropForm();
     this.mark(e);
     this.scope = e.scope; this.opened = true; this.asText = false;
     if (this.away()) this.live = "";
@@ -132,6 +140,113 @@ export class Press {
   showText(cx) { this.asText = true; this.follow(true, cx); cx.notify(); }
   reload(cx) { this.live = ""; this.text = null; this.refresh(cx); this.follow(true, cx); cx.notify(); }
   openOut() { const e = this.current(), url = this.away() ? this.page.nav.url : ""; if (url || e) openInBrowser(/^https?:/.test(url) ? url : url ? decodeURIComponent(url.replace(/^file:\/\//, "").replace(/[?#].*$/, "")) : e.html || e.md); }
+
+  // ---- Prompts ----
+  slug() { return this.view.project?.slug ?? ""; }
+  promptIn(target) { return promptOf(this.config.doc, target, this.slug()); }
+
+  dropForm() { this.form?.text.release(); /** @type {any} */ this.form = null; }
+  closeForm(cx) { this.dropForm(); this.view.handle.focus(); this.follow(true, cx); cx.notify(); }
+  /** Words of the person's own in the editor would be lost: says so instead. */
+  unsaved() {
+    const text = this.form?.text.value() ?? "", own = Boolean(this.form) && text.trim() !== "" && text !== this.form.opened && !isTemplateText(text);
+    if (own) notify({ title: "Finish the open prompt first", body: "It has unsaved changes. Save or cancel it.", level: "warning" });
+    return own;
+  }
+
+  /** Only this computer's files can be written. */
+  canPrompt() { return this.loaded && !this.view.machine; }
+
+  openPrompt(target, cx) {
+    if (!this.canPrompt() || this.form?.target === target || this.form?.saving || this.unsaved()) return;
+    this.dropForm();
+    this.said = null;
+    const used = this.promptIn(target), start = used ?? { template: PRESS_TEMPLATES[0].id, prompt: PRESS_TEMPLATES[0].prompt };
+    const form = this.form = { target, template: start.template, opened: start.prompt, was: promptEntry(this.config.doc, target, this.slug()), kept: null, saving: "", error: this.config.error,
+      text: TextareaState.new({ value: start.prompt, placeholder: "What to lead with, what to leave out, and how it should read" }) };
+    form.text.on("change", (_e, cx) => cx.notify());
+    form.text.focus();
+    this.follow(true, cx);
+    cx.notify();
+  }
+
+  /** Puts a template in the editor; what was written there by hand is kept for `restore`. */
+  useTemplate(id, cx) {
+    const form = this.form, tpl = PRESS_TEMPLATES.find((x) => x.id === id), text = form?.text.value() ?? "";
+    if (!form || !tpl || form.saving) return;
+    if (text.trim() && !isTemplateText(text)) form.kept = { template: form.template, prompt: text };
+    form.template = id; form.error = this.config.error;
+    form.text.set_value(tpl.prompt);
+    form.text.focus();
+    cx.notify();
+  }
+  restore(cx) {
+    const form = this.form;
+    if (!form?.kept || form.saving) return;
+    form.template = form.kept.template;
+    form.text.set_value(form.kept.prompt);
+    form.kept = null;
+    form.text.focus();
+    cx.notify();
+  }
+
+  // Read afresh and written whole at once by Herdr, which refuses it if the file changed in between: Press's own settings and other prompts stay.
+  async writePrompt(target, slug, dir, entry, was) {
+    const file = pressConfigPath(dir), text = await readTextFile(file), next = withPrompt(text, target, slug, entry, was);
+    if (next.error) return next;
+    if (text === null) {
+      const made = await answer("mkdir", ["-p", file.replace(/\/[^/]*$/, "")], null);
+      if (made.code !== 0) return { error: made.stderr.trim() || "Couldn't make the _journal folder." };
+    }
+    await writeTextFile(file, next.text, text);
+    return next;
+  }
+  putPrompt(target, entry, was, done, cx) {
+    const slug = this.slug(), dir = this.view.project?.dir, seq = this.seq;
+    cx.spawn(async (cx) => {
+      /** @type {{ doc?: any, error: string }} */ const res = await this.writePrompt(target, slug, dir, entry, was).catch((e) => ({ error: `Couldn't save press.json: ${e?.message ?? e}` }));
+      if (this.view.closed || this.seq !== seq) return;
+      if (!res.error) this.config = { doc: res.doc, error: "" };
+      done(res.error, cx);
+      this.refresh(cx);
+      cx.notify();
+    });
+  }
+  say(said, cx) {
+    this.said = said;
+    cx.timer.after(SAID, (cx) => { if (this.said === said) { this.said = null; cx.notify(); } });
+  }
+
+  savePrompt(cx) {
+    const form = this.form, prompt = form?.text.value().trim();
+    if (!form || form.saving) return;
+    form.error = prompt ? "" : "Write a prompt, or use Reset to default.";
+    if (prompt) {
+      form.saving = "save";
+      this.putPrompt(form.target, { template: form.template || "custom", prompt }, form.was, (error, cx) => this.wrote(form, error, { target: form.target, text: "Saved for the next run" }, cx), cx);
+    }
+    cx.notify();
+  }
+  resetPrompt(cx) {
+    const form = this.form;
+    if (!form || form.saving || !form.was) return;
+    form.saving = "reset"; form.error = "";
+    this.putPrompt(form.target, null, form.was, (error, cx) => this.wrote(form, error, { target: form.target, text: "Reset to default", undo: form.was }, cx), cx);
+    cx.notify();
+  }
+  wrote(form, error, said, cx) {
+    form.saving = ""; form.error = error;
+    if (error) return;
+    if (this.form === form) this.closeForm(cx);
+    this.say(said, cx);
+  }
+  undoReset(cx) {
+    const said = this.said;
+    if (!said?.undo) return;
+    this.said = null;
+    this.putPrompt(said.target, said.undo, null, (error, cx) => this.say({ target: said.target, text: error || "Prompt restored", bad: Boolean(error) }, cx), cx);
+    cx.notify();
+  }
 
   // ---- Jobs ----
   start(id, cx) {

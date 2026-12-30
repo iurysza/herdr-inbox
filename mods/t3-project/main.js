@@ -293,6 +293,7 @@ export default class Project extends View {
     this.stopEdit();
     this.stopFileEdit();
     this.dropCrewForms();
+    this.press.dropForm();
     this.press.page.disconnect();
     this.agentQueryInput?.release();
     this.browser?.release();
@@ -305,7 +306,7 @@ export default class Project extends View {
     if (this.chief) return { info: "the Chief, which has no project", elements: [] };
     // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.
     if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
-    const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.querying ? "someone is typing in it" : undefined;
+    const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.press.form || this.querying ? "someone is typing in it" : undefined;
     /** @type {any[]} */ const elements = MAIN_TABS.map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
     if (this.tab === "cards") {
       const live = terminals();
@@ -1460,6 +1461,7 @@ export default class Project extends View {
           cx.stop_propagation();
           return;
         }
+        if (e.keystroke === "escape" && this.tab === "press" && this.press.form) { if (!this.press.form.saving) this.press.closeForm(cx); cx.stop_propagation(); return; }
         if (e.keystroke === "escape" && this.tab === "press" && this.press.opened && !this.press.wide()) { this.press.back(cx); cx.stop_propagation(); return; }
         if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
       });
@@ -1505,7 +1507,7 @@ export default class Project extends View {
       .when(on, (el) => el.bg(alpha(t.foreground, "12")))
       .when(!on, (el) => el.hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "08"))))
       .role("tab").accessibility_label(count != null ? `${label} (${count})` : label)
-      .on_click((_e, cx) => { act(); cx.notify(); })
+      .on_click((_e, cx) => { act(cx); cx.notify(); })
       .child(div().whitespace_nowrap().child(label))
       .when(count != null, (el) => el.child(tally(t, count)))
       .when(Boolean(dotColor), (el) => el.child(dot(dotColor)));
