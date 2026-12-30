@@ -11,7 +11,7 @@ import { alpha } from "./color.js";
 import { nameText, isTextCut } from "./measured-text.js";
 import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
-import { RoutePreview, CLAIMED, CTX } from "./preview.js";
+import { RoutePreview } from "./preview.js";
 import {
   GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
   undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
@@ -45,7 +45,7 @@ export default class Routes extends View {
     this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, onClose: (cx) => { this.handle.focus(); cx.notify(); } });
 
     if (checking()) return;
-    try { cx.bind_keys(CLAIMED.map((k) => ({ keystroke: k, action: `routes-browser::${k}`, context: CTX }))); } catch { /* an older Herdr: the page gets them unclaimed */ }
+    this.preview.bindKeys(cx);
     watchPanelFocus(this, "routes", cx, () => (this.preview.isOpen() ? this.browserFocus : this.handle));
     cx.timer.every(LOOK, (cx) => this.look(cx));
     const ui = uiSurface({ mod: "t3-routes", read: () => this.uiRead() });
@@ -67,7 +67,7 @@ export default class Routes extends View {
       key: `route:${r.key}`, role: "row", label: r.title, value: r.status, selected: this.sel === r.key, cut: isTextCut(this, `route-${idOf(r.key)}`) })) };
   }
 
-  close() { this.closed = true; this.preview.stopSession(); this.preview.pause(); try { this.preview.sock?.close(); } catch { /* gone */ } }
+  close() { this.closed = true; this.preview.stopSession(); this.preview.disconnect(); }
 
   // The space this page lists for, and whether it's in front: hidden, it reads nothing and the browser stops drawing.
   look(cx) {

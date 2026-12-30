@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-30
+
+- **Project** 在 Crew 之后多了 **Press** 标签。它列出 Front Page、本项目的日志和 Weekly Edition，选中的一期在列表旁以真实页面显示，深浅色跟随窗口；最新一期会自动打开。可以在这里开关 **Daily Press** 和 **Weekly Press**，查看各自上次和下次运行的时间，或点击 **Run now** 立即运行。页面上方有上一期、下一期、**Refresh**、**Annotate in Plannotator** 和 **Open in Zen Browser**（`t3-project`）。
+- **Project** 的 **Crew** 多了 **New recurring agent**：填写标题、定时、能否改文件和说明即可添加。定时默认关闭，直到你打开 **Automatic runs**。开关旁的 **Edit** 修改角色的定时，已开启的保持开启；没有定时的角色用 **Set schedule** 添加。底部一行显示 Press 的状态，点击即可打开（`t3-project`）。
+
 ## 2026-12-29
 
 - 在 macOS 上，Herdr T3 打开的网页都先用 Zen Browser，没有时用默认浏览器：在终端中按 Cmd 点击的任何 `http` 或 `https` 链接（以前只有 Tailscale 和 localhost 链接）、**Files**、**Project**、**Routes** 和 Review 中 Markdown 正文里的链接、对链接或 `.html` 文件使用的 **Default app**，以及 pulls.review 的页面。例外是已安装的 jin.review 应用，以及官方 `pulls.review` CLI 的第一个页面，它由 CLI 自己在默认浏览器中打开（`t3-inbox`、`t3-files`、`t3-project`、`t3-routes`、`review`、`pulls-review`）。

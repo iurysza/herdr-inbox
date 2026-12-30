@@ -164,6 +164,13 @@ EOF
   printf '{\n  "schemaVersion": 1,\n  "id": "reviewer",\n  "title": "Reviewer",\n  "writes": "none",\n  "triggers": [{ "kind": "lead" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/reviewer/role.json"
   printf '{\n  "schemaVersion": 1,\n  "id": "project-janitor",\n  "title": "Project janitor",\n  "writes": "branch",\n  "triggers": [{ "kind": "schedule", "expr": "0 22 * * *" }],\n  "model": "claude-code/claude-opus-5-6:high"\n}\n' > "$pdir/crew/project-janitor/role.json"
 
+  front="$H/.projects/_journal/front-page"
+  mkdir -p "$front"
+  for day in 2026-12-27 2026-12-28; do
+    printf -- '---\ndate: %s\n---\n\n# Front Page\n\n**Offline sync replays without losing an event**\n\nThe retry queue now backs off and replays in order.\n' "$day" > "$front/$day.md"
+    printf '<!doctype html><title>Front Page %s</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:40em;margin:3em auto;padding:0 1em}</style><h1>Front Page</h1><h2>Offline sync replays without losing an event</h2><p>The retry queue now backs off and replays in order.</p>\n' "$day" > "$front/$day.html"
+  done
+
   echo "full" > "$D/nexus-mode"
 }
 
@@ -664,6 +671,13 @@ exec "$NODE_BIN" "$src/scripts/demo/fake-nexus.cjs" "\$@"
 EOF
   chmod +x "$H/.local/bin/nexus" "$src/scripts/demo/fake-nexus.cjs"
   for a in claude codex pi; do ln -s "$src/scripts/demo/fake-agent" "$D/bin/$a"; done
+  # The real Clockwork on its own folders and with no scheduler behind it, so no job made here ever runs by itself.
+  if clockwork=$(command -v clockwork); then
+    printf '#!/bin/sh\nexport CLOCKWORK_HOME="%s" CLOCKWORK_JOBS_ROOT="%s" CLOCKWORK_BACKEND=none\nexec "%s" "$@"\n' "$D/clockwork" "$D/clockwork-jobs" "$(realpath "$clockwork")" > "$H/.local/bin/clockwork"
+    chmod +x "$H/.local/bin/clockwork"
+  fi
+  # Press without its model: it takes a moment and has nothing to write.
+  for a in press-daily press-weekly; do printf '#!/bin/sh\nsleep 5\necho "Every day already has a Front Page"\n' > "$H/.local/bin/$a"; chmod +x "$H/.local/bin/$a"; done
 
   seed_fixture
   install_app

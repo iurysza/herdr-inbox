@@ -37,11 +37,14 @@ function loadMod(env, file = "") {
       Popup: { new: (id, child) => el("Popup").id(id).child(child) },
       InputState: { new: makeInput },
       Input: { new: (state) => el("Input", state) },
+      TextareaState: { new: makeInput },
+      Textarea: { new: (state) => el("Textarea", state) },
       EditorState: { new: makeInput },
       Editor: { new: (state) => el("Editor", state) },
       TextView: { markdown: (id, text) => el("markdown", text).id(id) },
     },
-    herdr: { keys: () => [], shared: () => null, setShared: () => {}, window: () => ({ platform: "macos", active: true }), ...env.herdr },
+    net: { default: { connect: async (host, port) => { if (!env.connect) throw new Error("no browserd in a check"); return env.connect(host, port); } } },
+    herdr: { appHome: () => "/app", keys: () => [], shared: () => null, setShared: () => {}, window: () => ({ platform: "macos", active: true }), ...env.herdr },
   };
 
   function resolve(file) {
@@ -145,6 +148,8 @@ function loadMod(env, file = "") {
         return `const { ${mapped} } = __req("${mod}");`;
       })
       .replace(/export\s+default\s+class\s+(\w+)/g, "class $1")
+      .replace(/import\s+(\w+)\s+from\s+["']([^"']+)["'];?/g, 'const $1 = __req("$2").default;')
+      .replace(/export\s+class\s+(\w+)/g, (_, name) => { exportedFns.push(name); return `class ${name}`; })
       .replace(/export\s+(async\s+)?function\s+(\w+)/g, (_, a, name) => { exportedFns.push(name); return `${a || ""}function ${name}`; })
       .replace(/export\s+const\s+(\w+)/g, "const $1 = exports.$1")
       .replace(/export\s+\{([^}]+)\};?/g, (_, names) =>

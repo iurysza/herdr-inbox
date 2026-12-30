@@ -42,7 +42,7 @@
 
 由 `nexus` 启动的 agent 带有标签，筛选会跟随它们。**Leads only** 在 **Not seen** 下方，只留下各项目的负责人本身，不带子 agent，Spaces 也只留下有负责人的 space。**Projects only** 保留项目里的所有 agent（负责人和 worker），项目卡片下仍有可折叠的子 agent；不属于项目的 agent 隐藏。若有 `nexus` 的 Chief 在运行，它在 Inbox 顶部单独占一行，不受筛选影响。子 agent 显示 `nexus` 给它的可读标题。在 Inbox 中，负责人的卡片就是它的项目：带细边框的标记、项目名，子 agent 在下方；普通 Space 的卡片则是 space 在上、agent 标题在下。在 **Project** 中选一个 space 时，也会留下在那里运行的 `nexus` 项目的 agent 和 space，所以负责人和它的 worker 即使在不同的 space 里也会一起显示。
 
-worker 直接列在项目名下方。空闲的行只有名字；运行中（蓝）、需要你（琥珀）或失败（红）时才出现标记，悬停可看详情并打开它的 Board 卡片。下方的 **Automation** 只在项目的 `nexus crew` 或提醒正在运行或需要你时出现，都没有时整栏消失：点击可收起，点击一行前往它的终端，悬停可暂停它的定时。时间前的信封打开项目的 Plannotator Inbox，有话题等你时为蓝色。行末的箭头把整张卡片折成一行标记，同类有两个以上才写数字。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Tasks** 列出项目在 Board 上未关闭的卡片，**Sessions** 列出负责人、worker 和 crew 的运行（进行中和已结束的），**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**。
+worker 直接列在项目名下方。空闲的行只有名字；运行中（蓝）、需要你（琥珀）或失败（红）时才出现标记，悬停可看详情并打开它的 Board 卡片。下方的 **Automation** 只在项目的 `nexus crew` 或提醒正在运行或需要你时出现，都没有时整栏消失：点击可收起，点击一行前往它的终端，悬停可暂停它的定时。时间前的信封打开项目的 Plannotator Inbox，有话题等你时为蓝色。行末的箭头把整张卡片折成一行标记，同类有两个以上才写数字。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Tasks** 列出项目在 Board 上未关闭的卡片，**Sessions** 列出负责人、worker 和 crew 的运行（进行中和已结束的），**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**；要自建角色，点 **New recurring agent**。**Press** 显示 Press 写的日报和周报，每个定时各有一个开关。那里的 **Run now** 会补写缺少的日报（最多 7 天）或上一个完整的周报，定时关闭时也能用。
 
 置顶的 agent 也遵循筛选：符合的仍然置顶，不符合的会隐藏，直到你清除筛选。
 

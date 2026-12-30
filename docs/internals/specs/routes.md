@@ -16,7 +16,7 @@ A route's agent shows by its alias, else its space; a raw hc address (`t29q`) ne
 ## Preview and Annotate
 
 - Both replace the whole page, never a drawer in the list; `← Routes`, Esc or the panel's close goes back. The panel's wide toggle sits in the bar.
-- The page is drawn by Mentions' `browserd.mjs`, vendored byte-identical, using Mentions' daemon folder (`data/mentions-browser`, engine 9), so one Chromium serves both. Frames are files; two stay stacked so a new one never flashes.
+- `shared/browser-view.js` is the live page, which Project's Press shares; `preview.js` adds the bar and Annotate. The page is drawn by Mentions' `browserd.mjs`, vendored byte-identical, using Mentions' daemon folder (`data/mentions-browser`, engine 9), so one Chromium serves both. Frames are files; two stay stacked so a new one never flashes.
 - Annotate runs `fb/plannotator-session.mjs` detached (`plannotator --browser none annotate <url>`), loads its loopback URL in the same view, and polls its state every 600 ms; on Send it runs `hc send <agent>` and says whether the notes went. Closing stops the session.
 - Hidden, the view stops drawing (`pause`); shown again, it asks for a fresh frame.
 - A remote space's local link isn't this Mac's, so Preview loads its Tailnet link.

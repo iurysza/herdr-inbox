@@ -9,7 +9,9 @@ import { dot, sectionLabel } from "./parts.js";
 import { relAge } from "./model.js";
 import { codeSource, markdownProse } from "./prose.js";
 import { STATUS_COLOR, openAgentInspector } from "./inspector.js";
-import { ageText, crewBadges, cycle, pill, resultPill, TONE } from "./crew-view.js";
+import { ageText, crewBadges, cycle, pill, resultPill, toggleSwitch, TONE } from "./crew-view.js";
+import { newCrewForm, scheduleForm } from "./crew-form.js";
+import { pressLink } from "./press-tab.js";
 import { tipped } from "./tipped.js";
 import { crewAvailableTemplates, crewCanSync, crewClock, crewGroups, crewIsScheduled, crewMemoryText, crewPicked, crewRunsOf, crewScheduleOn, crewScheduleText, isAgentLive, scheduleTip, untilText } from "./room-model.js";
 import { formatSchedule } from "./schedule.js";
@@ -73,6 +75,8 @@ const starterPicker = (view, t, available) => div().id("t3-crew-empty-scroll").s
       .child(div().text_size(13).font_medium().child("No crew yet"))
       .child(div().text_size(12).text_color(t.dim).child("Add a predefined role to start with.")))
     .children(available.map((tpl) => templateCard(view, t, tpl))));
+
+const newButton = (view, t) => h_flex().flex_none().px(8).pt(8).child(button(t, "t3-crew-new-open", { text: "New recurring agent", icon: `${MOD}/icons/plus.svg`, size: "compact", variant: "outline", surface: "card", on: Boolean(view.crewForm), act: (cx) => view.openCrewForm(cx) }).w_full());
 
 function railRow(view, t, c, picked) {
   const id = `t3-crew-row-${c.id}`, scheduled = crewIsScheduled(c), next = c.paused || c.clockworkState !== "enabled" ? "" : untilText(c.nextRunAt);
@@ -168,12 +172,8 @@ function scheduleRow(view, t, c, scheduling, busy) {
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().text_size(12).font_medium().text_color(t.foreground).child("Automatic runs"))
       .child(tipped(view, t, "t3-crew-schedule-text", scheduleTip(c.schedule), div().text_size(11).text_color(t.dim).child(crewScheduleText(c)), { shrink: true })))
-    .child(tipped(view, t, "t3-crew-schedule-toggle", tip, h_flex().w(34).h(20).px(3).flex_none().rounded_full().items_center()
-      .bg(on ? TONE.good : alpha(t.foreground, "1c")).when(on, (el) => el.justify_end()).when(!on, (el) => el.justify_start())
-      .when(locked, (el) => el.opacity(0.55))
-      .role("switch").accessibility_label(`${tip}: ${c.title}`)
-      .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); view.toggleCrewSchedule(c, cx); }))
-      .child(div().size(14).flex_none().rounded_full().bg(on ? "#ffffff" : t.foreground))));
+    .when(view.canSchedule(c), (el) => el.child(button(t, "t3-crew-schedule-edit", { text: "Edit", icon: `${MOD}/icons/pencil.svg`, label: `Edit schedule: ${c.title}`, size: "micro", variant: "outline", surface: "card", disabled: busy, act: (cx) => view.openCrewSchedule(c, cx) })))
+    .child(toggleSwitch(view, t, "t3-crew-schedule-toggle", { on, label: tip, locked, name: c.title, act: (cx) => view.toggleCrewSchedule(c, cx) }));
 }
 
 function detail(view, t, p, c, liveTerms, back) {
@@ -184,7 +184,7 @@ function detail(view, t, p, c, liveTerms, back) {
   }));
   const off = scheduled && c.clockworkState === "disabled", working = busy && !scheduling;
   const configured = view.crewDocs?.id === c.id && typeof view.crewDocs["role.json"] === "string";
-  const runs = crewRunsOf(view.room.agents, c.id);
+  const runs = crewRunsOf(view.room.agents, c.id), editing = view.crewSchedule?.crew === c.id;
   const cadence = scheduled ? [formatSchedule(c.schedule) || "scheduled", next && `next ${next}`].filter(Boolean).join(" · ") : c.triggers.includes("event") ? "on events" : "on demand";
   return v_flex().id(`t3-crew-detail-${c.id}`).w_full().min_w(0).max_w(760).px(back ? 16 : 24).pt(back ? 10 : 20).pb(28).gap(20)
     .child(v_flex().min_w(0).gap(8)
@@ -202,8 +202,11 @@ function detail(view, t, p, c, liveTerms, back) {
         .when(c.paused, (el) => el.child(act("resume", "Resume", "play", "Let it run again", "resume", busy)))
         .when(!c.paused && !off, (el) => el.child(act("pause", "Pause", "pause", "Hold its runs until resumed", "pause", busy)))
         .when(crewCanSync(c), (el) => el.child(act("sync", syncing ? "Applying…" : "Update schedule", syncing ? "loader-circle" : "refresh-cw",
-          "Apply the schedule from role.json to the background scheduler", "sync", syncing || busy))))
-      .when(scheduled, (el) => el.child(scheduleRow(view, t, c, scheduling, busy || syncing)))
+          "Apply the schedule from role.json to the background scheduler", "sync", syncing || busy)))
+        .when(!scheduled && !editing && view.canSchedule(c), (el) => el.child(tipped(view, t, "t3-crew-schedule-set", "Run it by itself, on a schedule", button(t, "t3-crew-schedule-set", {
+          text: "Set schedule", icon: `${MOD}/icons/clock.svg`, label: `Set schedule: ${c.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: (cx) => view.openCrewSchedule(c, cx) })))))
+      .when(editing, (el) => el.child(scheduleForm(view, t, c)))
+      .when(scheduled && !editing, (el) => el.child(scheduleRow(view, t, c, scheduling, busy || syncing)))
       .when(Boolean(err), (el) => el.child(div().id("t3-crew-err").text_size(12).text_color(TONE.bad).child(err))))
     .child(section("t3-crew-runs", heading(t, "Recent runs"), runs.length
       ? v_flex().min_w(0).children(runs.slice(0, RUNS).map((a) => runRow(view, t, p, a, liveTerms)))
@@ -219,16 +222,19 @@ function detail(view, t, p, c, liveTerms, back) {
 
 export function renderCrewTab(view, t, p, liveTerms, wide, cx) {
   const crew = view.room.crew, available = crewAvailableTemplates(view.room), body = (el) => v_flex().id("t3-project-crew-body").flex_1().min_h(0).min_w(0).w_full().child(el);
+  const form = () => div().id("t3-crew-new-scroll").flex_1().min_h(0).w_full().overflow_y_scrollbar().child(newCrewForm(view, t, !wide));
+  const press = () => div().flex_none().w_full().py(4).border_t(1).border_color(alpha(t.border, "80")).child(pressLink(view, t));
+  if (view.crewForm && (!wide || !crew.length)) return body(form());
   if (!crew.length) {
-    if (available.length) return body(starterPicker(view, t, available));
-    const [title, hint] = !view.room.available ? view.roomLoading ? ["Loading crew…", ""] : ["Crew unavailable", view.room.error || "nexus didn't answer."]
-      : ["No crew yet", `Add one in a terminal: nexus crew add ${p.slug} reviewer --from reviewer`];
-    return body(view.empty(t, title, hint, !view.room.available && view.roomLoading));
+    if (view.room.available) return body(newButton(view, t)).child(available.length ? starterPicker(view, t, available).flex_1().min_h(0) : view.empty(t, "No crew yet", "Add an agent that works on this project by itself.")).child(press());
+    const [title, hint] = view.roomLoading ? ["Loading crew…", ""] : ["Crew unavailable", view.room.error || "nexus didn't answer."];
+    return body(view.empty(t, title, hint, view.roomLoading));
   }
   const c = crewPicked(crew, view.selectedCrewId, wide);
-  const list = () => div().id("t3-crew-rail-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().id("t3-crew-rail").pt(6).pb(12)
+  const list = () => v_flex().flex_1().min_h(0).w_full().child(newButton(view, t)).child(rows()).child(press());
+  const rows = () => div().id("t3-crew-rail-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().id("t3-crew-rail").pt(6).pb(12)
     .children(crewGroups(crew).map((g, i) => v_flex().id(`t3-crew-group-${g.key}`).flex_none().gap(2).when(i > 0, (el) => el.mt(8))
-      .child(view.groupHead(t, g.title, g.crew.length)).children(g.crew.map((x) => railRow(view, t, x, wide && x.id === c?.id)))))
+      .child(view.groupHead(t, g.title, g.crew.length)).children(g.crew.map((x) => railRow(view, t, x, wide && !view.crewForm && x.id === c?.id)))))
     .when(available.length > 0, (el) => el.child(v_flex().id("t3-crew-group-templates").flex_none().gap(2).mt(8)
       .child(view.groupHead(t, "Available templates", available.length)).children(available.map((tpl) => templateRow(view, t, tpl))))));
   const open = c && view.fileEdit?.inPlace && view.fileEdit.id.startsWith(`ctxfile:crew/${c.id}/`) ? view.fileEdit : null;
@@ -239,5 +245,5 @@ export function renderCrewTab(view, t, p, liveTerms, wide, cx) {
   return h_flex().id("t3-project-crew-body").flex_1().min_h(0).w_full().overflow_hidden()
     .child(h_flex().id("t3-crew-split").size_full().min_h(0).items_stretch().overflow_hidden()
       .child(v_flex().id("t3-crew-rail-wrap").w(Math.round(Math.min(360, Math.max(280, view.width * 0.32)))).flex_none().h_full().min_h(0).child(list()))
-      .child(view.canvas(t, "t3-crew-pane").child(page())));
+      .child(view.canvas(t, "t3-crew-pane").child(view.crewForm ? form() : page())));
 }

@@ -1,8 +1,8 @@
 // The space panel's Project Control Room (`t3-project`, docs/internals/specs/project.md):
-// compact Inbox-grade header chrome, then Tasks, Sessions, Crew, Context, Changelog, Config and the draggable floating Agent Inspector.
+// compact Inbox-grade header chrome, then Tasks, Sessions, Crew, Press, Context, Changelog, Config and the draggable floating Agent Inspector.
 // Project memory is MEMORY.md, read and edited in Files.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState } from "gpui-base";
+import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState, TextareaState } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, run, readTextFile, writeTextFile, theme, settings, home, notify, props, layout } from "herdr";
 import { closeSurface, surfaceBorn } from "./panel.js";
 import { uiSurface } from "./ui-surface.js";
@@ -41,6 +41,10 @@ import { crewBadges } from "./crew-view.js";
 import { renderChief } from "./chief-view.js";
 import { chiefLabels } from "./lists-filter.js";
 import { renderCrewTab } from "./crew-tab.js";
+import { crewIdFrom, crewNewArgs, crewShowArgs, presetOf, roleText, scheduleOf, syncProblem, withSchedule } from "./crew-schedule.js";
+import { Press } from "./press.js";
+import { PRESS_SCOPES, editionLabel } from "./press-model.js";
+import { renderPressTab } from "./press-tab.js";
 import { renderChangelogTab } from "./changelog-tab.js";
 import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
 import {
@@ -50,7 +54,7 @@ import {
 
 const MOD = "mods/t3-project";
 // The tab bar, in order: its keys and the names drawn (and read by herdr-ctl).
-const MAIN_TABS = [["cards", "Tasks"], ["agents", "Sessions"], ["crew", "Crew"], ["context", "Context"], ["changelog", "Changelog"]];
+const MAIN_TABS = [["cards", "Tasks"], ["agents", "Sessions"], ["crew", "Crew"], ["press", "Press"], ["context", "Context"], ["changelog", "Changelog"]];
 const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, NEXUS_WAIT = 10000, NEXUS_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
@@ -123,6 +127,9 @@ export default class Project extends View {
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust", "reminders"]);
     /** The reminder the pointer is on, the one whose Cancel was pressed once, and when a drawn countdown next changes (ms). */
     this.hoveredReminder = ""; this.reminderArmed = ""; this.reminderClock = Infinity;
+    /** Crew tab: the new agent being filled in, and the role whose schedule is being changed. @type {any} */ this.crewForm = null;
+    /** @type {any} */ this.crewSchedule = null;
+    this.press = new Press(this, cx);
     /** Changelog tab: the scope it is kept to ("": all). */ this.changelogScope = "";
     this.ctxTarget = "lead";
     this.ctxOpen = new Set(["start", "harness", "skills"]);
@@ -253,7 +260,8 @@ export default class Project extends View {
 
     if (checking()) return;
     watchPanelFocus(this, "project", cx, () => (this.tab === "context" && !this.chief && this.browser.listFocus ? this.browser.listFocus : this.handle));
-    cx.timer.every(LOOK, (cx) => this.look(cx));
+    this.press.page.bindKeys(cx);
+    cx.timer.every(LOOK, (cx) => { this.look(cx); if (!this.closed) this.press.tick(!this.hidden, cx); });
     const ui = uiSurface({ mod: "t3-project", read: () => this.uiRead(), born: () => `${surfaceBorn("project")}:${this.project?.slug ?? ""}` });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -264,7 +272,7 @@ export default class Project extends View {
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
-        } else if (c === "tab:cards" || c === "tab:agents" || c === "tab:crew" || c === "tab:context" || c === "tab:changelog" || c === "tab:files" || c === "tab:config") {
+        } else if (MAIN_TABS.some(([id]) => c === `tab:${id}`) || c === "tab:files" || c === "tab:config") {
           this.setTab(c.slice(4), cx);
         } else {
           const link = parsePanelLink(c);
@@ -284,6 +292,8 @@ export default class Project extends View {
     this.loadSeq++; this.listSeq++;
     this.stopEdit();
     this.stopFileEdit();
+    this.dropCrewForms();
+    this.press.page.disconnect();
     this.agentQueryInput?.release();
     this.browser?.release();
   }
@@ -295,7 +305,7 @@ export default class Project extends View {
     if (this.chief) return { info: "the Chief, which has no project", elements: [] };
     // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.
     if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
-    const busy = this.editing || this.picking || this.fileEdit || this.querying ? "someone is typing in it" : undefined;
+    const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.querying ? "someone is typing in it" : undefined;
     /** @type {any[]} */ const elements = MAIN_TABS.map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
     if (this.tab === "cards") {
       const live = terminals();
@@ -305,6 +315,11 @@ export default class Project extends View {
         for (const w of c.workers) elements.push({ key: `worker:${c.id}:${w.terminal}`, role: "worker", label: [w.terminal, w.name].filter(Boolean).join(" "),
           value: this.machine || isTerminalLive(w.terminal, live) ? w.status || null : "not live", detail: `on ${c.id}` });
       }
+    }
+    if (this.tab === "press") {
+      const press = this.press, now = press.current();
+      for (const [id, label] of PRESS_SCOPES) elements.push({ key: `press:${id}`, role: "tab", label, value: press.scope === id, pick: true, act: (_want, cx) => press.setScope(id, cx) });
+      for (const e of press.list()) elements.push({ key: `edition:${e.id}`, role: "tab", label: [editionLabel(e.key), e.headline].filter(Boolean).join(": "), value: e === now, pick: true, act: (_want, cx) => press.pick(e, cx) });
     }
     if (this.tab === "agents") {
       elements.push({ key: "query", role: "textbox", label: "Search sessions", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
@@ -322,6 +337,7 @@ export default class Project extends View {
     this.stopEdit();
     this.picking = null;
     if (next === "crew") this.readCrewDocs(cx);
+    if (cx && (next === "crew" || next === "press")) this.press.refresh(cx);
     if (next === "context") {
       this.ctxPreviewDismissed = false;
       this.ensureContextPreview(cx);
@@ -384,6 +400,7 @@ export default class Project extends View {
   }
 
   pickCrew(id, cx) {
+    this.dropCrewForms();
     this.selectedCrewId = id;
     this.readCrewDocs(cx);
     cx.notify();
@@ -520,6 +537,122 @@ export default class Project extends View {
         if (crewIsScheduled(tpl)) this.crewAction("sync", tpl.id, cx);
         this.load(cx, true);
       }
+      cx.notify();
+    });
+  }
+
+  dropCrewForms() {
+    for (const f of [this.crewForm, this.crewSchedule]) for (const k of ["title", "id", "custom", "instructions"]) f?.[k]?.release();
+    this.crewForm = this.crewSchedule = null;
+  }
+
+  closeCrewForm(cx) { this.dropCrewForms(); this.handle.focus(); cx.notify(); }
+
+  openCrewForm(cx) {
+    if (this.crewForm) return;
+    if (this.fileEdit?.dirty) { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); return; }
+    this.stopFileEdit();
+    this.dropCrewForms();
+    const form = this.crewForm = { title: InputState.new({ placeholder: "Docs gardener" }), id: InputState.new({ placeholder: "docs-gardener" }), custom: InputState.new({ placeholder: "0 9 * * MON-FRI" }),
+      instructions: TextareaState.new({ placeholder: "What to check, how to decide, and when it is done", rows: 5 }), preset: "daily", writes: "none", saving: false, error: "" };
+    // The ID follows the title until it's written by hand.
+    let made = "";
+    form.title.on("change", (_e, cx) => { if (form.id.value() === made) form.id.set_value(made = crewIdFrom(form.title.value())); cx.notify(); });
+    form.id.on("change", (_e, cx) => cx.notify());
+    form.custom.on("change", (_e, cx) => cx.notify());
+    form.title.focus();
+    cx.notify();
+  }
+
+  // Adds a role of one's own, writes its instructions and opens its page. As with a template, a schedule is registered turned off.
+  addCrewRole(cx) {
+    const slug = this.project?.slug, form = this.crewForm, dir = this.project?.dir;
+    if (!slug || !form || form.saving) return;
+    const title = form.title.value(), told = this.machine ? "" : form.instructions.value().trim();
+    const { argv, id, expr, error } = crewNewArgs(slug, { title, id: form.id.value(), preset: form.preset, custom: form.custom.value(), writes: form.writes }, this.room.crew.map((c) => c.id));
+    form.error = error ?? "";
+    if (error) { cx.notify(); return; }
+    const pSeq = this.projectSeq, machine = this.machine;
+    form.saving = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await nexus(argv, machine, NEXUS_RELOAD_WAIT);
+      let unwritten = "";
+      if (res.code === 0 && told) {
+        const file = `${dir}/crew/${id}/ROLE.md`;
+        await readTextFile(file).then((was) => writeTextFile(file, roleText(title, told), was)).catch((e) => { unwritten = `Its instructions weren't saved: ${e?.message ?? e}`; });
+      }
+      if (this.closed || this.projectSeq !== pSeq || this.project?.slug !== slug || this.machine !== machine) return;
+      form.saving = false;
+      if (res.code !== 0) { form.error = cliError(res); cx.notify(); return; }
+      this.room = crewWithAdded(this.room, { id, title: title.trim(), writes: form.writes, schedule: expr, triggers: expr ? ["schedule", "lead"] : ["lead"] });
+      this.pickCrew(id, cx);
+      if (unwritten) this.rowError[`crew:${id}`] = unwritten;
+      if (expr) this.crewAction("sync", id, cx);
+      this.load(cx, true);
+      cx.notify();
+    });
+  }
+
+  /** nexus's own crew has no role.json, and only this computer's files can be written. */
+  canSchedule(c) { return !this.machine && this.crewDocs?.id === c.id && typeof this.crewDocs["role.json"] === "string"; }
+
+  openCrewSchedule(c, cx) {
+    const { argv } = crewShowArgs(this.project?.slug, c.id), preset = presetOf(c.schedule);
+    if (!argv || !this.canSchedule(c)) return;
+    this.dropCrewForms();
+    const form = this.crewSchedule = { crew: c.id, custom: InputState.new({ value: preset === "custom" ? c.schedule : "", placeholder: "0 9 * * MON-FRI" }), preset, role: null, saving: false, error: "" };
+    form.custom.on("change", (_e, cx) => cx.notify());
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const role = parseJson(await nexus(argv, null))?.role ?? null;
+      if (this.crewSchedule !== form) return;
+      form.role = role;
+      cx.notify();
+    });
+  }
+
+  // role.json, then its job; one that's on stays on. nexus leaves the job of a role that lost its schedule running, so that one is turned off first.
+  saveCrewSchedule(cx) {
+    const form = this.crewSchedule, slug = this.project?.slug, c = this.room.crew.find((x) => x.id === form?.crew), key = `crew:${c?.id}`;
+    if (!slug || !c || form.saving || this.busy.has(key) || this.busy.has("crew:")) return;
+    const { expr, error } = scheduleOf(form.preset, form.custom.value());
+    form.error = error ?? "";
+    if (error) { cx.notify(); return; }
+    if (expr === c.schedule) { this.closeCrewForm(cx); return; }
+    const file = `${this.project.dir}/crew/${c.id}/role.json`, pSeq = this.projectSeq, held = [key, "crew:"];
+    const moved = () => this.closed || this.projectSeq !== pSeq || this.machine !== null;
+    for (const k of held) this.busy.add(k);
+    form.saving = true;
+    delete this.rowError[key]; delete this.rowError["crew:"];
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const save = async () => {
+        const role = form.role ?? parseJson(await nexus(crewShowArgs(slug, c.id).argv, null))?.role;
+        if (!role) return "Couldn't read this role from nexus. Nothing was changed.";
+        const was = await readTextFile(file), next = withSchedule(was ?? "", role, expr);
+        if (next.error) return next.error;
+        if (!expr && c.clockworkState !== "none") {
+          const off = await nexus(crewDisableArgs(slug, c.id).argv, null, NEXUS_RELOAD_WAIT);
+          if (off.code !== 0) return `Couldn't turn its schedule off: ${cliError(off)}`;
+        }
+        await writeTextFile(file, next.text, was);
+        if (!expr) return "";
+        const res = await nexus(crewSyncArgs(slug).argv, null, NEXUS_RELOAD_WAIT), problem = syncProblem(res, c.id, cliError(res));
+        if (problem) await writeTextFile(file, was, next.text);
+        return problem;
+      };
+      const problem = await save().catch((e) => String(e?.message ?? e));
+      if (this.projectSeq === pSeq) for (const k of held) this.busy.delete(k);
+      if (moved()) return;
+      form.saving = false; form.error = problem;
+      if (!problem) {
+        this.room = { ...this.room, crew: this.room.crew.map((x) => (x.id === c.id ? { ...x, schedule: expr, nextRunAt: "", clockworkState: !expr ? "none" : x.clockworkState === "enabled" ? "enabled" : "disabled",
+          triggers: expr ? [...new Set(["schedule", ...x.triggers])] : x.triggers.filter((k) => k !== "schedule") } : x)) };
+        if (this.crewSchedule === form) this.dropCrewForms();
+      }
+      this.readCrewDocs(cx);
+      this.load(cx, true);
       cx.notify();
     });
   }
@@ -772,6 +905,7 @@ export default class Project extends View {
       this.agentFilterOpen = false;
       this.hoveredAgentId = "";
       this.selectedCrewId = "";
+      this.dropCrewForms();
       this.changelogScope = "";
       this.crewDocs = null;
       this.crewDocsSeq = (this.crewDocsSeq ?? 0) + 1;
@@ -1320,11 +1454,13 @@ export default class Project extends View {
         if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
         if (e.keystroke === "escape" && this.tab === "crew") {
           if (this.fileEdit?.inPlace) this.cancelFileEdit(cx);
+          else if (this.crewForm || this.crewSchedule) this.closeCrewForm(cx);
           else if (this.selectedCrewId && this.width < SPLIT_WIDTH) this.pickCrew("", cx);
           else return;
           cx.stop_propagation();
           return;
         }
+        if (e.keystroke === "escape" && this.tab === "press" && this.press.opened && !this.press.wide()) { this.press.back(cx); cx.stop_propagation(); return; }
         if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
       });
     if (this.chief) return root.child(renderChief(t, this.chief));
@@ -1339,6 +1475,7 @@ export default class Project extends View {
       .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
       .when(this.tab === "crew", (el) => el.child(renderCrewTab(this, t, p, liveTerms, this.width >= SPLIT_WIDTH, cx)))
+      .when(this.tab === "press", (el) => el.child(renderPressTab(this, t, p)))
       .when(this.tab === "context", (el) => el.child(renderContextTab(this, t, p, liveTerms, cx).track_focus(this.browser.listFocus)))
       .when(this.tab === "changelog", (el) => el.child(renderChangelogTab(this, t)))
       .when(this.tab === "config", (el) => el.child(div().id("t3-project-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.config(t, p))));
@@ -1471,22 +1608,24 @@ export default class Project extends View {
       .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
   }
 
-  // Primary navigation: Tasks | Sessions | Crew | Context | Changelog on one hairline (Config lives in the header gear).
+  // Primary navigation: Tasks | Sessions | Crew | Press | Context | Changelog on one hairline (Config lives in the header gear).
   // Their keys stay `cards` and `agents`, as nexus's fields and the `tab:` commands name them.
   toggle(t) {
+    // All six fit at 360.
+    const tight = this.width < 420;
     const tab = (id, label) => {
       const on = this.tab === id;
-      return h_flex().id(`t3-project-tab-${id}`).relative().h(32).px(8).flex_none().items_center().justify_center()
+      return h_flex().id(`t3-project-tab-${id}`).relative().h(32).px(tight ? 6 : 8).flex_none().items_center().justify_center()
         .cursor_pointer().text_size(12).font_medium()
         .text_color(on ? t.foreground : t.dim)
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .role("tab").accessibility_label(label)
         .on_click((_e, cx) => { this.setTab(id, cx); cx.notify(); })
         .child(div().whitespace_nowrap().child(label))
-        .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(0).left(8).right(8).h(1).bg(t.foreground)));
+        .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(0).left(tight ? 6 : 8).right(tight ? 6 : 8).h(1).bg(t.foreground)));
     };
 
-    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(4).items_center()
+    return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(tight ? 0 : 4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
       .children(MAIN_TABS.map(([id, label]) => tab(id, label)));
   }

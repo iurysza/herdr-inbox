@@ -2,6 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { settings } from "herdr";
+import { alpha } from "./color.js";
 import { badge } from "./parts.js";
 import { relAge } from "./model.js";
 import { tipped } from "./tipped.js";
@@ -15,6 +16,13 @@ const toneOf = (t, tone) => TONE[tone] ?? t.dim;
 // ⟳ is drawn, not typed: the fonts' own is too small to read.
 export const cycle = (color, size) => svg(`${MOD}/icons/refresh-cw.svg`).size(size).flex_none().text_color(color);
 export const pill = (id, text, color) => badge(null, id, text.replace("⟳ ", ""), { color, mono: true, icon: text.startsWith("⟳ ") ? `${MOD}/icons/refresh-cw.svg` : undefined });
+/** A schedule's switch, 34 by 20; `locked` fades it and takes no press. */
+export const toggleSwitch = (view, t, id, { on, label, locked = false, act, name = "" }) => tipped(view, t, id, label, h_flex().w(34).h(20).px(3).flex_none().rounded_full().items_center()
+  .bg(on ? TONE.good : alpha(t.foreground, "1c")).when(on, (el) => el.justify_end()).when(!on, (el) => el.justify_start())
+  .when(locked, (el) => el.opacity(0.55))
+  .role("switch").accessibility_label(name ? `${label}: ${name}` : label)
+  .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); }))
+  .child(div().size(14).flex_none().rounded_full().bg(on ? "#ffffff" : t.foreground)));
 /** `last`: beside a role's name, where the word alone doesn't say it's a run's. */
 export const resultPill = (view, t, id, run, { last = false } = {}) => {
   const word = crewResult(run);

@@ -2,6 +2,11 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-30
+
+- **Project** has a **Press** tab after Crew. It lists the Front Pages, this project's journals and the Weekly Editions, and shows the picked one as its real page beside the list, light or dark as the window is; the newest opens by itself. Turn **Daily Press** and **Weekly Press** on or off there, see each one's last and next run, or click **Run now**. The bar over the page has the previous and next edition, **Refresh**, **Annotate in Plannotator** and **Open in Zen Browser** (`t3-project`).
+- **Crew** in **Project** has **New recurring agent**: give it a title, a schedule, whether it may change files, and instructions. Its schedule starts off, until you turn on **Automatic runs**. **Edit** beside that switch changes a role's schedule, and one that is on stays on; **Set schedule** gives one to a role without. A line at the bottom says how Press stands and opens it (`t3-project`).
+
 ## 2026-12-29
 
 - Every web page Herdr T3 opens on macOS goes to Zen Browser first, else the default browser: any `http` or `https` link you Cmd-click in a terminal (before, only Tailscale and localhost ones), links in rendered Markdown in **Files**, **Project**, **Routes** and Review, **Default app** on a link or `.html` file, and pulls.review's pages. The exceptions are the installed jin.review app, and the first page of the official `pulls.review` CLI, which opens itself in the default browser (`t3-inbox`, `t3-files`, `t3-project`, `t3-routes`, `review`, `pulls-review`).

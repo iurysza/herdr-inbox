@@ -321,7 +321,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
-  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Tasks", "Sessions", "Crew", "Context", "Changelog"], "the page's tabs, in order");
+  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Tasks", "Sessions", "Crew", "Press", "Context", "Changelog"], "the page's tabs, in order");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
   assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
   assert.match(labelOf(panel, "t3-project-budget-head", cx), /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
@@ -1471,7 +1471,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     p2.width = 380;
 
     let tree = p2.render(c2);
-    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-context", "t3-project-tab-changelog"], "five tabs, in order");
+    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-press", "t3-project-tab-context", "t3-project-tab-changelog"], "six tabs, in order");
     // Names alone at any width, with crew running, a session blocked, a task asking and the Lead's context changed.
     {
       const { room, leadContextDirty } = p2;
@@ -1480,8 +1480,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       for (const width of [360, 380, 1100]) {
         p2.width = width;
         const bar = find(p2.render(c2), "t3-project-toggle");
-        assert.deepEqual(plain(strings(bar)), ["Tasks", "Sessions", "Crew", "Context", "Changelog"], `${width}: names alone`);
-        assert.deepEqual(plain(bar.items.map((n) => n.items.filter(Boolean).length)), [2, 1, 1, 1, 1], `${width}: only the open tab adds its underline`);
+        assert.deepEqual(plain(strings(bar)), ["Tasks", "Sessions", "Crew", "Press", "Context", "Changelog"], `${width}: names alone`);
+        assert.deepEqual(plain(bar.items.map((n) => n.items.filter(Boolean).length)), [2, 1, 1, 1, 1, 1], `${width}: only the open tab adds its underline`);
       }
       Object.assign(p2, { room, leadContextDirty, width: 380 });
     }

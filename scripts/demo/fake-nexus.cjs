@@ -295,8 +295,19 @@ if (cmd === "remind") {
   process.exit(0);
 }
 
+const triggersOf = (c) => c.triggers.map((kind) => (kind === "schedule" ? { kind, expr: c.schedule } : { kind }));
+
+if (cmd === "crew" && args[1] === "show") {
+  const c = readState().crew.find((x) => x.id === args[3]);
+  if (!c) { console.error(`Error [NOT_FOUND]: no crew "${args[3]}"`); process.exit(1); }
+  console.log(JSON.stringify({ role: { id: c.id, title: c.title, writes: c.writes, triggers: triggersOf(c) } }));
+  process.exit(0);
+}
+
 if (cmd === "crew" && args[1] === "add") {
-  const s = readState(), id = args[3], from = s.crewTemplates.find((x) => x.id === flagValue(args, "--from"));
+  const s = readState(), id = args[3], schedule = flagValue(args, "--schedule") || null, title = args.find((x) => x.startsWith("--title="))?.slice(8);
+  const from = title ? { id: "", title, summary: `# ${title}`, writes: flagValue(args, "--writes") || "none", triggers: schedule ? ["schedule", "lead"] : ["lead"], schedule, model: "claude-code/claude-opus-5-6:medium" }
+    : s.crewTemplates.find((x) => x.id === flagValue(args, "--from"));
   if (args[2] !== s.slug || !from || s.crew.some((c) => c.id === id)) {
     console.error(`Error [USAGE]: can't add "${id}" to "${args[2]}"`);
     process.exit(1);
@@ -306,7 +317,7 @@ if (cmd === "crew" && args[1] === "add") {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "ROLE.md"), `${summary}\n`);
   fs.writeFileSync(path.join(dir, "MEMORY.md"), "");
-  fs.writeFileSync(path.join(dir, "role.json"), `${JSON.stringify({ schemaVersion: 1, id, extends: from.id }, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, "role.json"), `${JSON.stringify(from.id ? { schemaVersion: 1, id, extends: from.id } : { schemaVersion: 1, id, title, writes: from.writes, triggers: triggersOf(from) }, null, 2)}\n`);
   writeState(s);
   console.log(JSON.stringify({ project: s.slug, id }));
   process.exit(0);
@@ -320,6 +331,11 @@ if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].in
   }
   if (args[1] === "run") c.running += 1;
   if (args[1] === "pause" || args[1] === "resume") c.paused = args[1] === "pause";
+  if (args[1] === "sync") for (const x of s.crew) {
+    let own = [];
+    try { own = JSON.parse(fs.readFileSync(path.join(homeDir, ".projects", s.slug, "crew", x.id, "role.json"), "utf8")).triggers ?? []; } catch { /* nexus's own crew has none */ }
+    if (own.length) Object.assign(x, { triggers: own.map((o) => o.kind), schedule: own.find((o) => o.kind === "schedule")?.expr ?? null });
+  }
   if (args[1] === "sync") for (const x of s.crew) if (x.schedule && ["none", "drift"].includes(x.clockworkState)) x.clockworkState = x.nextRunAt ? "scheduled" : "disabled";
   if (args[1] === "enable" && ["none", "drift"].includes(c.clockworkState)) {
     console.error(`Error [USAGE]: the job must be synced first\nhint: nexus crew sync ${s.slug} --apply`);
