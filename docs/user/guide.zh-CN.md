@@ -42,7 +42,7 @@
 
 由 `nexus` 启动的 agent 带有标签，筛选会跟随它们。**Leads only** 在 **Not seen** 下方，只留下各项目的负责人本身，不带子 agent，Spaces 也只留下有负责人的 space。**Projects only** 保留项目里的所有 agent（负责人和 worker），项目卡片下仍有可折叠的子 agent；不属于项目的 agent 隐藏。若有 `nexus` 的 Chief 在运行，它在 Inbox 顶部单独占一行，不受筛选影响。子 agent 显示 `nexus` 给它的可读标题。在 Inbox 中，负责人的卡片就是它的项目：带细边框的标记、项目名，子 agent 在下方；普通 Space 的卡片则是 space 在上、agent 标题在下。在 **Project** 中选一个 space 时，也会留下在那里运行的 `nexus` 项目的 agent 和 space，所以负责人和它的 worker 即使在不同的 space 里也会一起显示。
 
-worker 直接列在项目名下方。空闲的行只有名字；运行中（蓝）、需要你（琥珀）或失败（红）时才出现标记，悬停可看详情并打开它的 Board 卡片。下方的 **Automation** 只在项目的 `nexus crew` 或提醒正在运行或需要你时出现，都没有时整栏消失：点击可收起，点击一行前往它的终端，悬停可暂停它的定时。时间前的信封打开项目的 Plannotator Inbox，有话题等你时为蓝色。行末的箭头把整张卡片折成一行标记，同类有两个以上才写数字。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Project** 页面，**Tasks** 列出项目在 Board 上未关闭的卡片，**Sessions** 列出负责人、worker 和 crew 的运行（进行中和已结束的），**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**；要自建角色，点 **New recurring agent**。**Press** 显示 Press 写的日报和周报，每个定时各有一个开关。那里的 **Run now** 会补写缺少的日报（最多 7 天）或上一个完整的周报，定时关闭时也能用。
+worker 直接列在项目名下方。空闲的行只有名字；运行中（蓝）、需要你（琥珀）或失败（红）时才出现标记，悬停可看详情并打开它的 Board 卡片。下方的 **Automation** 只在项目的 `nexus crew` 或提醒正在运行或需要你时出现，都没有时整栏消失：点击可收起，点击一行前往它的终端，悬停可暂停它的定时。时间前的信封打开项目的 Plannotator Inbox，有话题等你时为蓝色。行末的箭头把整张卡片折成一行标记，同类有两个以上才写数字。Filter 中的 **Crew** 只列出 crew，负责人停止后也能看到；**Hide crew** 隐藏 crew，只留下需要你的。在 **Nexus** 页面，**Tasks** 列出项目在 Board 上未关闭的卡片，**Sessions** 列出负责人、worker 和 crew 的运行（进行中和已结束的），**Crew** 里有每个 crew 的计划、运行、记忆和说明，**Changelog** 列出项目上下文的每次改动，点击一条即可打开对应文件。定时默认关闭：在它的页面用 **Automatic runs** 开启或关闭。要加入预设角色，在 **Crew** 中点它旁边的 **Add**；要自建角色，点 **New recurring agent**。**Press** 显示 Press 写的日报和周报，每个定时各有一个开关。那里的 **Run now** 会补写缺少的日报（最多 7 天）或上一个完整的周报，定时关闭时也能用。
 
 置顶的 agent 也遵循筛选：符合的仍然置顶，不符合的会隐藏，直到你清除筛选。
 
@@ -64,7 +64,7 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
   - **Sidebar shows**（在 Sidebar 页）：Inbox 或 Lists，和 `cmd-shift-l` 是同一个开关。
 - **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/herdr-inbox.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
 - **Snooze**：鼠标移到卡片上（工作中的也可以，需要你的不行），点时钟选时间。它进 Snoozed 收纳区等待，到点回到原位并标 `Woke`，直到你在选中 Inbox 时看过它，或点一下这个标记。其间需要你时它会出现；这一轮失败、你在查看时给了新工作（Lists 里也算）、置顶或 Settle 都会结束 Snooze。5 秒内可以点 `Undo` 撤回；在收纳区里，悬停一行出现划掉的闹钟（按住划过多行可以一次叫醒整段），也可以把它拖出来。
-- **Reminders**：agent 让 `nexus` 稍后提醒它的事，在 **Project** 的 **Sessions** 顶部列出，悬停可推迟 15 分钟、暂停或恢复、取消。取消不能撤回，所以要按两次。Inbox 中所属项目的卡片只在它运行时，在 **Automation** 里显示它。不属于任何项目的提醒只在 `nexus remind list` 中显示。
+- **Reminders**：agent 让 `nexus` 稍后提醒它的事，在 **Nexus** 的 **Sessions** 顶部列出，悬停可推迟 15 分钟、暂停或恢复、取消。取消不能撤回，所以要按两次。Inbox 中所属项目的卡片只在它运行时，在 **Automation** 里显示它。不属于任何项目的提醒只在 `nexus remind list` 中显示。
 
 ## 快捷键
 
@@ -83,13 +83,13 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
 | `cmd-shift-g` | `t3-tabs.review` | 打开面板并切到 Review；已在显示 Review 就关闭面板。需装 Review 扩展 |
 | `cmd-shift-e` | `t3-tabs.files` | 打开面板并切到 Files；已在显示 Files 就关闭面板 |
 | `cmd-shift-j` | `t3-tabs.project` | 打开面板并切到 Project；已在显示 Project 就关闭面板 |
-| `cmd-shift-o` | `t3-tabs.routes` | 打开面板并切到 Routes；已在显示 Routes 就关闭面板 |
-| `alt-t` | `t3-tabs.surface-menu` | 在窗口右上角打开 + 菜单，面板显示或隐藏都可用：`1` Artifacts、`2` Project、`3` Agent Chat、`4` Routes，然后是 `F` Files 和 `R` Review。字母 `M`、`P`、`C`、`O` 也能选 |
-| `alt-1` … `alt-4` | `t3-tabs.surface:<page>` | 打开面板并切到 Artifacts、Project、Agent Chat 或 Routes，键盘移到该页。与切换键不同，它不会关闭面板 |
+| `cmd-shift-o` | `t3-tabs.routes` | 打开面板并切到 Ports；已在显示 Ports 就关闭面板 |
+| `alt-t` | `t3-tabs.surface-menu` | 在窗口右上角打开 + 菜单，面板显示或隐藏都可用：`1` Nexus、`2` Artifacts、`3` Chats、`4` Ports，然后是 `F` Files 和 `R` Review。字母 `P`、`M`、`C`、`O` 也能选 |
+| `alt-1` … `alt-4` | `t3-tabs.surface:<page>` | 打开面板并切到 Artifacts（`1`）、Nexus（`2`）、Chats（`3`）或 Ports（`4`），键盘移到该页。数字与菜单不同：菜单里 `1` 是 Nexus，`2` 是 Artifacts。与切换键不同，它不会关闭面板 |
 | `alt-tab` | `t3-tabs.focus-chat` | 收起两侧侧栏和 Details，键盘回到终端；两侧仍收起时再按一次，恢复它收起的那些 |
 | Files、Review 或 Artifacts 里 `ctrl-tab` / `ctrl-shift-tab` | `t3-tabs.panel-next` / `t3-tabs.panel-prev` | 下一个或上一个面板标签，首尾相接；切过去的页面拿到键盘，下一次按键接着切 |
 | Files 或 Review 里 `cmd-w`、`ctrl-alt-shift-x` | `t3-files.close`、`review.close` | 关闭活动面板标签，不关终端 |
-| Files 或 Review 里 `cmd-t` | `t3-chrome.surface-menu` | 在 + 下打开菜单，`1`-`4` 添加 Artifacts、Project、Agent Chat、Routes，F／R 添加 Files／Review |
+| Files 或 Review 里 `cmd-t` | `t3-chrome.surface-menu` | 在 + 下打开菜单，`1`-`4` 添加 Nexus、Artifacts、Chats、Ports，F／R 添加 Files／Review |
 | 终端焦点内 `cmd-t`、`ctrl-alt-c` | `t3-tabs.new` | 新建终端标签 |
 | `ctrl-1…9`、`ctrl-alt-shift-1…9` | `t3-tabs.space:<n>` | 第 n 个 space，不算 Home |
 | `cmd-alt-]` / `cmd-alt-[`、`ctrl-alt-shift-]` / `ctrl-alt-shift-[` | `t3-tabs.space-next` / `t3-tabs.space-prev` | 下一个或上一个 space，跳过 Home |

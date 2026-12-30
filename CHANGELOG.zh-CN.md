@@ -4,6 +4,7 @@
 
 ## 2026-12-30
 
+- 右侧面板的标签换了名字和图标：**Project** 改名为 **Nexus**，**Agent Chat** 改名为 **Chats**，**Routes** 改名为 **Ports**；**Artifacts** 名字不变，改用图层图标。+ 菜单依次以 `1` 到 `4` 列出 Nexus、Artifacts、Chats、Ports，然后是 Files 和 Review。快捷键不变：`alt-1` 仍打开 Artifacts，`alt-2` 仍打开 Nexus，与菜单里的数字不同（`t3-chrome`、`t3-tabs`、`t3-project`、`t3-routes`）。
 - **Project** 顶部显示正在运行的 Lead，不再显示终端已关闭的旧 Lead。在 **Sessions** 中，已关闭的 Lead 留下的受阻或运行中的条目归入 **Recent & former**，不再出现在 **Active** 中（`t3-project`）。
 - **Project** 在 Crew 之后多了 **Press** 标签。它列出 Front Page、本项目的日志和 Weekly Edition，选中的一期在列表旁以真实页面显示，深浅色跟随窗口；最新一期会自动打开。可以在这里开关 **Daily Press** 和 **Weekly Press**，查看各自上次和下次运行的时间，或点击 **Run now** 立即运行。页面上方有上一期、下一期、**Refresh**、**Annotate in Plannotator** 和 **Open in Zen Browser**（`t3-project`）。
 - **Project** 的 **Crew** 多了 **New recurring agent**：填写标题、定时、能否改文件和说明即可添加。定时默认关闭，直到你打开 **Automatic runs**。开关旁的 **Edit** 修改角色的定时，已开启的保持开启；没有定时的角色用 **Set schedule** 添加。底部一行显示 Press 的状态，点击即可打开（`t3-project`）。

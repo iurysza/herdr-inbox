@@ -148,9 +148,9 @@ export default class Tabs extends View {
         // Keys that take the keyboard in: Mentions' page toggled (opened and focused; showing already, put away, the keyboard back to the
         // terminal), `panel-close` that put-away alone, and ⌃Tab / ⌃⇧Tab, bound under each page's `mod:` section, step the panel's tabs.
         else if (command === "mentions") { if (!toggleEnter("mentions")) notify({ title: "Artifacts unavailable", body: "This layout has no Artifacts page.", level: "warning" }); }
-        else if (command === "chats") { if (!toggleEnter("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
-        else if (command === "project") { if (!toggleEnter("project")) notify({ title: "Project unavailable", body: "This layout has no Project page.", level: "warning" }); }
-        else if (command === "routes") { if (!toggleEnter("routes")) notify({ title: "Routes unavailable", body: "This layout has no Routes page.", level: "warning" }); }
+        else if (command === "chats") { if (!toggleEnter("chats")) notify({ title: "Chats unavailable", body: "This layout has no Chats page.", level: "warning" }); }
+        else if (command === "project") { if (!toggleEnter("project")) notify({ title: "Nexus unavailable", body: "This layout has no Nexus page.", level: "warning" }); }
+        else if (command === "routes") { if (!toggleEnter("routes")) notify({ title: "Ports unavailable", body: "This layout has no Ports page.", level: "warning" }); }
         // ⌥T, ⌥1…⌥4 and ⌥Esc (launcher.js).
         else if (command === "surface-menu") openLauncher(globalThis.window.viewport_size?.(), Number(settings()?.zoom) || 1);
         else if (command.startsWith("surface:")) openSurface(command.slice("surface:".length));
@@ -158,7 +158,7 @@ export default class Tabs extends View {
           const space = spaces().find(s => s.active)?.id, atHome = Boolean(space) && space === shared(KEY.home);
           this.zenSaved = focusChat(this.zenSaved, (hidden) => this.fitRow(window(), atHome, false, hidden));
         }
-        else if (command === "chats-open") { if (!enterPanel("chats")) notify({ title: "Agent Chat unavailable", body: "This layout has no Agent Chat page.", level: "warning" }); }
+        else if (command === "chats-open") { if (!enterPanel("chats")) notify({ title: "Chats unavailable", body: "This layout has no Chats page.", level: "warning" }); }
         else if (command === "panel-close") leavePanel();
         else if (command === "panel-close-surface") closeActiveSurface();
         else if (command === "panel-next") stepSurface(1);

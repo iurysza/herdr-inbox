@@ -47,11 +47,11 @@ function harness(part) {
 for (const part of ["surface-menu", "surface-empty"]) {
   const h = harness(part), tree = h.draw();
   const rows = [0, 1, 2, 3, 4, 5].map((i) => find(tree, `surface-option-${i}`));
-  assert.deepEqual(rows.map((r) => strings(r)), [["Artifacts", "1"], ["Project", "2"], ["Agent Chat", "3"], ["Routes", "4"], ["Files", "F"], ["Review", "R"]],
+  assert.deepEqual(rows.map((r) => strings(r)), [["Nexus", "1"], ["Artifacts", "2"], ["Chats", "3"], ["Ports", "4"], ["Files", "F"], ["Review", "R"]],
     `${part}: the rows in order, each with its key`);
 
   const keyDown = (key) => find(h.draw(), part).handlers.on_key_down({ key, keystroke: key, key_char: key, modifiers: {} }, h.cx);
-  for (const [key, page] of [["1", "mentions"], ["2", "project"], ["3", "chats"], ["4", "routes"], ["m", "mentions"], ["p", "project"], ["c", "chats"], ["o", "routes"]]) {
+  for (const [key, page] of [["1", "project"], ["2", "mentions"], ["3", "chats"], ["4", "routes"], ["m", "mentions"], ["p", "project"], ["c", "chats"], ["o", "routes"]]) {
     keyDown(key);
     assert.equal(h.findNode(h.root, "panel").hidden, false, `${part} ${key}: the panel shows`);
     assert.equal(h.findNode(h.root, "panel-body").active, page, `${part} ${key}: ${page} is selected`);

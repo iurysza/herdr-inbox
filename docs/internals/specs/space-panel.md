@@ -23,7 +23,7 @@ On a layout jump to a known space, restore the destination's panel slot, visibil
 ## Surface menu
 
 - `+`'s menu: left-aligned, 6 below; opened by keyboard, it computes the same position from the head's width and scroll. 220 wide, rows × 28 + 8 high; rows from t3-tokens「菜单行」.
-- Rows: Files (F), Review (R) when installed. Letters pick, arrows skip greyed rows, Enter runs; letters with modifiers, or with an input focused, pass through. Review greyed with its reason when unavailable; no "checking" flash.
+- Rows: `shared/surface-launcher.js`'s order, Nexus, Artifacts, Chats and Ports numbered 1 to 4, then Files (F) and Review (R); each but Files only when installed. The numbers aren't ⌥1…⌥4's, which `keys.json` binds by page id. Numbers and letters pick, arrows skip greyed rows, Enter runs; letters with modifiers, or with an input focused, pass through. Review greyed with its reason when unavailable; no "checking" flash.
 - In Files or Review, `cmd-t` opens this menu under `+` and `cmd-w` closes the active tab, never the terminal: both through `keys.json`'s `mod:t3-files` / `mod:review` contexts (`t3-chrome.surface-menu`, `t3-files.close`, `review.close`), not `on_key_down`.
 
 ## Empty page

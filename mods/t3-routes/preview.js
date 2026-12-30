@@ -121,7 +121,7 @@ export class RoutePreview extends BrowserView {
     const sep = () => div().w(1).h(14).mx(2).flex_none().bg(alpha(t.foreground, "14"));
     const bar = v_flex().id("t3-routes-pv-bar").relative().flex_none().border_b(1).border_color(t.border)
       .child(h_flex().id("t3-routes-pv-row").h(36).px(8).gap(4).items_center()
-        .child(button(t, "t3-routes-pv-back", { text: "Routes", icon: `${MOD}/icons/arrow-left.svg`, label: "Back to Routes (Esc)", hot: o.hot === "back", act: (cx) => this.close(cx) })
+        .child(button(t, "t3-routes-pv-back", { text: "Ports", icon: `${MOD}/icons/arrow-left.svg`, label: "Back to Ports (Esc)", hot: o.hot === "back", act: (cx) => this.close(cx) })
           .on_hover((on, cx) => o.hover("back", on, cx)))
         .child(sep())
         .when(this.nav.canBack || this.nav.canForward, (el) => el

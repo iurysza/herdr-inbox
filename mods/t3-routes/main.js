@@ -255,7 +255,7 @@ export default class Routes extends View {
   head(t) {
     return h_flex().id("t3-routes-head").flex_none().h(40).px(12).gap(6).items_center()
       .child(svg(`${MOD}/icons/radio-tower.svg`).size(14).flex_none().text_color(t.accent))
-      .child(div().id("t3-routes-title").font_semibold().child("Routes"))
+      .child(div().id("t3-routes-title").font_semibold().child("Ports"))
       .child(div().id("t3-routes-machine").flex_1().min_w(0).truncate().text_size(11).font_family(mono()).text_color(t.dim).child(this.meta.machine ?? ""))
       .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl))))
       .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true)));

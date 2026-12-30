@@ -29,7 +29,7 @@ flowchart LR
   Agents["Running agents"] -->|"finish, fail or ask"| Inbox["Inbox sidebar<br/>Needs you, Done, Working"]
   Inbox -->|"Settle or Snooze"| Home["Quiet Home"]
   Inbox -->|"Enter or click"| Terminal["Active terminal pane"]
-  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Files, Project, Artifacts, Chats, Review"]
+  Terminal -->|"cmd-alt-b"| Panel["Right panel<br/>Nexus, Artifacts, Chats, Ports, Files, Review"]
 ```
 
 Switch between **Inbox** and **Lists** from the brand bar or with `cmd-shift-l`. **Inbox** orders agents by attention and supports **Settle** (`cmd-shift-s`), **Snooze**, **Pin** and **Mark unread** with 5-second **Undo** (`cmd-shift-z`). **Lists** shows spaces, linked worktrees and agents across local and remote machines.
@@ -77,10 +77,10 @@ herdr-inbox/scripts/update.sh
 | `cmd-alt-b` | Show or hide the right panel |
 | `cmd-shift-e` | Toggle Files in the right panel |
 | `cmd-shift-j` | Toggle Project in the right panel |
-| `cmd-shift-o` | Toggle Routes in the right panel |
+| `cmd-shift-o` | Toggle Ports in the right panel |
 | `cmd-shift-g` | Toggle Review in the right panel (Review extra) |
-| `alt-t` | Open the right-panel surface menu, even with the panel hidden (`1` Artifacts, `2` Project, `3` Agent Chat, `4` Routes) |
-| `alt-1` … `alt-4` | Open Artifacts, Project, Agent Chat or Routes in the right panel |
+| `alt-t` | Open the right-panel surface menu, even with the panel hidden (`1` Nexus, `2` Artifacts, `3` Chats, `4` Ports) |
+| `alt-1` … `alt-4` | Open Artifacts (`1`), Nexus (`2`), Chats (`3`) or Ports (`4`) in the right panel; not the menu's numbers |
 | `alt-tab` | Hide both sidebars and Details for the terminal; again, bring them back |
 | `cmd-shift-,` | Open Herdr Inbox settings |
 | `cmd-t` (in panel) | Open right-panel surface menu (`1`-`4`, `F`, `R`) |

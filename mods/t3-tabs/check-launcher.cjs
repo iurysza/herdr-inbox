@@ -61,7 +61,7 @@ for (const page of ["mentions", "project", "chats", "routes"]) {
   const h = harness({ pages: ["files", "panel-empty"] });
   assert.equal(h.api.openSurface("routes"), false, "a layout without the page");
   assert.equal(h.state.notes[0].level, "warning");
-  assert.match(h.state.notes[0].title, /Routes unavailable/);
+  assert.match(h.state.notes[0].title, /Ports unavailable/);
   assert.equal(h.find(h.root, "panel").hidden, true, "nothing opens");
 }
 
@@ -73,7 +73,7 @@ for (const page of ["mentions", "project", "chats", "routes"]) {
   assert.equal(o.mod, "t3-chrome");
   assert.equal(o.kind, "popup");
   assert.deepEqual(o.props, { part: "surface-menu", lit: 0 });
-  assert.equal(o.height, 5 * 28 + 8, "Artifacts, Project, Agent Chat, Routes and Files");
+  assert.equal(o.height, 5 * 28 + 8, "Nexus, Artifacts, Chats, Ports and Files");
   assert.ok(o.at.x + o.width <= 1200 && o.at.x > 900, "right-aligned in the window");
   assert.equal(h.find(h.root, "panel").hidden, true, "opening the menu doesn't open the panel");
   h.api.openLauncher(undefined, 1);

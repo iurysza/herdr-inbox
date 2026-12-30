@@ -1482,7 +1482,7 @@ export default class Project extends View {
   }
 
   empty(t, title, hint, loading = false) {
-    return blank(t, "t3-project-empty", { icon: `${MOD}/icons/${loading ? "loader-circle" : "folder-kanban"}.svg`, color: loading ? t.working : undefined, title, hint });
+    return blank(t, "t3-project-empty", { icon: `${MOD}/icons/${loading ? "loader-circle" : "nexus-warp"}.svg`, color: loading ? t.working : undefined, title, hint });
   }
 
   icon(t, id, icon, label, act, on = false, below = false) {
@@ -1594,7 +1594,7 @@ export default class Project extends View {
     return v_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden()
       .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
         .child(h_flex().items_center().gap(8).min_w(0).when(!wide, (el) => el.flex_1())
-          .child(svg(`${MOD}/icons/folder-kanban.svg`).size(14).flex_none().text_color(t.accent))
+          .child(svg(`${MOD}/icons/nexus-warp.svg`).size(14).flex_none().text_color(t.accent))
           .child(tipped(this, t, "t3-project-name", `${p.name || p.slug} (${p.slug})`, div().min_w(0).truncate().text_size(13).font_semibold().child(p.name || p.slug), { shrink: true, below: true })))
         .when(wide, (el) => el
           .child(h_flex().flex_none().items_center().gap(6).child(leadPill).when(Boolean(reminderPill), (e) => e.child(reminderPill)).child(budgetChip))

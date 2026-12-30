@@ -1,6 +1,6 @@
 # Project
 
-The Project page (`t3-project`): the `nexus` project the focused terminal works in. Tabs and their lifecycle are in [space-panel](space-panel.md); shared sizes in [t3-tokens](../t3-tokens.md).
+The Nexus page (`t3-project`; its page, mod and command ids stay `project`): the `nexus` project the focused terminal works in. Tabs and their lifecycle are in [space-panel](space-panel.md); shared sizes in [t3-tokens](../t3-tokens.md).
 
 ## The `nexus` seam
 
