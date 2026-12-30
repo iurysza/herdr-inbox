@@ -12,7 +12,7 @@ import { tipped } from "./tipped.js";
 import { cliError, parseJson, relAge } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
-  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isCrewAgent, roleLabel, isAgentLive, resolveLead,
+  classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isCrewAgent, roleLabel, isAgentLive, resolveLead, leadOnTerminal,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
   encodePanelLink, resolveDelegator,
 } from "./room-model.js";
@@ -339,10 +339,7 @@ function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
       return;
     }
     const liveTerms = terminals();
-    const byTerm = preferredTerminal
-      ? norm.agents.find((a) => isLeadAgent(a) && a.terminal === preferredTerminal && isAgentLive(a, liveTerms))
-        ?? norm.agents.find((a) => isLeadAgent(a) && a.terminal === preferredTerminal)
-      : null;
+    const byTerm = preferredTerminal ? leadOnTerminal(norm.agents, preferredTerminal, liveTerms) : null;
     const hit = byTerm ?? resolveLead(preferredTerminal ? { lead: { terminal: preferredTerminal } } : null, norm, liveTerms)?.agent ?? null;
     if (hit) {
       view.insFetchedAgent = hit;

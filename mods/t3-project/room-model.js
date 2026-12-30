@@ -686,30 +686,29 @@ export function followUpArgs(slug, opts = {}) {
 
 // ---- Lead resolution, filtering, grouping & cross-linking ----
 
+/** The Lead's own session among the rows on `terminal`: older nexus also lists each request sent to the Lead as a Lead row. */
+export function leadOnTerminal(agents, terminal, liveTerms = []) {
+  const rank = (a) => [isAgentLive(a, liveTerms), a.title.startsWith("👑"), a.status === "running"].reduce((n, yes) => n * 2 + Number(yes), 0);
+  return arr(agents).filter((a) => isLeadAgent(a) && a.terminal === terminal)
+    .sort((a, b) => rank(b) - rank(a) || byNewest(a, b))[0] ?? null;
+}
+
+const byNewest = (a, b) => (ts(b.startedAt) || ts(b.finishedAt)) - (ts(a.startedAt) || ts(a.finishedAt));
+
 /**
- * Resolve the persistent Lead shown in the Control Room header.
- * Prefers a live/running Lead in room.agents, then the Lead matching nexus show's terminal, then latest Lead in history,
- * finally a view-only fallback from nexus show's `lead` when room has no Lead task yet.
+ * The Lead the header shows: on nexus show's terminal while that is live, else on any live one, else nexus show's own,
+ * else the latest in history. `agent` is null when the room has no row for that terminal.
  */
 export function resolveLead(showProject, room, liveTerms = []) {
-  const leads = arr(room?.agents).filter(isLeadAgent);
-  const byTime = (a, b) => (ts(b.startedAt) || ts(b.finishedAt)) - (ts(a.startedAt) || ts(a.finishedAt));
-  const sorted = leads.slice().sort(byTime);
-  const active = sorted.find((a) => isActiveAgent(a, liveTerms));
-  if (active) return { agent: active, live: isAgentLive(active, liveTerms), terminal: active.terminal, status: active.status };
-  const showTerm = str(showProject?.lead?.terminal).trim();
-  if (showTerm) {
-    const matched = sorted.find((a) => a.terminal === showTerm);
-    if (matched) return { agent: matched, live: isTerminalLive(showTerm, liveTerms), terminal: showTerm, status: str(showProject.lead.status) || matched.status };
-  }
-  if (sorted.length > 0) {
-    const latest = sorted[0];
-    return { agent: latest, live: isTerminalLive(latest.terminal, liveTerms), terminal: latest.terminal, status: latest.status };
-  }
-  if (showTerm) {
-    return { agent: null, live: isTerminalLive(showTerm, liveTerms), terminal: showTerm, status: str(showProject?.lead?.status) || "unknown" };
-  }
-  return null;
+  const leads = arr(room?.agents).filter(isLeadAgent).sort(byNewest);
+  const shown = str(showProject?.lead?.terminal).trim();
+  const terminal = isTerminalLive(shown, liveTerms) ? shown
+    : leads.find((a) => isAgentLive(a, liveTerms))?.terminal || shown || leads[0]?.terminal;
+  const agent = terminal ? leadOnTerminal(leads, terminal, liveTerms) : leads[0] ?? null;
+  if (!agent && !terminal) return null;
+  const said = terminal === shown ? str(showProject?.lead?.status) : "";
+  const status = isAgentLive(agent, liveTerms) ? agent.status : said || agent?.status || "unknown";
+  return { agent, live: isTerminalLive(terminal, liveTerms), terminal: terminal ?? "", status };
 }
 
 /** True when an agent's terminal is live AND this record represents the active run
@@ -721,11 +720,11 @@ export function isAgentLive(agent, liveTerms = []) {
 }
 
 /** True when an agent should appear in the Active section.
- * A closed agent (finishedAt set and terminal no longer live) or a finished Lead reply belongs in history. */
+ * A closed agent (finishedAt set and terminal no longer live), a finished Lead reply or anything of a Lead whose terminal is gone belongs in history. */
 export function isActiveAgent(agent, liveTerms = []) {
   if (!agent) return false;
   if (isAgentLive(agent, liveTerms)) return true;
-  return (agent.status === "running" || agent.status === "blocked") && !agent.finishedAt;
+  return !isLeadAgent(agent) && (agent.status === "running" || agent.status === "blocked") && !agent.finishedAt;
 }
 
 /** Filter agents by free-text query, status, role, and optional cardId. */

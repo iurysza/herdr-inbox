@@ -9,7 +9,7 @@ const src = ["schedule.js", "room-model.js"].map((f) => fs.readFileSync(path.joi
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, leadOnTerminal, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
   context,
 );
 const r = context.r;
@@ -468,6 +468,28 @@ const fullRoomRaw = {
   const leadGroups = r.groupAgents(leadWithReplies, leadLive);
   eq(leadGroups[0].agents.map((a) => a.taskId), ["term:t28c"], "Active contains only the single live Lead shift");
   eq(leadGroups[1].agents.map((a) => a.taskId), ["talkto-3way-auto-reply", "talkto-grokbot-fix"], "finished Lead replies go to Recent & former");
+}
+
+// 11. The live Lead wins over a dead one's open request, and over older requests on its own terminal
+{
+  const dead = { taskId: "shepherd-align", title: "Shepherd alignment", role: "lead", status: "blocked", terminal: "t2zw", startedAt: "2026-12-26T20:20:25Z", finishedAt: "" };
+  const request = { taskId: "chief-recap", title: "Agent Infra", role: "lead", status: "blocked", terminal: "t3h0", startedAt: "2026-12-26T20:05:46Z", finishedAt: "" };
+  const reply = { taskId: "press-ui", title: "press-ui", role: "lead", status: "done", terminal: "t3h0", startedAt: "2026-12-30T14:42:15Z", finishedAt: "2026-12-30T14:42:15Z" };
+  const session = { taskId: "tsk_lead", title: "👑 Agent Infra Lead", role: "lead", status: "running", terminal: "t3h0", startedAt: "2026-12-26T13:46:23Z", finishedAt: "" };
+  const show = { lead: { terminal: "t3h0", status: "working" } }, live = [{ address: "t3h0" }];
+  const pick = (project, agents, terms = live) => { const l = r.resolveLead(project, { agents }, terms); return l && [l.agent?.taskId ?? null, l.terminal, l.live]; };
+
+  eq(pick(show, [dead, request, reply, session]), ["tsk_lead", "t3h0", true], "duplicate rows: the running Lead session");
+  eq(pick(null, [dead, request, reply, session]), ["tsk_lead", "t3h0", true], "the same before nexus show names a Lead");
+  eq(pick(show, [dead]), [null, "t3h0", true], "a live Lead without a row isn't replaced by a dead one");
+  eq(pick(show, [dead], []), [null, "t3h0", false], "nor is the Lead nexus names, once nothing is live");
+  eq(pick({ lead: { terminal: "t2zw" } }, [dead, session]), ["tsk_lead", "t3h0", true], "nexus show still naming the closed terminal");
+  assert.equal(r.leadOnTerminal([request, session], "t3h0", live).taskId, "tsk_lead");
+
+  const groups = r.groupAgents([dead, session], live);
+  eq(groups.map((g) => g.agents.map((a) => a.taskId)), [["tsk_lead"], ["shepherd-align"]], "a dead Lead's blocked request is former");
+  assert.equal(r.isActiveAgent({ ...dead, status: "running" }, live), false, "so is one it left running");
+  assert.equal(r.agentCounts([dead, session], live).active, 1);
 }
 
 // ---- nexus crew: the roster, a run's fields, the context edits, and what an older nexus leaves out ----

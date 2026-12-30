@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-30
 
+- **Project** shows the Lead that is running in its header, not an older one whose terminal has closed. In **Sessions**, what a closed Lead left blocked or running stands under **Recent & former**, no longer under **Active** (`t3-project`).
 - **Project** has a **Press** tab after Crew. It lists the Front Pages, this project's journals and the Weekly Editions, and shows the picked one as its real page beside the list, light or dark as the window is; the newest opens by itself. Turn **Daily Press** and **Weekly Press** on or off there, see each one's last and next run, or click **Run now**. The bar over the page has the previous and next edition, **Refresh**, **Annotate in Plannotator** and **Open in Zen Browser** (`t3-project`).
 - **Crew** in **Project** has **New recurring agent**: give it a title, a schedule, whether it may change files, and instructions. Its schedule starts off, until you turn on **Automatic runs**. **Edit** beside that switch changes a role's schedule, and one that is on stays on; **Set schedule** gives one to a role without. A line at the bottom says how Press stands and opens it (`t3-project`).
 
