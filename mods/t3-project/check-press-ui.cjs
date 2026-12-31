@@ -87,7 +87,7 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
 
   // ---- The switch: made as press-schedule has it and turned on, then off, then on, each with Clockwork's own revision ----
   calls();
-  assert.match(text("t3-press-daily"), /Off · Daily at 06:45 No runs yet/);
+  assert.match(text("t3-press-daily"), /Daily at 06:45 .·. No runs yet/);
   press("t3-press-daily-toggle");
   assert.equal(find(draw(), "t3-press-daily-toggle").handlers.on_click, undefined, "one press at a time");
   await cx.flush();
@@ -103,12 +103,12 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
   disk = `${TWO}R\tpress-daily\trunning\t100\t\n`;
   press("t3-press-daily-run"); await cx.flush();
   assert.deepEqual(calls(), [["start", "press-daily", "--catch-up"]]);
-  assert.match(text("t3-press-daily-run"), /Running…/);
+  assert.match(find(draw(), "t3-press-daily-run").style.accessibility_label, /is running/); assert.match(text("t3-press-daily"), /running now/);
   assert.equal(find(draw(), "t3-press-weekly-run").handlers.on_click, undefined, "Press runs one at a time");
   disk = `${TWO}F\tfront\t300\t2026-12-29.html\nR\tpress-daily\t0\t400\t\n`;
   p.press.refresh(cx); await cx.flush();
   assert.equal(opened().at(-1), `file://${FRONT}/2026-12-29.html`);
-  assert.match(text("t3-press-daily"), /succeeded/);
+  assert.match(text("t3-press-daily"), /ran \d+\w+ ago/);
 
   // ---- Narrow: the list, then the page with a way back ----
   p.width = 500; press("t3-press-back"); press("t3-press-edition-front-2026-12-28"); await cx.flush();
@@ -120,9 +120,9 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
   const again = async () => { p.press.refresh(cx); await cx.flush(); }, box = () => p.press.form.text;
   files[CONFIG] = JSON.stringify({ timeZone: "Europe/Berlin", extra: [1], projectPrompts: { other } });
   p.width = 1000; await again(); calls();
-  assert.match(text("t3-press-prompt-daily"), /Default prompt Edit prompt/);
-  assert.match(text("t3-press-project"), /This project prompt Default prompt Edit prompt/);
-  press("t3-press-prompt-daily-edit"); await cx.flush();
+  assert.match(text("t3-press-prompt-daily"), /^Daily Default$/);
+  assert.match(text("t3-press-prompt-project"), /^This project Default$/);
+  press("t3-press-prompt-daily"); await cx.flush();
   assert.ok(find(draw(), "t3-press-form") && find(draw(), "t3-press-rail") && !find(draw(), "t3-press-page"), "in the page's place, beside the list");
   assert.equal(sent.at(-1).t, "pause", "the page under it stops drawing");
   assert.match(text("t3-press-form-templates"), /News desk Executive brief Ship log Finance & ops Research & notes/);
@@ -133,7 +133,7 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
   assert.equal(find(draw(), "t3-press-form-restore"), null, "an untouched template needs no way back");
   box().set_value("My own words"); press("t3-press-form-template-ship-log"); press("t3-press-form-restore");
   assert.deepEqual([box().value(), p.press.form.template], ["My own words", "finance-ops"], "written words come back");
-  press("t3-press-edition-front-2026-12-27"); press("t3-press-prompt-weekly-edit");
+  press("t3-press-edition-front-2026-12-27"); press("t3-press-prompt-weekly");
   assert.equal(p.press.form.target, "daily", "neither an edition nor another prompt throws them away");
   assert.equal(inbox.splice(0).length, 2);
   box().set_value("  "); press("t3-press-form-save"); await cx.flush();
@@ -147,23 +147,24 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
   assert.ok(!p.press.form && find(draw(), "t3-press-page"));
 
   // This project's, narrow: in the list's place, and Cancel writes nothing.
-  p.width = 500; press("t3-press-prompt-project-edit");
+  p.width = 500; press("t3-press-prompt-project");
   assert.ok(find(draw(), "t3-press-form") && !find(draw(), "t3-press-rail"));
   assert.match(text("t3-press-form-title"), /^AI prompt$/);
   press("t3-press-form-cancel"); assert.ok(find(draw(), "t3-press-rail"));
-  press("t3-press-prompt-project-edit"); press("t3-press-form-template-research-digest"); press("t3-press-form-save"); await cx.flush();
+  press("t3-press-prompt-project"); press("t3-press-form-template-research-digest"); press("t3-press-form-save"); await cx.flush();
   assert.deepEqual([saved().projectPrompts.other, saved().projectPrompts.ai.template, saved().prompts.daily.prompt], [other, "research-digest", "My own words"]);
   p.press.said = null; assert.match(text("t3-press-prompt-project"), /Research & notes/);
 
   // Reset takes its entry out, and Undo puts it back.
-  press("t3-press-prompt-daily-edit"); press("t3-press-form-reset"); await cx.flush();
+  press("t3-press-prompt-daily"); press("t3-press-form-reset"); await cx.flush();
   assert.equal(saved().prompts, undefined); assert.equal(Object.keys(saved().projectPrompts).length, 2);
-  press("t3-press-prompt-daily-undo"); await cx.flush();
+  let kept = 0; fire(find(draw(), "t3-press-prompt-daily-undo"), "on_click", {}, { ...cx, stop_propagation: () => { kept++; } });
+  assert.ok(kept && !p.press.form, "Undo's click isn't the row's"); await cx.flush();
   assert.deepEqual(saved().prompts.daily, { template: "finance-ops", prompt: "My own words" });
 
   // Changed or broken under the open editor: said there, with the words still in it, and the file left alone.
   for (const [now, why] of [[{ ...saved(), prompts: { daily: other } }, /changed on disk/], ["{ nope", /isn't valid JSON/]]) {
-    press("t3-press-prompt-daily-edit"); box().set_value("Kept");
+    press("t3-press-prompt-daily"); box().set_value("Kept");
     files[CONFIG] = typeof now === "string" ? now : JSON.stringify(now); const before = files[CONFIG];
     press("t3-press-form-save"); await cx.flush();
     assert.match(text("t3-press-form-err"), why);
@@ -171,7 +172,7 @@ const TWO = `F\tfront\t100\t2026-12-27.html\nF\tfront\t100\t2026-12-27.md\nF\tfr
     press("t3-press-form-cancel"); await again();
   }
   assert.match(text("t3-press-prompt-daily"), /Can't read press\.json/);
-  press("t3-press-prompt-daily-edit"); assert.doesNotMatch(text("t3-press-form-hint"), /In use/, "what's in use isn't known"); press("t3-press-form-cancel");
+  press("t3-press-prompt-daily"); assert.doesNotMatch(text("t3-press-form-hint"), /In use/, "what's in use isn't known"); press("t3-press-form-cancel");
   delete files[CONFIG]; p.press.said = null; await again(); inbox.length = 0;
 
   // ---- Crew: a new agent ----

@@ -137,12 +137,13 @@ export function runNote(manual) {
   return manual.line.replace(/^press-(daily|weekly):\s*/, "") || `Exited with code ${manual.code}.`;
 }
 
-/** "Daily at 06:45 · next in 9h", "Off · Daily at 06:45". `until` words a time ahead. */
-export function scheduleLine(spec, job, until) {
-  const said = formatSchedule(job?.schedule || spec.schedule);
-  if (!job?.on) return `Off · ${said}`;
-  const next = job.next ? until(job.next) : "";
-  return next ? `${said} · next ${next}` : said;
+/** "Daily at 06:45": as Clockwork has it, else as it would be made. */
+export const scheduleText = (spec, job) => formatSchedule(job?.schedule || spec.schedule);
+/** How the last run went, in a word or two: "ran 2h ago", "failed 2h ago", "skipped". `age` words a past time. */
+export function runText(last, running, age) {
+  if (running) return "running now";
+  if (!last) return "No runs yet";
+  return last.tone === "warn" ? last.word.split(",")[0] : `${last.tone === "bad" ? last.word : "ran"} ${age(last.at)}`;
 }
 
 // ---- Editions ----
@@ -234,13 +235,13 @@ export function promptOf(doc, target, slug) {
   const entry = promptEntry(doc, target, slug), prompt = str(own(entry, "prompt")).trim();
   return prompt ? { template: str(own(entry, "template")).trim(), prompt } : null;
 }
-/** "Default prompt", "News desk", "News desk, edited", "Custom prompt". */
+/** "Default", "News desk", "News desk, edited", "Custom". */
 export function promptLabel(used) {
-  if (!used) return "Default prompt";
+  if (!used) return "Default";
   const known = template(used.template);
   if (known) return known.prompt === used.prompt ? known.label : `${known.label}, edited`;
   const words = used.template.replace(/[-_]+/g, " ").trim();
-  return words && words !== "custom" ? words[0].toUpperCase() + words.slice(1) : "Custom prompt";
+  return words && words !== "custom" ? words[0].toUpperCase() + words.slice(1) : "Custom";
 }
 /**
  * press.json with one prompt set, or taken out when `entry` is null; all else in it stays as it was. Refused when that prompt is no longer

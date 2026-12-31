@@ -9,7 +9,7 @@ const { strip, plain } = require("../../shared/check-kit.js");
 
 const c = vm.createContext({ encodeURIComponent });
 vm.runInContext(["schedule.js", "press-model.js"].map((f) => strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n"), c);
-const m = vm.runInContext("({ PRESS_JOBS, pressReadArgs, pressRunArgs, parsePress, pressCreateArgs, pressEnableArgs, pressDisableArgs, previewArgs, applyArgs, revisionOf, clockworkError, parseJobs, parseHistory, lastRun, runNote, scheduleLine, editionLabel, editionAt, fileUrl, pressText, PRESS_TEMPLATES, parsePressConfig, pressConfigPath, promptOf, promptLabel, withPrompt })", c);
+const m = vm.runInContext("({ PRESS_JOBS, pressReadArgs, pressRunArgs, parsePress, pressCreateArgs, pressEnableArgs, pressDisableArgs, previewArgs, applyArgs, revisionOf, clockworkError, parseJobs, parseHistory, lastRun, runNote, runText, scheduleText, editionLabel, editionAt, fileUrl, pressText, PRESS_TEMPLATES, parsePressConfig, pressConfigPath, promptOf, promptLabel, withPrompt })", c);
 const [daily, weekly] = m.PRESS_JOBS;
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "press-check-")));
@@ -65,8 +65,7 @@ assert.deepEqual([m.revisionOf(refused), m.clockworkError(refused), m.clockworkE
 assert.equal(m.parseJobs({ code: 1, stdout: "", stderr: "x" }), null);
 const jobs = plain(m.parseJobs(ok({ jobs: [{ job: "press-daily", activation: "enabled", schedule: "45 6 * * *", state: { type: "scheduled", next_run: "2026-12-31T05:45:00Z" } }, { job: "other" }] })));
 assert.deepEqual(jobs, { daily: { on: true, running: false, schedule: "45 6 * * *", next: Date.parse("2026-12-31T05:45:00Z") }, weekly: null });
-assert.equal(m.scheduleLine(daily, jobs.daily, () => "in 9h"), "Daily at 06:45 · next in 9h");
-assert.equal(m.scheduleLine(weekly, null, () => ""), "Off · Mondays at 07:00");
+assert.deepEqual([m.scheduleText(daily, jobs.daily), m.scheduleText(weekly, null)], ["Daily at 06:45", "Mondays at 07:00"]);
 
 // ---- The last run: the newer of Clockwork's and one's own ----
 const history = plain(m.parseHistory(ok({ runs: [{ status: "deferred", started_at: "2026-12-30T05:45:00Z", finished_at: "2026-12-30T05:46:00Z" }] })));
@@ -76,6 +75,9 @@ assert.equal(m.lastRun(history, null).word, "waiting to retry");
 assert.equal(m.lastRun(history, mine({ at: history.at - 1 })).word, "waiting to retry");
 assert.deepEqual([m.lastRun(history, mine()).word, m.lastRun(null, mine({ code: 75 })).tone, m.lastRun(null, mine({ code: 1 })).word, m.lastRun(null, mine({ state: "lost" })).word], ["succeeded", "warn", "failed", "stopped early"]);
 assert.equal(m.lastRun(null, mine({ state: "running" })), null);
+const said = (last, running = false) => m.runText(last, running, () => "2h ago");
+assert.deepEqual([said(null), said(m.lastRun(null, mine())), said(m.lastRun(null, mine({ code: 1 }))), said(m.lastRun({ at: 1, status: "skipped_stale" }, null)), said(m.lastRun(null, mine()), true)],
+  ["No runs yet", "ran 2h ago", "failed 2h ago", "skipped", "running now"]);
 assert.equal(m.runNote(mine({ line: "Every day already has a Front Page" })), "Every day already has a Front Page.");
 
 // ---- Words and addresses ----
@@ -101,7 +103,7 @@ assert.match(set("{ nope", "daily", "ai", P, null).error, /isn't valid JSON/);
 assert.match(set("[]", "daily", "ai", P, null).error, /isn't a JSON object/);
 assert.match(set({ prompts: [] }, "daily", "ai", P, null).error, /"prompts" in press\.json/);
 const used = (target, slug = "ai") => m.promptLabel(m.promptOf(CONFIG, target, slug));
-assert.deepEqual([used("daily"), used("weekly"), used("project"), used("project", "other"), used("project", "toString")], ["Default prompt", "Weekly digest", "Default prompt", "Ship log, edited", "Default prompt"]);
+assert.deepEqual([used("daily"), used("weekly"), used("project"), used("project", "other"), used("project", "toString")], ["Default", "Weekly digest", "Default", "Ship log, edited", "Default"]);
 assert.equal(m.promptOf({ prompts: { daily: { template: "ship-log", prompt: " " } } }, "daily", "ai"), null, "Press ignores a template without a prompt");
-assert.deepEqual([m.promptLabel({ template: "finance-ops", prompt: m.PRESS_TEMPLATES[3].prompt }), m.promptLabel({ template: "custom", prompt: "x" })], ["Finance & ops", "Custom prompt"]);
+assert.deepEqual([m.promptLabel({ template: "finance-ops", prompt: m.PRESS_TEMPLATES[3].prompt }), m.promptLabel({ template: "custom", prompt: "x" })], ["Finance & ops", "Custom"]);
 console.log("ok: Press finds its editions and runs, writes press-schedule's jobs with Clockwork's own revision, says how each stands, and changes one prompt in press.json without touching the rest");
