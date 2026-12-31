@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-31
+
+- **Nexus**'s first two tabs say what they list: **Cards** (was Tasks) has the project's open Board cards, and **Tasks** (was Sessions) has its Lead, workers and crew runs. Their search, filter, empty messages and the links between them follow: a card's chip counts its tasks and opens them in **Tasks**. **Session** in a task's details is still its conversation (`t3-project`).
+
 ## 2026-12-30
 
 - The right panel's tabs have new names and icons: **Project** is now **Nexus**, **Agent Chat** is **Chats** and **Routes** is **Ports**; **Artifacts** keeps its name with a layers icon. The + menu lists Nexus, Artifacts, Chats and Ports as `1` to `4`, then Files and Review. Your keys are the same, so `alt-1` still opens Artifacts and `alt-2` Nexus, unlike the menu's numbers (`t3-chrome`, `t3-tabs`, `t3-project`, `t3-routes`).

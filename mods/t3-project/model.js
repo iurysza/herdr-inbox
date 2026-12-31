@@ -359,7 +359,7 @@ function cardArtifact(a) {
 }
 
 /**
- * `nexus show`'s `board` as the Tasks tab reads it. An older nexus only has `boardAvailable` and `boardCounts`: no cards, and
+ * `nexus show`'s `board` as the Cards tab reads it. An older nexus only has `boardAvailable` and `boardCounts`: no cards, and
  * `legacy` so the tab says to update nexus rather than "nothing open". Workers with no `card` count as uncarded there.
  */
 export function normalizeBoard(raw) {

@@ -28,5 +28,5 @@ export function renderChief(t, chief) {
       .child(row("Terminal", text(chief.address)))
       .when(Boolean(chief.machine), (el) => el.child(row("Machine", text(chief.machine))))
       .when(Boolean(folder), (el) => el.child(row("Folder", text(folder))))
-      .child(div().mt(8).text_size(TEXT.body).text_color(t.dim).child("Works across projects, so it has no tasks, crew or reminders here. Focus a project's terminal to see that project.")));
+      .child(div().mt(8).text_size(TEXT.body).text_color(t.dim).child("Works across projects, so it has no cards, tasks, crew or reminders here. Focus a project's terminal to see that project.")));
 }

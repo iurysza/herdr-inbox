@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2026-12-31
+
+- **Nexus** 的前两个标签改为与内容一致的名字：**Cards**（原 Tasks）列出项目在 Board 上未关闭的卡片，**Tasks**（原 Sessions）列出负责人、worker 和 crew 的运行。其中的搜索、筛选、空状态文字和相互跳转也随之更新：卡片上的标签写明它有几个 task，点击后在 **Tasks** 中列出。task 详情里的 **Session** 仍指它的对话记录（`t3-project`）。
+
 ## 2026-12-30
 
 - 右侧面板的标签换了名字和图标：**Project** 改名为 **Nexus**，**Agent Chat** 改名为 **Chats**，**Routes** 改名为 **Ports**；**Artifacts** 名字不变，改用图层图标。+ 菜单依次以 `1` 到 `4` 列出 Nexus、Artifacts、Chats、Ports，然后是 Files 和 Review。快捷键不变：`alt-1` 仍打开 Artifacts，`alt-2` 仍打开 Nexus，与菜单里的数字不同（`t3-chrome`、`t3-tabs`、`t3-project`、`t3-routes`）。

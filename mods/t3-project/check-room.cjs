@@ -381,7 +381,7 @@ const fullRoomRaw = {
   assert.equal(refreshed.agents.length, 205);
   assert.equal(refreshed.hasMore, true);
 
-  // Sessions row subtitle: no repeated terminal, no raw harness, short model.
+  // Tasks row subtitle: no repeated terminal, no raw harness, short model.
   assert.equal(r.agentRowMeta({ title: "t28c", terminal: "t28c", harness: "pi" }, true, true), "Lead · live");
   assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "t29a", harness: "pi", model: "agy/gemini-4-neon" }, false, false), "t29a · gemini-4-neon");
   assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "", harness: "pi" }, false, false), "");
@@ -618,4 +618,4 @@ const fullRoomRaw = {
   for (const bad of ["", "--all", "proj--ai--janitor", null]) assert.ok(r.remindCancelArgs(bad).error && !r.remindCancelArgs(bad).argv, "an unsafe or crew id is refused");
 }
 
-console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Sessions views");
+console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Tasks views");
