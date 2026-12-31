@@ -44,6 +44,7 @@ On a layout jump to a known space, restore the destination's panel slot, visibil
 - Per space, the three most recently shown file tabs keep their preview, Editor and position; older ones reload at the top.
 - A deleted or renamed file keeps its tab, showing the path and root, with Locate and Try again.
 - Each space keeps its tabs, active tab, open state and maximized state; unused spaces start closed and empty. Hiding keeps the tabs and leaves maximize; returning to the space restores it.
+- `cmd-enter` is the head's maximize/restore. A hidden panel with a tab opens maximized; restoring leaves it open at its width. Hidden with no tab, the key does nothing.
 - Terminal path clicks aren't done: the host has no link callback.
 
 ## Which repository Review reads

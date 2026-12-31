@@ -4,6 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-31
 
+- `cmd-enter` expands the right panel over the work area, and restores it when pressed again. If the panel is hidden, it opens expanded on the page last shown; with no tab to show, nothing happens. The panel's **Expand panel** button now names the key (`t3-tabs`, `t3-chrome`).
 - **Nexus**'s first two tabs say what they list: **Cards** (was Tasks) has the project's open Board cards, and **Tasks** (was Sessions) has its Lead, workers and crew runs. Their search, filter, empty messages and the links between them follow: a card's chip counts its tasks and opens them in **Tasks**. **Session** in a task's details is still its conversation (`t3-project`).
 
 ## 2026-12-30

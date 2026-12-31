@@ -186,6 +186,7 @@ Home 是按需创建、本机一个隐形 space，不属于任何 Project，各�
 | --- | --- |
 | `cmd-shift-b` | `t3-tabs.details`，切详情；侧栏用原按钮 |
 | `cmd-alt-b` | `t3-tabs.panel`，隐藏／恢复space面板 |
+| `cmd-enter` | `t3-tabs.panel-wide`，放大／恢复space面板；隐藏但有标签时直接放大打开 |
 | `cmd-b` | `t3-tabs.toggle-sidebar` |
 | `cmd-shift-l` | `t3-tabs.sidebar`，Lists ↔ Inbox |
 | `cmd-shift-g`／`cmd-shift-e` | `t3-tabs.review`／`t3-tabs.files`，Review／Files 开关 |

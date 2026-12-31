@@ -18,8 +18,8 @@ const context = vm.createContext({ KEY: { panels: 't3.panels' }, GROUP_GAP: 4, l
 // shows the change has Details and the toggle where they end up. Checked at every step below.
 const endFits = () => assert.equal(ui.end, ui.open ? 0 : 4 + 28 + (ui.buttons ? 8 + 3 * 28 : 0), `window-end for a panel ${ui.open ? 'open' : 'closed'}`);
 for (const f of ['terminal-context.js', 'surfaces.js', 'panel.js']) vm.runInContext(fs.readFileSync(`${__dirname}/${f}`, 'utf8').replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, ''), context);
-const p = vm.runInContext('({ pickSurface, edgeResizePx, resizeEdge, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
-for (const k of ['showPage', 'openFile', 'closeSurface', 'togglePanel', 'toggleWide', 'restorePanel', 'syncPanel', 'activateSurface']) { const f = p[k]; p[k] = (...a) => { const r = f(...a); endFits(); return r; }; }
+const p = vm.runInContext('({ pickSurface, edgeResizePx, resizeEdge, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, togglePanelWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
+for (const k of ['showPage', 'openFile', 'closeSurface', 'togglePanel', 'toggleWide', 'togglePanelWide', 'restorePanel', 'syncPanel', 'activateSurface']) { const f = p[k]; p[k] = (...a) => { const r = f(...a); endFits(); return r; }; }
 const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active ? '*' : '') + t.id).join(' ');
 
 (async () => {
@@ -215,6 +215,19 @@ const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active 
     p.showPage('review'); delete saved['t3.panelFocus'];
     assert.equal(p.pickSurface('files'), true); assert.equal(asked(), 'files', 'a clicked tab asks for the keyboard');
     assert.equal(p.pickSurface('nope'), false);
+    p.closeSurface(p.panelState().active, 'all');
+  }
+  {
+    // ⌘Enter: a closed panel opens expanded, though layout() doesn't show the opening yet; again, it is restored, still open.
+    ui.panelSize = { px: 620 };
+    assert.equal(p.togglePanelWide(), false, 'no page to show'); assert.deepEqual([ui.open, ui.wide], [false, false]);
+    p.showPage('files'); p.togglePanel(); assert.equal(ui.open, false);
+    const before = layout(); context.layout = () => before;
+    p.togglePanelWide(); context.layout = layout;
+    assert.deepEqual([ui.open, ui.wide, ui.page, ui.panelSize], [true, true, 'files', { weight: 1 }], 'a closed panel opens expanded');
+    assert.deepEqual([saved['t3.panels'][ui.space].open, saved['t3.panels'][ui.space].wide], [true, true]);
+    p.togglePanelWide(); assert.deepEqual([ui.open, ui.wide, ui.panelSize], [true, false, { px: 620 }], 'again: restored at its width');
+    p.togglePanelWide(); assert.deepEqual([ui.open, ui.wide], [true, true], 'an open one expands');
     p.closeSurface(p.panelState().active, 'all');
   }
   {

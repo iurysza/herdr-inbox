@@ -80,6 +80,7 @@ The layout's bindings live in the `layout:herdr-inbox` section of `keys.json` an
 | `cmd-shift-h` | `t3-tabs.home` | Goes to Home |
 | `cmd-shift-,` | `t3-tabs.settings` | Opens the layout's settings |
 | `cmd-alt-b` | `t3-tabs.panel` | Shows the space panel on the page last shown, or hides it |
+| `cmd-enter` | `t3-tabs.panel-wide` | Expands the space panel over the work area, opening it first if it's hidden; again, restores its width and leaves it open. With no tab in the panel to show, a hidden one stays hidden |
 | `cmd-shift-g` | `t3-tabs.review` | Opens the panel on Review, or closes it if it's already showing Review. Only with the Review extra |
 | `cmd-shift-e` | `t3-tabs.files` | Opens the panel on Files, or closes it if it's already showing Files |
 | `cmd-shift-j` | `t3-tabs.project` | Opens the panel on Project, or closes it if it's already showing Project |

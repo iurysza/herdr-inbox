@@ -320,7 +320,7 @@ export default class WorkspaceChrome extends View {
         .child(button("surface-back", "chevron-left", "Scroll tabs left", () => stripPage(strip, -1, room), { size: "xs", disabled: !ends.back }))
         .child(button("surface-next", "chevron-right", "Scroll tabs right", () => stripPage(strip, 1, room), { size: "xs", disabled: !ends.next }))))
       .child(h_flex().id("panel-controls").flex_none().gap(GROUP_GAP).items_center()
-        .child(button("panel-wide", s.wide ? "minimize-2" : "maximize-2", s.wide ? "Restore panel" : "Expand panel", toggleWide))
+        .child(button("panel-wide", s.wide ? "minimize-2" : "maximize-2", s.wide ? "Restore panel" : "Expand panel", toggleWide, { key: "t3-tabs.panel-wide" }))
         .child(button("panel-close", "panel-right", "Hide panel", hidePanel, { key: "t3-tabs.panel" })))
       // Named as the tab bar's, which has them while the panel is closed (t3-tabs).
       .when(Boolean(w?.buttons), el => el.child(h_flex().flex_none().items_center().children([["minimize", "Minimize", "−", "win-min"], ["maximize", w.maximized ? "Restore" : "Maximize", w.maximized ? "❐" : "□", w.maximized ? "win-restore" : "win-max"], ["close", "Close window", "×", "win-close"]].map(([cmd, label, text, icon]) => own(drawButton(t, `panel-window-${cmd}`, { size: "sm", label, ...(w.platform === "windows" ? { icon: `mods/t3-chrome/icons/${icon}.svg` } : { text }) }).w(28).px(0).on_click(() => run(`window.${cmd}`))))))));

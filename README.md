@@ -75,6 +75,7 @@ herdr-inbox/scripts/update.sh
 | `cmd-shift-r` | Open Clean up for settled agents and idle shells |
 | `cmd-shift-h` | Go to Home |
 | `cmd-alt-b` | Show or hide the right panel |
+| `cmd-enter` | Expand the right panel over the work area, or restore it |
 | `cmd-shift-e` | Toggle Files in the right panel |
 | `cmd-shift-j` | Toggle Project in the right panel |
 | `cmd-shift-o` | Toggle Ports in the right panel |

@@ -67,6 +67,7 @@ flowchart LR
 | `cmd-shift-r` / `ctrl-alt-r` | 打开 Clean up（已收起 agent、空闲 shell、残留程序） |
 | `cmd-shift-h` | 回到 Home |
 | `cmd-alt-b` | 显示或隐藏右侧面板 |
+| `cmd-enter` | 放大右侧面板占满工作区，或恢复原宽 |
 | `cmd-shift-e` | 在右侧面板打开 Files |
 | `cmd-shift-j` | 在右侧面板打开 Project |
 | `cmd-shift-o` | 在右侧面板打开 Ports |

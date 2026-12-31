@@ -272,6 +272,18 @@ export function toggleWide() {
   save({ wide: !s.wide });
 }
 
+/** ⌘Enter: the open panel expanded or restored; a closed one with a page to show opened expanded. False with none to show.
+ *  layout() still has the panel closed right after togglePanel, so toggleWide can't follow it here. */
+export function togglePanelWide() {
+  const s = panelState();
+  if (s.open) { toggleWide(); return true; }
+  if (!(s.owns ? s.active : s.page)) return false;
+  togglePanel();
+  setWide(true);
+  save({ wide: true });
+  return true;
+}
+
 // The Review extra's keys, by space id, that the layout reads: what each space's Review shows (its scope, written by Review's
 // keep()) and its run's status word. Named once here, as store.js's KEY names the layout's own (an extra's aren't `t3`).
 export const REVIEW_SHOWN = "review.shown", REVIEW_STATUS = "review.status";

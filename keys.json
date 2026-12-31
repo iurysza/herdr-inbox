@@ -9,6 +9,7 @@
     "cmd-shift-j": "t3-tabs.project",
     "cmd-shift-o": "t3-tabs.routes",
     "cmd-alt-b": "t3-tabs.panel",
+    "cmd-enter": "t3-tabs.panel-wide",
     "cmd-shift-s": "t3-tabs.settle",
     "cmd-shift-z": "t3-tabs.undo",
     "cmd-p": "mod.open:t3-picker",

@@ -23,7 +23,7 @@ import { pinList, pin, unpin, putBack } from "./pins.js";
 import { writeLabel } from "./labels.js";
 import { openMenu } from "./menu.js";
 import { uiSurface } from "./ui-surface.js";
-import { panelState, showPage, togglePanel, toggleWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge } from "./panel.js";
+import { panelState, showPage, togglePanel, toggleWide, togglePanelWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge } from "./panel.js";
 import { rememberTerminal } from "./terminal-context.js";
 import { stripAt, stripWheel, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, tint as ghostTint, GROUP_GAP } from "./button.js";
@@ -145,6 +145,7 @@ export default class Tabs extends View {
           else notify({ title: "Review unavailable", body: problem, level: "warning" });
         }
         else if (command === "panel") togglePanel();
+        else if (command === "panel-wide") togglePanelWide();
         // Keys that take the keyboard in: Mentions' page toggled (opened and focused; showing already, put away, the keyboard back to the
         // terminal), `panel-close` that put-away alone, and ⌃Tab / ⌃⇧Tab, bound under each page's `mod:` section, step the panel's tabs.
         else if (command === "mentions") { if (!toggleEnter("mentions")) notify({ title: "Artifacts unavailable", body: "This layout has no Artifacts page.", level: "warning" }); }

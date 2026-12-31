@@ -186,6 +186,7 @@ Every control is a Tab stop clicked by Enter or Space, with a 2px inset `accent`
 | --- | --- |
 | `cmd-shift-b` | `t3-tabs.details`, toggle details; sidebar uses its button |
 | `cmd-alt-b` | `t3-tabs.panel`, hide/restore the space panel |
+| `cmd-enter` | `t3-tabs.panel-wide`, expand/restore the space panel; a hidden one with a tab opens expanded |
 | `cmd-b` | `t3-tabs.toggle-sidebar` |
 | `cmd-shift-l` | `t3-tabs.sidebar`, Lists ↔ Inbox |
 | `cmd-shift-g` / `cmd-shift-e` | `t3-tabs.review` / `t3-tabs.files`, toggle Review / Files |

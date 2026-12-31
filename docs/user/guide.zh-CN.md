@@ -80,6 +80,7 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
 | `cmd-shift-h` | `t3-tabs.home` | 回到 Home |
 | `cmd-shift-,` | `t3-tabs.settings` | 打开布局的设置 |
 | `cmd-alt-b` | `t3-tabs.panel` | 打开 space 面板并停在上次的页面，或关闭它 |
+| `cmd-enter` | `t3-tabs.panel-wide` | 放大 space 面板占满工作区，面板隐藏时先打开；再按一次恢复原宽，面板仍开着。面板里没有标签时，隐藏的面板保持隐藏 |
 | `cmd-shift-g` | `t3-tabs.review` | 打开面板并切到 Review；已在显示 Review 就关闭面板。需装 Review 扩展 |
 | `cmd-shift-e` | `t3-tabs.files` | 打开面板并切到 Files；已在显示 Files 就关闭面板 |
 | `cmd-shift-j` | `t3-tabs.project` | 打开面板并切到 Project；已在显示 Project 就关闭面板 |
