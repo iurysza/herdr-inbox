@@ -917,7 +917,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const ctxPanel = new Project();
     const ccx = makeCx();
     ctxPanel.init({}, ccx);
-    ctxPanel.width = 960;
+    ctxPanel.width = 1200;
     ctxPanel.look(ccx);
     await ccx.flush();
     ctxPanel.setTab("context", ccx);
@@ -927,11 +927,9 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(find(cTree, "t3-ctx-split"), "wide Context tab renders 2-column split");
     assert.ok(find(cTree, "t3-ctx-target-lead") && find(cTree, "t3-ctx-target-worker"), "Lead and Worker defaults targets present");
     assert.ok(find(cTree, "t3-ctx-target-live-t29a"), "live worker pill rendered from Herdr terminals");
-    assert.ok(strings(find(cTree, "t3-ctx-preview-pane")).includes("ONBOARDING.md"), "wide Context previews ONBOARDING.md by default");
-    assert.ok(strings(find(cTree, "t3-ctx-sec-start")).includes("Project context"), "Section 1 renamed to Project context");
-    assert.ok(strings(find(cTree, "t3-ctx-start-sub")).includes("Added on top by nexus"), "Project context shows Added on top by nexus subtitle");
+    assert.equal(find(cTree, "t3-ctx-preview-pane"), null, "the settings have the room until something is opened");
     assert.ok(strings(find(cTree, "t3-ctx-sec-start-right")).includes("~2.0k / ~4.1k tok"), "Project context header displays estimated tokens");
-    assert.match(labelOf(ctxPanel, "t3-ctx-sec-start", ccx), /Added on top by nexus · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
+    assert.match(labelOf(ctxPanel, "t3-ctx-sec-start-right", ccx), /Added on top by nexus · ~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "Project context tooltip shows subtitle and exact tokens and KB");
     assert.ok(strings(find(cTree, "t3-ctx-doc-contract")).includes("~1.0k tok"), "startup doc Contract displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-openWork")).includes("~250 tok"), "startup doc Open work displays tokens");
     assert.ok(strings(find(cTree, "t3-ctx-doc-onboarding")).includes("~500 tok"), "startup doc ONBOARDING.md displays tokens");
@@ -940,9 +938,9 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
     // Section 2: Harness context (Pi) right below Project context — files, skipped pill, role switch, missing fallback
     assert.ok(find(cTree, "t3-ctx-sec-harness"), "Harness context section rendered");
-    assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Harness context (Pi)"), "Harness context title includes harness name");
+    assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Loaded by Pi"), "Harness context title includes harness name");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.9k tok"), "Lead harness context header displays total tokens");
-    assert.match(labelOf(ctxPanel, "t3-ctx-sec-harness", ccx), /7\.2 KB/, "Harness context header tooltip includes exact KB");
+    assert.match(labelOf(ctxPanel, "t3-ctx-sec-harness-right", ccx), /7\.2 KB/, "Harness context header tooltip includes exact KB");
     assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md") && strings(find(cTree, "t3-ctx-hf-0")).includes("global"));
     assert.ok(strings(find(cTree, "t3-ctx-hf-1")).includes("SOUL.md") && strings(find(cTree, "t3-ctx-hf-skip-1")).includes("skipped"));
     assert.ok(strings(find(cTree, "t3-ctx-hf-tok-1")).includes("0 tok"), "skipped harness file shows 0 tok");
@@ -978,10 +976,13 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
     cTree = ctxPanel.render(ccx);
-    // Opened on demand links also display tokens
-    fire(find(cTree, "t3-ctx-sec-links"), "on_click", {}, ccx);
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-link-0")).includes("~225 tok"), "Opened on demand link displays tokens");
-    fire(find(ctxPanel.render(ccx), "t3-ctx-sec-links"), "on_click", {}, ccx);
+    // The project's page: its documents, folders, links and files.
+    fire(find(cTree, "t3-ctx-target-project"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(!ctxPanel.browser.isPreviewOpen(), "picking another closes what was open for the last");
+    assert.ok(strings(find(cTree, "t3-ctx-core")).includes("ONBOARDING.md") && find(cTree, "t3-ctx-folders"));
+    assert.ok(strings(find(cTree, "t3-ctx-link-0")).includes("~225 tok"), "Opened on demand link displays tokens");
+    fire(find(cTree, "t3-ctx-target-lead"), "on_click", {}, ccx);
 
     // Preview prompt button: busy label, error display, then opens read-only compiled Lead prompt surviving refreshRoots
     let releaseCompile;
@@ -1025,7 +1026,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     cTree = ctxPanel.render(ccx);
 
     // Expand writing-style category and toggle off `writing` skill on Lead -> writes lead.excludeSkills and opens Apply changes + Revert banner!
-    fire(find(cTree, "t3-ctx-cat-writing-style"), "on_click", {}, ccx);
+    fire(find(cTree, "t3-ctx-cat-open-writing-style"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-ctx-skill-toggle-writing"), "expanding category reveals individual skill toggle");
     assert.ok(find(cTree, "t3-ctx-skill-open-writing"), "skill row exposes separate click target to preview SKILL.md");
@@ -1078,7 +1079,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "skill:writing", "SKILL.md preview survives refreshRoots/rebuildRows");
 
     // Project-local skill opens with editable: true
-    fire(find(ctxPanel.render(ccx), "t3-ctx-cat-development"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-cat-open-development"), "on_click", {}, ccx);
     fire(find(ctxPanel.render(ccx), "t3-ctx-skill-open-local-helper"), "on_click", {}, ccx);
     assert.equal(ctxPanel.browser.previewNode()?.editable, true, "project-local skill opens editable");
 
@@ -1120,7 +1121,6 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
     // Worker defaults: split Tool policy rows (pill toggles WITHOUT changing preview; name opens tool explainer WITHOUT toggling)
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
-    fire(find(ctxPanel.render(ccx), "t3-ctx-sec-tools"), "on_click", {}, ccx);
 
     // Worker defaults: clicking Preview prompt / Contract runs --role worker
     fire(find(ctxPanel.render(ccx), "t3-ctx-doc-contract"), "on_click", {}, ccx);
@@ -1135,13 +1135,13 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const prevStop = ccx.stop_propagation;
     ccx.stop_propagation = () => { pillStopped++; };
     assert.equal(find(ctxPanel.render(ccx), "t3-ctx-tool-mpl_render").handlers?.on_click, undefined, "outer tool row does not toggle on click");
-    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-pill-mpl_render"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-toggle-mpl_render"), "on_click", {}, ccx);
     ccx.stop_propagation = prevStop;
     await ccx.flush();
     assert.ok(pillStopped >= 1, "tool pill stops click propagation");
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "workerDefaults.allowTools", "mpl_render", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, previewBeforePill, "clicking tool pill does NOT open/change preview");
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-worker-saved")).includes("Saved · applies to next worker spawn"));
+    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-saved")).includes("Saved · applies to next worker spawn"));
 
     // Clicking the tool name opens the read-only tool explainer preview WITHOUT toggling!
     const execsBeforeToolInspect = env.execs.length;
@@ -1160,7 +1160,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "tool:plannotator*", "tool explainer preview survives refreshRoots");
 
     // Toggling the pill while tool explainer is open updates the preview card live!
-    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-pill-plannotator_"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-tool-toggle-plannotator_"), "on_click", {}, ccx);
     await ccx.flush();
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-tool-pv-status")).includes("allowed"), "tool explainer status updates live when pill toggled");
 
@@ -1174,20 +1174,17 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     // Live worker pill: read-only display parsed from argv (no checkboxes, pill not clickable, name still inspects, Preview prompt compiles worker role)
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-live-t29a"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
-    assert.equal(find(cTree, "t3-ctx-cat-toggle-development"), null, "live worker skills are read-only (no toggle checkbox)");
-    assert.equal(find(cTree, "t3-ctx-tool-pill-plannotator_").handlers?.on_click, undefined, "live worker tool pill is read-only");
+    assert.equal(find(cTree, "t3-ctx-cat-toggle-development").handlers?.on_click, undefined, "a live worker's skills are read-only");
+    assert.equal(find(cTree, "t3-ctx-tool-toggle-plannotator_").handlers?.on_click, undefined, "live worker tool pill is read-only");
     assert.ok(strings(find(cTree, "t3-ctx-live-diffs")).some((s) => s.includes("model claude-fable-5-2")));
     fire(find(cTree, "t3-ctx-preview-prompt"), "on_click", {}, ccx);
     await ccx.flush();
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["context", "ai", "--role", "worker", "--write", "--json"]]);
 
     // MCP servers section: right under Tool policy, split hit targets, Lead Apply/Revert, Worker toggles, live worker read-only, empty note, narrow preview
-    fire(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("2 of 3"), "live worker MCP summary reflects mcp__cloudflare_docs__* exclusion");
-    assert.equal(find(cTree, "t3-ctx-mcp-pill-cloudflare-docs").handlers?.on_click, undefined, "live worker MCP pill is read-only");
-    assert.ok(strings(find(cTree, "t3-ctx-mcp-pill-cloudflare-docs")).includes("disabled"));
-    assert.ok(strings(find(cTree, "t3-ctx-mcp-pill-notion")).includes("enabled"));
+    assert.equal(find(cTree, "t3-ctx-mcp-toggle-cloudflare-docs").handlers?.on_click, undefined, "live worker MCP pill is read-only");
     // Clicking live worker MCP server name still opens read-only explainer
     fire(find(cTree, "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-status")).includes("disabled"));
@@ -1203,7 +1200,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     let mcpPillStopped = 0;
     const prevStopMcp = ccx.stop_propagation;
     ccx.stop_propagation = () => { mcpPillStopped++; };
-    fire(find(cTree, "t3-ctx-mcp-pill-cloudflare-docs"), "on_click", {}, ccx);
+    fire(find(cTree, "t3-ctx-mcp-toggle-cloudflare-docs"), "on_click", {}, ccx);
     ccx.stop_propagation = prevStopMcp;
     await ccx.flush();
     assert.ok(mcpPillStopped >= 1, "MCP pill stops click propagation");
@@ -1231,7 +1228,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "mcp:cloudflare-docs", "MCP explainer preview survives refreshRoots");
 
     // Toggling pill OFF while explainer is open updates status & --no-mcp note live!
-    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-pill-cloudflare-docs"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-toggle-cloudflare-docs"), "on_click", {}, ccx);
     await ccx.flush();
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-status")).includes("disabled"), "MCP explainer updates live when toggled");
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-mcp-pv-nomcp"), "MCP explainer shows --no-mcp badge when all off");
@@ -1246,7 +1243,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     // Lead MCP toggle triggers Apply changes + Revert banner (mcps), and Revert clears it cleanly
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("3 of 3"));
-    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-pill-notion"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-toggle-notion"), "on_click", {}, ccx);
     await ccx.flush();
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeMcps", "notion", "--json"]]);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("2 of 3"));
@@ -1264,24 +1261,17 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-mcps-empty")).includes("No MCP servers configured in ~/.pi/agent/mcp.json"));
     ctxPanel.project.contextProfile = { ...ctxPanel.project.contextProfile, mcpServers: savedMcps };
 
-    // Return to live worker target before existing Project files & narrow mode assertions
-    fire(find(ctxPanel.render(ccx), "t3-ctx-target-live-t29a"), "on_click", {}, ccx);
-    cTree = ctxPanel.render(ccx);
-
-    // Project files section renders inline rows inside the single Context rail scroll container (no nested scrollList / overflow_y_scrollbar)
-    fire(find(cTree, "t3-ctx-sec-files"), "on_click", {}, ccx);
+    // Project files stand in the page itself: a scroller of their own would trap the wheel.
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-project"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-fb-filter-stub") && find(cTree, "t3-ctx-files-rows") && find(cTree, "t3-fb-row-stub-0"), "Project files embeds filter bar & inline rows");
     assert.equal(find(cTree, "t3-fb-tree-stub"), null, "Project files does not nest renderTree/scrollList inside the rail scrollbar");
-    const railNode = find(cTree, "t3-ctx-rail");
-    assert.equal(railNode?.style?.min_h, 0, "wide Context rail preserves min_h(0)");
-    assert.ok("overflow_y_scrollbar" in (railNode?.style ?? {}), "wide Context rail is the single scroll container");
     const countScrollbars = (node) => {
       if (!node || typeof node !== "object") return 0;
       const own = node.style && ("overflow_y_scrollbar" in node.style || "overflow_y_scroll" in node.style) ? 1 : 0;
       return own + (node.items ?? []).reduce((n, c) => n + countScrollbars(c), 0);
     };
-    assert.equal(countScrollbars(find(cTree, "t3-ctx-rail-wrap")), 1, "wide Context rail has exactly one scrollbar (no nested scroll)");
+    assert.deepEqual(["t3-ctx-rail", "t3-ctx-detail"].map((id) => countScrollbars(find(cTree, id))), [1, 1], "the list and the settings each scroll once");
 
     // Narrow mode (< 620px): single column; clicking a doc OR a skill name opens full-width preview; Back returns to Context rail
     ctxPanel.width = 380;
@@ -1291,28 +1281,32 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const narrowBody = find(cTree, "t3-project-context-body");
     assert.equal(narrowBody?.style?.min_h, 0, "narrow Context body preserves min_h(0)");
     assert.equal(countScrollbars(narrowBody), 1, "narrow Context body has exactly one scrollbar (no nested scroll)");
+    // The picker unfolds the list, and folds once one is picked.
+    fire(find(cTree, "t3-ctx-picker-row"), "on_click", {}, ccx);
+    fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
+    cTree = ctxPanel.render(ccx);
+    assert.ok(!find(cTree, "t3-ctx-targets") && strings(find(cTree, "t3-ctx-picker")).includes("Lead"));
     fire(find(cTree, "t3-ctx-doc-onboarding"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(find(cTree, "t3-fb-preview-stub"), "clicking doc in narrow Context opens full-width preview");
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context", "closing narrow preview returns cleanly to Context rail");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-page"), "Context rail visible again after Back");
 
     // Narrow mode: clicking skill name opens full-pane SKILL.md preview and Back returns to Context rail
-    fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
     fire(find(ctxPanel.render(ccx), "t3-ctx-skill-open-writing"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(strings(find(cTree, "t3-fb-preview-stub")).includes("writing · SKILL.md"), "narrow mode opens full-pane SKILL.md preview");
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context", "closing narrow SKILL.md preview returns to Context");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing SKILL.md preview");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-page"), "Context rail visible again after closing SKILL.md preview");
 
     // Narrow mode: clicking harness file opens full-pane read-only preview and Back returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-hf-0"), "on_click", {}, ccx);
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-fb-preview-stub")).includes("Global AGENTS.md"), "narrow mode opens full-pane harness file preview");
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing harness file preview");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-page"), "Context rail visible again after closing harness file preview");
 
     // Narrow mode: Preview prompt opens full-pane compiled markdown preview and Back returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-preview-prompt"), "on_click", {}, ccx);
@@ -1321,7 +1315,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(cTree, "t3-fb-preview-stub")).includes("Compiled Lead prompt (~4.1k tok)"), "narrow mode opens full-pane compiled prompt preview");
     ctxPanel.browser.closePreview(ccx);
     assert.equal(ctxPanel.tab, "context");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after closing compiled prompt preview");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-page"), "Context rail visible again after closing compiled prompt preview");
 
     // Narrow mode: clicking tool name opens full-pane tool explainer card and its Back button returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-tool-open-plannotator_"), "on_click", {}, ccx);
@@ -1329,7 +1323,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(find(cTree, "t3-ctx-tool-pv"), "narrow mode renders full-pane tool explainer card");
     fire(find(cTree, "t3-ctx-tool-pv-back"), "on_click", {}, ccx);
     assert.equal(ctxPanel.tab, "context");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back from tool explainer");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-page"), "Context rail visible again after Back from tool explainer");
 
     // Narrow mode: clicking MCP server name opens full-pane MCP explainer card and its Back button returns cleanly to Context
     fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
@@ -1337,7 +1331,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(find(cTree, "t3-ctx-mcp-pv"), "narrow mode renders full-pane MCP explainer card");
     fire(find(cTree, "t3-ctx-mcp-pv-back"), "on_click", {}, ccx);
     assert.equal(ctxPanel.tab, "context");
-    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-rail-content"), "Context rail visible again after Back from MCP explainer");
+    assert.ok(find(ctxPanel.render(ccx), "t3-ctx-page"), "Context rail visible again after Back from MCP explainer");
 
     // Saving ONBOARDING.md via saveFileEdit marks Lead context dirty (and keeps Revert hidden since only docs changed); saving an artifact does not
     ctxPanel.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
@@ -1381,6 +1375,61 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     ctxPanel.saveFileEdit(ccx);
     await ccx.flush();
     assert.equal(ctxPanel.leadContextDirty.dirty, false, "saving an artifact does not mark Lead context dirty");
+
+    // A crew role's settings: only its own differences, written over what was read, and taken back when nexus won't have them.
+    {
+      const file = "/h/.projects/ai/crew/janitor/role.json", role = { schemaVersion: 1, id: "janitor", triggers: [{ kind: "schedule", expr: "0 21 * * *" }], writes: "branch", budget: { timeout: "2h" } };
+      const text = `${JSON.stringify(role, null, 2)}\n`, disk = { [file]: text, "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy." }, writes = [], crewWas = env.crewResponse;
+      env.readFile = async (f) => { if (!(f in disk)) throw new Error("ENOENT"); return disk[f]; };
+      env.writeFile = async (f, next, was) => { if (disk[f] !== was) throw new Error("stale"); writes.push(f); disk[f] = next; };
+      let refuses = "";
+      env.crewResponse = () => (refuses ? { code: 1, stdout: "", stderr: refuses } : { code: 0, stdout: '{"role":{}}', stderr: "" });
+      const show = () => { ctxPanel.room = { ...ctxPanel.room, crew: [{ id: "janitor", title: "Janitor", writes: "branch", triggers: ["schedule"], schedule: "0 21 * * *", clockworkState: "enabled", model: "a/b" }, { id: "plain", title: "Plain", writes: "none", triggers: ["lead"] }] }; return ctxPanel.render(ccx); };
+      const press = async (id) => { fire(find(show(), id), "on_click", {}, ccx); await ccx.flush(); };
+      ctxPanel.width = 1200;
+      await press("t3-ctx-target-crew-janitor");
+      assert.ok(strings(find(show(), "t3-ctx-crew-files")).includes("ROLE.md"));
+
+      await press("t3-ctx-skill-toggle-coding-standards");
+      assert.deepEqual(JSON.parse(disk[file]), { ...role, excludeSkills: ["coding-standards"] });
+      assert.ok(find(show(), "t3-ctx-skill-own-coding-standards") && find(show(), "t3-ctx-crew-reset"), "what it changed is marked and can be cleared");
+      await press("t3-ctx-undo");
+      assert.equal(disk[file], text);
+
+      await press("t3-ctx-writes-none");
+      assert.equal(JSON.parse(disk[file]).writes, undefined, "read-only is the default, so it isn't written");
+      await press("t3-ctx-undo");
+
+      // The refusal of an older nexus would stop the role's runs: the file goes back.
+      refuses = 'Error [USAGE]: invalid role.json: json: unknown field "excludeSkills"';
+      await press("t3-ctx-cat-toggle-development");
+      assert.equal(disk[file], text);
+      assert.ok(strings(find(show(), "t3-ctx-err")).some((x) => x.includes("Update nexus")));
+      refuses = "";
+
+      // Changed elsewhere since it was read: neither a switch nor Undo writes over it.
+      await press("t3-ctx-skill-toggle-coding-standards");
+      const theirs = disk[file] = `${JSON.stringify({ ...role, model: "c/d" }, null, 2)}\n`, before = writes.length;
+      await press("t3-ctx-undo");
+      assert.deepEqual([disk[file], writes.length], [theirs, before]);
+      assert.ok(strings(find(show(), "t3-ctx-err")).some((x) => x.includes("changed on disk")));
+
+      // Its file opens beside its settings, and leaving with unsaved text is refused.
+      fire(find(show(), "t3-ctx-crew-doc-ROLE.md-edit"), "on_click", {}, ccx);
+      await ccx.flush();
+      ctxPanel.fileEdit.dirty = true;
+      fire(find(show(), "t3-ctx-target-crew-plain"), "on_click", {}, ccx);
+      assert.equal(ctxPanel.ctxTarget, "crew:janitor");
+      ctxPanel.fileEdit.dirty = false;
+      ctxPanel.cancelFileEdit(ccx);
+
+      // On another machine it is only read.
+      ctxPanel.machine = "box";
+      assert.equal(find(show(), "t3-ctx-skill-toggle-coding-standards").handlers.on_click, undefined);
+      ctxPanel.machine = null;
+      env.crewResponse = crewWas; env.readFile = env.writeFile = null;
+      env.execs = env.execs.filter(([, a]) => a?.[0] !== "crew");
+    }
 
     env.configSetResponse = null;
     env.leadResponse = null;

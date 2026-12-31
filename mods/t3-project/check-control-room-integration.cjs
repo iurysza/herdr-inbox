@@ -537,7 +537,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       assert.equal(pNode?.id, "prompt:lead", "real nexus context --role lead --write opened compiled prompt preview");
       assert.equal(pNode?.editable, false, "compiled prompt preview is read-only");
       assert.ok(pNode?.path && fs.existsSync(pNode.path), "real compiled prompt file exists on disk");
-      fire(find(panel.render(cx), "t3-ctx-sec-tools"), "on_click", {}, cx);
+      panel.browser.closePreview(cx);
       fire(find(panel.render(cx), "t3-ctx-tool-open-plannotator_"), "on_click", {}, cx);
       const toolPv = find(panel.render(cx), "t3-ctx-tool-pv");
       assert.ok(toolPv, "real knownTools renders tool explainer card");

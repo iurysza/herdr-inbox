@@ -4,7 +4,8 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea } from "gpui-base";
 import { button, DISABLED } from "./button.js";
 import { alpha } from "./color.js";
-import { blank, sectionLabel, segmented } from "./parts.js";
+import { blank, segmented } from "./parts.js";
+import { card, hairline, section } from "./settings-card.js";
 import { markdownProse } from "./prose.js";
 import { ageText, TONE, toggleSwitch } from "./crew-view.js";
 import { tipped } from "./tipped.js";
@@ -14,13 +15,6 @@ import { PRESS_JOBS, PRESS_SCOPES, PRESS_TEMPLATES, editionLabel, lastRun, promp
 const MOD = "mods/t3-project";
 const iso = (ms) => new Date(ms).toISOString();
 const until = (ms) => untilText(iso(ms));
-
-const hairline = (t) => alpha(t.foreground, "14");
-/** Settings rows in one ruled card, a line between each two. */
-const card = (t, id, rows) => v_flex().id(id).flex_none().mx(8).min_w(0).rounded(8).border(1).border_color(hairline(t)).bg(alpha(t.foreground, "06"))
-  .children(rows.flatMap((row, i) => (i ? [div().h(1).flex_none().bg(hairline(t)), row] : [row])));
-// Its words stand over the rows' own: the card's margin, border and padding.
-const section = (t, title, ...body) => v_flex().flex_none().min_w(0).gap(8).child(div().px(21).child(sectionLabel(t, title))).children(body);
 
 /** Starts a job's program. Without `text` it is the icon alone. */
 function runButton(view, t, id, spec, { text = "", ...look } = /** @type {{ text?: string, variant?: "primary" | "outline" }} */ ({})) {

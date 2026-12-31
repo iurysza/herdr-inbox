@@ -34,6 +34,42 @@ function flagValue(args, name) {
   return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : "";
 }
 
+// nexus's contextProfile, worked out from the config as it stands (nexus: internal/app/context_profile.go).
+const SKILLS = {
+  development: ["android-cli", "coding-standards", "create-cli", "implicit-state-machines"],
+  "development-workflow": ["git-worktrees", "pr-description", "tool-install"],
+  research: ["activity-recap", "web-research"],
+  "review-verification": ["code-review", "security-audit"],
+  "visual-media": ["article-explainer", "frontend-design"],
+  "writing-style": ["declutter", "technical-writing", "writing"],
+};
+const TOOLS = [["plannotator*", "Plannotator Inbox questions, Board cards and agent review tools."], ["ask_user", "Blocking question prompt shown in the agent pane."], ["talkto_*", "Channels and direct messages shared with other agents and people."],
+  ["create_visual_artifact", "Generate polished HTML reports, explainers and dashboards."], ["Agent", "Spawn a nested subagent from inside the session."]];
+function contextProfile(config) {
+  const skillDir = path.join(homeDir, ".pi/agent/skills"), defaults = ["development", "development-workflow", "writing-style"];
+  const skills = Object.entries(SKILLS).flatMap(([category, names]) => names.map((name) => ({ name, dirName: name, category, manualOnly: name === "activity-recap", projectLocal: false, path: path.join(skillDir, name, "SKILL.md") })));
+  const mcpServers = [["cloudflare-docs", "Cloudflare developer documentation"], ["notion", "Pages and databases"]].map(([name, description]) => ({ name, description, transport: "http", target: `https://mcp.example.com/${name}`, source: "global", sourcePath: path.join(homeDir, ".pi/agent/mcp.json") }));
+  const role = (sec) => {
+    const list = (k) => String(config[`${sec}.${k}`] ?? "").split(",").filter(Boolean), lead = sec === "lead", cats = list("skillCategories"), named = list("skills"), without = list("excludeSkills"), active = cats.length ? cats : lead ? Object.keys(SKILLS) : defaults;
+    const ex = list("excludeTools"), allow = list("allowTools"), on = list("mcpServers"), off = list("excludeMcps"), none = !on.length && (config[`${sec}.mcp`] === "none" || !lead);
+    const resolvedMcps = none ? [] : mcpServers.map((x) => x.name).filter((x) => (!on.length || on.includes(x)) && !off.includes(x));
+    return { harness: "pi", model: config[`${sec}.model`], skillCategories: cats, effectiveSkillCategories: active, skills: named, excludeSkills: without,
+      resolvedSkills: skills.filter((x) => !without.includes(x.name) && (named.includes(x.name) || (!x.manualOnly && active.includes(x.category)))).map((x) => x.name),
+      excludeTools: ex, allowTools: allow, effectiveExcludeTools: (ex.length || lead ? ex : TOOLS.map(([k]) => k)).filter((x) => !allow.includes(x)),
+      mcp: config[`${sec}.mcp`] ?? (lead ? "" : "none"), mcpServers: on, excludeMcps: off, resolvedMcps, noMcp: !resolvedMcps.length };
+  };
+  const files = [{ label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: path.join(homeDir, ".pi/agent/AGENTS.md"), bytes: 4200 }], harness = { harness: "pi", files };
+  return { skills, categories: Object.keys(SKILLS), defaultWorkerCategories: defaults, knownToolPatterns: TOOLS.map(([k]) => k), knownTools: TOOLS.map(([pattern, summary]) => ({ pattern, summary })),
+    mcpServers, lead: role("lead"), workerDefaults: role("workerDefaults"), harnessContext: { lead: harness, workerDefaults: harness } };
+}
+/** A crew entry with what its role.json says now. */
+function crewNow(slug, c) {
+  try {
+    const role = JSON.parse(fs.readFileSync(path.join(homeDir, ".projects", slug, "crew", c.id, "role.json"), "utf8"));
+    return { ...c, model: role.model ?? c.model, writes: role.writes ?? c.writes };
+  } catch { return c; }
+}
+
 const args = process.argv.slice(2);
 const cmd = args[0] || "";
 const mode = readMode();
@@ -66,11 +102,13 @@ if (cmd === "show") {
       name: s.name,
       onboarding: "ONBOARDING.md",
       knowledge: s.links,
+      folders: [{ path: path.join(homeDir, "code", s.slug), role: "primary" }],
     },
     lead: s.leadTerminal ? { terminal: s.leadTerminal, status: "working" } : null,
     workers: s.liveWorkers,
     config: s.config,
     contextBudget: s.contextBudget,
+    contextProfile: contextProfile(s.config),
     files: {
       core: [
         { name: "ONBOARDING.md", relPath: "ONBOARDING.md", absPath: path.join(projDir, "ONBOARDING.md"), bytes: 2480, exists: true, editable: true, previewMode: "markdown" },
@@ -156,7 +194,7 @@ if (cmd === "room") {
     project: s.slug,
     agents,
     memory: s.memory,
-    crew: s.crew,
+    crew: s.crew.map((c) => crewNow(s.slug, c)),
     crewTemplates: s.crewTemplates.map((x) => ({ ...x, installed: s.crew.some((c) => c.id === x.id) })),
     contextEvents: s.contextEvents,
     consolidator: s.consolidator,
@@ -359,7 +397,7 @@ if (cmd === "config" && args[1] === "set") {
   }
   s.config[key] = val === "true" ? true : val === "false" ? false : val;
   writeState(s);
-  console.log(JSON.stringify({ ok: true, config: s.config, contextBudget: s.contextBudget }));
+  console.log(JSON.stringify({ ok: true, config: s.config, contextBudget: s.contextBudget, contextProfile: contextProfile(s.config) }));
   process.exit(0);
 }
 

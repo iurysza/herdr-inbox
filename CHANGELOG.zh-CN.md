@@ -4,6 +4,9 @@
 
 ## 2026-12-31
 
+- **Nexus** 的 **Context** 标签改为设置页。在左侧选择 **Project**、**Lead**、**Workers**、某个 crew 角色或正在运行的 worker，右侧以卡片列出它的设置：模型、技能、工具、MCP 服务器和启动时读取的内容。技能、工具和服务器都用开关控制，**Find a skill** 可筛选技能。文件、技能或工具在设置旁边打开，空间不够时占用设置的位置（`t3-project`）。
+- 每个 **crew 角色** 在 Context 里有自己的页面：可更改模型、是否允许提交到自己的分支、使用哪些技能，并编辑它的 `ROLE.md`、`MEMORY.md` 和 `role.json`。角色默认使用 Workers 的技能，只有你改动的部分写入它的 `role.json`，**Undo** 撤回上一次改动。更改技能需要支持该功能的 `nexus`；旧版本不会保存任何内容，页面会说明原因（`t3-project`）。
+
 - 侧栏底栏新增 **Keyboard shortcuts** 按钮，列出你现有的快捷键，每次打开时从你的 `keys.json` 读取。作用相同的键合并在一行，只在某处有效的键会写明在哪里。输入即可按名称、分组、命令或按键筛选（`split`、`cmd enter`、`⇧⌘K`）。侧栏、Artifacts、Chats 和 Ports 里的单键也一并列出。它只供查阅，点击一行不会执行（`t3-chrome`、`t3-tabs`）。
 - 底栏空间不够时，Undo 提示先省去按键，保留做了什么：`Settled, Undo`（`t3-chrome`）。
 - `cmd-enter` 放大右侧面板占满工作区，再按一次恢复。面板隐藏时，直接以放大状态打开上次的页面；没有标签可显示时不起作用。面板的 **Expand panel** 按钮提示里也写出这个键（`t3-tabs`、`t3-chrome`）。

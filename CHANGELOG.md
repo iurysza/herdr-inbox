@@ -4,6 +4,9 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-31
 
+- **Nexus**'s **Context** tab is now a settings page. Pick **Project**, **Lead**, **Workers**, a crew role or a running worker on the left, and its settings show as cards: model, skills, tools, MCP servers and what it starts with. Skills, tools and servers are switches, and **Find a skill** filters the list. A file, skill or tool opens beside the settings, or in their place when there is less room (`t3-project`).
+- A **crew role** has its own page in Context: change its model, whether it may commit to a branch of its own, and its skills, and edit its `ROLE.md`, `MEMORY.md` and `role.json`. It starts with the Workers' skills, only what you change is saved in its `role.json`, and **Undo** takes the last change back. Skill changes need a `nexus` that knows them; with an older one nothing is saved and the page says so (`t3-project`).
+
 - **Keyboard shortcuts**, a new button in the sidebar's footer, lists the keys you have, read from your `keys.json` each time it opens. Keys that do the same thing share a row, and keys that work in one place only say where. Type to filter by name, group, command or key (`split`, `cmd enter`, `⇧⌘K`). It also lists the single keys of the sidebar, Artifacts, Chats and Ports. It is a reference: clicking a row does nothing (`t3-chrome`, `t3-tabs`).
 - When the footer is short of room, the Undo notice drops its key and keeps what it did: `Settled, Undo` (`t3-chrome`).
 - `cmd-enter` expands the right panel over the work area, and restores it when pressed again. If the panel is hidden, it opens expanded on the page last shown; with no tab to show, nothing happens. The panel's **Expand panel** button now names the key (`t3-tabs`, `t3-chrome`).

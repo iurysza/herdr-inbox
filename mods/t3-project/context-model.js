@@ -332,12 +332,12 @@ function skillMatchesItem(item, skill) {
 /**
  * Pure mirror of `nexus` `domain.SelectSkills`.
  * @param {any[]} skills
- * @param {{ categories?: string[], explicitSkills?: string[], excludeSkills?: string[], allCategories?: boolean, defaultCategories?: string[] }} opts
+ * @param {{ categories?: string[], explicitSkills?: string[], excludeSkills?: string[], allCategories?: boolean, noCategories?: boolean, defaultCategories?: string[] }} opts
  */
 export function selectSkills(skills, opts = {}) {
   const defaults = dedupeStrings(opts.defaultCategories?.length ? opts.defaultCategories : DEFAULT_WORKER_CATEGORIES);
   const rawCats = dedupeStrings(opts.categories);
-  const activeCats = new Set((rawCats.length > 0 ? rawCats : defaults).map(catKey));
+  const activeCats = new Set((rawCats.length > 0 || opts.noCategories ? rawCats : defaults).map(catKey));
   const explicit = new Set(dedupeStrings(opts.explicitSkills).map((s) => s.toLowerCase()));
   const excluded = new Set(dedupeStrings(opts.excludeSkills).map((s) => s.toLowerCase()));
 
@@ -939,6 +939,83 @@ export function toggleMcpServer(profile, target, serverName) {
   };
 }
 
+// ---- A crew role's own settings (`crew/<id>/role.json`) ----
+
+const CREW_SKILL_FIELDS = ["skillCategories", "skills", "excludeSkills"];
+const BAD_ROLE = "role.json isn't valid JSON. Open it and fix it first.";
+
+function parseRole(text) {
+  try {
+    const role = JSON.parse(text);
+    return role && typeof role === "object" && !Array.isArray(role) ? role : null;
+  } catch { return null; }
+}
+
+/** The folder of the template a role extends, on the machine its project is on; "" for none. */
+export function crewTemplateDir(projectDir, roleText) {
+  const base = /^(.+)\/\.projects\/[^/]+\/*$/.exec(str(projectDir))?.[1], id = str(parseRole(roleText)?.extends);
+  return base && /^[a-z0-9][a-z0-9-]*$/.test(id) ? `${base}/.agents/crew/${id}` : "";
+}
+
+function profileWithSkills(profile, lists) {
+  const effectiveSkillCategories = lists.skillCategories.map(catKey);
+  const resolvedSkills = selectSkills(profile.skills, { categories: effectiveSkillCategories, explicitSkills: lists.skills, excludeSkills: lists.excludeSkills, noCategories: !effectiveSkillCategories.length }).map((s) => s.name);
+  return { ...profile, workerDefaults: { ...profile.workerDefaults, ...lists, effectiveSkillCategories, resolvedSkills } };
+}
+
+/**
+ * What a crew role runs with. As nexus merges it, a list in role.json replaces its template's, which replaces the Workers';
+ * one left out is inherited, an empty one clears. `profile` stands in for the project's, its `workerDefaults` being this role's skills.
+ * @param {any} profile @param {string} roleText @param {string | null} [templateText]
+ */
+export function crewSettings(profile, roleText, templateText = "") {
+  const own = parseRole(roleText), template = parseRole(templateText) ?? {};
+  if (!own) return { error: BAD_ROLE };
+  const extend = str(own.extends).trim();
+  // Guessing what it inherits could leave out the very value that was picked.
+  if (extend && !parseRole(templateText)) return { error: `Couldn't read its template, ${extend}, so its settings can't be changed here.` };
+  const harness = str(own.harness).trim() || str(template.harness).trim() || "pi";
+  const base = { model: str(template.model).trim(), writes: str(template.writes).trim() || "none" };
+  if (!profile) return { own, extends: extend, harness, base, profile: null, inherited: [], changed: false };
+  const workers = profile.workerDefaults;
+  const layer = (role, under) => Object.fromEntries(CREW_SKILL_FIELDS.map((f) => [f, Array.isArray(role[f]) ? dedupeStrings(role[f]) : under[f]]));
+  const under = layer(template, { ...workers, skillCategories: workers.effectiveSkillCategories });
+  return {
+    own, extends: extend, harness, base: { ...base, ...under },
+    profile: profileWithSkills(profile, layer(own, under)),
+    inherited: profileWithSkills(profile, under).workerDefaults.resolvedSkills,
+    changed: CREW_SKILL_FIELDS.some((f) => f in own),
+  };
+}
+
+/** role.json with `changes` made and the rest as it was; a value that is what the role would inherit anyway (`base`) is left out. */
+export function withRoleFields(text, changes, base = {}) {
+  const role = parseRole(text);
+  if (!role) return { error: BAD_ROLE };
+  const next = { ...role };
+  for (const [key, value] of Object.entries(changes)) {
+    const inherits = value == null || value === "" || (Array.isArray(value) ? sameSet(value, base[key]) : value === base[key]);
+    if (inherits) delete next[key];
+    else next[key] = value;
+  }
+  return JSON.stringify(next) === JSON.stringify(role) ? { text } : { text: `${JSON.stringify(next, null, 2)}\n` };
+}
+
+/** role.json with one skill, or a whole category, turned on or off for this role alone. @param {"skill" | "category"} what */
+export function toggleCrewSkills(text, profile, templateText, what, name) {
+  const s = crewSettings(profile, text, templateText);
+  if (s.error) return { error: s.error };
+  if (!s.profile) return { error: "This nexus doesn't list skills. Update it and try again." };
+  const { updates } = (what === "category" ? toggleCategory : toggleSkill)(s.profile, "worker", name);
+  const changes = Object.fromEntries(updates.map((u) => [u.key.split(".")[1], u.value]));
+  // The toggles write the Workers' defaults as an empty list, which in a role means no categories.
+  if (changes.skillCategories && !changes.skillCategories.length) changes.skillCategories = profile.defaultWorkerCategories;
+  return withRoleFields(text, changes, s.base);
+}
+
+/** role.json with the role's own skills gone: it follows its template and the Workers again. */
+export const resetCrewSkills = (text) => withRoleFields(text, Object.fromEntries(CREW_SKILL_FIELDS.map((f) => [f, null])));
+
 /** True when Lead or Worker defaults has any custom skill, tool or MCP override in project.json. */
 export function hasCustomOverrides(profile, target) {
   if (!profile || (target !== "lead" && target !== "worker")) return false;
@@ -1231,6 +1308,7 @@ export function captureLeadBaseline(profileOrRaw) {
   if (!p?.lead) return null;
   const sortCI = (xs) => dedupeStrings(xs).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
   return {
+    model: str(p.lead.model),
     skillCategories: dedupeStrings(p.lead.skillCategories).map(catKey).sort(),
     skills: sortCI(p.lead.skills),
     excludeSkills: sortCI(p.lead.excludeSkills),
@@ -1249,6 +1327,8 @@ export function captureLeadBaseline(profileOrRaw) {
 export function computeLeadPending(baseline, profileOrRaw, dirtyDocs = []) {
   const docs = dedupeStrings(dirtyDocs);
   const p = asProfile(profileOrRaw);
+  // A model is undone by setting it again: Revert covers the switches.
+  const modelChanged = Boolean(baseline && p?.lead) && str(baseline.model) !== str(p.lead.model);
   let skillsChanged = false;
   let toolsChanged = false;
   let mcpsChanged = false;
@@ -1265,6 +1345,7 @@ export function computeLeadPending(baseline, profileOrRaw, dirtyDocs = []) {
   const hasConfigChanges = skillsChanged || toolsChanged || mcpsChanged;
   const hasDocChanges = docs.length > 0;
   const items = [
+    ...(modelChanged ? ["model"] : []),
     ...(skillsChanged ? ["skills"] : []),
     ...(toolsChanged ? ["tools"] : []),
     ...(mcpsChanged ? ["mcps"] : []),
@@ -1481,7 +1562,7 @@ export function resolveToolInfo(pattern, profile, opts = {}) {
     target: isLive ? "live" : (isLead ? "lead" : "worker"),
     targetLabel: isLive
       ? `Live worker${opts.liveInfo?.address ? ` (${opts.liveInfo.address})` : ""}`
-      : (isLead ? "Lead" : "Worker defaults"),
+      : (isLead ? "Lead" : "Workers"),
     controllingField,
     fallbackSummary: meta?.summary
       ? ""
@@ -1586,7 +1667,7 @@ export function resolveMcpInfo(serverName, profile, opts = {}) {
     targetKind: isLive ? "live" : (isLead ? "lead" : "worker"),
     targetLabel: isLive
       ? `Live worker${opts.liveInfo?.address ? ` (${opts.liveInfo.address})` : ""}`
-      : (isLead ? "Lead" : "Worker defaults"),
+      : (isLead ? "Lead" : "Workers"),
     controllingField,
   };
 }

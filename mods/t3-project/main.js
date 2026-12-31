@@ -17,10 +17,10 @@ import {
   LIMIT, SECTIONS, CONFIG_KEYS, formatTokens, formatTokensShort, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
   linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners,
   projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, relAge, columnLabel, cardBoardUrl,
-  threadUrl,
+  threadUrl, utf8Bytes,
 } from "./model.js";
 import {
-  emptyRoom, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
+  emptyRoom, crewId, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
   findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewPicked, crewIsScheduled, roleJsonSchedules,
@@ -29,7 +29,7 @@ import {
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
   toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, resetTargetUpdates,
-  liveWorkerTargets, parseWorkerArgv,
+  crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields,
   isLeadContextDoc, leadWakeArgs,
   captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessFileNode,
   contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, toolInfoNode, mcpInfoNode, projectFileNode,
@@ -46,7 +46,7 @@ import { Press } from "./press.js";
 import { PRESS_SCOPES, editionLabel } from "./press-model.js";
 import { renderPressTab } from "./press-tab.js";
 import { renderChangelogTab } from "./changelog-tab.js";
-import { CONTEXT_SPLIT_WIDTH, renderContextTab, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
+import { CONTEXT_SPLIT_WIDTH, contextTargets, renderContextTab, resolveContextTarget, renderToolInfoPreview, renderMcpInfoPreview } from "./context-view.js";
 import {
   STATUS_COLOR, registerRoomSnapshot, closeProjectOverlays, openAgentInspector,
   initOverlay, closeOverlayView, renderOverlay,
@@ -132,13 +132,17 @@ export default class Project extends View {
     this.press = new Press(this, cx);
     /** Changelog tab: the scope it is kept to ("": all). */ this.changelogScope = "";
     this.ctxTarget = "lead";
-    this.ctxOpen = new Set(["start", "harness", "skills"]);
+    /** The skill categories unfolded, and narrow, whether the list of targets is. */ this.ctxOpen = new Set(); this.ctxPicking = false;
+    /** The crew role shown: its files as last read. @type {any} */ this.ctxRole = null; this.ctxRoleSeq = 0;
+    this.ctxSkillInput = InputState.new({ placeholder: "Find a skill" });
+    this.ctxSkillInput.on("change", (_e, cx) => cx.notify());
+    this.ctxSkillInput.on("focus", () => { this.ctxFinding = true; });
+    this.ctxSkillInput.on("blur", () => { this.ctxFinding = false; });
     this.ctxSaving = false;
     this.ctxError = "";
     this.ctxCompiling = false;
     this.ctxCompileError = "";
     this.ctxCompileSeq = 0;
-    this.ctxPreviewDismissed = false;
     this.ctxFilesLimit = 100;
     /** @type {any} */ this.externalPreviewNode = null;
     /** @type {any} */ this.leadContextBaseline = null;
@@ -146,7 +150,8 @@ export default class Project extends View {
     this.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
     this.leadReload = { busy: false, error: "" };
     this.leadReloadSeq = 0;
-    this.workerContextSaved = "";
+    /** What the last change on this page did, and a crew role's file before it. */ this.ctxSaved = "";
+    /** @type {{ id: string, text: string, made: string } | null} */ this.ctxUndo = null;
     this.hot = null; this.width = 380;
     this.inbox = { base: null, ids: null };
 
@@ -218,8 +223,6 @@ export default class Project extends View {
             this.setTab(back, cx);
             this.handle.focus();
             cx?.notify();
-          } else if (this.tab === "context") {
-            this.ctxPreviewDismissed = true;
           }
         },
         onEscape: () => {
@@ -296,6 +299,7 @@ export default class Project extends View {
     this.press.dropForm();
     this.press.page.disconnect();
     this.agentQueryInput?.release();
+    this.ctxSkillInput?.release();
     this.browser?.release();
   }
 
@@ -306,7 +310,7 @@ export default class Project extends View {
     if (this.chief) return { info: "the Chief, which has no project", elements: [] };
     // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.
     if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
-    const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.press.form || this.querying ? "someone is typing in it" : undefined;
+    const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.press.form || this.querying || this.ctxFinding ? "someone is typing in it" : undefined;
     /** @type {any[]} */ const elements = MAIN_TABS.map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
     if (this.tab === "cards") {
       const live = terminals();
@@ -321,6 +325,10 @@ export default class Project extends View {
       const press = this.press, now = press.current();
       for (const [id, label] of PRESS_SCOPES) elements.push({ key: `press:${id}`, role: "tab", label, value: press.scope === id, pick: true, act: (_want, cx) => press.setScope(id, cx) });
       for (const e of press.list()) elements.push({ key: `edition:${e.id}`, role: "tab", label: [editionLabel(e.key), e.headline].filter(Boolean).join(": "), value: e === now, pick: true, act: (_want, cx) => press.pick(e, cx) });
+    }
+    if (this.tab === "context") {
+      const now = resolveContextTarget(this, p, normalizeContextProfile(p.contextProfile), terminals());
+      for (const x of contextTargets(this.room, now.liveWorkers)) elements.push({ key: `context:${x.key}`, role: "tab", label: x.label, value: now.activeTarget === x.key, pick: true, busy, act: (_want, cx) => this.selectContextTarget(x.key, cx) });
     }
     if (this.tab === "agents") {
       elements.push({ key: "query", role: "textbox", label: "Search tasks", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
@@ -339,29 +347,126 @@ export default class Project extends View {
     this.picking = null;
     if (next === "crew") this.readCrewDocs(cx);
     if (cx && (next === "crew" || next === "press")) this.press.refresh(cx);
-    if (next === "context") {
-      this.ctxPreviewDismissed = false;
-      this.ensureContextPreview(cx);
-    }
+    if (next === "context") this.readContextRole(cx);
   }
 
-  ensureContextPreview(cx) {
-    if (!cx || this.tab !== "context" || this.width < CONTEXT_SPLIT_WIDTH || this.ctxPreviewDismissed || !this.project) return;
-    if (this.browser.isPreviewOpen()) return;
-    const wantName = (this.project.onboardingFile || "ONBOARDING.md").toLowerCase();
-    const core = this.project.files?.core ?? [];
-    const hit = core.find((f) => f.name?.toLowerCase() === wantName && f.exists !== false)
-      ?? core.find((f) => f.exists !== false && f.name !== "project.json")
-      ?? core[0];
-    if (!hit) return;
-    this.externalPreviewNode = null;
-    this.browser.openPreview(`core:${hit.abs || hit.name}`, cx, { expanded: false });
+  toggleContextOpen(key, cx) {
+    if (!this.ctxOpen.delete(key)) this.ctxOpen.add(key);
+    cx.notify();
+  }
+
+  /** Whose settings Context shows; what was open for the last one closes. */
+  selectContextTarget(key, cx) {
+    if (this.fileEdit?.dirty) { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); return; }
+    this.previewReturnTab = null;
+    if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
+    this.stopEdit();
+    this.setContextTarget(key, cx);
+    cx.notify();
+  }
+
+  setContextTarget(key, cx) {
+    this.ctxPicking = false;
+    if (this.ctxTarget !== key) {
+      this.ctxTarget = key;
+      this.ctxError = ""; this.ctxCompileError = ""; this.ctxSaved = ""; this.ctxUndo = null;
+      this.ctxSkillInput.set_value("");
+    }
+    this.readContextRole(cx);
+  }
+
+  // The crew role Context shows: its files, and its template's, which hold what it inherits.
+  readContextRole(cx) {
+    const id = crewId(this.ctxTarget.startsWith("crew:") ? this.ctxTarget.slice(5) : ""), dir = this.project?.dir;
+    if (!cx || !id || !dir) return;
+    const on = this.machine, seq = ++this.ctxRoleSeq, read = (path) => readTextFile(path, { on }).then((text) => text ?? null, () => null);
+    if (this.ctxRole?.id !== id) this.ctxRole = { id };
+    cx.spawn(async (cx) => {
+      const names = ["ROLE.md", "MEMORY.md", "role.json"], texts = await Promise.all(names.map((f) => read(`${dir}/crew/${id}/${f}`)));
+      const base = crewTemplateDir(dir, texts[2]), [template, shared] = base ? await Promise.all([read(`${base}/role.json`), read(`${base}/ROLE.md`)]) : [null, null];
+      if (this.closed || this.ctxRoleSeq !== seq) return;
+      this.ctxRole = { id, ...Object.fromEntries(names.map((f, i) => [f, texts[i]])), bytes: Object.fromEntries(names.map((f, i) => [f, utf8Bytes(texts[i] ?? "")])), template, templatePath: shared === null ? "" : `${base}/ROLE.md` };
+      cx.notify();
+    });
+  }
+
+  /**
+   * Changes one crew role's role.json: `change(text)` gives `{ text }` or `{ error }`. nexus refuses a whole role for one field it
+   * doesn't know, which would stop its runs, so it reads the file back and a refused one is put back as it was.
+   */
+  saveContextRole(id, change, cx, { undo = true } = {}) {
+    const slug = this.project?.slug, shown = this.ctxRole, key = `crew:${id}`;
+    if (!slug || this.machine || this.ctxSaving || shown?.id !== id || typeof shown["role.json"] !== "string") return;
+    if (this.busy.has(key) || this.busy.has("crew:")) { this.ctxError = "Its schedule is being changed. Try again in a moment."; cx.notify(); return; }
+    const was = shown["role.json"], next = change(was);
+    if (next.error || next.text === was) { this.ctxError = next.error ?? ""; if (!next.error) this.stopEdit(); cx.notify(); return; }
+    const file = `${this.project.dir}/crew/${id}/role.json`, pSeq = this.projectSeq;
+    this.ctxSaving = true; this.ctxError = ""; this.ctxSaved = ""; this.ctxUndo = null;
+    this.busy.add(key);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const save = async () => {
+        if (await readTextFile(file) !== was) return "role.json changed on disk since it was read. Look again, then make the change.";
+        await writeTextFile(file, next.text, was);
+        const res = await nexus(crewShowArgs(slug, id).argv, null);
+        if (parseJson(res)) return "";
+        await writeTextFile(file, was, next.text);
+        return /unknown field/.test(res.stderr ?? "") ? "This nexus can't keep skills with a crew role yet. Update nexus, then try again. Nothing was changed." : `nexus refused it, so nothing was changed: ${cliError(res)}`;
+      };
+      const problem = await save().catch((e) => String(e?.message ?? e));
+      if (this.closed || this.projectSeq !== pSeq) return;
+      this.busy.delete(key);
+      this.ctxSaving = false;
+      const here = this.ctxTarget === key;
+      if (here) this.ctxError = problem;
+      if (!problem) {
+        if (this.ctxRole?.id === id) this.ctxRole = { ...this.ctxRole, "role.json": next.text };
+        if (this.editing?.key === `${key}:model`) this.stopEdit();
+        if (here) { this.ctxSaved = undo ? "Saved · applies to its next run" : "Undone"; this.ctxUndo = undo ? { id, text: was, made: next.text } : null; }
+      }
+      this.readContextRole(cx);
+      this.load(cx, true);
+      cx.notify();
+    });
+  }
+
+  toggleCrewSkill(id, what, name, cx) {
+    this.saveContextRole(id, (text) => toggleCrewSkills(text, normalizeContextProfile(this.project?.contextProfile), this.ctxRole.template, what, name), cx);
+  }
+
+  resetCrewSkills(id, cx) { this.saveContextRole(id, resetCrewSkills, cx); }
+  // Only what was saved here is undone: an edit made since stays.
+  undoCrewRole(cx) {
+    const undo = this.ctxUndo;
+    if (undo) this.saveContextRole(undo.id, (text) => (text === undo.made ? { text: undo.text } : { error: "role.json changed again since, so there is nothing to undo here." }), cx, { undo: false });
+  }
+  setCrewWrites(id, writes, cx) { this.changeCrewField(id, "writes", writes, cx); }
+
+  changeCrewField(id, key, value, cx) {
+    this.saveContextRole(id, (text) => {
+      const role = crewSettings(null, text, this.ctxRole.template);
+      return role.error ? role : withRoleFields(text, { [key]: value }, role.base);
+    }, cx);
+  }
+
+  startCrewModel(id, model, cx) {
+    this.stopEdit(); this.picking = null;
+    const input = InputState.new({ value: model, placeholder: "provider/model:effort" });
+    input.on("submit", (_e, cx) => this.saveCrewModel(id, cx));
+    this.editing = { key: `crew:${id}:model`, input };
+    input.focus();
+    cx.notify();
+  }
+
+  saveCrewModel(id, cx) {
+    const model = this.editing?.input.value().trim() ?? "";
+    if (/\s/.test(model)) { this.ctxError = "A model has no spaces, such as claude-code/claude-opus-5-6:medium."; cx.notify(); return; }
+    this.changeCrewField(id, "model", model, cx);
   }
 
   openContextFile(nodeId, cx) {
     if (!nodeId) return;
     this.externalPreviewNode = null;
-    this.ctxPreviewDismissed = false;
     this.browser.openPreview(nodeId, cx, { expanded: false });
     cx.notify();
   }
@@ -370,7 +475,6 @@ export default class Project extends View {
     const node = skillFileNode(skill, home());
     if (!node) return;
     this.externalPreviewNode = node;
-    this.ctxPreviewDismissed = false;
     this.browser.openPreview(node, cx, { expanded: false });
     cx.notify();
   }
@@ -379,7 +483,6 @@ export default class Project extends View {
     const node = harnessFileNode(item, kind);
     if (!node) return;
     this.externalPreviewNode = node;
-    this.ctxPreviewDismissed = false;
     this.browser.openPreview(node, cx, { expanded: false });
     cx.notify();
   }
@@ -394,8 +497,9 @@ export default class Project extends View {
     const listed = this.project?.files?.core?.find((f) => f.rel === rel || f.name === rel);
     if (listed) return this.openContextFile(`core:${listed.abs || listed.name}`, cx);
     if (!node) return;
+    const role = /^crew\/([^/]+)\//.exec(rel)?.[1];
+    if (role) this.setContextTarget(`crew:${role}`, cx);
     this.externalPreviewNode = node;
-    this.ctxPreviewDismissed = false;
     this.browser.openPreview(node, cx, { expanded });
     cx.notify();
   }
@@ -694,70 +798,13 @@ export default class Project extends View {
     });
   }
 
-  openToolInfo(pattern, cx) {
-    const p = this.project;
-    const profile = normalizeContextProfile(p?.contextProfile);
-    const liveTerms = terminals();
-    const lead = p ? resolveLead(p, this.room, liveTerms) : null;
-    const liveWorkers = p ? liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", this.room?.agents ?? []) : [];
-    let activeTarget = this.ctxTarget || "lead";
-    let liveInfo = null;
-    if (activeTarget.startsWith("live:")) {
-      const addr = activeTarget.slice(5);
-      const hit = liveWorkers.find((w) => w.address === addr);
-      if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
-      else activeTarget = "lead";
-    }
-    const effExcluded = liveInfo
-      ? liveInfo.effectiveExcludeTools
-      : (activeTarget === "lead" ? (profile?.lead?.effectiveExcludeTools ?? []) : (profile?.workerDefaults?.effectiveExcludeTools ?? []));
-    const patLow = String(pattern ?? "").trim().toLowerCase();
-    const excluded = effExcluded.some((x) => String(x).trim().toLowerCase() === patLow);
-    const node = toolInfoNode(pattern, profile, {
-      target: activeTarget === "lead" ? "lead" : "worker",
-      excluded,
-      liveInfo,
-    });
-    if (!node) return;
-    this.externalPreviewNode = node;
-    this.ctxPreviewDismissed = false;
-    this.browser.openPreview(node, cx, { expanded: false });
-    cx.notify();
-  }
+  openToolInfo(pattern, cx) { this.openInfo(toolInfoNode(pattern, normalizeContextProfile(this.project?.contextProfile)), cx); }
+  openMcpInfo(serverName, cx) { this.openInfo(mcpInfoNode(serverName, normalizeContextProfile(this.project?.contextProfile)), cx); }
 
-  openMcpInfo(serverName, cx) {
-    const p = this.project;
-    const profile = normalizeContextProfile(p?.contextProfile);
-    const liveTerms = terminals();
-    const lead = p ? resolveLead(p, this.room, liveTerms) : null;
-    const liveWorkers = p ? liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", this.room?.agents ?? []) : [];
-    let activeTarget = this.ctxTarget || "lead";
-    let liveInfo = null;
-    if (activeTarget.startsWith("live:")) {
-      const addr = activeTarget.slice(5);
-      const hit = liveWorkers.find((w) => w.address === addr);
-      if (hit) liveInfo = parseWorkerArgv(hit.term, profile, hit.agent);
-      else activeTarget = "lead";
-    }
-    const resolved = liveInfo
-      ? (liveInfo.resolvedMcps ?? [])
-      : (activeTarget === "lead" ? (profile?.lead?.resolvedMcps ?? []) : (profile?.workerDefaults?.resolvedMcps ?? []));
-    const noMcp = liveInfo
-      ? Boolean(liveInfo.noMcp)
-      : (activeTarget === "lead" ? Boolean(profile?.lead?.noMcp) : Boolean(profile?.workerDefaults?.noMcp));
-    const srvLow = String(serverName ?? "").trim().toLowerCase();
-    const enabled = resolved.some((x) => String(x).trim().toLowerCase() === srvLow);
-    const node = mcpInfoNode(serverName, profile, {
-      target: activeTarget === "lead" ? "lead" : "worker",
-      enabled,
-      noMcp,
-      liveInfo,
-      homeDir: home(),
-      projectDir: p?.dir || "",
-    });
+  // Its page works out the rest for whoever is picked, as it draws (context-view.js).
+  openInfo(node, cx) {
     if (!node) return;
     this.externalPreviewNode = node;
-    this.ctxPreviewDismissed = false;
     this.browser.openPreview(node, cx, { expanded: false });
     cx.notify();
   }
@@ -796,7 +843,6 @@ export default class Project extends View {
         return;
       }
       this.externalPreviewNode = node;
-      this.ctxPreviewDismissed = false;
       this.browser.openPreview(node, cx, { expanded: false });
       cx.notify();
     });
@@ -837,7 +883,6 @@ export default class Project extends View {
     const returnTo = this.tab !== "context" ? this.tab : null;
     this.setTab("context");
     this.previewReturnTab = returnTo;
-    this.ctxPreviewDismissed = false;
     this.externalPreviewNode = null;
     const id = f.group === "core"
       ? `core:${f.abs || f.name}`
@@ -917,7 +962,6 @@ export default class Project extends View {
       this.ctxCompiling = false;
       this.ctxCompileError = "";
       this.ctxCompileSeq++;
-      this.ctxPreviewDismissed = false;
       this.ctxFilesLimit = 100;
       this.externalPreviewNode = null;
       this.leadContextBaseline = null;
@@ -925,7 +969,8 @@ export default class Project extends View {
       this.leadContextDirty = { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] };
       this.leadReload = { busy: false, error: "" };
       this.leadReloadSeq++;
-      this.workerContextSaved = "";
+      this.ctxSaved = ""; this.ctxUndo = null; this.ctxRole = null; this.ctxRoleSeq++; this.ctxPicking = false;
+      this.ctxSkillInput.set_value("");
       this.stopFileEdit(); this.stopEdit(); this.picking = null; this.saved = null; this.rowError = {};
       this.browser.closePreview(cx);
       this.browser.setRoots([], cx);
@@ -992,6 +1037,7 @@ export default class Project extends View {
         if (this.reloadQueued) { this.reloadQueued = false; this.load(cx); }
         else this.spinning = false;
         if (changed && this.tab === "crew") this.readCrewDocs(cx);
+        if (changed && this.tab === "context") this.readContextRole(cx);
         this.sameStreak = changed ? 0 : (this.sameStreak ?? 0) + 1;
         if (changed || spun) cx.notify();
       };
@@ -1034,7 +1080,6 @@ export default class Project extends View {
         }
         this.syncLeadContextDirty();
         this.refreshRoots(cx);
-        this.ensureContextPreview(cx);
         this.showText = showRes.stdout; this.showFor = this.project;
       }
 
@@ -1206,7 +1251,7 @@ export default class Project extends View {
       if (ok) {
         this.ctxError = "";
         if (target === "worker") {
-          this.workerContextSaved = "Saved · applies to next worker spawn";
+          this.ctxSaved = "Saved · applies to next worker spawn";
         }
       }
       cx.notify();
@@ -1370,6 +1415,7 @@ export default class Project extends View {
           this.browser.setPreviewText(text);
           this.browser.setPreviewMode("preview", cx);
           this.browser.focusList();
+          this.readContextRole(cx);
         }
         this.load(cx);
         this.syncSavedRole(s.file, text, cx);
@@ -1442,10 +1488,9 @@ export default class Project extends View {
       .on_size_change((size, cx) => {
         const w = size.width / zoom();
         if (Math.abs(w - this.width) > 1) {
-          const wasNarrow = this.width < CONTEXT_SPLIT_WIDTH, wasList = this.width < SPLIT_WIDTH;
+          const wasList = this.width < SPLIT_WIDTH;
           this.width = w;
           if (this.tab === "crew" && wasList && w >= SPLIT_WIDTH) this.readCrewDocs(cx);
-          if (wasNarrow && w >= CONTEXT_SPLIT_WIDTH) this.ensureContextPreview(cx);
           cx.notify();
         }
       })
@@ -1463,7 +1508,10 @@ export default class Project extends View {
         }
         if (e.keystroke === "escape" && this.tab === "press" && this.press.form) { if (!this.press.form.saving) this.press.closeForm(cx); cx.stop_propagation(); return; }
         if (e.keystroke === "escape" && this.tab === "press" && this.press.opened && !this.press.wide()) { this.press.back(cx); cx.stop_propagation(); return; }
-        if (this.tab === "context" && this.browser.key(e, cx)) cx.stop_propagation();
+        if (this.tab === "context" && this.ctxFinding && e.keystroke === "escape") { this.ctxSkillInput.set_value(""); this.browser.listFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
+        if (this.tab === "context" && (this.editing || this.ctxFinding)) return;
+        // The file tree's keys, where it is drawn: elsewhere they would move a selection nobody sees.
+        if (this.tab === "context" && (this.ctxTarget === "project" || this.browser.isPreviewOpen() || e.keystroke === "escape") && this.browser.key(e, cx)) cx.stop_propagation();
       });
     if (this.chief) return root.child(renderChief(t, this.chief));
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a nexus project, or one in its folder or space."));

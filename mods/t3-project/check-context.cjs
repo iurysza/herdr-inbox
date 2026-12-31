@@ -17,7 +17,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode };",
+    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode, crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields };",
   context,
 );
 const cm = context.cm;
@@ -501,7 +501,7 @@ function applyUpdates(profile, updates) {
   assert.equal(p.skills.find((s) => s.name === "writing").path, "/h/.pi/agent/skills/writing/SKILL.md", "normalizeContextProfile preserves skill.path");
 
   const base = cm.captureLeadBaseline(p);
-  eq(base, { skillCategories: [], skills: [], excludeSkills: [], excludeTools: [], allowTools: [], mcp: "", mcpServers: [], excludeMcps: [] });
+  eq(base, { model: p.lead.model, skillCategories: [], skills: [], excludeSkills: [], excludeTools: [], allowTools: [], mcp: "", mcpServers: [], excludeMcps: [] });
   eq(cm.computeLeadPending(base, p, []), { dirty: false, items: [], hasConfigChanges: false, hasDocChanges: false, docs: [] });
 
   // Toggle skill off -> pending skills + hasConfigChanges; toggle back on -> clean again!
@@ -897,6 +897,52 @@ function applyUpdates(profile, updates) {
   assert.deepEqual([node.id, node.path, node.editable], ["ctxfile:crew/reviewer/MEMORY.md", "/h/.projects/ai/crew/reviewer/MEMORY.md", false]);
   for (const bad of ["/etc/passwd", "../x.md", "crew/../../x", ""]) assert.equal(cm.projectFileNode("/h/.projects/ai", bad), null, `refuses ${bad}`);
   assert.equal(cm.projectFileNode("", "MEMORY.md"), null);
+}
+
+// A crew role's skills: role.json over its template over the Workers, only what differs kept, everything else untouched.
+{
+  const p = cm.normalizeContextProfile(RAW_PROFILE), on = (text, tpl) => plain(cm.crewSettings(p, text, tpl).profile.workerDefaults.resolvedSkills).sort();
+  const role = { schemaVersion: 1, id: "janitor", extends: "janitor", triggers: [{ kind: "schedule", expr: "0 21 * * *", quiet: "06:00-18:00" }], writes: "branch", model: "a/b:high", quiet: true, budget: { timeout: "2h" } };
+  const text = `${JSON.stringify(role, null, 2)}\n`, bare = '{"id":"janitor"}', workers = plain(p.workerDefaults.resolvedSkills).sort();
+  eq(on(bare), workers, "a role with nothing of its own has the Workers' skills");
+  eq(on(text, bare), workers);
+
+  // Off and on again leaves the file as it was, byte for byte in meaning; the rest is never touched.
+  const off = cm.toggleCrewSkills(text, p, bare, "skill", "deno").text;
+  eq(JSON.parse(off), { ...role, excludeSkills: ["deno"] });
+  assert.ok(!on(off, bare).includes("deno"));
+  assert.equal(cm.toggleCrewSkills(off, p, bare, "skill", "deno").text, text);
+  const more = cm.toggleCrewSkills(text, p, bare, "category", "writing-style").text;
+  eq(JSON.parse(more), { ...role, skillCategories: ["development", "development-workflow", "writing-style"] });
+  assert.ok(on(more, bare).includes("writing"));
+  assert.equal(cm.toggleCrewSkills(more, p, bare, "category", "writing-style").text, text, "back to the Workers' categories is no change");
+  assert.equal(cm.resetCrewSkills(cm.toggleCrewSkills(more, p, bare, "skill", "deno").text).text, text);
+
+  // A list of its own replaces the inherited one, so clearing what a template sets has to be written as an empty list.
+  const template = '{"id":"janitor","excludeSkills":["deno"]}';
+  assert.ok(!on(text, template).includes("deno"));
+  eq(JSON.parse(cm.toggleCrewSkills(text, p, template, "skill", "deno").text).excludeSkills, []);
+  assert.ok(on('{"id":"janitor","extends":"janitor","excludeSkills":[]}', template).includes("deno"));
+  assert.ok(!on('{"id":"x","skillCategories":[]}').includes("deno"), "no categories is none, not the defaults");
+  // The Workers' own exclusions are kept when a role adds one.
+  const strict = cm.normalizeContextProfile({ ...RAW_PROFILE, workerDefaults: { ...RAW_PROFILE.workerDefaults, excludeSkills: ["deno"], resolvedSkills: undefined } });
+  eq(JSON.parse(cm.toggleCrewSkills(bare, strict, "", "skill", "coding-standards").text).excludeSkills, ["deno", "coding-standards"]);
+
+  // The model and file changes: what the template already says is left out.
+  const base = cm.crewSettings(null, text, '{"id":"janitor","writes":"branch","model":"a/b"}').base;
+  assert.ok(!("writes" in JSON.parse(cm.withRoleFields(text, { writes: "branch" }, base).text)));
+  assert.equal(JSON.parse(cm.withRoleFields(text, { writes: "none" }, base).text).writes, "none");
+  assert.ok(!("model" in JSON.parse(cm.withRoleFields(text, { model: "" }, base).text)));
+
+  // Never a guess: bad JSON or an unreadable template changes nothing.
+  for (const bad of ["{", "[]", "null"]) assert.ok(cm.toggleCrewSkills(bad, p, "", "skill", "deno").error && cm.withRoleFields(bad, { writes: "none" }).error);
+  assert.match(cm.toggleCrewSkills(text, p, null, "skill", "deno").error, /template, janitor/);
+  assert.equal(cm.crewTemplateDir("/h/.projects/ai", text), "/h/.agents/crew/janitor");
+  for (const [dir, r] of [["/h/.projects/ai", '{"extends":"../x"}'], ["/h/.projects/ai", bare], ["/elsewhere/ai", text]]) assert.equal(cm.crewTemplateDir(dir, r), "");
+
+  // A new Lead model waits for a reload like the rest, but isn't Revert's to undo.
+  const lead = cm.captureLeadBaseline(p), moved = cm.normalizeContextProfile({ ...RAW_PROFILE, lead: { ...RAW_PROFILE.lead, model: "x/y" } }), pending = cm.computeLeadPending(lead, moved, []);
+  eq([pending.items, pending.hasConfigChanges, cm.revertLeadUpdates(lead, moved)], [["model"], false, []]);
 }
 
 console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill, tool & MCP toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview, tool/MCP explainers & harnessContext)");
