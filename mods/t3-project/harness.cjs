@@ -43,7 +43,6 @@ function loadMod(env, file = "") {
       Editor: { new: (state) => el("Editor", state) },
       TextView: { markdown: (id, text) => el("markdown", text).id(id) },
     },
-    net: { default: { connect: async (host, port) => { if (!env.connect) throw new Error("no browserd in a check"); return env.connect(host, port); } } },
     herdr: { appHome: () => "/app", keys: () => [], shared: () => null, setShared: () => {}, window: () => ({ platform: "macos", active: true }), ...env.herdr },
   };
 

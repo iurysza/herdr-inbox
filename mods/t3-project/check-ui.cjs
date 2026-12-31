@@ -321,7 +321,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   const treeCards = panel.render(cx);
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
-  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Tasks", "Crew", "Press", "Context", "Changelog"], "the page's tabs, in order");
+  assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Cards", "Tasks", "Schedule", "Context", "Changelog"], "the page's tabs, in order");
   assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
   assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
   assert.match(labelOf(panel, "t3-project-budget-head", cx), /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
@@ -1515,7 +1515,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.layout = null;
   }
 
-  // ---- nexus crew: Tasks filter and badges, a card's runs, the Crew tab's rail, page, files and actions, and the Changelog ----
+  // ---- nexus crew: Tasks filter and badges, a card's runs, and the Changelog; Schedule's own are in check-schedule.cjs ----
   {
     const crewRoom = { ...ROOM_FIXTURE,
       agents: [...ROOM_FIXTURE.agents, { taskId: "tsk_c1", title: "reviewer-pilot-tags", role: "crew", crew: "reviewer", crewTarget: "pilot-tags", crewTrigger: "lead", verdict: "approve", outcome: "findings", status: "done", cardId: "crd_01", startedAt: "2026-12-18T12:00:00Z", finishedAt: "2026-12-18T12:10:00Z" }],
@@ -1535,7 +1535,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     p2.width = 380;
 
     let tree = p2.render(c2);
-    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-press", "t3-project-tab-context", "t3-project-tab-changelog"], "six tabs, in order");
+    assert.deepEqual(find(tree, "t3-project-toggle").items.map((n) => n.key), ["t3-project-tab-cards", "t3-project-tab-agents", "t3-project-tab-crew", "t3-project-tab-context", "t3-project-tab-changelog"], "five tabs, in order");
     // Names alone at any width, with crew running, a session blocked, a task asking and the Lead's context changed.
     {
       const { room, leadContextDirty } = p2;
@@ -1544,8 +1544,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       for (const width of [360, 380, 1100]) {
         p2.width = width;
         const bar = find(p2.render(c2), "t3-project-toggle");
-        assert.deepEqual(plain(strings(bar)), ["Cards", "Tasks", "Crew", "Press", "Context", "Changelog"], `${width}: names alone`);
-        assert.deepEqual(plain(bar.items.map((n) => n.items.filter(Boolean).length)), [2, 1, 1, 1, 1, 1], `${width}: only the open tab adds its underline`);
+        assert.deepEqual(plain(strings(bar)), ["Cards", "Tasks", "Schedule", "Context", "Changelog"], `${width}: names alone`);
+        assert.deepEqual(plain(bar.items.map((n) => n.items.filter(Boolean).length)), [2, 1, 1, 1, 1], `${width}: only the open tab adds its underline`);
       }
       Object.assign(p2, { room, leadContextDirty, width: 380 });
     }
@@ -1591,308 +1591,14 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(p2.render(c2), "t3-project-changelog-body")).includes("No context edits yet"));
     p2.room = withLog;
 
-    // Crew, wide: the rail by kind and the first one's page.
-    const files = { "/h/.projects/ai/crew/reviewer/ROLE.md": "Review **read-only**.", "/h/.projects/ai/crew/reviewer/MEMORY.md": "- Seeded jitter", "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy.", "/h/.projects/ai/crew/reviewer/role.json": '{"id":"reviewer"}', "/h/.projects/ai/crew/janitor/role.json": '{"id":"janitor"}' };
-    env.readFile = async (file) => { if (!(file in files)) throw new Error("ENOENT"); return files[file]; };
-    const prose = (node) => (node?.kind === "markdown" ? [node.source] : (node?.items ?? []).flatMap(prose));
-    p2.width = 1100;
-    p2.setTab("crew", c2);
-    await c2.flush();
-    tree = p2.render(c2);
-    assert.ok(find(tree, "t3-crew-split") && find(tree, "t3-crew-group-scheduled") && find(tree, "t3-crew-group-specialist"));
-    assert.equal(find(tree, "t3-crew-group-event"), null);
-    for (const word of ["Janitor", "Paused", "Every day"]) assert.ok(strings(find(tree, "t3-crew-row-janitor")).includes(word), `the rail says ${word}`);
-    for (const word of ["Reviewer", "approve"]) assert.ok(strings(find(tree, "t3-crew-row-reviewer")).includes(word), `the rail says ${word}`);
-    const janitor = find(tree, "t3-crew-detail-janitor"), said = strings(janitor);
-    for (const word of ["Janitor", "branch", "Paused", "Run now", "Resume", "0.0 / 4.0 KB"]) assert.ok(said.includes(word), `its page says ${word}`);
-    const toggleOf = (node) => find(node, "t3-crew-schedule-toggle");
-    assert.equal(labelOf(p2, "t3-crew-schedule-toggle", c2), "Turn automatic schedule on");
-    assert.ok(said.includes("Off · resume first to run"));
-    assert.ok(!find(janitor, "t3-crew-sync") && !find(janitor, "t3-crew-pause"), "its schedule is registered and off: nothing to apply or pause");
-    assert.ok(find(janitor, "t3-crew-runs-none") && find(janitor, "t3-crew-memory-md-missing"));
-    assert.equal(find(janitor, "t3-crew-actions-MEMORY.md"), null, "no file, no controls");
-    assert.equal(labelOf(p2, "t3-crew-row-reviewer-result", c2), "Last run · Verdict: approved (no must-fix findings)");
-    const room = p2.room, withState = (clockworkState) => { p2.room = { ...room, crew: room.crew.map((c) => (c.id === "janitor" ? { ...c, clockworkState, paused: false } : c)) }; return find(p2.render(c2), "t3-crew-detail-janitor"); };
-    for (const s of ["none", "drift", "disabled"]) assert.ok(toggleOf(withState(s)).handlers.on_click && !find(withState(s), "t3-crew-sync"), `${s}: the switch alone`);
-    withState("enabled");
-    assert.equal(labelOf(p2, "t3-crew-schedule-toggle", c2), "Turn automatic schedule off");
-    assert.equal(toggleOf(withState("unavailable")).handlers.on_click, undefined, "no scheduler, no switch to press");
-    assert.ok(!find(withState("enabled"), "t3-crew-sync") && find(withState("enabled"), "t3-crew-pause"));
-    assert.ok(!find(withState("disabled"), "t3-crew-pause"));
-    p2.room = room;
-    assert.deepEqual(prose(janitor), ["Tidy."], "its role, as Markdown");
-
-    fire(find(tree, "t3-crew-row-reviewer"), "on_click", {}, c2);
-    await c2.flush();
-    tree = p2.render(c2);
-    const page = find(tree, "t3-crew-detail-reviewer"), words = strings(page);
-    for (const word of ["read-only", "1 running", "Run now", "Pause", "1.4 / 4.0 KB"]) assert.ok(words.includes(word), `its page says ${word}`);
-    assert.ok(!find(page, "t3-crew-sync") && !find(page, "t3-crew-schedule-toggle"), "no schedule, nothing about one");
-    assert.deepEqual(prose(page), ["- Seeded jitter", "Review **read-only**."]);
-
-    // Folded until asked for, and folds again.
-    const fold = (key) => { fire(find(p2.render(c2), `t3-crew-fold-${key}`), "on_click", {}, c2); return find(p2.render(c2), "t3-crew-detail-reviewer"); };
-    assert.equal(find(page, "t3-crew-config-json-reviewer-source"), null);
-    assert.equal(labelOf(p2, "t3-crew-fold-config", c2), "Show its schedule, model and limits");
-    assert.deepEqual(prose(fold("config")).at(-1), '```json\n{"id":"reviewer"}\n```');
-    fold("config");
-
-    // Each file has the preview header's controls, each for that file.
-    const dir = "/h/.projects/ai/crew/reviewer/", tipOf = (id) => labelOf(p2, id, c2);
-    const controls = (node) => walk(node).filter((n) => n.style.role === "button").map((n) => n.key);
-    for (const name of ["MEMORY.md", "ROLE.md", "role.json"]) {
-      assert.deepEqual(controls(find(page, `t3-crew-actions-${name}`)).map(tipOf), [`Edit crew/reviewer/${name}`, ...(name === "role.json" ? [] : ["View source"]),
-        "Annotate in Plannotator", "Open in Neovim", "Open in Default app", "Copy path", "Expand preview"]);
-      env.actions = [];
-      for (const act of ["annotate", "nvim", "open", "copy"]) fire(find(page, `t3-crew-${act}-${name}`), "on_click", {}, c2);
-      assert.deepEqual(env.actions, ["annotate", "nvim", "open", "copy"].map((act) => [act, dir + name]));
-    }
-    p2.browser.copied = true;
-    assert.deepEqual([tipOf("t3-crew-copy-role.json"), tipOf("t3-crew-copy-MEMORY.md")], ["Copied", "Copy path"], "only the one copied says so");
-    p2.browser.copied = false;
-
-    // Source is per file, whole even with a fence of its own inside.
-    files[`${dir}MEMORY.md`] = "```js\nx\n```";
-    p2.readCrewDocs(c2);
-    await c2.flush();
-    fire(find(p2.render(c2), "t3-crew-source-MEMORY.md"), "on_click", {}, c2);
-    assert.deepEqual(prose(find(p2.render(c2), "t3-crew-detail-reviewer")), ["````markdown\n```js\nx\n```\n````", "Review **read-only**."]);
-    assert.equal(tipOf("t3-crew-source-MEMORY.md"), "Rendered preview");
-    fire(find(p2.render(c2), "t3-crew-source-MEMORY.md"), "on_click", {}, c2);
-    files[`${dir}MEMORY.md`] = "- Seeded jitter";
-    p2.readCrewDocs(c2);
-    await c2.flush();
-    assert.equal(prose(find(p2.render(c2), "t3-crew-detail-reviewer"))[0], "- Seeded jitter");
-
-    // Expanded, a file fills the page; closing it comes back to the same crew, keyboard and all.
-    fire(find(p2.render(c2), "t3-crew-expand-role.json"), "on_click", {}, c2);
-    assert.deepEqual([p2.tab, p2.browser.isExpanded(), p2.browser.previewNode()?.path], ["context", true, `${dir}role.json`]);
-    let focused = 0;
-    const handle = p2.handle;
-    p2.handle = { focus: () => { focused++; } };
-    p2.browser.closePreview(c2);
-    await c2.flush();
-    assert.ok(focused > 0 && find(p2.render(c2), "t3-crew-detail-reviewer"));
-    focused = 0;
-    p2.browser.closePreview(c2);
-    assert.equal(focused, 0, "with nothing open, closing leaves the keyboard alone");
-    p2.handle = handle;
-
-    // On another machine only what works from here is left.
-    p2.machine = "box";
-    const remote = find(p2.render(c2), "t3-crew-actions-MEMORY.md");
-    assert.deepEqual(controls(remote), ["edit", "source", "copy", "expand"].map((x) => `t3-crew-${x}-MEMORY.md`));
-    assert.equal(find(remote, "t3-crew-edit-MEMORY.md").handlers.on_click, undefined);
-    p2.machine = null;
-
-    // A finished run opens the inspector, a live one peeks.
-    const opened = env.overlays.length;
-    fire(find(page, "t3-crew-run-tsk_c1"), "on_click", {}, c2);
-    assert.equal(env.overlays.length, opened + 1);
-    assert.equal(env.overlays.at(-1).spec.props.taskId, "tsk_c1");
-    p2.room = { ...p2.room, agents: p2.room.agents.map((a) => (a.taskId === "tsk_c1" ? { ...a, terminal: "t44", finishedAt: "", status: "running" } : a)) };
-    env.liveTerminals.push({ address: "t44", state: "live", labels: { project: "ai" } });
-    fire(find(p2.render(c2), "t3-crew-run-tsk_c1"), "on_click", {}, c2);
-    assert.deepEqual(plain(env.runs.at(-1)), ["terminal.peek", { terminal: "t44" }]);
-
-    // Editing stands in the page; unsaved text can't be lost to another edit or a closing preview; saving shows the new text.
-    const wrote = [];
-    env.writeFile = async (file, text, expected) => { wrote.push([file, text, expected]); files[file] = text; };
-    fire(find(p2.render(c2), "t3-crew-edit-MEMORY.md"), "on_click", {}, c2);
-    await c2.flush();
-    assert.ok(find(p2.render(c2), "t3-project-sheet-editor") && !p2.browser.isPreviewOpen(), "in place, not in Context's preview");
-    p2.fileEdit.editor.set_value("- Seeded jitter\n- New");
-    p2.fileEdit.editor.emit("change", c2);
-    p2.editCrewDoc("reviewer", "ROLE.md", c2);
-    p2.browser.closePreview(c2);
-    assert.equal(p2.fileEdit?.id, "ctxfile:crew/reviewer/MEMORY.md", "the unsaved one stays open");
-    p2.saveFileEdit(c2);
-    await c2.flush();
-    assert.deepEqual(wrote, [["/h/.projects/ai/crew/reviewer/MEMORY.md", "- Seeded jitter\n- New", "- Seeded jitter"]]);
-    assert.equal(prose(find(p2.render(c2), "t3-crew-detail-reviewer"))[0], "- Seeded jitter\n- New");
-    fire(find(p2.render(c2), "t3-crew-edit-ROLE.md"), "on_click", {}, c2);
-    await c2.flush();
-    p2.cancelFileEdit(c2);
-    assert.ok(find(p2.render(c2), "t3-crew-detail-reviewer"), "Cancel goes back to the page");
-
-    // Narrow: the rail, then a page with a way back.
-    p2.width = 380;
-    p2.pickCrew("", c2);
-    tree = p2.render(c2);
-    assert.ok(find(tree, "t3-crew-rail") && !find(tree, "t3-crew-split") && !find(tree, "t3-crew-detail-janitor"));
-    fire(find(tree, "t3-crew-row-janitor"), "on_click", {}, c2);
-    tree = p2.render(c2);
-    assert.ok(find(tree, "t3-crew-detail-janitor") && !find(tree, "t3-crew-rail"));
-    fire(find(tree, "t3-crew-back"), "on_click", {}, c2);
-    assert.ok(find(p2.render(c2), "t3-crew-rail"));
-
-    // Each action runs its one command.
-    env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
-    const crewCalls = () => plain(env.execs.filter(([cmd, a]) => cmd === "nexus" && a[0] === "crew").map(([, a]) => a));
-    for (const [who, act] of [["reviewer", "run"], ["reviewer", "pause"], ["janitor", "resume"]]) {
-      p2.pickCrew(who, c2);
-      fire(find(p2.render(c2), `t3-crew-${act}`), "on_click", {}, c2);
-      await c2.flush();
-    }
-    assert.deepEqual(crewCalls(), [["crew", "run", "ai", "reviewer", "--trigger", "manual"], ["crew", "pause", "ai", "reviewer"], ["crew", "resume", "ai", "janitor"]]);
-    // Saving a scheduled role's role.json applies it; any other save doesn't. One saved while that runs is applied after it.
-    const save = async (who, name, text) => {
-      p2.editCrewDoc(who, name, c2);
-      await c2.flush();
-      p2.fileEdit.editor.set_value(text);
-      p2.saveFileEdit(c2);
-      await c2.flush();
-    };
-    const syncs = () => crewCalls().filter((a) => a[1] === "sync").length;
-    await save("reviewer", "role.json", '{"id":"reviewer","model":"x"}');
-    await save("janitor", "ROLE.md", "Tidy up.");
-    assert.equal(syncs(), 0);
-    await save("janitor", "role.json", '{"id":"janitor","model":"x"}');
-    assert.deepEqual(crewCalls().at(-1), ["crew", "sync", "ai", "--apply", "--json"]);
-    let synced;
-    env.crewResponse = () => new Promise((done) => { synced = () => done({ code: 0, stdout: "", stderr: "" }); });
-    p2.crewAction("sync", "janitor", c2);
-    await c2.flush();
-    p2.crewAction("sync", "janitor", c2);
-    assert.equal(syncs(), 2);
-    env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
-    synced();
-    await c2.flush();
-    assert.equal(syncs(), 3);
-
-    // The Automatic runs switch: one click either way, syncing first what nexus wouldn't enable.
-    const ENABLE = ["crew", "enable", "ai", "janitor", "--yes", "--json"], DISABLE = ["crew", "disable", "ai", "janitor", "--json"], SYNC = ["crew", "sync", "ai", "--apply", "--json"];
-    const flip = async (state, answer = () => ({ code: 0, stdout: "{}", stderr: "" })) => {
-      crewRoom.crew[1].clockworkState = state;
-      p2.load(c2, true);
-      await c2.flush();
-      env.crewResponse = answer;
-      const n = crewCalls().length;
-      fire(toggleOf(p2.render(c2)), "on_click", {}, c2);
-      const during = toggleOf(p2.render(c2));
-      assert.deepEqual([during.style.accessibility_label, during.handlers.on_click], ["Updating schedule…: Janitor", undefined], "locked while it runs");
-      p2.toggleCrewSchedule(p2.room.crew.find((c) => c.id === "janitor"), c2);
-      await c2.flush();
-      assert.ok(toggleOf(p2.render(c2)).handlers.on_click, "free again");
-      return crewCalls().slice(n);
-    };
-    const refuse = (stderr) => ({ code: 2, stdout: "", stderr });
-    assert.deepEqual(await flip("disabled"), [ENABLE]);
-    for (const s of ["none", "drift"]) assert.deepEqual(await flip(s), [SYNC, ENABLE], `${s}: synced, then on`);
-    for (const s of ["scheduled", "running", "enabled"]) assert.deepEqual(await flip(s), [DISABLE], `${s}: off`);
-    assert.deepEqual(await flip("none", () => refuse("Error [RUNTIME]: clockwork is down")), [SYNC], "a failed sync enables nothing");
-    assert.match(strings(find(p2.render(c2), "t3-crew-err")).join(""), /clockwork is down/);
-    let refused = false;
-    assert.deepEqual(await flip("disabled", (a) => {
-      if (a[1] !== "enable" || refused) return { code: 0, stdout: "{}", stderr: "" };
-      refused = true;
-      return refuse("Error [USAGE]: job schedule differs from role.json\nhint: nexus crew sync ai --apply");
-    }), [ENABLE, SYNC, ENABLE], "off and out of date, which only nexus's refusal says");
-    assert.equal(find(p2.render(c2), "t3-crew-err"), null);
-    assert.deepEqual(await flip("disabled", () => refuse("Error [RUNTIME]: no")), [ENABLE], "any other refusal just shows");
-    env.crewResponse = () => ({ code: 0, stdout: "", stderr: "" });
-    p2.pickCrew("reviewer", c2);
-
-    // A second press while one runs does nothing; a refusal shows under its row and leaves it free.
-    let release;
-    env.gate = new Promise((done) => { release = done; });
-    const before = crewCalls().length;
-    p2.crewAction("run", "reviewer", c2);
-    p2.crewAction("run", "reviewer", c2);
-    await c2.flush();
-    assert.equal(crewCalls().length, before + 1, "one at a time");
-    assert.ok(strings(find(p2.render(c2), "t3-crew-run")).includes("Working…"));
-    env.crewResponse = () => ({ code: 1, stdout: "", stderr: "Error [LOCKED]: reviewer is already running" });
-    release();
-    env.gate = null;
-    await c2.flush();
-    tree = p2.render(c2);
-    assert.match(strings(find(tree, "t3-crew-err")).join(""), /already running/);
-    assert.ok(strings(find(tree, "t3-crew-run")).includes("Run now"));
-
-    // Predefined roles: on the rail below the crew, only those the project lacks.
-    const why = "Someone who knows this codebase well looked at it and said there is a 10x+ performance win hiding in the runtime. Find it.";
-    const hunt = { id: "hunt", title: "Hunt", summary: why, writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "m", installed: false };
-    const scribe = { id: "scribe", title: "Scribe", summary: "Write the notes.", writes: "none", triggers: ["lead"], schedule: null, model: "m", installed: false };
-    const serve = async (room) => { env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(room), stderr: "" }); p2.load(c2, true); await c2.flush(); };
-    const ok = () => ({ code: 0, stdout: "{}", stderr: "" });
-    const addButton = (id) => find(p2.render(c2), `t3-crew-tpl-add-${id}`);
-    // nexus's own answer after an add: the role in the crew, its template installed.
-    const added = (room, tpl) => ({ ...room, crew: [...room.crew, { ...tpl, clockworkState: tpl.schedule ? "disabled" : "none" }], crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) });
-    const stocked = { ...crewRoom, crewTemplates: [hunt, { ...scribe, id: "reviewer", title: "Reviewer", installed: true }, scribe] };
-    await serve(stocked);
-    for (const width of [380, 1100]) {
-      p2.width = width;
-      p2.pickCrew("", c2);
-      tree = p2.render(c2);
-      assert.ok(find(tree, "t3-crew-tpl-hunt") && find(tree, "t3-crew-tpl-scribe") && !find(tree, "t3-crew-tpl-reviewer"), `${width}: not one already in the crew`);
-    }
-    assert.ok(strings(find(tree, "t3-crew-tpl-hunt")).includes("Sundays at 10:00 · branch") && strings(find(tree, "t3-crew-tpl-scribe")).includes("on demand · read-only"));
-    const about = labelCard(p2, "t3-crew-tpl-hunt-about", c2);
-    assert.deepEqual([strings(about), about.style.max_w], [[why], 320], "its summary, whole, in a card with a width to wrap at");
-    assert.ok(!walk(about).some((n) => "whitespace_nowrap" in n.style || "truncate" in n.style));
-
-    // Adding holds its own button alone; a refusal shows under its row and leaves it free.
-    env.gate = new Promise((done) => { release = done; });
-    env.crewResponse = () => ({ code: 1, stdout: "", stderr: "Error [USAGE]: hunt is already there" });
-    let from = crewCalls().length;
-    fire(addButton("hunt"), "on_click", {}, c2);
-    assert.ok(strings(addButton("hunt")).includes("Adding…") && !addButton("hunt").handlers.on_click && addButton("scribe").handlers.on_click);
-    p2.addCrewTemplate(p2.room.crewTemplates[0], c2);
-    release();
-    env.gate = null;
-    await c2.flush();
-    const ADD = ["crew", "add", "ai", "hunt", "--from", "hunt", "--json"];
-    assert.deepEqual(crewCalls().slice(from), [ADD], "one add, and no sync after a refusal");
-    assert.match(strings(find(p2.render(c2), "t3-crew-tpl-err-hunt")).join(""), /already there/);
-    assert.ok(addButton("hunt").handlers.on_click && p2.selectedCrewId === "");
-
-    // An answer that comes back to another project changes nothing there.
-    let answer;
-    env.crewResponse = () => new Promise((done) => { answer = () => done(ok()); });
-    from = crewCalls().length;
-    fire(addButton("hunt"), "on_click", {}, c2);
-    await c2.flush();
-    p2.projectSeq++;
-    p2.busy.clear();
-    answer();
-    await c2.flush();
-    assert.deepEqual([crewCalls().slice(from), p2.selectedCrewId, p2.room.crew.length], [[ADD], "", 2]);
-
-    // No crew: the picker stands in for the page. A scheduled role is synced, never enabled; a failed sync keeps the role and says so.
-    const bare = { ...ROOM_FIXTURE, crewTemplates: [hunt, scribe] };
-    await serve(bare);
-    tree = p2.render(c2);
-    const starter = strings(find(tree, "t3-crew-empty-templates"));
-    for (const word of ["Hunt", why, "Sundays at 10:00", "branch", "Scribe", "on demand", "read-only"]) assert.ok(starter.includes(word), `the picker says ${word}`);
-    env.crewResponse = (a) => {
-      if (a[1] === "sync") return { code: 1, stdout: "", stderr: "Error [RUNTIME]: clockwork is down" };
-      env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(added(bare, hunt)), stderr: "" });
-      return ok();
-    };
-    from = crewCalls().length;
-    fire(addButton("hunt"), "on_click", {}, c2);
-    await c2.flush();
-    assert.deepEqual(crewCalls().slice(from), [ADD, SYNC]);
-    tree = p2.render(c2);
-    assert.ok(p2.selectedCrewId === "hunt" && find(tree, "t3-crew-detail-hunt") && !find(tree, "t3-crew-tpl-hunt"), "its page opens");
-    assert.match(strings(find(tree, "t3-crew-err")).join(""), /clockwork is down/);
-
-    env.crewResponse = () => { env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(added(bare, scribe)), stderr: "" }); return ok(); };
-    await serve(bare);
-    from = crewCalls().length;
-    fire(addButton("scribe"), "on_click", {}, c2);
-    await c2.flush();
-    assert.deepEqual(crewCalls().slice(from), [["crew", "add", "ai", "scribe", "--from", "scribe", "--json"]], "no schedule, no sync");
-    assert.ok(find(p2.render(c2), "t3-crew-detail-scribe"));
-
     // An older nexus: empty sections that say so, and the rest as ever.
     env.roomResponse = () => ({ code: 0, stdout: JSON.stringify(ROOM_FIXTURE), stderr: "" });
+    p2.setTab("crew", c2);
     p2.load(c2, true);
     await c2.flush();
     tree = p2.render(c2);
-    assert.ok(strings(find(tree, "t3-project-crew-body")).includes("No crew yet"));
-    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Crew"], "none running, no badge");
+    assert.ok(strings(find(tree, "t3-project-crew-body")).some((x) => /^No agent runs on a schedule yet/.test(x)));
+    assert.deepEqual(plain(strings(find(tree, "t3-project-tab-crew"))), ["Schedule"], "none running, no badge");
     p2.setTab("changelog", c2);
     assert.ok(strings(find(p2.render(c2), "t3-project-changelog-body")).includes("No context edits yet"));
   }
@@ -1998,7 +1704,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     fire(find(section(), "t3-project-reminders-head"), "on_click", {}, cx);
     assert.equal(find(section(), "t3-reminder-rem--ai--a"), null, "its head folds it");
     p.setTab("crew", cx);
-    assert.ok(!strings(find(p.render(cx), "t3-project-crew-body")).some((x) => reminders.some((y) => y.message === x)), "never in Crew");
+    assert.ok(!strings(find(p.render(cx), "t3-project-crew-body")).some((x) => reminders.some((y) => y.message === x)), "only under Schedule's own Reminders");
     assert.ok(!strings(p.render(cx)).some((x) => /Not ours|Nobody/.test(x)));
 
     // The same project on another machine is another one: its own reminders, actions and terminals, whatever answers late.
@@ -2067,10 +1773,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     hold = new Promise((r) => { release = r; });
     p.load(cx, true); await cx.flush();
     assert.ok(p.inflight, "still reading");
-    p.reminderArmed = "rem--ai--a"; p.busy.add("x"); p.selectedCrewId = "reviewer"; p.setTab("agents", cx);
+    p.reminderArmed = "rem--ai--a"; p.busy.add("x"); p.schedule.open = "ai/reviewer"; p.setTab("agents", cx);
     terminal = "t204"; calls.length = 0;
     p.look(cx);
-    assert.deepEqual([p.at, p.project, p.room.agents.length, p.reminderArmed, p.busy.size, p.selectedCrewId, p.fileEdit], [null, null, 0, "", 0, "", null], "nothing of the project is left");
+    assert.deepEqual([p.at, p.project, p.room.agents.length, p.reminderArmed, p.busy.size, p.schedule.open, p.fileEdit], [null, null, 0, "", 0, "", null], "nothing of the project is left");
     release(); hold = null; await cx.flush();
     tree = p.render(cx);
     assert.equal(p.project, null, "its late answer doesn't bring it back");

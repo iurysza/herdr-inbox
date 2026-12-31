@@ -1,4 +1,4 @@
-// A crew role made or rescheduled from the Crew tab: the choices offered, what they turn into, and why one is refused.
+// A crew role made or rescheduled from the Schedule tab: the choices offered, what they turn into, and why one is refused.
 // Pure, with room-model.js its only import, so check-crew-schedule.cjs loads the two standalone.
 import { crewId, safeId } from "./room-model.js";
 

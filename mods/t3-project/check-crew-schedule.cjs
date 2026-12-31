@@ -1,4 +1,4 @@
-// A crew role made or rescheduled from the Crew tab: what each choice saves, and which are refused.
+// A crew role made or rescheduled from the Schedule tab: what each choice saves, and which are refused.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

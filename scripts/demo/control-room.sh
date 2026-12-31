@@ -171,8 +171,6 @@ EOF
     printf '<!doctype html><title>Front Page %s</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:40em;margin:3em auto;padding:0 1em}</style><h1>Front Page</h1><h2>Offline sync replays without losing an event</h2><p>The retry queue now backs off and replays in order.</p>\n' "$day" > "$front/$day.html"
   done
 
-  printf '{\n  "timeZone": "Europe/Berlin",\n  "deskProject": "beacon-app",\n  "prompts": {\n    "weekly": { "template": "weekly-digest", "prompt": "Group the week by theme, and lead with what shipped." }\n  }\n}\n' > "$H/.projects/_journal/press.json"
-
   echo "full" > "$D/nexus-mode"
 }
 
@@ -437,6 +435,32 @@ const state = {
     { id: "memory-consolidator", title: "Memory consolidator", writes: "none", triggers: ["event"], schedule: null, clockworkState: "none", nextRunAt: null, model: "agy/gemini-4-neon", memoryBytes: 0, memoryMaxBytes: 4096,
       paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 0, lastRun: { runId: "crun_05", target: "", at: minsAgo(14), outcome: "changes", verdict: null } },
   ],
+  reminders: [
+    { id: "rem--beacon-app--7c01de", kind: "oneshot", status: "active", schedule: "", nextRunAt: minsAgo(-25), expiresAt: null, terminal: workerT, terminalAlive: true, project: "beacon-app", onDead: "cancel", watchTerminal: null, message: "Check that the retry tests stay green on main" },
+    { id: "rem--harbor-web--e2b940", kind: "routine", status: "active", schedule: "every 1h", nextRunAt: minsAgo(-40), expiresAt: minsAgo(-300), terminal: leadT, terminalAlive: true, project: "harbor-web", onDead: "cancel", watchTerminal: null, message: "Poll the staging deploy; cancel this once it is healthy" },
+  ],
+  // The other projects, for All projects: only their crew is ever asked for.
+  otherProjects: [
+    { slug: "chief-bridge", name: "Shepherd", crew: [
+      { id: "composite-press", title: "Composite Press", writes: "none", triggers: ["schedule", "lead"], schedule: "45 6 * * *", clockworkState: "scheduled", nextRunAt: minsAgo(-700), model: "claude-code/claude-opus-5-6:medium", memoryBytes: 25, memoryMaxBytes: 4096,
+        paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 0, lastRun: { runId: "crun_21", target: "", at: minsAgo(320), outcome: "findings", verdict: "" } }] },
+    { slug: "harbor-web", name: "Harbor Web", crew: [
+      { id: "daily-press", title: "Daily Press", writes: "none", triggers: ["schedule", "lead"], schedule: "15 6 * * *", clockworkState: "disabled", nextRunAt: null, model: "claude-code/claude-opus-5-6:medium", memoryBytes: 25, memoryMaxBytes: 4096,
+        paused: false, pausedUntil: null, noopStreak: 0, failStreak: 0, running: 0, lastRun: null }] },
+  ],
+  log: [
+    [5, "crew", "beacon-app", "reviewer", "running", "", 0, "", "crun_01"],
+    [50, "crew", "beacon-app", "reviewer", "ok", "The auth cache still has a 300s sliding TTL. Two findings, one must-fix.", 412000, `${homeDir}/.projects/beacon-app/artifacts/reports/perf-audit.md`, "crun_02"],
+    [95, "reminder", "beacon-app", "rem--beacon-app--4f21ac", "fired", "Check that the release build is green", 0, "", ""],
+    [180, "task", "", "nightly-backup", "ok", "", 38000, "", "r_31"],
+    [230, "crew", "beacon-app", "docs-gardener", "skipped", "unchanged_head: all 1 tracked repo HEADs unchanged since last run", 0, "", "r_32"],
+    [320, "crew", "chief-bridge", "composite-press", "ok", "Read two project reports and wrote the Front Page.", 301000, `${homeDir}/.projects/_journal/front-page/2026-12-28.html`, "crun_21"],
+    [322, "press", "", "front-page", "ok", "2026-12-28: Offline sync replays without losing an event", 0, `${homeDir}/.projects/_journal/front-page/2026-12-28.html`, ""],
+    [410, "reminder", "beacon-app", "rem--beacon-app--91be07", "cancelled", "Ask for the device logs again", 0, "", ""],
+    [1490, "crew", "beacon-app", "project-janitor", "failed", "broke its write policy: edited CHANGELOG.md", 184000, "", "crun_03"],
+    [1610, "task", "", "sync-calendar", "failed", "exit code 1", 3800, "", "r_33"],
+    [1850, "crew", "beacon-app", "docs-gardener", "skipped", "max_concurrent_recurring: 2/2 recurring crew runs active", 0, "", "r_34"],
+  ].map(([mins, kind, project, name, status, summary, durationMs, artifact, runId]) => ({ ts: minsAgo(mins), kind, project, name, status, summary, durationMs, artifact, runId, source: kind === "task" ? "clockwork" : "nexus" })),
   crewTemplates: [
     { id: "performance-hunt", title: "Performance hunt", summary: "Someone who knows this codebase well says there is a 10x performance win hiding in the runtime. Find it.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "claude-code/claude-opus-5-6:medium" },
     { id: "release-scribe", title: "Release scribe", summary: "You turn what merged since the last tag into release notes a user can follow.", writes: "none", triggers: ["lead"], schedule: null, model: "claude-code/claude-opus-5-6:medium" },
@@ -678,10 +702,17 @@ EOF
     printf '#!/bin/sh\nexport CLOCKWORK_HOME="%s" CLOCKWORK_JOBS_ROOT="%s" CLOCKWORK_BACKEND=none\nexec "%s" "$@"\n' "$D/clockwork" "$D/clockwork-jobs" "$(realpath "$clockwork")" > "$H/.local/bin/clockwork"
     chmod +x "$H/.local/bin/clockwork"
   fi
-  # Press without its model: it takes a moment and has nothing to write.
-  for a in press-daily press-weekly; do printf '#!/bin/sh\nsleep 5\necho "Every day already has a Front Page"\n' > "$H/.local/bin/$a"; chmod +x "$H/.local/bin/$a"; done
 
   seed_fixture
+  # Two tasks that are no crew's. With no scheduler behind them they never run.
+  if command -v clockwork >/dev/null; then
+    for j in "nightly-backup|0 2 * * *|--enable" "sync-calendar|0 8 * * MON-FRI|"; do
+      rest=${j#*|}
+      set -- job create "${j%%|*}" --schedule "${rest%%|*}" --command true ${rest#*|}
+      rev=$(demo clockwork "$@" --dry-run --json 2>/dev/null | jq -r '.revision // empty')
+      [ -n "$rev" ] && demo clockwork "$@" --yes --if-revision "$rev" --json >/dev/null 2>&1 || echo "NOTE: no demo task ${j%%|*}" >&2
+    done
+  fi
   install_app
 
   demo hc server status --json >/dev/null

@@ -4,6 +4,9 @@
 
 ## 2026-12-31
 
+- **Nexus** 的 **Crew** 标签改为 **Schedule**。**Agents and tasks** 列出每个角色何时运行、上次结果如何，跳过时写明原因，行上有运行按钮和开关。点击一行可查看最近的运行、**Edit schedule** 和 **Pause**；技能、说明和记忆在 **Context** 中，点一下即可前往。**Reminders** 列出 agent 设的跟进提醒，每条都可 **Cancel**。**Log** 按天列出运行、跳过、提醒和任务，点击可打开该次运行写的报告。**All projects** 显示所有项目的定时 agent 和 Clockwork 的其他任务。日志需要带有 `nexus log` 的 `nexus`（`t3-project`）。
+- **Nexus** 不再有 **Press** 标签，现在共五个标签。各期内容在 **Artifacts** 的 **Press** 筛选中，Press 作为普通的定时 agent 在 **Schedule** 中运行（`t3-project`）。
+- **Ports** 中页面上方的加载条在页面停止加载时结束，不再因页面内的框架或页内地址变化而出现（`t3-routes`）。
 - **Nexus** 的 **Context** 标签改为设置页。在左侧选择 **Project**、**Lead**、**Workers**、某个 crew 角色或正在运行的 worker，右侧以卡片列出它的设置：模型、技能、工具、MCP 服务器和启动时读取的内容。技能、工具和服务器都用开关控制，**Find a skill** 可筛选技能。文件、技能或工具在设置旁边打开，空间不够时占用设置的位置（`t3-project`）。
 - 每个 **crew 角色** 在 Context 里有自己的页面：可更改模型、是否允许提交到自己的分支、使用哪些技能，并编辑它的 `ROLE.md`、`MEMORY.md` 和 `role.json`。角色默认使用 Workers 的技能，只有你改动的部分写入它的 `role.json`，**Undo** 撤回上一次改动。更改技能需要支持该功能的 `nexus`；旧版本不会保存任何内容，页面会说明原因（`t3-project`）。
 

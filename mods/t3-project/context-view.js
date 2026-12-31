@@ -7,12 +7,12 @@ import { settings, home } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
-import { crewIsScheduled, crewScheduleOn, resolveLead } from "./room-model.js";
+import { crewBuiltIn, crewIsScheduled, crewScheduleOn, resolveLead } from "./room-model.js";
 import { formatSchedule } from "./schedule.js";
 import { tipped } from "./tipped.js";
 import { badge, dot, field, sectionLabel as labelOf, segmented } from "./parts.js";
 import { toggleSwitch } from "./crew-view.js";
-import { card, hairline, sectionWith } from "./settings-card.js";
+import { card, hairline, line, note, openName, openRow, quiet, readout, ruled, sectionWith } from "./settings-card.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
@@ -51,26 +51,6 @@ function formatTokenCount(estimatedTokens, bytes) {
 }
 
 // ---- Rows ----
-
-/** A card of rows, each given what rounds its own fill to the card's corners. @param {((edge: (el: any) => any) => any)[]} rows */
-const ruled = (t, id, rows) => card(t, id, rows.map((row, i) => row((el) => el.when(i === 0, (e) => e.rounded_t(8)).when(i === rows.length - 1, (e) => e.rounded_b(8)))));
-const readout = (id, text, color) => div().when(Boolean(id), (el) => el.id(id)).flex_none().text_size(11).text_color(color).child(text);
-const line = (id) => h_flex().id(id).min_h(38).px(12).py(6).gap(10).flex_none().min_w(0).items_center();
-const quiet = (t, id, text) => () => div().id(id).px(12).py(10).text_size(12).line_height("17px").text_color(t.dim).child(text);
-const note = (t, id, text) => div().id(id).px(21).text_size(11).line_height("16px").text_color(t.dim).child(text);
-
-/** A whole row that opens something. `act` missing: it only tells. */
-const openRow = (t, id, edge, { on = false, label, act }) => edge(line(id))
-  .when(on, (el) => el.bg(alpha(t.foreground, "12")))
-  .when(Boolean(act), (el) => el.cursor_pointer().when(!on, (e) => e.hover((s) => s.bg(alpha(t.foreground, "0a"))))
-    .role("button").accessibility_label(label).on_click((_e, cx) => act(cx)));
-
-/** The part of a row that opens its page, beside the row's own switch. */
-const openName = (view, t, id, { tip, label, on, act, sub = "" }, ...items) => tipped(view, t, id, tip, v_flex().flex_1().min_w(0).ml(-6).px(6).py(3).rounded(6)
-  .when(on, (el) => el.bg(alpha(t.foreground, "12")))
-  .when(Boolean(act), (el) => el.cursor_pointer().when(!on, (e) => e.hover((s) => s.bg(alpha(t.foreground, "0a")))).role("button").accessibility_label(label).on_click((_e, cx) => act(cx)))
-  .child(h_flex().min_w(0).gap(6).items_center().children(items.filter(Boolean)))
-  .when(Boolean(sub), (el) => el.child(div().min_w(0).truncate().text_size(11).line_height("16px").text_color(t.dim).child(sub))), { grow: true });
 
 /** A setting: its name over what it means, and its control. */
 const settingRow = (t, id, name, sub, control, bad = false) => (edge) => edge(line(id)).py(8).flex_wrap()
@@ -357,7 +337,7 @@ function crewPage(view, t, profile, target) {
     template && ((edge) => edge(line("t3-ctx-crew-template")).child(openName(view, t, "t3-ctx-crew-template-open", { tip: "", label: "Preview its template", on: preview === template.id, act: (cx) => view.openHarnessFile({ label: `${role.extends} template`, path: docs.templatePath }, "file", cx), sub: "Shared instructions its ROLE.md adds to" }, div().min_w(0).truncate().text_size(13).child("Template"))).child(readout(null, role.extends, t.dim))),
     doc("MEMORY.md", "What it keeps from one run to the next"), doc("role.json", "These settings, its schedule and its limits")].filter(Boolean);
   const instructions = sectionWith(t, "t3-ctx-sec-crew-files", "Instructions and files", [], ruled(t, "t3-ctx-crew-files", files.length ? files : [quiet(t, "t3-ctx-crew-files-none", "It has no files of its own.")]));
-  if (!role) return [head(c.id === "memory-consolidator" ? "Built into nexus. It has no settings of its own." : `Couldn't read crew/${c.id}/role.json, so its settings can't be changed here.`), instructions];
+  if (!role) return [head(crewBuiltIn(c) ? "Built into nexus. It has no settings of its own." : `Couldn't read crew/${c.id}/role.json, so its settings can't be changed here.`), instructions];
   if (bad) return [head("A crew role of this project."), div().id("t3-ctx-crew-bad").px(21).text_size(12).line_height("18px").text_color(OVER).child(bad), instructions];
 
   const servers = profile?.workerDefaults.resolvedMcps ?? [], otherHarness = role.harness !== "pi" ? `It runs on ${harnessDisplayName(role.harness)}, which picks its own skills.` : "";
@@ -368,7 +348,7 @@ function crewPage(view, t, profile, target) {
     settingRow(t, "t3-ctx-writes", "File changes", (role.own.writes || role.base.writes) === "branch" ? "Commits to its own branch and never pushes" : "Reads the project and writes only its report",
       segmented(t, "t3-ctx-writes-seg", { items: [{ key: "none", label: "Read-only" }, { key: "branch", label: "Own branch" }], value: role.own.writes || role.base.writes, disabled: locked, cellId: (k) => `t3-ctx-writes-${k}`, pick: (k, cx) => view.setCrewWrites(c.id, k, cx) })),
     settingRow(t, "t3-ctx-runs", "Runs", crewIsScheduled(c) ? `${formatSchedule(c.schedule) || "On a schedule"}${c.paused ? ", paused" : crewScheduleOn(c) ? "" : ", off"}` : c.triggers.includes("event") ? "On events" : "When the Lead asks",
-      button(t, "t3-ctx-open-crew", { text: "Open Crew", label: `Open ${c.title} in Crew`, size: "xs", variant: "outline", surface: "card", act: (cx) => { view.selectedCrewId = c.id; view.setTab("crew", cx); cx.notify(); } })),
+      button(t, "t3-ctx-open-crew", { text: "Open Schedule", label: `Open ${c.title} in Schedule`, size: "xs", variant: "outline", surface: "card", act: (cx) => view.openInSchedule(c.id, cx) })),
   ]);
   return [head("Changes apply to its next run."),
     sectionWith(t, "t3-ctx-sec-settings", "Settings", [], settingsCard),

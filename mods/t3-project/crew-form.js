@@ -1,4 +1,4 @@
-// The Crew tab's two forms: a new recurring agent, and a role's schedule. Their fields' state lives on the view (main.js).
+// The Schedule tab's two forms: a new agent, and a role's schedule. Their fields' state lives on the view (main.js).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, Textarea } from "gpui-base";
 import { settings } from "herdr";
@@ -33,7 +33,7 @@ const problem = (id, form) => div().id(`${id}-err`).text_size(12).text_color(TON
 export function newCrewForm(view, t, back) {
   const form = view.crewForm, id = "t3-crew-new", scheduled = form.preset !== "none";
   return v_flex().id(id).w_full().min_w(0).max_w(560).px(back ? 16 : 24).pt(20).pb(28).gap(16)
-    .child(div().id(`${id}-title`).text_size(18).line_height("24px").font_semibold().child("New recurring agent"))
+    .child(div().id(`${id}-title`).text_size(18).line_height("24px").font_semibold().child("New agent"))
     .child(h_flex().gap(12).items_start().when(back, (el) => el.flex_col())
       .child(labelled(t, "Title", input(t, `${id}-name`, form.title)).when(!back, (el) => el.flex_1()).when(back, (el) => el.w_full()))
       .child(labelled(t, "ID", input(t, `${id}-id`, form.id, true)).when(!back, (el) => el.flex_1()).when(back, (el) => el.w_full())))
@@ -46,7 +46,7 @@ export function newCrewForm(view, t, back) {
     .when(Boolean(form.error), (el) => el.child(problem(id, form)))
     .child(v_flex().gap(8)
       .child(actions(t, id, form, "Add agent", "Adding…", (cx) => view.addCrewRole(cx), (cx) => view.closeCrewForm(cx)))
-      .when(scheduled, (el) => el.child(div().id(`${id}-off`).text_size(11).text_color(t.dim).child("Its schedule starts off. Turn on Automatic runs on its page."))));
+      .when(scheduled, (el) => el.child(div().id(`${id}-off`).text_size(11).text_color(t.dim).child("Its schedule starts off. Turn it on in Schedule."))));
 }
 
 export function scheduleForm(view, t, c) {

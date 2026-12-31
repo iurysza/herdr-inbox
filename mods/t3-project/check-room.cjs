@@ -9,7 +9,7 @@ const src = ["schedule.js", "room-model.js"].map((f) => fs.readFileSync(path.joi
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, leadOnTerminal, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewMemoryText, crewIsScheduled, MAX_CONTEXT_EVENTS, crewGroups, crewPicked, crewRunsOf, eventScopes, crewClock, untilText, crewResultTip, crewScheduleOn, crewScheduleText, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, leadOnTerminal, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewIsScheduled, MAX_CONTEXT_EVENTS, crewRunsOf, eventScopes, untilText, crewResultTip, crewScheduleOn, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
   context,
 );
 const r = context.r;
@@ -521,7 +521,7 @@ const fullRoomRaw = {
   eq(room.agents.slice(2).map((a) => [a.crew, a.crewTarget, a.crewTrigger, a.crewRun, a.verdict, a.outcome]), [["reviewer", "tags", "lead", "crun_1", "approve", "findings"], ["reviewer", "", "", "", "", ""]], "unknown words are dropped");
   eq(room.crew.map((c) => c.id), ["janitor", "reviewer"], "an id that isn't a folder name, a flag or another project's goes");
   eq([room.crew[0].triggers, room.crew[0].clockworkState, room.crew[1].clockworkState, room.crew[1].title, room.crew[1].lastRun], [["schedule", "lead"], "disabled", "none", "reviewer", null]);
-  eq([r.crewMemoryText(room.crew[0]), r.crewIsScheduled(room.crew[0]), r.crewIsScheduled(room.crew[1])], ["1.4 / 4.0 KB", true, false]);
+  eq([r.crewIsScheduled(room.crew[0]), r.crewIsScheduled(room.crew[1])], [true, false]);
   eq(room.contextEvents.map((e) => [e.id, e.actor, e.linesAdded, e.linesRemoved]), [["ctx_2", "reviewer-tags", 2, 0], ["ctx_1", "lead", 0, 0]], "newest first");
   const many = Array.from({ length: 60 }, (_, i) => ({ id: `ctx_${i}`, path: "a.md", ts: new Date(1e12 + i).toISOString() }));
   eq(r.normalizeRoom({ version: 1, contextEvents: many }, "ai").contextEvents.length, r.MAX_CONTEXT_EVENTS);
@@ -533,27 +533,16 @@ const fullRoomRaw = {
   eq([r.crewResultTip({ verdict: "changes", outcome: "findings" }), r.crewResultTip({ outcome: "changes" }), r.crewResultTip({})], ["Verdict: changes requested (has must-fix findings)", "Outcome: made changes", ""], "a reviewer's changes aren't a run's own");
   eq(["approve", "changes", "reject", "violated", "noop"].map(r.crewResultTone), ["good", "warn", "bad", "bad", "dim"]);
 
-  const evented = { id: "mind", triggers: ["event"] }, both = { id: "both", triggers: ["event", "lead"] }, roster = [evented, ...room.crew.slice().reverse(), both];
-  eq(r.crewGroups(roster).map((g) => [g.key, g.crew.map((c) => c.id)]), [["scheduled", ["janitor"]], ["specialist", ["reviewer", "both"]], ["event", ["mind"]]]);
-  eq(r.crewGroups([evented]).map((g) => g.title), ["Event-driven"], "an empty group isn't drawn");
-  eq([r.crewPicked(roster, "mind", false)?.id, r.crewPicked(roster, "gone", true)?.id, r.crewPicked(roster, "gone", false), r.crewPicked([], "", true)], ["mind", "janitor", null, null], "wide falls to the rail's first, narrow to the rail");
   const runs = [{ taskId: "old", crew: "x", finishedAt: "2026-12-24T09:00:00Z" }, { taskId: "new", crew: "x", finishedAt: "2026-12-24T11:00:00Z" }, { taskId: "on", crew: "x", startedAt: "2026-12-24T08:00:00Z" }, { taskId: "y", crew: "y" }, { taskId: "w", crew: "" }];
   eq([r.crewRunsOf(runs, "x").map((a) => a.taskId), r.crewRunsOf(runs, "").length], [["on", "new", "old"], 0], "running first, then newest");
   eq(r.eventScopes(["crew:b", "project", "crew:b", "crew:a"].map((scope) => ({ scope }))), [{ scope: "project", count: 1 }, { scope: "crew:b", count: 2 }, { scope: "crew:a", count: 1 }], "the project's own first");
-  const clock = (o) => r.crewClock({ triggers: ["schedule"], ...o })?.text ?? null;
-  eq([clock({ clockworkState: "enabled" }), clock({ clockworkState: "disabled" }), clock({ clockworkState: "drift" }), clock({ clockworkState: "none" }), clock({ clockworkState: "enabled", paused: true }), clock({ triggers: ["lead"], clockworkState: "none" })],
-    ["Scheduled", "Schedule off", "Schedule outdated", "Not scheduled", "Paused", null]);
   const state = (clockworkState) => r.normalizeRoom({ version: 1, crew: [{ id: "j", triggers: ["schedule"], clockworkState }] }, "ai").crew[0];
-  eq(["scheduled", "running", "disabled", "drift", "none", "unavailable"].map((s) => [r.crewClock(state(s)).text, r.crewScheduleOn(state(s))]),
-    [["Scheduled", true], ["Scheduled", true], ["Schedule off", false], ["Schedule outdated", false], ["Not scheduled", false], ["Schedule unknown", false]], "nexus's own words, and whether it runs by itself");
+  eq(["scheduled", "running", "disabled", "drift", "none", "unavailable"].map((s) => r.crewScheduleOn(state(s))),
+    [true, true, false, false, false, false], "nexus's own words for a job that is on");
   const now = Date.parse("2026-12-24T12:00:00Z"), job = (o) => ({ triggers: ["schedule"], schedule: "0 21 * * *", nextRunAt: "", ...o }), next = "2026-12-24T18:00:00Z";
   const drifted = job({ clockworkState: "drift", nextRunAt: next });
   eq([drifted, job({ clockworkState: "drift" }), job({ clockworkState: "none" }), job({ clockworkState: "enabled" })].map((c) => [r.crewScheduleOn(c), r.crewCanSync(c)]),
     [[true, true], [false, false], [false, false], [true, false]], "out of date: on only with a next run, and only then a button to update it");
-  const says = (o) => r.crewScheduleText(job(o), now);
-  eq([says({ clockworkState: "enabled", nextRunAt: next }), says({ clockworkState: "enabled" }), says({ clockworkState: "disabled" }), says({ clockworkState: "none", paused: true }), says({ clockworkState: "drift" }), says({ clockworkState: "unavailable" }), says({ clockworkState: "enabled", paused: true })],
-    ["Runs on schedule (Daily at 21:00 · next in 6h)", "Runs on schedule (Daily at 21:00)", "Off · you can still click Run now anytime", "Off · resume first to run", "Schedule in role.json changed · toggle on to update and enable", "Scheduler unavailable", "Paused (Daily at 21:00)"]);
-  assert.match(says({ clockworkState: "enabled", paused: true, pausedUntil: next }), /^Paused until 2026-12-2\d \d\d:\d\d \(Daily at 21:00\)/);
   const schedules = {
     "every 1d": "Every day", "every 2d": "Every 2 days", "every 1h": "Every hour", "every 6h": "Every 6 hours", "every 15m": "Every 15 minutes", "every 1w": "Every week",
     "0 22 * * *": "Daily at 22:00", "30 22 * * *": "Daily at 22:30", "0 10 * * SUN": "Sundays at 10:00", "0 10 * * 0": "Sundays at 10:00", "0 10 * * 7": "Sundays at 10:00", "0 9 * * mon": "Mondays at 09:00",

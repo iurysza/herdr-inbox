@@ -218,6 +218,9 @@ function normalizeCrew(c, expectedSlug) {
   };
 }
 
+/** `nexus crew list <slug> --json`'s roles; null when it isn't an answer for that project. */
+export const normalizeCrewList = (raw, slug) => (Array.isArray(raw?.crew) && !projectMismatch(raw, slug) ? raw.crew.map((c) => normalizeCrew(c, slug)).filter(Boolean) : null);
+
 function normalizeCrewTemplate(tpl) {
   const id = crewId(tpl?.id);
   if (!id) return null;
@@ -580,12 +583,8 @@ export const crewTriggerTip = (trigger) => ({ lead: "Triggered by Lead", schedul
 /** The cron behind the words, for a hover; "" when the words say it all. */
 export const scheduleTip = (expr) => (/^every\s/i.test(str(expr)) || formatSchedule(expr) === str(expr).trim() ? "" : `Cron: ${str(expr).trim()}`);
 export const crewIsScheduled = (c) => Boolean(c?.schedule) || arr(c?.triggers).includes("schedule");
-/** The rail's groups, none empty: on a schedule, called in, or started by an event alone. */
-export function crewGroups(crew) {
-  const kind = (c) => (crewIsScheduled(c) ? "scheduled" : arr(c.triggers).includes("event") && !arr(c.triggers).includes("lead") ? "event" : "specialist");
-  return [["scheduled", "Scheduled"], ["specialist", "Specialists"], ["event", "Event-driven"]]
-    .map(([key, title]) => ({ key, title, crew: arr(crew).filter((c) => kind(c) === key) })).filter((g) => g.crew.length > 0);
-}
+/** nexus's own, which has no crew files: it can't be run, paused or scheduled as a role. */
+export const crewBuiltIn = (c) => c.id === "memory-consolidator";
 /** The predefined roles this project doesn't have yet. */
 export const crewAvailableTemplates = (room) => arr(room?.crewTemplates).filter((tpl) => !tpl.installed);
 /** The room once a template is added, until nexus's own answer: its role in the crew, with no job registered yet. */
@@ -594,8 +593,6 @@ export function crewWithAdded(room, tpl) {
   return { ...room, crew: has ? room.crew : [...room.crew, normalizeCrew(tpl, "")],
     crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) };
 }
-/** Whose page is open: the picked one while it's there; wide, else the rail's first. */
-export const crewPicked = (crew, id, wide) => arr(crew).find((c) => c.id === id) ?? (wide ? crewGroups(crew)[0]?.crew[0] ?? null : null);
 export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
   .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
 /** The scopes the context edits touched, each with its count: the project's own first, then as they come. */
@@ -606,32 +603,6 @@ export function eventScopes(events) {
 }
 /** Whether it runs by itself. "drift" doesn't say, but only a job that's on has a next run. */
 export const crewScheduleOn = (c) => crewIsScheduled(c) && (c.clockworkState === "enabled" || (c.clockworkState === "drift" && Boolean(c.nextRunAt)));
-/** The line under Automatic runs. */
-export function crewScheduleText(c, now = Date.now()) {
-  const on = crewScheduleOn(c), next = untilText(c.nextRunAt, now), said = formatSchedule(c.schedule), expr = said ? ` (${said})` : "";
-  if (c.clockworkState === "unavailable") return "Scheduler unavailable";
-  if (c.clockworkState === "drift") return on ? "Schedule in role.json changed · Update schedule applies it" : "Schedule in role.json changed · toggle on to update and enable";
-  if (!on) return c.paused ? "Off · resume first to run" : "Off · you can still click Run now anytime";
-  if (c.paused) return `Paused${ts(c.pausedUntil) ? ` until ${localTime(c.pausedUntil)}` : ""}${expr}`;
-  const when = [said, next && `next ${next}`].filter(Boolean).join(" · ");
-  return `Runs on schedule${when ? ` (${when})` : ""}`;
-}
-/** "2026-12-24 21:00", on this machine's clock. */
-function localTime(iso) {
-  const d = new Date(ts(iso)), two = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-/** What its schedule is doing; null for one with neither a schedule nor a pause. */
-export function crewClock(c) {
-  if (c?.paused) return { text: "Paused", tone: "warn", tip: c.pausedUntil ? `Paused until ${c.pausedUntil}` : "Paused until resumed" };
-  if (!crewIsScheduled(c)) return null;
-  return {
-    enabled: { text: "Scheduled", tone: "good", tip: "Runs automatically on schedule" },
-    disabled: { text: "Schedule off", tone: "dim", tip: "Automatic runs are off. Click Run now anytime, or turn on Automatic runs." },
-    drift: { text: "Schedule outdated", tone: "warn", tip: `role.json changed. ${crewScheduleOn(c) ? "Click Update schedule" : "Turn on Automatic runs"} to apply it.` },
-    unavailable: { text: "Schedule unknown", tone: "dim", tip: "Couldn't read the background scheduler" },
-  }[c.clockworkState] ?? { text: "Not scheduled", tone: "dim", tip: "Schedule is not registered yet. Turn on Automatic runs to register and start it." };
-}
 /** On, but on an older schedule than role.json's; one that's off is updated as it's turned on. */
 export const crewCanSync = (c) => crewScheduleOn(c) && c.clockworkState === "drift";
 /** Whether a role.json's text asks for a schedule itself; one it inherits shows only in nexus's answer. */
@@ -643,7 +614,6 @@ export function untilText(iso, now = Date.now()) {
   const at = ts(iso), m = Math.round((at - now) / 60000);
   return !at ? "" : m < 1 ? "now" : m < 60 ? `in ${m}m` : m < 1440 ? `in ${Math.round(m / 60)}h` : `in ${Math.round(m / 1440)}d`;
 }
-export const crewMemoryText = (c) => `${(count(c?.memoryBytes) / 1024).toFixed(1)}${c?.memoryMaxBytes ? ` / ${(c.memoryMaxBytes / 1024).toFixed(1)}` : ""} KB`;
 
 /** `nexus lead <slug> --reload --focus --json`. */
 export function leadReloadArgs(slug) {
@@ -908,17 +878,17 @@ export function normalizeReminder(raw) {
   if (!id || id.startsWith("proj--") || !REMINDER_STATUSES.includes(status)) return null;
   const terminal = str(raw.terminal).trim();
   return {
-    id, status, kind: oneOf(REMINDER_KINDS, raw.kind) || "oneshot", schedule: str(raw.schedule).trim(),
+    id, status, project: str(raw.project).trim(), kind: oneOf(REMINDER_KINDS, raw.kind) || "oneshot", schedule: str(raw.schedule).trim(),
     next: ts(raw.nextRunAt), expires: ts(raw.expiresAt), terminal, watch: str(raw.watchTerminal).trim(),
     alive: Boolean(terminal) && raw.terminalAlive !== false && raw.terminalState !== "dead",
     message: str(raw.message).trim().replace(/\s+/g, " ") || id,
   };
 }
 
-/** The next due first, then those waiting on a terminal, then the paused; [] from a nexus without reminders. Only what project `slug` set. */
+/** The next due first, then those waiting on a terminal, then the paused; [] from a nexus without reminders. Only what project `slug` set; null is every project's. */
 export function normalizeReminders(list, slug) {
   const rank = (r) => r.status === "paused" ? 2 : r.next && r.status === "active" ? 0 : 1;
-  return arr(list).filter((r) => Boolean(slug) && str(r?.project).trim() === slug).map(normalizeReminder).filter(Boolean).sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.id < b.id ? -1 : 1));
+  return arr(list).filter((r) => slug === null || (Boolean(slug) && str(r?.project).trim() === slug)).map(normalizeReminder).filter(Boolean).sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.id < b.id ? -1 : 1));
 }
 
 /** Those still to come, by terminal, in the list's order. */

@@ -4,6 +4,9 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-31
 
+- **Nexus**'s **Crew** tab is now **Schedule**. **Agents and tasks** lists each role with when it runs and how it last went, including why a run was skipped, with a play button and a switch on its row. Click a row for its latest runs, **Edit schedule** and **Pause**; its skills, instructions and memory are in **Context**, one click away. **Reminders** lists the follow-ups agents set, each with **Cancel**. **Log** lists runs, skips, reminders and tasks by day, and a click opens the report a run made. **All projects** shows every project's scheduled agents, and Clockwork's other tasks. The log needs a `nexus` that has `nexus log` (`t3-project`).
+- The **Press** tab is gone from **Nexus**, which now has five tabs. Its editions are in **Artifacts** under the **Press** filter, and Press runs as ordinary scheduled agents in **Schedule** (`t3-project`).
+- The loading bar over a page in **Ports** ends when the page stops loading, and no longer shows for a frame inside it or a change of address within the page (`t3-routes`).
 - **Nexus**'s **Context** tab is now a settings page. Pick **Project**, **Lead**, **Workers**, a crew role or a running worker on the left, and its settings show as cards: model, skills, tools, MCP servers and what it starts with. Skills, tools and servers are switches, and **Find a skill** filters the list. A file, skill or tool opens beside the settings, or in their place when there is less room (`t3-project`).
 - A **crew role** has its own page in Context: change its model, whether it may commit to a branch of its own, and its skills, and edit its `ROLE.md`, `MEMORY.md` and `role.json`. It starts with the Workers' skills, only what you change is saved in its `role.json`, and **Undo** takes the last change back. Skill changes need a `nexus` that knows them; with an older one nothing is saved and the page says so (`t3-project`).
 

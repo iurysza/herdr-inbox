@@ -82,7 +82,7 @@ if (cmd === "list") {
     dir: path.join(homeDir, ".projects", s.slug),
     folders: [{ path: path.join(homeDir, "code", s.slug), role: "primary" }],
     spaces: [s.spaceName, s.name, s.slug],
-  }]));
+  }, ...s.otherProjects.map(({ slug, name }) => ({ slug, name, folders: [], spaces: [] }))]));
   process.exit(0);
 }
 
@@ -131,6 +131,7 @@ if (cmd === "show") {
       ],
     },
     board: s.board,
+    reminders: s.reminders,
   };
   console.log(JSON.stringify(show));
   process.exit(0);
@@ -310,12 +311,19 @@ if (cmd === "memory") {
 }
 
 if (cmd === "crew" && args[1] === "list") {
-  const s = readState();
-  if (args[2] !== s.slug) {
+  const s = readState(), other = s.otherProjects.find((p) => p.slug === args[2]);
+  if (args[2] !== s.slug && !other) {
     console.error(`Error [NOT_FOUND]: project "${args[2]}" not found`);
     process.exit(1);
   }
-  console.log(JSON.stringify({ project: s.slug, crew: s.crew }));
+  console.log(JSON.stringify({ project: args[2], crew: other ? other.crew : s.crew }));
+  process.exit(0);
+}
+
+if (cmd === "log") {
+  const project = flagValue(args, "--project"), kind = flagValue(args, "--kind") || "all", limit = Number(flagValue(args, "--limit") || 100);
+  const entries = readState().log.filter((e) => (!project || e.project === project) && (kind === "all" || e.kind === kind)).slice(0, limit);
+  console.log(JSON.stringify({ entries, warnings: [] }));
   process.exit(0);
 }
 
@@ -362,8 +370,8 @@ if (cmd === "crew" && args[1] === "add") {
 }
 
 if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].includes(args[1])) {
-  const s = readState(), c = s.crew.find((x) => x.id === args[3]);
-  if (args[2] !== s.slug || (args[1] !== "sync" && !c)) {
+  const s = readState(), other = s.otherProjects.find((p) => p.slug === args[2]), c = (other ?? s).crew.find((x) => x.id === args[3]);
+  if ((args[2] !== s.slug && !other) || (args[1] !== "sync" && !c)) {
     console.error(`Error [NOT_FOUND]: no crew "${args[3]}" in "${args[2]}"`);
     process.exit(1);
   }
@@ -382,7 +390,7 @@ if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].in
   if (args[1] === "enable" || args[1] === "disable") {
     c.clockworkState = args[1] === "enable" ? "scheduled" : "disabled";
     c.nextRunAt = args[1] === "enable" ? new Date(Date.now() + 6 * 3600000).toISOString() : null;
-    console.log(JSON.stringify({ project: s.slug, id: c.id, clockworkState: c.clockworkState, nextRunAt: c.nextRunAt, changed: true }));
+    console.log(JSON.stringify({ project: args[2], id: c.id, clockworkState: c.clockworkState, nextRunAt: c.nextRunAt, changed: true }));
   }
   writeState(s);
   process.exit(0);

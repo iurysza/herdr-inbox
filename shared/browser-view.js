@@ -1,5 +1,5 @@
 // A web page drawn live in a mod's own element, by Mentions' browserd: one headless Chromium for every mod, its state under
-// data/mentions-browser. Routes' Preview and Project's Press each hold one; the bar round the page is theirs.
+// data/mentions-browser. Routes' Preview holds one; the bar round the page is its own.
 import { div, image } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { exec, appHome, theme, settings, readTextFile } from "herdr";
