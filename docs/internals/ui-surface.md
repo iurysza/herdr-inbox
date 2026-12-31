@@ -10,7 +10,7 @@
 | Surface | Mod | Elements |
 | --- | --- | --- |
 | Inbox | `t3-inbox`, and `t3-chrome` where the brand bar holds the filter | title search, every filter row, the cards (read only) |
-| Project | `t3-project` | the tabs, the rows of the tab in front, the task search; in Cards, each card with its id, then its workers with their terminal and status; in Schedule, its view, scope and log kind, never a switch, Run now or Cancel; in Context, whose settings show, never a switch |
+| Project | `t3-project` | the tabs, the rows of the tab in front, the session search; in Tasks, each card with its id, then its workers with their terminal and status; in Crew, its view, scope and log kind, never a switch, Run now or Cancel; in Context, whose settings show, never a switch |
 | Panel | `t3-tabs` | the pages, through `showPage`, never `enterPanel`; then what the mod of the page in front says (`front`, read from the layout), if it answers |
 | Ports | `t3-routes`, through the panel | the cards listed (read only) |
 | Chats | `chats` (herdr-chats, a copy of `ui-surface.js`) | the threads drawn, by id, and which one is open (read only) |

@@ -1,5 +1,5 @@
 // The space panel's Project Control Room (`t3-project`, docs/internals/specs/project.md):
-// compact Inbox-grade header chrome, then Cards, Tasks, Schedule, Context, Changelog, Config and the draggable floating Agent Inspector.
+// compact Inbox-grade header chrome, then Tasks, Sessions, Crew, Context, Changelog, Config and the draggable floating Agent Inspector.
 // Project memory is MEMORY.md, read and edited in Files.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState, TextareaState } from "gpui-base";
@@ -52,8 +52,8 @@ import {
 } from "./inspector.js";
 
 const MOD = "mods/t3-project";
-// The tab bar, in order: its keys and the names drawn (and read by herdr-ctl). Schedule keeps the key it had as Crew, for the commands bound to it.
-const MAIN_TABS = [["cards", "Cards"], ["agents", "Tasks"], ["crew", "Schedule"], ["context", "Context"], ["changelog", "Changelog"]];
+// The tab bar, in order: its keys and the names drawn (and read by herdr-ctl).
+const MAIN_TABS = [["cards", "Tasks"], ["agents", "Sessions"], ["crew", "Crew"], ["context", "Context"], ["changelog", "Changelog"]];
 const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, NEXUS_WAIT = 10000, NEXUS_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
@@ -114,7 +114,7 @@ export default class Project extends View {
     this.agentFilterOpen = false;
     this.hoveredAgentId = "";
     this.resolvingTaskId = "";
-    /** Wide Tasks tab: the task whose preview stands beside the list. */ this.selectedAgentId = "";
+    /** Wide Sessions tab: the one whose preview stands beside the list. */ this.selectedAgentId = "";
     /** @type {any} */ this.editing = null;
     /** @type {string | null} */ this.picking = null;
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
@@ -122,7 +122,7 @@ export default class Project extends View {
     this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust", "reminders"]);
     /** The reminder the pointer is on, the one whose Cancel was pressed once, and when a drawn countdown next changes (ms). */
     this.hoveredReminder = ""; this.reminderArmed = ""; this.reminderClock = Infinity;
-    /** Schedule tab: the new agent being filled in, and the role whose schedule is being changed. @type {any} */ this.crewForm = null;
+    /** Crew tab: the new agent being filled in, and the role whose schedule is being changed. @type {any} */ this.crewForm = null;
     /** @type {any} */ this.crewSchedule = null;
     /** The projects whose sync was asked for again while one ran. */ this.crewSyncAgain = new Set();
     this.schedule = new ScheduleState(this);
@@ -157,7 +157,7 @@ export default class Project extends View {
       groupAgents(filterAgents(agents, { query, status, role, cardId }, terms), terms).filter((g) => g.agents.length > 0), 6);
     this.cardGroups = memo((board) => groupCards(board).filter((g) => g.cards.length), 1);
 
-    this.agentQueryInput = InputState.new({ placeholder: "Search tasks, cards, roles, models…" });
+    this.agentQueryInput = InputState.new({ placeholder: "Search sessions, tasks, roles, models…" });
     this.agentQueryInput.on("change", (_e, cx) => cx.notify());
     this.agentQueryInput.on("focus", () => { this.querying = true; });
     this.agentQueryInput.on("blur", () => { this.querying = false; });
@@ -325,7 +325,7 @@ export default class Project extends View {
       for (const x of contextTargets(this.room, now.liveWorkers)) elements.push({ key: `context:${x.key}`, role: "tab", label: x.label, value: now.activeTarget === x.key, pick: true, busy, act: (_want, cx) => this.selectContextTarget(x.key, cx) });
     }
     if (this.tab === "agents") {
-      elements.push({ key: "query", role: "textbox", label: "Search tasks", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
+      elements.push({ key: "query", role: "textbox", label: "Search sessions", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
       const { status, role, cardId } = this.agentFilter, live = terminals();
       for (const a of filterAgents(this.room.agents, { query: this.agentQueryInput.value(), status, role, cardId }, live)) elements.push({ key: `session:${a.taskId}`, role: "row", label: a.title, value: a.status });
     }
@@ -512,14 +512,14 @@ export default class Project extends View {
     cx.notify();
   }
 
-  /** Unfolds one role in Schedule, `<slug>/<id>`, or none. */
+  /** Unfolds one role in Crew, `<slug>/<id>`, or none. */
   foldCrew(key, cx) {
     this.dropCrewForms();
     this.schedule.open = key;
     cx.notify();
   }
 
-  openInSchedule(id, cx) {
+  openInCrew(id, cx) {
     Object.assign(this.schedule, { view: "agents", scope: "project" });
     this.setTab("crew", cx);
     this.foldCrew(`${this.project.slug}/${id}`, cx);
@@ -541,7 +541,7 @@ export default class Project extends View {
     if (c && (crewIsScheduled(c) || roleJsonSchedules(text))) this.crewAction("sync", c.id, cx);
   }
 
-  // Schedule shows every project's crew, so what one is doing is kept by project too; this one's needs no slug. With no id: its whole sync.
+  // Crew shows every project's roles, so what one is doing is kept by project too; this one's needs no slug. With no id: its whole sync.
   crewKey(slug, id = "", kind = "crew") { return `${kind}:${slug === this.project?.slug ? "" : `${slug}/`}${id}`; }
   crewBusy(slug, id) { return this.busy.has(this.crewKey(slug, id)) || this.busy.has(this.crewKey(slug)); }
   /** With no id: why the project's sync failed. */
@@ -1503,7 +1503,7 @@ export default class Project extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }), { below });
   }
 
-  // One row shape for Cards and Tasks: a floating rounded highlight and no rules between rows.
+  // One row shape for Tasks and Sessions: a floating rounded highlight and no rules between rows.
   rowShell(t, id, selected = false) {
     return v_flex().id(id).relative().flex_none().mx(8).px(10).py(8).rounded(8)
       .when(selected, (el) => el.bg(alpha(t.foreground, "12")))
@@ -1619,7 +1619,7 @@ export default class Project extends View {
       .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
   }
 
-  // Primary navigation: Cards | Tasks | Schedule | Context | Changelog on one hairline (Config lives in the header gear).
+  // Primary navigation: Tasks | Sessions | Crew | Context | Changelog on one hairline (Config lives in the header gear).
   // Their keys stay `cards` and `agents`, as nexus's fields and the `tab:` commands name them.
   toggle(t) {
     // All five fit at 360.
@@ -1641,14 +1641,14 @@ export default class Project extends View {
       .children(MAIN_TABS.map(([id, label]) => tab(id, label)));
   }
 
-  // ---- Cards (the Board's open ones) ----
+  // ---- Tasks (the Board's open cards) ----
 
   cards(t, p, liveTerms) {
     const b = p.board;
     const note = (id, title, hint, icon = "kanban") => blank(t, `t3-project-cards-${id}`, { icon: `${MOD}/icons/${icon}.svg`, title, hint, inline: true });
     const footer = b.uncardedWorkers > 0
       ? h_flex().id("t3-project-uncarded").mx(8).mt(4).mb(12).px(10).py(7).gap(6).items_center().rounded(8).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
-        .child(div().flex_1().child(`${b.uncardedWorkers} live worker${b.uncardedWorkers === 1 ? "" : "s"} on no card. Spawn with --card so the Board tracks them.`))
+        .child(div().flex_1().child(`${b.uncardedWorkers} live worker${b.uncardedWorkers === 1 ? "" : "s"} on no task. Spawn with --card so the Board tracks them.`))
       : null;
     const highlightedCard = this.highlightCard ? (b.cards.find((c) => c.id === this.highlightCard) || null) : null;
     const tint = highlightedCard ? t.accent : WARN;
@@ -1661,14 +1661,14 @@ export default class Project extends View {
         .bg(alpha(tint, highlightedCard ? "18" : "14")).border(1).border_color(alpha(tint, highlightedCard ? "44" : "38")).text_size(11)
         .child(div().id("t3-project-card-focus-text").flex_1().min_w(0).truncate().text_color(highlightedCard ? t.foreground : WARN)
           .child(highlightedCard ? `Highlighted: ${highlightedCard.title}`
-            : b.available ? `${this.highlightCard} is closed (not in open cards)` : `Board offline · ${this.highlightCard}`))
+            : b.available ? `${this.highlightCard} is closed (not in open tasks)` : `Board offline · ${this.highlightCard}`))
         .child(focusAction("t3-project-card-focus-board", "Open on Board ↗", (cx) => this.openPlannotator(cx, { card: this.highlightCard })))
         .child(focusAction("t3-project-card-focus-clear", "Clear ×", () => { this.highlightCard = ""; }))));
     const withFooter = (el) => footer ? el.child(footer) : el;
-    if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer nexus. Cards come back when it does.", "inbox")));
-    if (b.legacy) return withFooter(body.child(note("legacy", "No card details from this nexus", "Update nexus for cards here; the Board still opens from the header.")));
+    if (!b.available) return withFooter(body.child(note("offline", "Board offline", "Plannotator didn't answer nexus. Tasks come back when it does.", "inbox")));
+    if (b.legacy) return withFooter(body.child(note("legacy", "No task details from this nexus", "Update nexus for tasks here; the Board still opens from the header.")));
     const groups = this.cardGroups(b);
-    if (!groups.length) return withFooter(body.child(note("none", "No open cards", "Nothing on this project's Board is open.")));
+    if (!groups.length) return withFooter(body.child(note("none", "No open tasks", "Nothing on this project's Board is open.")));
     const now = Date.now();
     const groupNode = (g) => v_flex().id(`t3-project-cards-${g.key}`).flex_none().gap(2).pb(8)
       .child(this.groupHead(t, g.title, g.cards.length, g.key === "needs" ? WARN : null))
@@ -1697,7 +1697,7 @@ export default class Project extends View {
         .child(tipped(this, t, `${id}-dot`, columnLabel(c.column), dot(col)))
         .child(tipped(this, t, `${id}-title`, c.initiative ? `${c.title} · ${c.initiative}` : c.title, div().min_w(0).truncate().text_size(13).font_medium().child(c.title), { grow: true }))
         .when(Boolean(age), (el) => el.child(tipped(this, t, `${id}-age`, c.stale ? "Stale: no word in a while" : "Last heard", div().flex_none().text_size(10).font_family(mono()).text_color(c.stale ? WARN : t.dim).child(age))))
-        .child(this.icon(t, `${id}-board`, "kanban", "Open card on the Board", (cx) => this.openPlannotator(cx, { card: c.id })))
+        .child(this.icon(t, `${id}-board`, "kanban", "Open task on the Board", (cx) => this.openPlannotator(cx, { card: c.id })))
         .when(Boolean(c.threadId), (el) => el.child(this.icon(t, `${id}-thread`, "inbox", "Open its thread", (cx) => this.openPlannotator(cx, { thread: c.threadId })))))
       .when(Boolean(c.you), (el) => el.child(h_flex().id(`${id}-you`).pl(14).gap(5).items_start().text_size(12).line_height("17px")
         .child(div().flex_none().font_medium().text_color(t.dim).child("You:"))
@@ -1715,8 +1715,8 @@ export default class Project extends View {
               else notify({ title: "Terminal no longer live", body: w.terminal, level: "info" });
             }, live ? OK : null);
         }))
-        .when(roomAgents.length > 0, (e) => e.child(this.chip(t, `${id}-agents`, `${roomAgents.length} task${roomAgents.length === 1 ? "" : "s"}`,
-          "Show this card's tasks", (cx) => {
+        .when(roomAgents.length > 0, (e) => e.child(this.chip(t, `${id}-agents`, `${roomAgents.length} session${roomAgents.length === 1 ? "" : "s"}`,
+          "Show this task's sessions", (cx) => {
             this.agentQueryInput.set_value("");
             this.agentFilter = { status: "all", role: "all", cardId: c.id };
             this.setTab("agents");
@@ -1731,7 +1731,7 @@ export default class Project extends View {
           .child(crewBadges(this, t, `${id}-crew-${a.taskId}`, a))))));
   }
 
-  // ---- Tasks (nexus room's agents) ----
+  // ---- Sessions (nexus room's agents) ----
 
   // Clockwork's reminders to this project's terminals: folded by its head, each row's actions in the time's place on hover.
   remindersSection(t, p) {
@@ -1806,7 +1806,7 @@ export default class Project extends View {
     const summary = [f.status !== "all" ? f.status : "", f.role === "lead" ? "Lead" : f.role === "worker" ? "Workers" : f.role === "crew" ? "Crew" : ""].filter(Boolean).join(" · ");
 
     const filterOn = activeFilters > 0 || this.agentFilterOpen;
-    const filterTrigger = button(t, "t3-agent-filter-btn", { icon: `${MOD}/icons/list-filter.svg`, text: summary || undefined, label: "Filter tasks by status or role", on: filterOn, size: "compact" })
+    const filterTrigger = button(t, "t3-agent-filter-btn", { icon: `${MOD}/icons/list-filter.svg`, text: summary || undefined, label: "Filter sessions by status or role", on: filterOn, size: "compact" })
       .cursor_pointer().on_hover(glow(this, "t3-agent-filter-btn"));
 
     const filterPopover = Popover.new("t3-agent-filter-popover").anchor("top_right").open(this.agentFilterOpen)
@@ -1834,8 +1834,8 @@ export default class Project extends View {
         .child(div().flex_1().min_w(0).child(this.searchField(t, "t3-agents-search", this.agentQueryInput)))
         .child(tip(this, t, "t3-agent-filter-btn", "Filter by status or role", filterPopover, { off: this.agentFilterOpen }).flex_none()))
       .when(Boolean(f.cardId), (el) => el.child(h_flex().id("t3-agents-card-filter").px(2).items_center().gap(6).text_size(11).text_color(BLUE)
-        .child(div().flex_1().min_w(0).truncate().child(`Filtered to card: ${f.cardId}`))
-        .child(div().flex_none().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).role("button").accessibility_label("Clear card filter")
+        .child(div().flex_1().min_w(0).truncate().child(`Filtered to task: ${f.cardId}`))
+        .child(div().flex_none().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).role("button").accessibility_label("Clear task filter")
           .on_click((_e, cx) => { f.cardId = ""; cx.notify(); }).child("Clear ×"))));
 
     const listBody = v_flex().id("t3-agents-list").pt(2).pb(12).gap(2)
@@ -1847,11 +1847,11 @@ export default class Project extends View {
     if (!this.room.available) {
       const projTerms = liveTerms.filter((k) => k?.labels?.project === p.slug);
       const stateNode = this.roomLoading
-        ? this.empty(t, "Loading tasks…", "", true)
+        ? this.empty(t, "Loading sessions…", "", true)
         : v_flex().id("t3-agents-unavail").px(16).py(18).gap(8).items_center().text_center()
             .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
             .child(div().font_medium().child(this.room.legacy ? "Control room unavailable in this nexus" : "Control room offline"))
-            .child(div().text_size(12).text_color(t.dim).child(this.room.error || "Update nexus for task history and the floating inspector."))
+            .child(div().text_size(12).text_color(t.dim).child(this.room.error || "Update nexus for session history and the floating inspector."))
             .when(projTerms.length > 0, (el) => el.child(v_flex().w_full().mt(8).gap(4).text_left()
               .child(div().text_size(11).font_medium().text_color(t.dim).child(`Live terminals only (${projTerms.length})`))
               .children(projTerms.map((term, i) => h_flex().id(`t3-legacy-term-${i}`).px(10).py(6).gap(6).items_center().rounded(8).bg(alpha(t.foreground, "08"))
@@ -1865,8 +1865,8 @@ export default class Project extends View {
     if (!groups.length) {
       const emptyNode = v_flex().id("t3-agents-empty").items_center().gap(6).px(24).py(28).text_center()
         .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
-        .child(div().font_medium().child(hasFilter ? "No tasks match" : "No tasks recorded"))
-        .child(div().text_size(12).text_color(t.dim).child(hasFilter ? "Try clearing the search or status filters." : "Spawn a worker or start a Lead to see its task here."))
+        .child(div().font_medium().child(hasFilter ? "No sessions match" : "No sessions recorded"))
+        .child(div().text_size(12).text_color(t.dim).child(hasFilter ? "Try clearing the search or status filters." : "Spawn a worker or start a Lead to see its session here."))
         .when(hasFilter, (el) => el.child(button(t, "t3-agents-clear", {
           text: "Clear filters",
           size: "xs",
@@ -1915,7 +1915,7 @@ export default class Project extends View {
     if (!slug || !agent?.taskId || this.resolvingTaskId) return;
     const { argv, error } = roomResolveArgs(slug, agent.taskId, "done");
     if (error) {
-      notify({ title: "Couldn't resolve task", body: error, level: "error" });
+      notify({ title: "Couldn't resolve session", body: error, level: "error" });
       return;
     }
     const targetId = agent.taskId;
@@ -1928,13 +1928,13 @@ export default class Project extends View {
       this.resolvingTaskId = "";
       const raw = parseJson(res);
       if (!raw) {
-        notify({ title: "Couldn't resolve task", body: cliError(res), level: "error" });
+        notify({ title: "Couldn't resolve session", body: cliError(res), level: "error" });
         cx.notify();
         return;
       }
       const parsed = normalizeResolveResult(raw, slug, targetId);
       if (!parsed.ok) {
-        notify({ title: "Couldn't resolve task", body: parsed.error, level: "error" });
+        notify({ title: "Couldn't resolve session", body: parsed.error, level: "error" });
         cx.notify();
         return;
       }
@@ -1949,7 +1949,7 @@ export default class Project extends View {
     });
   }
 
-  // Wide Tasks tab: the picked task read beside the list; the floating inspector stays one click away for session and follow-up.
+  // Wide Sessions tab: the picked one read beside the list; the floating inspector stays one click away for session and follow-up.
   agentPreview(t, p, a, now, liveTerms) {
     if (!a) return div();
     const col = STATUS_COLOR[a.status] ?? t.dim;
@@ -1967,7 +1967,7 @@ export default class Project extends View {
     const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline", label = "") => tipped(this, t, id, label, button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
       .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }));
 
-    return v_flex().id(`t3-agent-preview-${a.taskId}`).w_full().max_w(688).px(24).pt(20).pb(28).gap(16)
+    return v_flex().id(`t3-agent-preview-${a.taskId}`).w_full().max_w(688).mx_auto().px(24).pt(20).pb(28).gap(16)
       .child(v_flex().gap(8)
         .child(div().id("t3-agent-preview-title").text_size(18).font_semibold().line_height("24px").child(a.title))
         .child(h_flex().items_center().gap_x(14).gap_y(4).flex_wrap().text_size(12)
@@ -1987,8 +1987,8 @@ export default class Project extends View {
           this.resolvingTaskId === a.taskId ? "Resolving…" : "Resolve",
           this.resolvingTaskId === a.taskId ? "loader-circle" : "circle-check",
           (cx) => this.resolveAgent(p.slug, a, cx))))
-        .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Card", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }),
-          "outline", `Open card on Plannotator Board: ${a.cardTitle || a.cardId}`))))
+        .when(Boolean(a.cardId), (el) => el.child(act("t3-ap-card", "Task", "kanban", (cx) => this.openPlannotator(cx, { card: a.cardId }),
+          "outline", `Open task on Plannotator Board: ${a.cardTitle || a.cardId}`))))
       .when(Boolean(a.resolutionNote), (el) => el.child(v_flex().gap(4).child(section("Resolution")).child(prose("t3-ap-resolution", a.resolutionNote))))
       .when(a.artifacts.length > 0, (el) => el.child(v_flex().id("t3-ap-artifacts").gap(6).child(section(`Artifacts (${a.artifacts.length})`))
         .child(h_flex().flex_wrap().gap(4)
@@ -1996,7 +1996,7 @@ export default class Project extends View {
       .when(Boolean(a.report), (el) => el.child(v_flex().gap(6).child(section("Report")).child(prose("t3-ap-report", a.report))))
       .when(Boolean(a.brief), (el) => el.child(v_flex().gap(6).child(section("Brief")).child(prose("t3-ap-brief", a.brief))))
       .when(!a.brief && !a.report && !a.artifacts.length, (el) => el.child(
-        div().text_size(12).text_color(t.dim).child("No brief, report or artifacts recorded for this task yet.")));
+        div().text_size(12).text_color(t.dim).child("No brief, report or artifacts recorded for this session yet.")));
   }
 
   agentRow(t, p, a, now, liveTerms, isSplit = false, pickedId = "") {
@@ -2029,7 +2029,7 @@ export default class Project extends View {
           .child(div().flex_none().text_size(11).font_medium().text_color(col).child(a.status))
           .when(Boolean(age), (e) => e.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim).child(age))))
         .when(hovered, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4).opacity(1).transition("opacity", FADE)
-          .when(Boolean(a.cardId), (e) => e.child(this.icon(t, `${id}-card`, "kanban", `Open card on Plannotator Board: ${a.cardTitle || a.cardId}`,
+          .when(Boolean(a.cardId), (e) => e.child(this.icon(t, `${id}-card`, "kanban", `Open task on Plannotator Board: ${a.cardTitle || a.cardId}`,
             (cx) => this.openPlannotator(cx, { card: a.cardId }))))
           .when(live, (e) => e.child(this.icon(t, `${id}-peek`, "eye", `Peek live terminal (${a.terminal})`, () => run("terminal.peek", { terminal: a.terminal }))))
           .child(this.icon(t, `${id}-ses`, "message-square", a.sessionId ? "View bounded session history" : "Session (none attached)",

@@ -161,7 +161,7 @@ function applyBar(view, t, p, liveTerms) {
 function notices(view, t, p, target, liveTerms) {
   const bar = ["lead", "project"].includes(target.kind) ? applyBar(view, t, p, liveTerms) : null, saved = view.ctxSaved, undo = view.ctxUndo;
   if (!bar && !view.ctxError && !saved) return null;
-  return v_flex().id("t3-ctx-notices").flex_none().min_w(0).pt(8).gap(6)
+  return v_flex().id("t3-ctx-notices").flex_none().w_full().max_w(760).mx_auto().min_w(0).pt(8).gap(6)
     .when(Boolean(bar), (el) => el.child(bar))
     .when(Boolean(view.ctxError), (el) => el.child(div().id("t3-ctx-err").mx(8).px(12).py(8).rounded(8).border(1).border_color(alpha(OVER, "55")).bg(alpha(OVER, "0f")).text_size(12).line_height("17px").text_color(OVER).child(view.ctxError)))
     .when(Boolean(saved) && !view.ctxError, (el) => el.child(h_flex().id("t3-ctx-saved").mx(8).min_h(32).pl(12).pr(6).gap(6).items_center().rounded(8).border(1).border_color(hairline(t)).bg(alpha(t.foreground, "06"))
@@ -348,7 +348,7 @@ function crewPage(view, t, profile, target) {
     settingRow(t, "t3-ctx-writes", "File changes", (role.own.writes || role.base.writes) === "branch" ? "Commits to its own branch and never pushes" : "Reads the project and writes only its report",
       segmented(t, "t3-ctx-writes-seg", { items: [{ key: "none", label: "Read-only" }, { key: "branch", label: "Own branch" }], value: role.own.writes || role.base.writes, disabled: locked, cellId: (k) => `t3-ctx-writes-${k}`, pick: (k, cx) => view.setCrewWrites(c.id, k, cx) })),
     settingRow(t, "t3-ctx-runs", "Runs", crewIsScheduled(c) ? `${formatSchedule(c.schedule) || "On a schedule"}${c.paused ? ", paused" : crewScheduleOn(c) ? "" : ", off"}` : c.triggers.includes("event") ? "On events" : "When the Lead asks",
-      button(t, "t3-ctx-open-crew", { text: "Open Schedule", label: `Open ${c.title} in Schedule`, size: "xs", variant: "outline", surface: "card", act: (cx) => view.openInSchedule(c.id, cx) })),
+      button(t, "t3-ctx-open-crew", { text: "Open Crew", label: `Open ${c.title} in Crew`, size: "xs", variant: "outline", surface: "card", act: (cx) => view.openInCrew(c.id, cx) })),
   ]);
   return [head("Changes apply to its next run."),
     sectionWith(t, "t3-ctx-sec-settings", "Settings", [], settingsCard),
@@ -535,7 +535,7 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
   const detail = () => v_flex().id("t3-ctx-detail").size_full().min_h(0).min_w(0)
     .when(Boolean(notice), (el) => el.child(notice))
     .child(div().id(`t3-ctx-scroll-${domKey(target.activeTarget)}`).flex_1().min_h(0).min_w(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-ctx-page").w_full().min_w(0).max_w(760).px(wide ? 12 : 0).pt(wide ? 20 : 14).pb(28).gap(20).children(page.filter(Boolean))));
+      .child(v_flex().id("t3-ctx-page").w_full().min_w(0).max_w(760).mx_auto().px(wide ? 12 : 0).pt(wide ? 20 : 14).pb(28).gap(20).children(page.filter(Boolean))));
   if (!wide) return body().child(targetPicker(view, t, target)).child(div().flex_1().min_h(0).w_full().child(detail()));
 
   const beside = Boolean(node) && view.width >= BESIDE_WIDTH;

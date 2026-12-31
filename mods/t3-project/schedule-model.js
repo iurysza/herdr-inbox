@@ -1,13 +1,13 @@
-// The Schedule tab's own seam: `nexus log`, every reminder, and Clockwork's jobs that are no project's, read into what the tab says.
+// The Crew tab's own seam: `nexus log`, every reminder, and Clockwork's jobs that are no project's, read into what the tab says.
 // Pure; the room's crew and reminders are room-model.js's.
 import { crewIsScheduled, crewResult, crewScheduleOn, untilText } from "./room-model.js";
 import { formatSchedule } from "./schedule.js";
 import { relAge } from "./model.js";
 
-export const SCHEDULE_VIEWS = [["agents", "Agents and tasks"], ["reminders", "Reminders"], ["log", "Log"]];
+export const SCHEDULE_VIEWS = [["agents", "Agents"], ["reminders", "Reminders"], ["log", "Log"]];
 export const SCHEDULE_SCOPES = [["project", "This project"], ["all", "All projects"]];
-export const LOG_KINDS = [["all", "All"], ["crew", "Crew"], ["reminder", "Reminders"], ["task", "Tasks"], ["press", "Press"]];
-export const KIND_BADGE = { crew: "Crew", reminder: "Reminder", task: "Task", press: "Press" };
+export const LOG_KINDS = [["all", "All"], ["crew", "Crew"], ["reminder", "Reminders"], ["task", "Jobs"], ["press", "Press"]];
+export const KIND_BADGE = { crew: "Crew", reminder: "Reminder", task: "Job", press: "Press" };
 
 const str = (v) => (typeof v === "string" ? v.trim() : "");
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -15,7 +15,7 @@ const at = (iso) => Date.parse(str(iso)) || 0;
 
 // ---- `nexus log` ----
 
-/** `slug` "" is every project. Tasks and Press belong to none, so a project's log never has them. */
+/** `slug` "" is every project. Jobs (nexus's kind `task`) and Press belong to none, so a project's log never has them. */
 export const logArgs = (slug, kind = "all") => ["log", ...(slug ? ["--project", slug] : []), ...(kind === "all" ? [] : ["--kind", kind]), "--limit", "100", "--json"];
 // --all: without it, listing deletes the ones that have ended.
 export const REMINDERS_ARGS = ["remind", "list", "--all", "--json"];

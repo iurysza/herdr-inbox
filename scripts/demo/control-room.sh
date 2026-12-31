@@ -462,6 +462,7 @@ const state = {
     [1850, "crew", "beacon-app", "docs-gardener", "skipped", "max_concurrent_recurring: 2/2 recurring crew runs active", 0, "", "r_34"],
   ].map(([mins, kind, project, name, status, summary, durationMs, artifact, runId]) => ({ ts: minsAgo(mins), kind, project, name, status, summary, durationMs, artifact, runId, source: kind === "task" ? "clockwork" : "nexus" })),
   crewTemplates: [
+    { id: "composite-press", title: "Composite Press", summary: "You write the Front Page: one page on yesterday across every project.", writes: "none", triggers: ["schedule", "lead"], schedule: "45 6 * * *", model: "claude-code/claude-opus-5-6:medium" },
     { id: "performance-hunt", title: "Performance hunt", summary: "Someone who knows this codebase well says there is a 10x performance win hiding in the runtime. Find it.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "claude-code/claude-opus-5-6:medium" },
     { id: "release-scribe", title: "Release scribe", summary: "You turn what merged since the last tag into release notes a user can follow.", writes: "none", triggers: ["lead"], schedule: null, model: "claude-code/claude-opus-5-6:medium" },
     { id: "reviewer", title: "Reviewer", summary: "You review one change and give the Lead a verdict they can act on.", writes: "none", triggers: ["lead"], schedule: null, model: "claude-code/claude-opus-5-6:medium" },

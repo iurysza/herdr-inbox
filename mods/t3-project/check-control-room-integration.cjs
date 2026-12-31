@@ -512,7 +512,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(panel.room.consolidator.model, "agy/gemini-4-neon");
     assert.equal(panel.room.memory.length, 3);
 
-    // Verify Cards, Tasks, Context, Changelog, Config render cleanly at 360px & 540px and all referenced SVGs exist.
+    // Verify Tasks, Sessions, Context, Changelog, Config render cleanly at 360px & 540px and all referenced SVGs exist.
     const seenIcons = new Set();
     for (const width of [360, 540]) {
       panel.width = width;
@@ -560,7 +560,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.equal(panel.room.agents.length, 45, "refresh preserves loaded 45-task window");
     assert.equal(panel.roomHasMore, false, "refresh does not resurrect phantom Load more");
 
-    // ---- 2. Bidirectional links: artifact without `artifacts/` prefix, Card -> Tasks ----
+    // ---- 2. Bidirectional links: artifact without `artifacts/` prefix, Task -> Sessions ----
     panel.openFile("reports/audit.md", cx);
     assert.equal(panel.tab, "context");
     assert.ok(env.openedPreviews.at(-1).includes("artifacts/reports/audit.md"), "artifact without artifacts/ prefix resolves to project file");
@@ -600,7 +600,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     // Explicit Follow-up -> real `nexus follow-up alpha --from tsk_w2 --task ... --card crd_alpha_2 --json`!
     fire(find(w2ResumedTree, "t3-ins-followup"), "on_click", {}, icx);
     const fuForm = ins.render(icx);
-    assert.equal(find(fuForm, "t3-fu-mode-none"), null, "No card pill hidden when parent has a card");
+    assert.equal(find(fuForm, "t3-fu-mode-none"), null, "No task pill hidden when parent has a card");
     ins.insFollowUp.taskInput.set_value("Verify follow-up lineage from integration test");
     fire(find(ins.render(icx), "t3-fu-submit"), "on_click", {}, icx);
     await icx.flush();

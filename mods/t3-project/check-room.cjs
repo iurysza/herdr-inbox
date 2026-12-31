@@ -381,7 +381,7 @@ const fullRoomRaw = {
   assert.equal(refreshed.agents.length, 205);
   assert.equal(refreshed.hasMore, true);
 
-  // Tasks row subtitle: no repeated terminal, no raw harness, short model.
+  // Sessions row subtitle: no repeated terminal, no raw harness, short model.
   assert.equal(r.agentRowMeta({ title: "t28c", terminal: "t28c", harness: "pi" }, true, true), "Lead · live");
   assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "t29a", harness: "pi", model: "agy/gemini-4-neon" }, false, false), "t29a · gemini-4-neon");
   assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "", harness: "pi" }, false, false), "");
@@ -569,6 +569,8 @@ const fullRoomRaw = {
     { id: "hunt", title: "Hunt", summary: "Find it.", writes: "branch", triggers: ["schedule", "lead"], schedule: "0 10 * * 0", model: "m", installed: false },
     { id: "bare", title: "bare", summary: "", writes: "none", triggers: [], schedule: "", model: "", installed: false },
   ]);
+  const chiefs = r.normalizeRoom({ version: 1, crewTemplates: [{ id: "composite-press" }, { id: "hunt" }] }, "ai");
+  eq(["ai", undefined, "chief-bridge"].map((slug) => r.crewAvailableTemplates(chiefs, slug).map((x) => x.id)), [["hunt"], ["hunt"], ["composite-press", "hunt"]], "the Chief's own template is offered to the Chief alone");
   eq(r.crewAddArgs("ai", "hunt").argv, ["crew", "add", "ai", "hunt", "--from", "hunt", "--json"]);
 
   eq(r.crewRunArgs("ai", "reviewer").argv, ["crew", "run", "ai", "reviewer", "--trigger", "manual"]);
@@ -607,4 +609,4 @@ const fullRoomRaw = {
   for (const bad of ["", "--all", "proj--ai--janitor", null]) assert.ok(r.remindCancelArgs(bad).error && !r.remindCancelArgs(bad).argv, "an unsafe or crew id is refused");
 }
 
-console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Tasks views");
+console.log("ok: Control Room seam v1 normalizes fixtures, isolates cross-project data, guards CLI argv, handles legacy/offline/expired/no-session, and drives the Sessions views");

@@ -113,7 +113,7 @@ export function classifySessionError(res, agent) {
   const first = text.split("\n").find((l) => /^Error\b/.test(l)) ?? text.split("\n")[0] ?? "";
   const clean = first.replace(/^Error \[[A-Z_]+\]:\s*/, "").replace(/\s*Next:.*$/, "").trim();
   if (/no recorded session|sessionless|no session|missing session|without session/i.test(text) || (!str(agent?.sessionId) && !clean)) {
-    return { kind: "none", message: clean || "No session was recorded for this task." };
+    return { kind: "none", message: clean || "No session was recorded for this run." };
   }
   if (/cross[- ]?project|wrong project|project mismatch|rejected for project|belongs to project|does not belong to project|policy_violation|unverified|ambiguous/i.test(text)) {
     return { kind: "isolated", message: clean || "Session could not be verified for this project." };
@@ -428,7 +428,7 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
 // ---- Pagination helpers (N+1 probe capped at nexus's MaxRoomLimit = 200) ----
 
 /** Limit to send to `nexus room --limit` so N+1 detects whether another page exists without phantom Load More. */
-/** A Tasks list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
+/** A Sessions list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
 export function agentRowMeta(a, lead, live) {
   const title = String(a?.title ?? "");
   const term = String(a?.terminal ?? "");
@@ -522,7 +522,7 @@ export function roomSessionArgs(slug, taskId) {
 
 /** `nexus room <slug> --resume <taskId> --json`. Explicit action only; fails closed if !canResume. */
 export function roomResumeArgs(slug, taskId, canResume) {
-  if (!canResume) return { error: "This task cannot be resumed." };
+  if (!canResume) return { error: "This session cannot be resumed." };
   const s = safeId(slug), t = safeId(taskId);
   if (!s || !t) return { error: "Missing project slug or task ID." };
   return { argv: ["room", s, "--resume", t, "--json"] };
@@ -585,8 +585,11 @@ export const scheduleTip = (expr) => (/^every\s/i.test(str(expr)) || formatSched
 export const crewIsScheduled = (c) => Boolean(c?.schedule) || arr(c?.triggers).includes("schedule");
 /** nexus's own, which has no crew files: it can't be run, paused or scheduled as a role. */
 export const crewBuiltIn = (c) => c.id === "memory-consolidator";
-/** The predefined roles this project doesn't have yet. */
-export const crewAvailableTemplates = (room) => arr(room?.crewTemplates).filter((tpl) => !tpl.installed);
+// nexus offers every template to every project; this one reads all of them, so it is the Chief's alone.
+const CHIEF_PROJECT = "chief-bridge", CHIEF_TEMPLATES = ["composite-press"];
+/** The predefined roles this project doesn't have yet and can use. */
+export const crewAvailableTemplates = (room, slug) => arr(room?.crewTemplates)
+  .filter((tpl) => !tpl.installed && (slug === CHIEF_PROJECT || !CHIEF_TEMPLATES.includes(tpl.id)));
 /** The room once a template is added, until nexus's own answer: its role in the crew, with no job registered yet. */
 export function crewWithAdded(room, tpl) {
   const has = room.crew.some((c) => c.id === tpl.id);
@@ -634,10 +637,10 @@ export function followUpArgs(slug, opts = {}) {
   if (!s) return { error: "Missing or invalid project slug." };
   if (!from) return { error: "Missing source task ID." };
   const text = str(task).trim();
-  if (!text) return { error: "Enter a task description for the follow-up." };
+  if (!text) return { error: "Describe the follow-up first." };
   const argv = ["follow-up", s, "--from", from, "--task", text];
   const cid = str(cardId).trim(), ctitle = str(cardTitle).trim();
-  if (cid && ctitle) return { error: "Choose either an existing card or a new card title, not both." };
+  if (cid && ctitle) return { error: "Choose either an existing task or a new task title, not both." };
   if (cid) {
     const safeCard = safeId(cid);
     if (!safeCard) return { error: "Invalid card ID." };
@@ -729,7 +732,7 @@ export function groupAgents(agents, liveTerms = []) {
   ];
 }
 
-/** Aggregate counts for Tasks tab header and filter pills. */
+/** Aggregate counts for Sessions tab header and filter pills. */
 export function agentCounts(agents, liveTerms = []) {
   const c = { total: 0, active: 0, running: 0, blocked: 0, failed: 0, done: 0, leads: 0 };
   for (const a of arr(agents)) {

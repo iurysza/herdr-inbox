@@ -1,4 +1,4 @@
-// The Schedule tab (key `crew`): what runs by itself or on request, the reminders agents set, and the log of all of it, for this
+// The Crew tab: what runs by itself or on request, the reminders agents set, and the log of all of it, for this
 // project or every one. A role unfolds in its card; its skills, instructions and memory are Context's.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -52,7 +52,7 @@ const logRow = (view, t, p, e, liveTerms, id, { own = false, titles = {} } = {})
     .when(Boolean(e.artifact), (el) => el.child(svg(iconPath("file-text")).size(12).flex_none().text_color(t.dim)));
 };
 
-// ---- Agents and tasks ----
+// ---- Agents ----
 
 function unfolded(view, t, p, c, slug, id, liveTerms) {
   const own = slug === p.slug, busy = view.crewBusy(slug, c.id), editing = own && view.crewSchedule?.crew === c.id, runs = view.schedule.runsOf("crew", slug, c.id).slice(0, RUNS);
@@ -127,7 +127,7 @@ function agentsView(view, t, p, liveTerms) {
   const s = view.schedule, crew = view.room.crew, rows = (roles, slug) => roles.map((c) => roleRow(view, t, p, c, slug, liveTerms));
   const down = !view.room.available && !crew.length && (view.roomLoading ? "Reading this project's crew…" : `Couldn't read this project's crew: ${view.room.error || "nexus didn't answer."}`);
   if (!s.all()) {
-    const timed = crew.filter(crewIsScheduled), asked = crew.filter((c) => !crewIsScheduled(c)), templates = crewAvailableTemplates(view.room);
+    const timed = crew.filter(crewIsScheduled), asked = crew.filter((c) => !crewIsScheduled(c)), templates = crewAvailableTemplates(view.room, p.slug);
     const add = !down && button(t, "t3-crew-new-open", { text: "New agent", icon: iconPath("plus"), size: "micro", surface: "card", act: (cx) => view.openCrewForm(cx) });
     return [scheduled(view, t, "t3-sched-scheduled", "Scheduled agents", p.slug, [add], timed.length ? rows(timed, p.slug) : [quiet(t, "t3-sched-scheduled-none", down || `No agent runs on a schedule yet. Add one here${templates.length ? ", or start from a template below" : ""}.`)]),
       asked.length > 0 && sectionWith(t, "t3-sched-asked", "On-demand agents", [], ruled(t, "t3-sched-asked-card", rows(asked, p.slug))),
@@ -140,8 +140,8 @@ function agentsView(view, t, p, liveTerms) {
     down && note(t, "t3-sched-own-down", down),
     waiting ? note(t, "t3-sched-reading", "Reading the other projects…") : !groups.length && note(t, "t3-sched-none", "No project has a scheduled agent."),
     s.missing.length > 0 && note(t, "t3-sched-missing", `Couldn't read: ${s.missing.map((x) => nameOf(view, x)).join(", ")}.`),
-    sectionWith(t, "t3-sched-tasks", "Other tasks", [readout("t3-sched-tasks-right", "managed in Clockwork", t.dim)], ruled(t, "t3-sched-tasks-card", s.tasks?.length ? s.tasks.map((x) => taskRow(view, t, x))
-      : [quiet(t, "t3-sched-tasks-none", s.tasks ? "No other tasks." : s.problems.tasks ? `Couldn't read Clockwork: ${s.problems.tasks}` : "Reading…")]))];
+    sectionWith(t, "t3-sched-tasks", "Other jobs", [readout("t3-sched-tasks-right", "managed in Clockwork", t.dim)], ruled(t, "t3-sched-tasks-card", s.tasks?.length ? s.tasks.map((x) => taskRow(view, t, x))
+      : [quiet(t, "t3-sched-tasks-none", s.tasks ? "No other jobs." : s.problems.tasks ? `Couldn't read Clockwork: ${s.problems.tasks}` : "Reading…")]))];
 }
 
 // ---- Reminders ----
@@ -205,9 +205,9 @@ export function renderScheduleTab(view, t, p, liveTerms) {
   const seg = (what, items) => segmented(t, `t3-sched-${what}`, { items: items.map(([key, label]) => ({ key, label })), value: s[what], cellId: (key) => `t3-sched-${what}-${key}`, pick: (key, cx) => s.pick(what, key, cx) });
   const page = s.view === "log" ? logView(view, t, p, liveTerms) : s.view === "reminders" ? remindersView(view, t, p) : agentsView(view, t, p, liveTerms);
   return body
-    .child(h_flex().id("t3-sched-bar").flex_none().w_full().max_w(760).min_w(0).px(8).pt(12).pb(8).gap(8).flex_wrap().items_center().justify_between()
+    .child(h_flex().id("t3-sched-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(12).pb(8).gap(8).flex_wrap().items_center().justify_between()
       .child(seg("view", SCHEDULE_VIEWS)).child(seg("scope", SCHEDULE_SCOPES)))
     // Keyed by what it shows, so each opens at its top.
     .child(div().id(`t3-sched-scroll-${s.view}-${s.scope}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-sched-page").w_full().min_w(0).max_w(760).pt(8).pb(28).gap(20).children(page.filter(Boolean))));
+      .child(v_flex().id("t3-sched-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(28).gap(20).children(page.filter(Boolean))));
 }

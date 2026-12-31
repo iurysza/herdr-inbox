@@ -4,8 +4,11 @@
 
 ## 2026-12-31
 
-- **Nexus** 的 **Crew** 标签改为 **Schedule**。**Agents and tasks** 列出每个角色何时运行、上次结果如何，跳过时写明原因，行上有运行按钮和开关。点击一行可查看最近的运行、**Edit schedule** 和 **Pause**；技能、说明和记忆在 **Context** 中，点一下即可前往。**Reminders** 列出 agent 设的跟进提醒，每条都可 **Cancel**。**Log** 按天列出运行、跳过、提醒和任务，点击可打开该次运行写的报告。**All projects** 显示所有项目的定时 agent 和 Clockwork 的其他任务。日志需要带有 `nexus log` 的 `nexus`（`t3-project`）。
-- **Nexus** 不再有 **Press** 标签，现在共五个标签。各期内容在 **Artifacts** 的 **Press** 筛选中，Press 作为普通的定时 agent 在 **Schedule** 中运行（`t3-project`）。
+- **Nexus** 的标签现在是 **Tasks**、**Sessions**、**Crew**、**Context** 和 **Changelog**。**Tasks** 列出项目在 Board 上未关闭的卡片，即一项项工作。**Sessions** 列出负责人、worker 和 crew 的运行，多个 session 可以做同一个 task：task 上的标签写明它有几个 session，点击后在那里列出。搜索、筛选、空状态文字和跳转也随之更新。绑定到这些标签的命令仍然有效（`t3-project`）。
+- 面板较宽时，**Crew**、**Context**、**Changelog** 和 session 预览居中显示，不再在右侧留下大片空白（`t3-project`）。
+- **Crew** 的 **Templates** 只在 Chief 的项目中提供 **Composite Press**，因为它汇报所有项目（`t3-project`）。
+- **Nexus** 的 **Crew** 标签有三个视图。**Agents** 列出每个角色何时运行、上次结果如何，跳过时写明原因，行上有运行按钮和开关。点击一行可查看最近的运行、**Edit schedule** 和 **Pause**；技能、说明和记忆在 **Context** 中，点一下即可前往。**Reminders** 列出 agent 设的跟进提醒，每条都可 **Cancel**。**Log** 按天列出运行、跳过、提醒和作业，点击可打开该次运行写的报告。**All projects** 显示所有项目的定时 agent 和 Clockwork 的其他作业。日志需要带有 `nexus log` 的 `nexus`（`t3-project`）。
+- **Nexus** 不再有 **Press** 标签，现在共五个标签。各期内容在 **Artifacts** 的 **Press** 筛选中，Press 作为普通的定时 agent 在 **Crew** 中运行（`t3-project`）。
 - **Ports** 中页面上方的加载条在页面停止加载时结束，不再因页面内的框架或页内地址变化而出现（`t3-routes`）。
 - **Nexus** 的 **Context** 标签改为设置页。在左侧选择 **Project**、**Lead**、**Workers**、某个 crew 角色或正在运行的 worker，右侧以卡片列出它的设置：模型、技能、工具、MCP 服务器和启动时读取的内容。技能、工具和服务器都用开关控制，**Find a skill** 可筛选技能。文件、技能或工具在设置旁边打开，空间不够时占用设置的位置（`t3-project`）。
 - 每个 **crew 角色** 在 Context 里有自己的页面：可更改模型、是否允许提交到自己的分支、使用哪些技能，并编辑它的 `ROLE.md`、`MEMORY.md` 和 `role.json`。角色默认使用 Workers 的技能，只有你改动的部分写入它的 `role.json`，**Undo** 撤回上一次改动。更改技能需要支持该功能的 `nexus`；旧版本不会保存任何内容，页面会说明原因（`t3-project`）。
@@ -13,7 +16,6 @@
 - 侧栏底栏新增 **Keyboard shortcuts** 按钮，列出你现有的快捷键，每次打开时从你的 `keys.json` 读取。作用相同的键合并在一行，只在某处有效的键会写明在哪里。输入即可按名称、分组、命令或按键筛选（`split`、`cmd enter`、`⇧⌘K`）。侧栏、Artifacts、Chats 和 Ports 里的单键也一并列出。它只供查阅，点击一行不会执行（`t3-chrome`、`t3-tabs`）。
 - 底栏空间不够时，Undo 提示先省去按键，保留做了什么：`Settled, Undo`（`t3-chrome`）。
 - `cmd-enter` 放大右侧面板占满工作区，再按一次恢复。面板隐藏时，直接以放大状态打开上次的页面；没有标签可显示时不起作用。面板的 **Expand panel** 按钮提示里也写出这个键（`t3-tabs`、`t3-chrome`）。
-- **Nexus** 的前两个标签改为与内容一致的名字：**Cards**（原 Tasks）列出项目在 Board 上未关闭的卡片，**Tasks**（原 Sessions）列出负责人、worker 和 crew 的运行。其中的搜索、筛选、空状态文字和相互跳转也随之更新：卡片上的标签写明它有几个 task，点击后在 **Tasks** 中列出。task 详情里的 **Session** 仍指它的对话记录（`t3-project`）。
 
 ## 2026-12-30
 

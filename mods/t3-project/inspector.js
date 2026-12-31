@@ -200,7 +200,7 @@ function refreshInspectorTask(view, cx) {
         loadInspectorSession(view, hit, cx);
       }
     } else {
-      view.insError = `Task ${targetId} was not returned for ${view.overlaySlug}.`;
+      view.insError = `Session ${targetId} was not returned for ${view.overlaySlug}.`;
     }
     cx.notify();
   });
@@ -400,8 +400,8 @@ function runReloadLead(view, agent, cx) {
 function openFollowUpDrawer(view, agent, cx) {
   releaseFollowUpInputs(view);
   const def = defaultFollowUpCard(agent);
-  const taskInput = InputState.new({ placeholder: "Describe the follow-up task…" });
-  const cardTitleInput = InputState.new({ placeholder: "New Board card title…" });
+  const taskInput = InputState.new({ placeholder: "Describe the follow-up…" });
+  const cardTitleInput = InputState.new({ placeholder: "New Board task title…" });
   const modelInput = InputState.new({ placeholder: "Optional model (e.g. agy/gemini-4-neon)" });
   taskInput.on("change", (_e, cx) => cx.notify());
   taskInput.on("submit", (_e, cx) => submitFollowUp(view, agent, cx));
@@ -426,7 +426,7 @@ function submitFollowUp(view, agent, cx) {
   const f = view.insFollowUp;
   if (!f || f.busy) return;
   if (f.cardMode === "new" && !f.cardTitleInput.value().trim()) {
-    f.error = "Enter a title for the new card.";
+    f.error = "Enter a title for the new task.";
     cx.notify();
     return;
   }
@@ -537,7 +537,7 @@ function renderInspector(view, cx) {
         .when(Boolean(agent), (el) => el.child(pill("t3-ins-status", agent.status, statusColor))))
       .child(div().id("t3-ins-sub").truncate().text_size(11).font_family(mono()).text_color(t.dim)
         .child(`${view.overlaySlug} · ${view.insTaskId}${agent?.model ? ` · ${agent.model}` : ""}${agent?.terminal ? ` · ${agent.terminal}${live ? " (live)" : ""}` : ""}`)))
-    .child(iconBtn(view, t, "t3-ins-refresh", view.insLoading ? "loader-circle" : "refresh-cw", "Refresh task", (cx) => refreshInspectorTask(view, cx)))
+    .child(iconBtn(view, t, "t3-ins-refresh", view.insLoading ? "loader-circle" : "refresh-cw", "Refresh session", (cx) => refreshInspectorTask(view, cx)))
     .child(iconBtn(view, t, "t3-ins-close", "x", "Close inspector (Esc)", close));
 
   if (!agent) {
@@ -545,7 +545,7 @@ function renderInspector(view, cx) {
       v_flex().id("t3-ins-missing").flex_1().items_center().justify_center().gap(8).px(24).text_center()
         .on_mouse_down("left", stopDown)
         .child(svg(`${MOD}/icons/${view.insLoading ? "loader-circle" : "terminal"}.svg`).size(20).text_color(view.insLoading ? t.working : t.dim))
-        .child(div().font_medium().child(view.insLoading ? `Loading ${view.insTaskId}…` : "Task unavailable"))
+        .child(div().font_medium().child(view.insLoading ? `Loading ${view.insTaskId}…` : "Session unavailable"))
         .when(Boolean(view.insError), (el) => el.child(div().text_size(12).text_color(OVER).child(view.insError))),
     );
   }
@@ -554,7 +554,7 @@ function renderInspector(view, cx) {
   const resumeTip = agent.canResume
     ? `Resume ${isLeadAgent(agent) ? "Lead" : "worker"} session in a visible terminal`
     : !agent.sessionId
-      ? "Cannot resume: no session attached to this task"
+      ? "Cannot resume: this run has no harness session"
       : "Cannot resume: harness or session is not resumable";
 
   const actionBar = v_flex().id("t3-ins-actions").flex_none().px(12).py(8).gap(6).border_b(1).border_color(t.border)
@@ -635,11 +635,11 @@ function renderFollowUpDrawer(view, t, agent) {
     .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.taskInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
     .child(h_flex().items_center().gap(4).flex_wrap()
-      .child(div().text_size(11).text_color(t.dim).pr(4).child("Card:"))
+      .child(div().text_size(11).text_color(t.dim).pr(4).child("Task:"))
       .when(Boolean(f.cardId), (el) => el.child(modePill("same", `Same (${f.cardTitle || f.cardId})`)))
-      .child(modePill("new", "New card title"))
-      // nexus follow-up always inherits parent.cardId when --card/--card-title are omitted, so "No card" only applies when the parent has none.
-      .when(!f.cardId, (el) => el.child(modePill("none", "No card"))))
+      .child(modePill("new", "New task title"))
+      // nexus follow-up always inherits parent.cardId when --card/--card-title are omitted, so "No task" only applies when the parent has none.
+      .when(!f.cardId, (el) => el.child(modePill("none", "No task"))))
     .when(f.cardMode === "new", (el) => el.child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.cardTitleInput).flex_1().h_full().text_size(12).text_color(t.foreground))))
     .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
@@ -687,20 +687,20 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
     .child(v_flex().gap(6)
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Lineage & links"))
       .child(h_flex().flex_wrap().gap(6)
-        .when(Boolean(agent.cardId), (el) => el.child(linkChip(view, t, "t3-ins-card", `Card: ${agent.cardTitle || agent.cardId}`,
-          `Open card on Plannotator Board: ${agent.cardTitle || agent.cardId}`, () => run(encodePanelLink("open-card", view.overlaySlug, agent.cardId)), BLUE)))
+        .when(Boolean(agent.cardId), (el) => el.child(linkChip(view, t, "t3-ins-card", `Task: ${agent.cardTitle || agent.cardId}`,
+          `Open task on Plannotator Board: ${agent.cardTitle || agent.cardId}`, () => run(encodePanelLink("open-card", view.overlaySlug, agent.cardId)), BLUE)))
         .when(Boolean(agent.parentTaskId), (el) => el.child(linkChip(view, t, "t3-ins-parent",
           `Parent: ${parentAgent ? parentAgent.title : agent.parentTaskId}`,
-          "Inspect parent task", (cx) => switchInspectorTask(view, agent.parentTaskId, cx), PURPLE)))
+          "Inspect parent session", (cx) => switchInspectorTask(view, agent.parentTaskId, cx), PURPLE)))
         .when(Boolean(delegator) && delegator.kind === "task", (el) => el.child(linkChip(view, t, "t3-ins-delegator",
           `Delegated by: ${delegator.label}`, `Inspect ${delegator.taskId}`, (cx) => switchInspectorTask(view, delegator.taskId, cx), PURPLE)))
         .when(Boolean(delegator) && delegator.kind === "terminal", (el) => el.child(linkChip(view, t, "t3-ins-delegator",
           `Delegated by: ${delegator.label}`, `Focus live terminal ${delegator.terminal}`, () => run("agent.focus", { terminal: delegator.terminal }), OK)))
         .when(Boolean(delegator) && delegator.kind === "text", (el) => el.child(div().id("t3-ins-delegator").h(22).px(7).flex().flex_none().items_center().rounded(4)
           .text_size(11).font_family(mono()).bg(alpha(t.foreground, "0d")).text_color(t.dim).child(`Delegated by: ${delegator.label}`)))
-        .when(!agent.cardId && !agent.parentTaskId && !delegator, (el) => el.child(div().text_size(12).text_color(t.dim).child("No linked card or parent.")))))
+        .when(!agent.cardId && !agent.parentTaskId && !delegator, (el) => el.child(div().text_size(12).text_color(t.dim).child("No linked task or parent.")))))
     .when(children.length > 0, (el) => el.child(v_flex().gap(4)
-      .child(div().text_size(11).font_medium().text_color(t.dim).child(`Child tasks (${children.length})`))
+      .child(div().text_size(11).font_medium().text_color(t.dim).child(`Child sessions (${children.length})`))
       .child(h_flex().flex_wrap().gap(6)
         .children(children.map((c, i) => linkChip(view, t, `t3-ins-child-${i}`, `${c.title} (${c.status})`, `Inspect ${c.taskId}`,
           (cx) => switchInspectorTask(view, c.taskId, cx), STATUS_COLOR[c.status] ?? t.dim))))))
@@ -715,7 +715,7 @@ function renderReportTab(view, t, agent, _cx) {
     return v_flex().id("t3-ins-report-empty").items_center().justify_center().py(32).gap(6).text_center()
       .child(svg(`${MOD}/icons/file-text.svg`).size(18).text_color(t.dim))
       .child(div().font_medium().child("No report recorded"))
-      .child(div().text_size(12).text_color(t.dim).child(agent.status === "running" ? "This task is still running." : "No original report was attached to this task."));
+      .child(div().text_size(12).text_color(t.dim).child(agent.status === "running" ? "This session is still running." : "No original report was attached to this session."));
   }
   return v_flex().id("t3-ins-report").gap(8)
     .child(h_flex().items_center().justify_between()
@@ -734,7 +734,7 @@ function renderArtifactsTab(view, t, agent, _cx) {
     return v_flex().id("t3-ins-artifacts-empty").items_center().justify_center().py(32).gap(6).text_center()
       .child(svg(`${MOD}/icons/folder-open.svg`).size(18).text_color(t.dim))
       .child(div().font_medium().child("No artifacts linked"))
-      .child(div().text_size(12).text_color(t.dim).child("Artifacts reported by this task appear here."));
+      .child(div().text_size(12).text_color(t.dim).child("Artifacts reported by this session appear here."));
   }
   return v_flex().id("t3-ins-artifacts").gap(6)
     .children(agent.artifacts.map((rel, i) => h_flex().id(`t3-ins-art-${i}`).px(10).py(8).gap(8).items_center().rounded(6)
@@ -758,7 +758,7 @@ function renderSessionTab(view, t, agent) {
     return v_flex().id("t3-ins-session-none").items_center().justify_center().py(32).gap(8).text_center()
       .child(svg(`${MOD}/icons/message-square.svg`).size(18).text_color(t.dim))
       .child(div().font_medium().child("No session attached"))
-      .child(div().text_size(12).text_color(t.dim).child("This task has no recorded harness session. History cannot be read without a verified session ID."))
+      .child(div().text_size(12).text_color(t.dim).child("This run has no recorded harness session. History cannot be read without a verified session ID."))
       .child(textBtn(view, t, "t3-ins-session-probe", "Check anyway", "refresh-cw", (cx) => loadInspectorSession(view, agent, cx), { variant: "ghost" }));
   }
   if (s.loading) {

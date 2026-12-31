@@ -1,4 +1,4 @@
-// What the Schedule tab shows and has read: the view, the scope, the log, and in All projects the other projects' crew, every
+// What the Crew tab shows and has read: the view, the scope, the log, and in All projects the other projects' crew, every
 // reminder and Clockwork's tasks. This project's crew and reminders are the room's, which main.js keeps.
 import { exec } from "herdr";
 import { cliError, parseJson } from "./model.js";

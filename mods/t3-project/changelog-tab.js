@@ -34,7 +34,7 @@ export function renderChangelogTab(view, t) {
   }
   const scopes = eventScopes(events), scope = scopes.some((s) => s.scope === view.changelogScope) ? view.changelogScope : "";
   return body(div().id("t3-changelog-scroll").flex_1().min_h(0).w_full().overflow_y_scrollbar()
-    .child(v_flex().id("t3-changelog-list").w_full().max_w(760).min_w(0).pt(8).pb(12).gap(2)
+    .child(v_flex().id("t3-changelog-list").w_full().max_w(760).mx_auto().min_w(0).pt(8).pb(12).gap(2)
       .when(scopes.length > 1, (el) => el.child(h_flex().id("t3-changelog-scopes").px(10).pb(4).gap(4).flex_wrap()
         .child(view.pill(t, "t3-changelog-scope-all", "All", events.length, !scope, () => { view.changelogScope = ""; }))
         .children(scopes.map((s) => view.pill(t, `t3-changelog-scope-${s.scope}`, s.scope, s.count, scope === s.scope, () => { view.changelogScope = s.scope; })))))

@@ -1,4 +1,4 @@
-// The Schedule tab: what nexus and Clockwork answered in words, then the real page: its views and scopes, and what each click runs.
+// The Crew tab: what nexus and Clockwork answered in words, then the real page: its views and scopes, and what each click runs.
 const assert = require("node:assert/strict");
 const { find, walk, strings, fire, plain } = require("../../shared/check-kit.js");
 const { loadMod, makeCx, THEME } = require("./harness.cjs");
@@ -70,7 +70,7 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   assert.deepEqual([m.lastRunText(skip, ran, noon), m.lastRunText(null, ran, noon), m.lastRunText(null, null, noon), m.lastRunText({ ...skip, at: noon - 5 * H }, ran, noon), m.lastRunText({ at: noon - 3 * H, status: "ok", summary: "", runId: "c" }, ran, noon)].map((x) => x.text),
     ["Skipped 1h ago: nothing changed since its last run", "Ran 3h ago: changes", "Never run", "Ran 3h ago: changes", "Ran 3h ago: changes"], "a skip isn't a run, and an older entry doesn't hide a newer run");
 
-  // ---- Agents and tasks, this project ----
+  // ---- Agents, this project ----
   const Project = loadMod(env), p = new Project(), cx = makeCx();
   p.init({}, cx); p.look(cx); await cx.flush();
   p.look(cx); await cx.flush();
@@ -78,7 +78,7 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   const click = async (id) => { fire(find(draw(), id), "on_click", {}, cx); await cx.flush(); };
   const locked = (id) => find(draw(), id).handlers.on_click === undefined;
   p.width = 540;
-  assert.deepEqual(plain(find(draw(), "t3-project-toggle").items.map((n) => strings(n)[0])), ["Cards", "Tasks", "Schedule", "Context", "Changelog"]);
+  assert.deepEqual(plain(find(draw(), "t3-project-toggle").items.map((n) => strings(n)[0])), ["Tasks", "Sessions", "Crew", "Context", "Changelog"]);
   p.setTab("schedule", cx); await cx.flush();
   assert.equal(p.tab, "crew", "either name opens it");
   assert.deepEqual(calls(), [["log", "--project", "ai", "--kind", "crew", "--limit", "100", "--json"]]);
@@ -97,7 +97,7 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   assert.deepEqual([p.tab, p.ctxTarget], ["context", "crew:janitor"], "its skills and instructions are Context's");
   p.schedule.view = "log"; p.schedule.scope = "all"; p.schedule.open = "";
   await click("t3-ctx-open-crew");
-  assert.deepEqual([p.tab, p.schedule.view, p.schedule.scope, p.schedule.open], ["crew", "agents", "project", "ai/janitor"], "and Open Schedule comes back to it");
+  assert.deepEqual([p.tab, p.schedule.view, p.schedule.scope, p.schedule.open], ["crew", "agents", "project", "ai/janitor"], "and Open Crew comes back to it");
   await click("t3-sched-role-janitor-open"); calls();
 
   // One run at a time; a refusal shows under its row and leaves it free.
@@ -217,9 +217,9 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   calls(); await click("t3-sched-view-log");
   assert.deepEqual(calls(), [["log", "--project", "ai", "--limit", "100", "--json"]]);
   assert.ok(!strings(draw()).includes("nightly-backup"));
-  await click("t3-sched-kind-task"); assert.match(says("t3-sched-log-none"), /Tasks belong to no project All projects has them/); calls();
+  await click("t3-sched-kind-task"); assert.match(says("t3-sched-log-none"), /Jobs belong to no project All projects has them/); calls();
   await click("t3-sched-log-all"); assert.deepEqual(calls(), [["log", "--kind", "task", "--limit", "100", "--json"]]);
-  assert.match(says("t3-sched-page"), /nightly-backup Task exit code 1 4s failed/);
+  assert.match(says("t3-sched-page"), /nightly-backup Job exit code 1 4s failed/);
   await click("t3-sched-kind-all");
   const rows = () => walk(find(draw(), "t3-sched-page")).filter((n) => /^t3-sched-log-\d+-\d+$/.test(n.key ?? ""));
   assert.equal(rows().length, log.length);
@@ -245,5 +245,5 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   const elements = p.uiRead().elements.filter((e) => e.key.startsWith("schedule-"));
   assert.deepEqual(plain(elements.filter((e) => e.value).map((e) => e.key)), ["schedule-view:log", "schedule-scope:project", "schedule-kind:all"]);
   assert.deepEqual(notes, []);
-  console.log("ok: Schedule says when agents run and why a run was skipped, runs only what is clicked in the right project, and shows agents' reminders and the log by scope and kind");
+  console.log("ok: Crew says when agents run and why a run was skipped, runs only what is clicked in the right project, and shows agents' reminders and the log by scope and kind");
 })().catch((e) => { console.error(e); process.exit(1); });
