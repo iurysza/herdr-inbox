@@ -4,6 +4,8 @@
 
 ## 2026-12-31
 
+- 侧栏底栏新增 **Keyboard shortcuts** 按钮，列出你现有的快捷键，每次打开时从你的 `keys.json` 读取。作用相同的键合并在一行，只在某处有效的键会写明在哪里。输入即可按名称、分组、命令或按键筛选（`split`、`cmd enter`、`⇧⌘K`）。侧栏、Artifacts、Chats 和 Ports 里的单键也一并列出。它只供查阅，点击一行不会执行（`t3-chrome`、`t3-tabs`）。
+- 底栏空间不够时，Undo 提示先省去按键，保留做了什么：`Settled, Undo`（`t3-chrome`）。
 - `cmd-enter` 放大右侧面板占满工作区，再按一次恢复。面板隐藏时，直接以放大状态打开上次的页面；没有标签可显示时不起作用。面板的 **Expand panel** 按钮提示里也写出这个键（`t3-tabs`、`t3-chrome`）。
 - **Nexus** 的前两个标签改为与内容一致的名字：**Cards**（原 Tasks）列出项目在 Board 上未关闭的卡片，**Tasks**（原 Sessions）列出负责人、worker 和 crew 的运行。其中的搜索、筛选、空状态文字和相互跳转也随之更新：卡片上的标签写明它有几个 task，点击后在 **Tasks** 中列出。task 详情里的 **Session** 仍指它的对话记录（`t3-project`）。
 

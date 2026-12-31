@@ -10,6 +10,7 @@ import { menuRow, menuHint, MENU_ROW } from "./menu-row.js";
 import { toggleLeft, sidebarParts } from "./sidebar.js";
 import { brand, BRAND_FIXED, BRAND_GAP } from "./brand.js";
 import { initSettings, settingsView } from "./settings.js";
+import { initShortcuts, shortcutsView } from "./shortcuts.js";
 import { KEY, closedKey } from "./store.js";
 import { panelState, enterPanel, pickSurface, hidePanel, toggleWide, closeSurface, reviewRepo, layoutNode, REVIEW_STATUS } from "./panel.js";
 import { workFolder } from "./terminal-context.js";
@@ -56,6 +57,7 @@ export default class WorkspaceChrome extends View {
     // The footer Undo notice's available width and measured text widths (unzoomed logical px).
     this.noticeW = null; this.noticeSummaryW = {}; this.noticeUndoW = {};
     if (props()?.view === "settings") { this.listenTab(cx); return initSettings(this, cx); }
+    if (props()?.view === "shortcuts") { this.listenTab(cx); return initShortcuts(this, cx); }
     stopsInit(this, cx);
     if (props()?.part?.startsWith("surface-")) {
       this.surfaceKeys = cx.focus_handle(); this.surfaceAt = propsLit(); this.reviewReason = "";
@@ -151,6 +153,7 @@ export default class WorkspaceChrome extends View {
 
   render(cx) {
     if (props()?.view === "settings") return settingsView(this);
+    if (props()?.view === "shortcuts") return shortcutsView(this);
     const t = theme();
     // Herdr draws again when a terminal's folder or the focus moves: that's when where the tab works can change.
     if (props()?.part?.startsWith("surface-") && props().part !== "surface-context") this.probeReview(cx);
@@ -165,7 +168,9 @@ export default class WorkspaceChrome extends View {
       const undo = shared(KEY.notice), undoLive = Boolean(undo?.live && Date.now() - undo.at < 5000);
       const noticeActive = Boolean(undo && Date.now() - undo.at < 6000);
       const summary = noticeActive ? `${undo.action}${undo.count === 1 ? "" : ` ${undo.count}`},` : "";
-      const undoText = noticeActive ? undoLabel("t3-tabs.undo") : "";
+      const undoKeyed = noticeActive ? undoLabel("t3-tabs.undo") : "";
+      // Short of room for both, the key goes before the summary does.
+      const undoText = noticeActive && this.noticeW != null && this.noticeSummaryW?.[summary] + 4 + this.noticeUndoW?.[undoKeyed] > this.noticeW + 0.5 ? "Undo" : undoKeyed;
       const noteW = (key, sub) => (size, cx) => {
         const w = size.width / zoomOf();
         if (sub === undefined) {
@@ -208,6 +213,7 @@ export default class WorkspaceChrome extends View {
         .child(h_flex().id("footer-buttons").flex_none().gap(GROUP_GAP).items_center()
           .child(button("settings", "mods/t3-chrome/icons/settings.svg", "Settings", () => run("app.settings"), "app.settings"))
           .child(button("t3-settings", "mods/t3-chrome/icons/sliders-horizontal.svg", "Herdr Inbox settings", () => run("t3-tabs.settings"), "t3-tabs.settings"))
+          .child(button("shortcuts", "mods/t3-chrome/icons/keyboard.svg", "Keyboard shortcuts", () => run("t3-tabs.shortcuts"), "t3-tabs.shortcuts"))
           // Clean up: what closes and what still runs, in the dialog t3-tabs opens (ADR 0020).
           .child(button("clean-up", "mods/t3-chrome/icons/trash-2.svg", "Clean up", () => run("t3-tabs.cleanup"), "t3-tabs.cleanup")))
         .child(noticeSlot)

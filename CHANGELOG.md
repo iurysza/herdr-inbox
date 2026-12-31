@@ -4,6 +4,8 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2026-12-31
 
+- **Keyboard shortcuts**, a new button in the sidebar's footer, lists the keys you have, read from your `keys.json` each time it opens. Keys that do the same thing share a row, and keys that work in one place only say where. Type to filter by name, group, command or key (`split`, `cmd enter`, `⇧⌘K`). It also lists the single keys of the sidebar, Artifacts, Chats and Ports. It is a reference: clicking a row does nothing (`t3-chrome`, `t3-tabs`).
+- When the footer is short of room, the Undo notice drops its key and keeps what it did: `Settled, Undo` (`t3-chrome`).
 - `cmd-enter` expands the right panel over the work area, and restores it when pressed again. If the panel is hidden, it opens expanded on the page last shown; with no tab to show, nothing happens. The panel's **Expand panel** button now names the key (`t3-tabs`, `t3-chrome`).
 - **Nexus**'s first two tabs say what they list: **Cards** (was Tasks) has the project's open Board cards, and **Tasks** (was Sessions) has its Lead, workers and crew runs. Their search, filter, empty messages and the links between them follow: a card's chip counts its tasks and opens them in **Tasks**. **Session** in a task's details is still its conversation (`t3-project`).
 

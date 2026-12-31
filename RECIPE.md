@@ -174,6 +174,8 @@ Layout Settings (footer sliders or `cmd-shift-,`) has two pages. Home has exactl
 | After putting away | Home (default), Next card; applies to Settle/Snooze/drag/sweep, not closing |
 | Home shows | Default, Terminal, installed mods with `"home": true` in `mod.json`, sorted by title else folder name; include selected mod even if no longer self-offered |
 
+Keyboard shortcuts (the footer's keyboard button, `t3-tabs.shortcuts`) is a read-only dialog listing the bindings in the person's `keys.json`, named and grouped, with a filter by name or key. Spec: [dialogs](docs/internals/specs/dialogs.md#keyboard-shortcuts).
+
 ### Optional asciicn wallpaper Home
 
 Installing `extras/mods/asciicn-wallpaper` and choosing it in Home shows makes Home a static, theme-coloured ASCII picture. Built-ins come from [asciicn](https://asciicn.dev) (MIT). A switcher at the bottom right, shown on hover, steps between pictures, frames the current one (against the window, so hiding the sidebar or unfolding the tab row moves nothing) and adds more through `+`: choose an image (not on Windows), or open the wallpaper folder; dropping an image on Home works too. A new picture opens a framing card with modes (Dots, Braille, Blocks, Quadrants), Fill/Fit, zoom and Apply/Cancel. Home never blanks: the last picture stays until the next has loaded, the other appearance's picture is ready before a light/dark switch, and waits over 150ms show progress. Spec: [wallpaper](docs/internals/specs/wallpaper.md).

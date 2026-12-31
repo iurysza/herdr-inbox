@@ -28,6 +28,7 @@ const settingsCopies = (state) => [...[{ view: "settings" }, ...(state.sidebarHi
 assert.deepEqual(settingsCopies({ sidebarHidden: false }), ["walk"], "sidebar shown: one walk, from the brand copy");
 assert.deepEqual(settingsCopies({ sidebarHidden: true }), ["walk"], "sidebar hidden: Settings walks");
 assert.equal(m.tabAction({ view: "settings", sidebarHidden: false }), "none", "Settings leaves the walk to the brand copy");
+assert.equal(m.tabAction({ view: "shortcuts", sidebarHidden: true }), "walk", "Keyboard shortcuts walks as Settings does");
 assert.equal(m.tabAction({ sidebarHidden: true }), "none", "a hidden brand copy never walks");
 // Escape pops one thing at a time, the filter last.
 assert.equal(m.escapeAction({ subMenu: "grouping", customOpen: true, query: "x" }), "submenu");

@@ -19,10 +19,10 @@ export function filterNavOrder(mode, { quick, updated, agentRows, machineRows, p
 
 // Which copy of t3-chrome answers Tab (keys.json binds it in mod:t3-chrome, so Herdr's own Tab walk stops there): an open
 // filter switches its mode; else the brand bar's copy, the one always there, walks the focus as Tab would, unless the center
-// filter holds the keyboard. A hidden sidebar's brand copy hears no command, so Settings' own copy walks then. "none": another
+// filter holds the keyboard. A hidden sidebar's brand copy hears no command, so a dialog's own copy (Settings, Keyboard shortcuts) walks then. "none": another
 // copy answers.
 export function tabAction({ view, part, footer, filterOpen, centerOpen, sidebarHidden }) {
-  if (view === "settings") return sidebarHidden ? "walk" : "none";
+  if (view) return sidebarHidden ? "walk" : "none";
   if (part === "filter") return "mode";
   if (part || footer) return "none";
   if (filterOpen) return "mode";

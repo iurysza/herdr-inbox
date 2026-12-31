@@ -88,7 +88,7 @@ herdr-inbox/scripts/update.sh
 | `ctrl-tab` / `ctrl-shift-tab` (in panel) | Step between open right-panel tabs |
 | `cmd-w` (in panel) | Close the active right-panel surface tab |
 
-Full shortcut reference: [docs/user/guide.md#keys](./docs/user/guide.md#keys).
+The keyboard button in the sidebar's footer lists the keys you have, with a filter. Full shortcut reference: [docs/user/guide.md#keys](./docs/user/guide.md#keys).
 
 ## Architecture
 

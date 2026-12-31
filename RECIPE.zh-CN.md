@@ -174,6 +174,8 @@ Home 是按需创建、本机一个隐形 space，不属于任何 Project，各�
 | After putting away | Home（默认）、Next card，作用于 Settle/Snooze/拖动/划选，不作用于关闭 |
 | Home shows | Default、Terminal、`mod.json` 声明 `"home":true` 的已装 mod；按 title 否则目录名排序，当前使用的即使不再自荐仍列出 |
 
+Keyboard shortcuts（底栏的键盘按钮，`t3-tabs.shortcuts`）是只供查阅的对话框，列出 `keys.json` 里的快捷键，有名称和分组，可按名称或按键筛选。规格见 [dialogs](docs/internals/specs/dialogs.md#keyboard-shortcuts)。
+
 ### 可选 asciicn 壁纸 Home
 
 装 `extras/mods/asciicn-wallpaper` 并在 Home shows 选它，Home 就是一张静态、按主题上色的 ASCII 画。内置画来自 [asciicn](https://asciicn.dev)（MIT）。右下角的切换器在悬停时出现，可以换画、给当前画取景（按整个窗口取景，隐藏侧栏或展开标签行都不会让画移动），用 `+` 添加：选图片（Windows 上没有）或打开壁纸文件夹；把图片拖到 Home 上也行。新画打开取景卡：模式（Dots、Braille、Blocks、Quadrants）、Fill/Fit、缩放和 Apply/Cancel。Home 不会空白：上一张画一直留到下一张加载好，另一明暗的画在切换前就备好，等待超过 150ms 显示进度。规格：[wallpaper](docs/internals/specs/wallpaper.md)。

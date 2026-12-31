@@ -29,7 +29,7 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
   let states = new Map();
   // Spaces that were Home until an agent started there: their rename may not have shown yet.
   const released = new Set(), moving = new Set();
-  let renaming = false, going, inView, wasHome, unread, focusWas, zoomOff, asking, settingsOpen;
+  let renaming = false, going, inView, wasHome, unread, focusWas, zoomOff, asking, settingsOpen, shortcutsOpen;
   let tabAnswer, tabAskSerial = 0, cleanupAnswer, cleanupSerial = 0, cleanupScanSerial = 0;
   const inboxShown = () => sidebarParts(layout()).stack?.active === "inbox";
   // The Inbox's ways with attention hold unless Lists is the mode (docs/adr/0002).
@@ -795,6 +795,10 @@ export function navigation(beforeAsk = (_cx) => {}, core = { checking: () => che
       else if (command === "settings") {
         if (settingsOpen) closeOverlay(settingsOpen);
         settingsOpen = openOverlay({ mod: "t3-chrome", kind: "dialog", width: 880, props: { view: "settings" } });
+      }
+      else if (command === "shortcuts") {
+        if (shortcutsOpen) closeOverlay(shortcutsOpen);
+        shortcutsOpen = openOverlay({ mod: "t3-chrome", kind: "dialog", width: 680, props: { view: "shortcuts" } });
       }
       else if (command === "next" || command === "prev") step(command);
       // New work doesn't start in Home, and with no space open there is none to start it in: New picks its space.

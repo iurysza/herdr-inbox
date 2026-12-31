@@ -79,7 +79,7 @@ flowchart LR
 | `cmd-shift-,` | 打开布局设置 |
 | `cmd-t` | 在当前位置新建标签（在 Home 时先选 space） |
 
-完整列表见[快捷键](docs/user/guide.zh-CN.md#快捷键)。
+侧栏底栏的键盘按钮列出你现有的快捷键，可以筛选。完整列表见[快捷键](docs/user/guide.zh-CN.md#快捷键)。
 
 ## 更新
 

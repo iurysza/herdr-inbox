@@ -64,3 +64,11 @@ Geometry and rules of the command popups (`t3-new-menu`, `t3-picker`), Actions (
 - Selects use 28px menu rows, no initial highlight, a check on the current item, arrows, Home, End and typeahead, Enter or Space to choose, Esc or outside to close.
 - Home shows lists installed mods with `"home": true` in `mod.json`, read from the app home's `mods/` when opening; unreadable or invalid manifests are skipped. Sorted by title, else folder name; the selected mod stays listed even if it no longer offers itself.
 - Choosing Home content refits Home at once and on arrival. Settings are live across instances and survive updates (`t3.settings`, defaults in [storage](../storage.md)).
+
+## Keyboard shortcuts
+
+- `t3-tabs.shortcuts`, from the footer's keyboard button; invoking again replaces it. A reference: no row runs anything. Esc, × or a click outside closes it, even with a filter typed.
+- 680 wide, 640 high or the window less 48, never content-sized, so filtering doesn't move it. 16px title, a 32px search that has the keyboard from the start, then the list, 20 in. ↑/↓ scroll it by a fifth of its height, PgUp/PgDn by nine tenths.
+- A group is a 40px heading line and one ruled card (radius 8) of 36px rows: the name, in `dim` where the key works if not everywhere, and the keys at the right, 10 between alternatives.
+- Rows come from the app home's `keys.json`; missing or broken, from Herdr's `keys()`. The layout's section wins over `global`; a `mod:` key that does what it does everywhere isn't listed. Names and groups are in `shortcuts-model.js`, and `check-shortcuts.cjs` fails on a shipped binding without one. An unknown command shows its own words.
+- The single keys the mods answer themselves aren't in `keys.json`: `BUILT_IN` lists them by hand, only for installed mods. Change it with the mod's key handler.
