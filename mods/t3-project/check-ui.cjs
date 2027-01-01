@@ -1745,12 +1745,14 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
   // ---- nexus's Chief: its own read-only view, though its space and folder are a project's ----
   {
-    const cx = makeCx(), real = { ...env.herdr }, realTerms = env.liveTerminals, calls = [], writes = [];
+    const cx = makeCx(), real = { ...env.herdr }, realTerms = env.liveTerminals, calls = [], writes = [], asks = [];
     let terminal = "t29a", machine = null, hold = null;
     const chief = { address: "t204", id: "t204", state: "live", status: "idle", title: "Chief", labels: { "project.role": "chief", "project.title": "Shepherd" } };
     env.liveTerminals = [{ address: "box/t204", id: "t204", state: "live", labels: { project: "ai" } }, ...realTerms, chief, { address: "sh1", id: "sh1", state: "live", labels: {} },
       { address: "pc", id: "pc", state: "live", labels: { "project.role": "chief", project: "ai" } }];
+    const brief = { projects: [{ slug: "ai", name: "AI" }], overview: { version: 1, commitments: [{ id: "a1", project: "ai", title: "Pick a name", kind: "request", status: "needs-iury" }], upcoming: [], warnings: [] } };
     env.herdr.exec = async (cmd, args, opts) => {
+      if (args[0] === "chief") { asks.push([args.join(" "), opts.on]); return { code: 0, stdout: JSON.stringify(brief), stderr: "" }; }
       calls.push(args);
       if (args[0] === "show" && hold) await hold;
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, reminders: [{ id: "rem--ai--a", project: "ai", status: "active", terminal: "t204", message: "Check CI" }] }), stderr: "" };
@@ -1781,15 +1783,17 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     tree = p.render(cx);
     assert.equal(p.project, null, "its late answer doesn't bring it back");
     const view = find(tree, "t3-project-chief");
-    assert.ok(view && ["Shepherd", "t204", "Idle", "~/.projects/ai"].every((x) => strings(view).includes(x)), "who it is and where");
-    assert.deepEqual(keys(tree), ["t3-project", "t3-project-chief"], "no tabs, config, refresh or reminders");
-    assert.ok(!walk(view).some((n) => Object.keys(n.handlers).length), "nothing to press");
+    assert.ok(view && ["Shepherd", "t204", "Idle", "~/.projects/ai", "Needs you", "Pick a name"].every((x) => strings(view).includes(x)), "who it is, where, and what waits");
+    const projectOnly = () => keys(p.render(cx)).filter((k) => !/^(t3-project$|t3-project-chief|t3-chief-|tip-)/.test(k));
+    assert.deepEqual(projectOnly(), [], "no tabs, config, refresh or reminders");
+    assert.ok(!walk(view).some((n) => Object.keys(n.handlers).some((k) => /^on_(click|mouse_down|mouse_up|action|key)/.test(k))), "nothing to press");
     p.listAt = 0;
-    assert.deepEqual(plain(p.uiRead()), { info: "the Chief, which has no project", elements: [] }, "herdr-ctl is told so at once, never to wait for a project");
-    for (const tab of ["cards", "agents", "crew", "context", "changelog", "config"]) { p.setTab(tab, cx); assert.deepEqual(keys(p.render(cx)), ["t3-project", "t3-project-chief"], tab); }
+    assert.deepEqual(plain(p.uiRead()), { pending: false, info: "the Chief, which has no project", elements: [{ key: "chief:needs you:a1", role: "row", label: "Pick a name", value: "needs-iury", detail: "needs you · ai" }] }, "herdr-ctl reads the same rows, and never waits for a project");
+    for (const tab of ["cards", "agents", "crew", "context", "changelog", "config"]) { p.setTab(tab, cx); assert.ok(find(p.render(cx), "t3-project-chief"), tab); assert.deepEqual(projectOnly(), [], tab); }
     p.handlePanelLink({ action: "refresh" }, cx); p.remindAction("cancel", "rem--ai--a", cx); p.reloadLeadContext(cx); p.crewAction("run", "reviewer", cx);
     p.listAt = 0; p.shownAt = 0; p.look(cx); await cx.flush();
-    assert.deepEqual([calls, writes], [[], []], "nexus isn't run and nothing is written, whatever asks");
+    assert.deepEqual([calls, writes], [[], []], "no project is read and nothing is written, whatever asks");
+    assert.deepEqual(plain(asks), [["chief brief --json", null]], "only the brief is read, and not again while fresh");
     chief.status = "working"; p.look(cx);
     assert.ok(strings(p.render(cx)).includes("Working"), "its status follows");
     chief.status = "idle";

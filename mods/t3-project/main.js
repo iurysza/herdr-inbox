@@ -39,6 +39,7 @@ import { TEXT } from "./tokens.js";
 import { badge as tag, blank, chip as chipOf, clearButton, count as tally, dot, field, sectionHead, sectionLabel, segmented } from "./parts.js";
 import { crewBadges } from "./crew-view.js";
 import { renderChief } from "./chief-view.js";
+import { ChiefState } from "./chief-state.js";
 import { chiefLabels } from "./lists-filter.js";
 import { ScheduleState } from "./schedule-state.js";
 import { LOG_KINDS, SCHEDULE_SCOPES, SCHEDULE_VIEWS } from "./schedule-model.js";
@@ -126,6 +127,7 @@ export default class Project extends View {
     /** @type {any} */ this.crewSchedule = null;
     /** The projects whose sync was asked for again while one ran. */ this.crewSyncAgain = new Set();
     this.schedule = new ScheduleState(this);
+    this.chiefState = new ChiefState(this);
     /** Changelog tab: the scope it is kept to ("": all). */ this.changelogScope = "";
     this.ctxTarget = "lead";
     /** The skill categories unfolded, and narrow, whether the list of targets is. */ this.ctxOpen = new Set(); this.ctxPicking = false;
@@ -300,7 +302,11 @@ export default class Project extends View {
   uiRead() {
     const p = this.project;
     // The Chief has no project (chief-view.js), and none is on its way.
-    if (this.chief) return { info: "the Chief, which has no project", elements: [] };
+    if (this.chief) {
+      const { answer: got, problem } = this.chiefState, rows = (part, items) => (items ?? []).map((x) => ({ key: `chief:${part}:${x.id}`, role: "row", label: x.title, value: x.status || null, detail: [part, x.project].filter(Boolean).join(" · ") }));
+      const state = got?.kind === "ok" ? [got.gaps.length && "incomplete", problem && "not refreshed"] : [got ? "no overview from this nexus" : problem && "couldn't read the overview"];
+      return { pending: !got && !problem, info: ["the Chief, which has no project", ...state.filter(Boolean)].join("; "), elements: [...rows("needs you", got?.needs), ...rows("in progress", got?.active), ...rows("coming up", got?.next)] };
+    }
     // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.
     if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
     const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.querying || this.ctxFinding ? "someone is typing in it" : undefined;
@@ -921,6 +927,7 @@ export default class Project extends View {
     const newChief = (chief?.address ?? null) !== (this.chief?.address ?? null);
     const chiefChanged = JSON.stringify(chief) !== JSON.stringify(this.chief);
     this.chief = chief;
+    if (chief) this.chiefState.tick(machine, cx);
     if (!chief && Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
     const at = chief ? null : detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
@@ -1475,7 +1482,7 @@ export default class Project extends View {
         // The file tree's keys, where it is drawn: elsewhere they would move a selection nobody sees.
         if (this.tab === "context" && (this.ctxTarget === "project" || this.browser.isPreviewOpen() || e.keystroke === "escape") && this.browser.key(e, cx)) cx.stop_propagation();
       });
-    if (this.chief) return root.child(renderChief(t, this.chief));
+    if (this.chief) return root.child(renderChief(this, t, this.chief));
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a nexus project, or one in its folder or space."));
     const p = this.project;
     if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));

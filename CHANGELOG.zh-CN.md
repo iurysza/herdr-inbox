@@ -2,6 +2,10 @@
 
 [English](CHANGELOG.md) · 中文
 
+## 2027-01-01
+
+- 聚焦 Chief 时，**Nexus** 在它的名字和状态下方显示它跨项目的工作：**Needs you**、**In progress** 和 **Coming up**，每一项写明项目、负责人和时间。页面只读。某个来源读不到时页面会说明，而不是显示为空。需要 `chief brief` 带有 overview 的 `nexus`；旧版本会提示更新（`t3-project`）。
+
 ## 2026-12-31
 
 - **Nexus** 的标签现在是 **Tasks**、**Sessions**、**Crew**、**Context** 和 **Changelog**。**Tasks** 列出项目在 Board 上未关闭的卡片，即一项项工作。**Sessions** 列出负责人、worker 和 crew 的运行，多个 session 可以做同一个 task：task 上的标签写明它有几个 session，点击后在那里列出。搜索、筛选、空状态文字和跳转也随之更新。绑定到这些标签的命令仍然有效（`t3-project`）。

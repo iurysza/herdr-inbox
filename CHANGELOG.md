@@ -2,6 +2,10 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2027-01-01
+
+- **Nexus** with the Chief focused now shows its work across projects under its name and status: **Needs you**, **In progress** and **Coming up**, each item with its project, owner and time. It is read-only. When a source can't be read, the page says so instead of showing nothing. It needs a `nexus` whose `chief brief` has an overview; an older one gets a message to update (`t3-project`).
+
 ## 2026-12-31
 
 - **Nexus**'s tabs are now **Tasks**, **Sessions**, **Crew**, **Context** and **Changelog**. **Tasks** has the project's open Board cards, the units of work. **Sessions** has the Lead, worker and crew runs, several of which can work on one task: a task's chip counts its sessions and opens them there. Search, filter, empty messages and links follow. Commands bound to the tabs still work (`t3-project`).

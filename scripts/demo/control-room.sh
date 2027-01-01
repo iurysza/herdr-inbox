@@ -8,7 +8,8 @@
 #   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
 #   control-room.sh do <cmd...>     run herdr-app / hc / nexus inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
-#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline
+#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline; for the Chief also degraded | empty
+#   control-room.sh focus <who>     focus the synthetic chief | lead, whose page the panel then shows
 #   control-room.sh shot <png>      capture the disposable Herdr window frame
 #   control-room.sh down            stop disposable Herdr + core and delete $DEMO
 set -eu
@@ -749,6 +750,12 @@ EOF
     demo hc label "$bg_t" project=beacon-app project.role=crew "project.crew=$id" project.crew.trigger=schedule project.crew.quiet=true "project.title=$title" >/dev/null
   done
 
+  # nexus's Chief: a role and no project, in a space of its own.
+  mkdir -p "$H/chief"
+  chief_t=$(demo herdr-app do space.new "$(jq -nc --arg f "$H/chief" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "idle", "Shepherd"]')" '{name:"Shepherd", folder:$f, tab:"Shepherd", argv:$a}')" | jq -r '.terminal')
+  demo hc label "$chief_t" project.role=chief project.title=Shepherd >/dev/null
+  echo "$chief_t" > "$D/chief-terminal"; echo "$lead_t" > "$D/lead-terminal"
+
   write_nexus_state "$lead_t" "$worker_t" "$blocked_t" "$crew_t"
 
   # Open the right-hand space panel directly on the Project Control Room surface.
@@ -796,6 +803,9 @@ case ${1-} in
     shift
     echo "$1" > "$D/nexus-mode"
     ;;
+  focus)
+    demo herdr-app do pane.focus "$(jq -nc --arg t "$(cat "$D/${2:?chief or lead}-terminal")" '{terminal:$t}')" >/dev/null
+    ;;
   shot)
     shift
     demo herdr-app shot "$1"
@@ -805,7 +815,7 @@ case ${1-} in
     demo "$@"
     ;;
   *)
-    sed -n '2,13p' "$0" >&2
+    sed -n '2,14p' "$0" >&2
     exit 1
     ;;
 esac
