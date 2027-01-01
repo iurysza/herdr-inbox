@@ -557,21 +557,23 @@ function renderInspector(view, cx) {
       ? "Cannot resume: this run has no harness session"
       : "Cannot resume: harness or session is not resumable";
 
+  // The Chief spawns no workers, and its chat is never reloaded from a page.
+  const chief = getRoomSnapshot(view.overlaySlug)?.project?.kind === "chief";
   const actionBar = v_flex().id("t3-ins-actions").flex_none().px(12).py(8).gap(6).border_b(1).border_color(t.border)
     .on_mouse_down("left", stopDown)
     .child(h_flex().items_center().gap(6).flex_wrap()
       .when(live, (el) => el.child(textBtn(view, t, "t3-ins-peek", "Peek live", "eye", () => run("terminal.peek", { terminal: agent.terminal }), { tooltip: `Peek live terminal ${agent.terminal}` })))
       .when(live, (el) => el.child(textBtn(view, t, "t3-ins-focus", "Focus", "arrow-up-right", () => run("agent.focus", { terminal: agent.terminal }), { tooltip: `Focus terminal ${agent.terminal}` })))
-      .when(live && isLeadAgent(agent), (el) => el.child(textBtn(view, t, "t3-ins-reload-lead",
+      .when(live && isLeadAgent(agent) && !chief, (el) => el.child(textBtn(view, t, "t3-ins-reload-lead",
         view.insReload?.busy ? "Reloading…" : "Reload Lead",
         view.insReload?.busy ? "loader-circle" : "refresh-cw",
         (cx) => runReloadLead(view, agent, cx),
         { disabled: Boolean(view.insReload?.busy), tooltip: "Reload Lead with a fresh session and environment" })))
       .child(textBtn(view, t, "t3-ins-resume", view.insResume.busy ? "Resuming…" : "Resume", view.insResume.busy ? "loader-circle" : "play",
         (cx) => runExplicitResume(view, agent, cx), { disabled: !agent.canResume || view.insResume.busy, tooltip: resumeTip }))
-      .child(textBtn(view, t, "t3-ins-followup", view.insFollowUp ? "Hide follow-up" : "Follow-up", "git-branch",
+      .when(!chief, (el) => el.child(textBtn(view, t, "t3-ins-followup", view.insFollowUp ? "Hide follow-up" : "Follow-up", "git-branch",
         (cx) => { if (view.insFollowUp) { releaseFollowUpInputs(view); cx.notify(); } else openFollowUpDrawer(view, agent, cx); },
-        { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}` }))
+        { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}` })))
       .when(!live && agent.status === "blocked", (el) => el.child(textBtn(view, t, "t3-ins-resolve",
         view.insResolve?.busy ? "Resolving…" : "Resolve", view.insResolve?.busy ? "loader-circle" : "circle-check",
         (cx) => runResolveTask(view, agent, cx),

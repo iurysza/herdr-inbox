@@ -1016,6 +1016,31 @@ export function toggleCrewSkills(text, profile, templateText, what, name) {
 /** role.json with the role's own skills gone: it follows its template and the Workers again. */
 export const resetCrewSkills = (text) => withRoleFields(text, Object.fromEntries(CREW_SKILL_FIELDS.map((f) => [f, null])));
 
+/** The skill the Chief works nexus with: it can't be turned off, by itself or with its category. */
+export const CHIEF_SKILL = "projects";
+
+/** toggleCategory for the Chief: CHIEF_SKILL's category turns off around it. */
+export function toggleChiefCategory(profile, category) {
+  const ck = catKey(category), all = profile?.skills.filter((s) => s.category === ck) ?? [], others = all.filter((s) => low(s.name) !== CHIEF_SKILL);
+  if (others.length === all.length) return toggleCategory(profile, "lead", category);
+  const isOn = (p, s) => p.lead.resolvedSkills.some((x) => low(x) === low(s.name)), enabled = !others.some((s) => isOn(profile, s));
+  let next = profile;
+  for (const s of others) {
+    if (isOn(profile, s) === enabled || (enabled && s.manualOnly)) continue;
+    const { updates } = toggleSkill(next, "lead", s.name);
+    next = { ...next, lead: { ...next.lead, ...Object.fromEntries(updates.map((u) => [u.key.slice(5), u.value])) } };
+  }
+  const { skillCategories, skills, excludeSkills } = next.lead;
+  return { updates: diffUpdates("lead", profile.lead, { skillCategories, skills, excludeSkills }), enabled };
+}
+
+export const THINKING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** A model and the thinking level its `:level` ending sets, "" without one. */
+export function splitModel(model) {
+  const text = str(model).trim(), at = text.lastIndexOf(":"), level = text.slice(at + 1);
+  return at > 0 && THINKING.includes(level) ? { base: text.slice(0, at), level } : { base: text, level: "" };
+}
+
 /** True when Lead or Worker defaults has any custom skill, tool or MCP override in project.json. */
 export function hasCustomOverrides(profile, target) {
   if (!profile || (target !== "lead" && target !== "worker")) return false;
@@ -1287,7 +1312,7 @@ export function addDirtyItem(state, label) {
 const LEAD_BASELINE_FIELDS = ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools", "mcpServers", "excludeMcps"];
 const GENERATED_SKILL_DIRS = [".agents/", ".pi/agent/", ".codex/", ".claude/", ".config/opencode/", ".gemini/config/"];
 
-function isGeneratedPath(absPath, homeDir) {
+export function isGeneratedPath(absPath, homeDir) {
   const p = str(absPath).trim();
   const h = str(homeDir).trim().replace(/\/+$/, "");
   if (!p || !h) return false;

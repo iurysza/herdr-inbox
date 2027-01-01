@@ -28,7 +28,7 @@ import {
 } from "./room-model.js";
 import {
   normalizeContextProfile, withContextProfile, contextConfigArgs,
-  toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, resetTargetUpdates,
+  CHIEF_SKILL, toggleChiefCategory, isGeneratedPath, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, resetTargetUpdates,
   crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields,
   isLeadContextDoc, leadWakeArgs,
   captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessFileNode,
@@ -38,9 +38,9 @@ import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
 import { badge as tag, blank, chip as chipOf, clearButton, count as tally, dot, field, sectionHead, sectionLabel, segmented } from "./parts.js";
 import { crewBadges } from "./crew-view.js";
-import { renderChief } from "./chief-view.js";
+import { renderChief, renderChiefHead } from "./chief-view.js";
 import { ChiefState } from "./chief-state.js";
-import { chiefLabels } from "./lists-filter.js";
+import { CHIEF_SLUG, chiefLabels } from "./lists-filter.js";
 import { ScheduleState } from "./schedule-state.js";
 import { LOG_KINDS, SCHEDULE_SCOPES, SCHEDULE_VIEWS } from "./schedule-model.js";
 import { renderScheduleTab } from "./schedule-tab.js";
@@ -55,6 +55,9 @@ import {
 const MOD = "mods/t3-project";
 // The tab bar, in order: its keys and the names drawn (and read by herdr-ctl).
 const MAIN_TABS = [["cards", "Tasks"], ["agents", "Sessions"], ["crew", "Crew"], ["context", "Context"], ["changelog", "Changelog"]];
+// The Chief's: it hands work to Leads, so it has no tasks or workers of its own.
+const CHIEF_TABS = [["overview", "Overview"], ["crew", "Schedule"], ["artifacts", "Artifacts"], ["context", "Context"], ["changelog", "Changelog"]];
+const WORKER_KEYS = ["workerDefaults.model", "herdr.workerMode", "herdr.defaultWorktree"];
 const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, NEXUS_WAIT = 10000, NEXUS_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
 const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
@@ -97,7 +100,7 @@ export default class Project extends View {
 
     this.handle = cx.focus_handle();
     /** @type {{ slug: string, by: string } | null} */ this.at = null;
-    /** The focused terminal when it is nexus's Chief, which has no project (chief-view.js). @type {any} */ this.chief = null;
+    /** The focused terminal when it is nexus's Chief (chief-view.js). @type {any} */ this.chief = null;
     this.project = null; this.problem = ""; this.loading = false;
     this.room = emptyRoom({ available: false });
     this.roomLoaded = false; this.roomLoading = false; this.roomStaleError = "";
@@ -260,7 +263,7 @@ export default class Project extends View {
     }
 
     if (checking()) return;
-    watchPanelFocus(this, "project", cx, () => (this.tab === "context" && !this.chief && this.browser.listFocus ? this.browser.listFocus : this.handle));
+    watchPanelFocus(this, "project", cx, () => (["context", "artifacts"].includes(this.tab) && this.browser.listFocus ? this.browser.listFocus : this.handle));
     cx.timer.every(LOOK, (cx) => { this.look(cx); if (!this.closed) this.schedule.tick(!this.hidden, cx); });
     const ui = uiSurface({ mod: "t3-project", read: () => this.uiRead(), born: () => `${surfaceBorn("project")}:${this.project?.slug ?? ""}` });
     cx.spawn(async (cx) => {
@@ -272,7 +275,7 @@ export default class Project extends View {
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
           else closeSurface();
-        } else if (MAIN_TABS.some(([id]) => c === `tab:${id}`) || ["tab:files", "tab:config", "tab:schedule"].includes(c)) {
+        } else if ([...MAIN_TABS, ...CHIEF_TABS].some(([id]) => c === `tab:${id}`) || ["tab:files", "tab:config", "tab:schedule"].includes(c)) {
           this.setTab(c.slice(4), cx);
         } else {
           const link = parsePanelLink(c);
@@ -301,16 +304,19 @@ export default class Project extends View {
   /** This page for herdr-ctl (ui-surface.js): the tab bar, and the rows of the tab in front. Left alone while the person types here. */
   uiRead() {
     const p = this.project;
-    // The Chief has no project (chief-view.js), and none is on its way.
-    if (this.chief) {
-      const { answer: got, problem } = this.chiefState, rows = (part, items) => (items ?? []).map((x) => ({ key: `chief:${part}:${x.id}`, role: "row", label: x.title, value: x.status || null, detail: [part, x.project].filter(Boolean).join(" · ") }));
-      const state = got?.kind === "ok" ? [got.gaps.length && "incomplete", problem && "not refreshed", ...got.scope] : [got ? "no overview from this nexus" : problem && "couldn't read the overview"];
-      return { pending: !got && !problem, info: ["the Chief, which has no project", ...state.filter(Boolean)].join("; "), elements: [...rows("needs you", got?.needs), ...rows("in progress", got?.active), ...rows("coming up", got?.next)] };
-    }
     // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.
-    if (!p) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
+    if (!p && !this.isChief()) return { pending: this.at ? !this.problem : this.listing || Date.now() - this.listAt < 2 * LOOK || !this.listAt, info: this.at?.slug ?? "no project", elements: [] };
     const busy = this.editing || this.picking || this.fileEdit || this.crewForm || this.crewSchedule || this.querying || this.ctxFinding ? "someone is typing in it" : undefined;
-    /** @type {any[]} */ const elements = MAIN_TABS.map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
+    /** @type {any[]} */ const elements = this.tabs().map(([id, label]) => ({ key: `tab:${id}`, role: "tab", label, value: this.tab === id, pick: true, busy, act: (_want, cx) => this.setTab(id, cx) }));
+    if (this.tab === "overview") {
+      const { answer: got, problem, replies } = this.chiefState, row = (part, x) => ({ key: `chief:${part}:${x.id}`, role: "row", label: x.title, value: x.status || null, detail: [part, x.project, replies.get(x.id)?.reply].filter(Boolean).join(" · ") });
+      for (const [part, items] of [["needs you", got?.needs], ["in progress", got?.active], ["coming up", got?.next]]) for (const x of items ?? []) elements.push(row(part, x));
+      for (const x of got?.projects ?? []) elements.push({ key: `chief:project:${x.slug}`, role: "row", label: x.name, value: x.state || null, detail: x.lead || "no Lead" });
+      const state = got?.kind === "ok" ? [got.gaps.length && "incomplete", problem && "not refreshed", ...got.scope] : [got ? "no overview from this nexus" : problem && "couldn't read the overview"];
+      return { pending: !got && !problem, info: [p?.name || this.chief?.title || "Chief", ...state.filter(Boolean)].join("; "), elements };
+    }
+    if (!p) return { pending: !this.problem, info: this.problem || CHIEF_SLUG, elements };
+    if (this.tab === "artifacts") for (const r of this.browser.rows) elements.push({ key: `file:${r.id}`, role: "row", label: r.node?.name ?? r.id, value: null });
     if (this.tab === "cards") {
       const live = terminals();
       for (const c of p.board?.cards ?? []) {
@@ -328,7 +334,7 @@ export default class Project extends View {
     }
     if (this.tab === "context") {
       const now = resolveContextTarget(this, p, normalizeContextProfile(p.contextProfile), terminals());
-      for (const x of contextTargets(this.room, now.liveWorkers)) elements.push({ key: `context:${x.key}`, role: "tab", label: x.label, value: now.activeTarget === x.key, pick: true, busy, act: (_want, cx) => this.selectContextTarget(x.key, cx) });
+      for (const x of contextTargets(this.room, now.liveWorkers, this.isChief())) elements.push({ key: `context:${x.key}`, role: "tab", label: x.label, value: now.activeTarget === x.key, pick: true, busy, act: (_want, cx) => this.selectContextTarget(x.key, cx) });
     }
     if (this.tab === "agents") {
       elements.push({ key: "query", role: "textbox", label: "Search sessions", value: this.agentQueryInput.value(), busy, fill: (text) => this.agentQueryInput.set_value(text) });
@@ -338,8 +344,16 @@ export default class Project extends View {
     return { info: p.name ?? p.slug, elements };
   }
 
+  isChief() { return Boolean(this.chief) || this.project?.kind === "chief" || this.at?.slug === CHIEF_SLUG; }
+  tabs() { return this.isChief() ? CHIEF_TABS : MAIN_TABS; }
+  /** The tab `id` asks for, or the first one where this page hasn't got it. */
+  tabFor(id) {
+    const want = id === "schedule" ? "crew" : id === "files" ? "context" : id;
+    return want === "config" || this.tabs().some(([k]) => k === want) ? want : this.tabs()[0][0];
+  }
+
   setTab(id, cx = null) {
-    const next = id === "files" ? "context" : id === "schedule" ? "crew" : id;
+    const next = this.tabFor(id);
     this.tab = next;
     if (next !== "config") this.lastMainTab = next;
     this.previewReturnTab = null;
@@ -479,8 +493,11 @@ export default class Project extends View {
   }
 
   openHarnessFile(item, kind, cx) {
-    const node = harnessFileNode(item, kind);
+    let node = harnessFileNode(item, kind);
     if (!node) return;
+    // The Chief's own AGENTS.md can be edited here; what agents2 generates is changed at its source.
+    const own = [this.project?.dir, ...(this.project?.folders ?? [])].some((d) => d && node.path.startsWith(`${d.replace(/\/+$/, "")}/`));
+    if (this.isChief() && own && /\.md$/i.test(node.path) && !isGeneratedPath(node.path, home())) node = { ...node, editable: true, icon: "file-text" };
     this.externalPreviewNode = node;
     this.browser.openPreview(node, cx, { expanded: false });
     cx.notify();
@@ -501,7 +518,7 @@ export default class Project extends View {
 
   /** Files open in Context; closing the preview comes back to the tab it was opened from. */
   previewFromHere() {
-    if (this.tab === "context") return;
+    if (["context", "artifacts"].includes(this.tab)) return;
     this.previewReturnTab = this.tab;
     this.tab = this.lastMainTab = "context";
   }
@@ -587,6 +604,7 @@ export default class Project extends View {
   }
 
   showReminders(cx) {
+    if (this.isChief()) { this.schedule.view = "reminders"; this.setTab("crew", cx); cx.notify(); return; }
     this.open.add("reminders");
     this.setTab("agents", cx);
     cx.notify();
@@ -927,9 +945,8 @@ export default class Project extends View {
     const newChief = (chief?.address ?? null) !== (this.chief?.address ?? null);
     const chiefChanged = JSON.stringify(chief) !== JSON.stringify(this.chief);
     this.chief = chief;
-    if (chief) this.chiefState.tick(machine, cx);
     if (!chief && Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
-    const at = chief ? null : detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
+    const at = chief ? { slug: CHIEF_SLUG, by: "role" } : detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     // The same slug on another machine is another project.
     if (moved || newChief || (at?.slug ?? null) !== (this.at?.slug ?? null)) {
@@ -938,6 +955,7 @@ export default class Project extends View {
       this.inflight = 0; this.reloadQueued = false; this.spinning = false; this.forceApply = false; this.sameStreak = 0;
       this.showText = null; this.roomText = null;
       this.at = at; this.project = null; this.problem = "";
+      this.tab = this.tabFor(this.tab); this.lastMainTab = this.tabFor(this.lastMainTab);
       this.loading = false; this.roomLoading = false; this.loadingMore = false;
       this.busy.clear(); this.reminderArmed = ""; this.hoveredReminder = "";
       this.room = emptyRoom({ available: false }); this.roomLoaded = false; this.roomStaleError = "";
@@ -977,6 +995,9 @@ export default class Project extends View {
       const every = reshown ? FRESH : Math.min(IDLE_MAX, FRESH * 2 ** Math.min(this.sameStreak, 2));
       if (Date.now() - this.shownAt > every) this.load(cx);
     } else if (chiefChanged) cx.notify();
+    // A project of kind "chief" may only be known by its answer.
+    if (this.project && !this.tabs().some(([id]) => id === this.tab) && this.tab !== "config") { this.setTab(this.tab, cx); cx.notify(); }
+    if (this.isChief() && this.tab === "overview") this.chiefState.tick(machine, cx);
   }
 
   list(cx) {
@@ -1254,7 +1275,7 @@ export default class Project extends View {
 
   toggleContextSkill(target, skillName, cx) {
     const profile = normalizeContextProfile(this.project?.contextProfile);
-    if (!profile) return;
+    if (!profile || (this.isChief() && target === "lead" && skillName.toLowerCase() === CHIEF_SKILL && profile.lead.resolvedSkills.some((x) => x.toLowerCase() === CHIEF_SKILL))) return;
     const { updates } = toggleSkill(profile, target, skillName);
     this.applyContextUpdates(target, updates, cx);
   }
@@ -1262,7 +1283,7 @@ export default class Project extends View {
   toggleContextCategory(target, category, cx) {
     const profile = normalizeContextProfile(this.project?.contextProfile);
     if (!profile) return;
-    const { updates } = toggleCategory(profile, target, category);
+    const { updates } = this.isChief() && target === "lead" ? toggleChiefCategory(profile, category) : toggleCategory(profile, target, category);
     this.applyContextUpdates(target, updates, cx);
   }
 
@@ -1301,7 +1322,8 @@ export default class Project extends View {
 
   runLeadCommand(argv, okTitle, okBody, cx) {
     const slug = this.project?.slug;
-    if (!slug || this.leadReload.busy) return;
+    // Never the Chief: its terminal is the chat the person is in, maybe from their phone.
+    if (!slug || this.leadReload.busy || this.isChief()) return;
     const pSeq = this.projectSeq;
     const machine = this.machine;
     const seq = ++this.leadReloadSeq;
@@ -1389,7 +1411,7 @@ export default class Project extends View {
       try {
         await writeTextFile(s.file.abs, text, s.original);
         s.original = text; s.dirty = false; s.saving = false;
-        if (isLeadContextDoc(s.file, this.project)) {
+        if (isLeadContextDoc(s.file, this.project) || (this.isChief() && s.file.harnessFile)) {
           const prevDocs = this.leadContextDirty?.docs ?? [];
           const nextDocs = prevDocs.includes(s.file.name) ? prevDocs : [...prevDocs, s.file.name];
           this.syncLeadContextDirty(nextDocs);
@@ -1461,7 +1483,7 @@ export default class Project extends View {
   render(cx) {
     if (this.overlayKind) return renderOverlay(this, cx);
     const t = theme();
-    const expanded = this.tab === "context" && this.browser.isExpanded();
+    const expanded = ["context", "artifacts"].includes(this.tab) && this.browser.isExpanded();
     const root = v_flex().id("t3-project").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .on_mouse_down("left", () => { if (!this.editing && !this.fileEdit && this.tab === "config") this.handle.focus(); })
@@ -1482,15 +1504,19 @@ export default class Project extends View {
         // The file tree's keys, where it is drawn: elsewhere they would move a selection nobody sees.
         if (this.tab === "context" && (this.ctxTarget === "project" || this.browser.isPreviewOpen() || e.keystroke === "escape") && this.browser.key(e, cx)) cx.stop_propagation();
       });
-    if (this.chief) return root.child(renderChief(this, t, this.chief));
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a nexus project, or one in its folder or space."));
     const p = this.project;
+    // Its Overview is another read than the project's, so it stands without it.
+    if (!p && this.isChief()) return root.child(renderChiefHead(this, t, this.chief)).child(this.toggle(t))
+      .child(this.tab === "overview" ? renderChief(this, t) : this.problem ? this.empty(t, "Couldn't read the Chief's project", this.problem) : this.empty(t, "Loading the Chief's project…", "", true));
     if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));
     const liveTerms = terminals();
     this.liveKey = liveKey(liveTerms);
     return root
       .child(this.headerChrome(t, p, liveTerms))
       .when(!expanded, (el) => el.child(this.toggle(t)))
+      .when(this.tab === "overview", (el) => el.child(renderChief(this, t)))
+      .when(this.tab === "artifacts", (el) => el.child(this.browser.render(t, cx)))
       .when(this.tab === "cards", (el) => el.child(div().id("t3-project-cards-body").flex_1().min_h(0).overflow_y_scrollbar().child(this.cards(t, p, liveTerms))))
       .when(this.tab === "agents", (el) => el.child(this.agentsTab(t, p, liveTerms)))
       .when(this.tab === "crew", (el) => el.child(renderScheduleTab(this, t, p, liveTerms)))
@@ -1542,9 +1568,9 @@ export default class Project extends View {
   // The project bar: name, then two quiet status pills (Lead, Budget), then the project's actions.
   headerChrome(t, p, liveTerms) {
     const wide = this.width >= WIDE_CHROME;
-    const lead = resolveLead(p, this.room, liveTerms);
+    const who = this.isChief() ? "Chief" : "Lead", lead = resolveLead(p, this.room, liveTerms);
     const leadColor = lead ? (STATUS_COLOR[lead.status] ?? (lead.live ? OK : t.dim)) : t.dim;
-    const leadFullLabel = lead ? (lead.agent ? lead.agent.title : `Lead ${lead.terminal}`) : "No active Lead";
+    const leadFullLabel = lead ? (lead.agent ? lead.agent.title : `${who} ${lead.terminal}`) : `No active ${who}`;
 
     const b = p.budget;
     const bLimit = b.limit || LIMIT;
@@ -1562,10 +1588,10 @@ export default class Project extends View {
 
     const leadPill = tipped(this, t, "t3-project-lead-strip", lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel, statusPill("t3-project-lead-strip")
       .when(Boolean(lead?.agent), (el) => pillHover(el)
-        .role("button").accessibility_label(`Inspect Lead: ${leadFullLabel}`)
+        .role("button").accessibility_label(`Inspect ${who}: ${leadFullLabel}`)
         .on_click(() => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, machine: this.machine })))
       .child(dot(leadColor))
-      .child(div().id("t3-project-lead-title").font_medium().text_color(lead ? t.muted : t.dim).whitespace_nowrap().child(lead ? "Lead" : "No Lead"))
+      .child(div().id("t3-project-lead-title").font_medium().text_color(lead ? t.muted : t.dim).whitespace_nowrap().child(lead ? who : `No ${who}`))
       .when(Boolean(lead?.terminal), (el) => el.child(quiet(lead.terminal))), { below: true });
 
     const budgetChip = tipped(this, t, "t3-project-budget-head", `Context budget: ${bTip} · click for breakdown`, pillHover(statusPill("t3-project-budget-head"))
@@ -1607,7 +1633,7 @@ export default class Project extends View {
       .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir), false, true))
       .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
         (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config", true))
-      .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); }, false, true));
+      .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); if (this.tab === "overview") this.chiefState.refresh(cx); }, false, true));
 
     return v_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden()
       .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
@@ -1645,7 +1671,7 @@ export default class Project extends View {
 
     return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(tight ? 0 : 4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
-      .children(MAIN_TABS.map(([id, label]) => tab(id, label)));
+      .children(this.tabs().map(([id, label]) => tab(id, label)));
   }
 
   // ---- Tasks (the Board's open cards) ----
@@ -2072,7 +2098,7 @@ export default class Project extends View {
           .on_click((_e, cx) => { this.setTab(this.lastMainTab); cx.notify(); }).child("Done")))
       .child(this.group(t, "context", "Context links", links.length, v_flex().id("t3-project-links")
         .children(links.length ? links.map((l, i) => this.linkRow(t, l, i)) : [div().id("t3-project-links-none").px(28).py(4).text_size(12).text_color(t.dim).child("No links")])))
-      .child(this.group(t, "config", "project.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.map((k) => this.keyRow(t, p, k)))))
+      .child(this.group(t, "config", "project.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.filter((k) => !this.isChief() || !WORKER_KEYS.includes(k.key)).map((k) => this.keyRow(t, p, k)))))
       .child(this.group(t, "trust", "Bootstrap", null, this.trustRow(t, p)));
   }
 

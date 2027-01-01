@@ -1,10 +1,12 @@
 // The Chief's overview, `nexus chief brief --json`'s `overview` v1, sorted into what the page says. Pure.
 // Every string in it is text to show: `source` is a label, never something to open or run.
 import { cliError, parseJson, relAge } from "./model.js";
-import { untilText } from "./room-model.js";
+import { safeHttpUrl, untilText } from "./room-model.js";
 import { clockText, dayText } from "./schedule-model.js";
 
 export const CHIEF_ARGS = ["chief", "brief", "--json"];
+/** The open requests with their Leads' answers, which the brief leaves out. An older nexus refuses it. */
+export const REQUESTS_ARGS = ["requests", "--all", "--open", "--json"];
 const VERSION = 1;
 
 const str = (v, max = 400) => {
@@ -24,6 +26,36 @@ const normalizeItem = (raw) => {
   const id = str(raw?.id), title = str(raw?.title);
   return id && title ? { id, title, project: str(raw.project), kind: str(raw.kind), status: str(raw.status).toLowerCase(), at: Date.parse(str(raw.at)) || 0, owner: str(raw.owner), source: str(raw.source) } : null;
 };
+
+const SLUG = /^[a-z0-9][a-z0-9._-]*$/i;
+
+/** The project and task of a request's item id, `request:<slug>:<task>`; null for any other item. */
+export function requestOf(id) {
+  const m = /^request:([^:]+):([^\s:]+)$/.exec(id);
+  return m && SLUG.test(m[1]) && !m[2].startsWith("-") ? { slug: m[1], task: m[2] } : null;
+}
+
+/** nexus has no way to reopen a request, so the page asks for a second press before running this. */
+export function closeRequestArgs(id) {
+  const r = requestOf(id);
+  return r ? { argv: ["requests", r.slug, "--close", r.task, "--reason", "Closed from the Chief's page", "--json"] } : { error: "This item isn't a request." };
+}
+
+/** Starts a stopped Lead where it lives, leaving the person on this page. */
+export const wakeArgs = (slug) => (SLUG.test(slug) ? { argv: ["lead", slug, "--no-focus", "--json"] } : { error: "Invalid project slug." });
+
+/** REQUESTS_ARGS's answer by item id; null when it can't be read. */
+export function readRequests(res) {
+  const raw = parseJson(res);
+  if (!Array.isArray(raw?.requests)) return null;
+  return new Map(raw.requests.filter((r) => str(r?.project) && str(r?.taskId)).map((r) => [`request:${str(r.project)}:${str(r.taskId)}`,
+    { reply: str(r.replySummary, 2000), status: str(r.replyStatus), cardId: str(r.cardId) }]));
+}
+
+/** The brief's roster without the Chief itself: who leads each project, and the question that waits there. */
+const normalizeProjects = (list) => (Array.isArray(list) ? list : []).filter((p) => SLUG.test(str(p?.slug)) && p.slug !== "chief" && p.kind !== "chief").map((p) => ({
+  slug: str(p.slug), name: str(p.name) || str(p.slug), state: str(p.state).toLowerCase(), lead: str(p.lead), summary: str(p.summary),
+  question: str(p.waitingQuestion), blocked: str(p.blockedReason), thread: safeHttpUrl(p.inboxThreadUrl) }));
 
 const ZONED = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/i;
 
@@ -97,7 +129,7 @@ export function readOverview(res) {
   const names = Object.fromEntries((Array.isArray(raw.projects) ? raw.projects : []).map((p) => [str(p?.slug), str(p?.name)]));
   const order = (x) => (x.status === "paused" ? 2 : x.at ? 0 : 1);
   const needs = [...commitments, ...upcoming].filter(waits), active = [...commitments.filter((x) => !waits(x)), ...upcoming.filter(runs)];
-  return { kind: "ok", names, gaps, scope, needs, active, first: gaps.length ? null : readFirst(raw.advice, [...needs, ...active], [...commitments, ...upcoming]),
+  return { kind: "ok", names, projects: normalizeProjects(raw.projects), gaps, scope, needs, active, first: gaps.length ? null : readFirst(raw.advice, [...needs, ...active], [...commitments, ...upcoming]),
     next: upcoming.filter((x) => !waits(x) && !runs(x)).sort((a, b) => order(a) - order(b) || a.at - b.at) };
 }
 

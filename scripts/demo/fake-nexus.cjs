@@ -21,12 +21,16 @@ function readMode() {
   }
 }
 
+// The whole state, and the part this call is about: the Chief's project stands inside the other's file.
+let whole;
 function readState() {
-  return JSON.parse(fs.readFileSync(statePath, "utf8"));
+  whole = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  const slug = process.argv[2] === "config" || process.argv[2] === "crew" ? process.argv[4] : process.argv[3];
+  return slug === "chief" && process.argv[2] !== "chief" && whole.chief ? whole.chief : whole;
 }
 
-function writeState(state) {
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+function writeState() {
+  fs.writeFileSync(statePath, JSON.stringify(whole, null, 2));
 }
 
 function flagValue(args, name) {
@@ -36,6 +40,7 @@ function flagValue(args, name) {
 
 // nexus's contextProfile, worked out from the config as it stands (nexus: internal/app/context_profile.go).
 const SKILLS = {
+  "agent-workspace": ["herdr", "projects", "remind"],
   development: ["android-cli", "coding-standards", "create-cli", "implicit-state-machines"],
   "development-workflow": ["git-worktrees", "pr-description", "tool-install"],
   research: ["activity-recap", "web-research"],
@@ -45,7 +50,7 @@ const SKILLS = {
 };
 const TOOLS = [["plannotator*", "Plannotator Inbox questions, Board cards and agent review tools."], ["ask_user", "Blocking question prompt shown in the agent pane."], ["talkto_*", "Channels and direct messages shared with other agents and people."],
   ["create_visual_artifact", "Generate polished HTML reports, explainers and dashboards."], ["Agent", "Spawn a nested subagent from inside the session."]];
-function contextProfile(config) {
+function contextProfile(config, own = "") {
   const skillDir = path.join(homeDir, ".pi/agent/skills"), defaults = ["development", "development-workflow", "writing-style"];
   const skills = Object.entries(SKILLS).flatMap(([category, names]) => names.map((name) => ({ name, dirName: name, category, manualOnly: name === "activity-recap", projectLocal: false, path: path.join(skillDir, name, "SKILL.md") })));
   const mcpServers = [["cloudflare-docs", "Cloudflare developer documentation"], ["notion", "Pages and databases"]].map(([name, description]) => ({ name, description, transport: "http", target: `https://mcp.example.com/${name}`, source: "global", sourcePath: path.join(homeDir, ".pi/agent/mcp.json") }));
@@ -58,7 +63,7 @@ function contextProfile(config) {
       excludeTools: ex, allowTools: allow, effectiveExcludeTools: (ex.length || lead ? ex : TOOLS.map(([k]) => k)).filter((x) => !allow.includes(x)),
       mcp: config[`${sec}.mcp`] ?? (lead ? "" : "none"), mcpServers: on, excludeMcps: off, resolvedMcps, noMcp: !resolvedMcps.length };
   };
-  const files = [{ label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: path.join(homeDir, ".pi/agent/AGENTS.md"), bytes: 4200 }], harness = { harness: "pi", files };
+  const files = [{ label: "Global AGENTS.md", kind: "global-instructions", scope: "global", path: path.join(homeDir, ".pi/agent/AGENTS.md"), bytes: 4200 }, ...(own ? [{ label: "chief/AGENTS.md", kind: "repo-instructions", scope: "project", path: own, bytes: 1900 }] : [])], harness = { harness: "pi", files };
   return { skills, categories: Object.keys(SKILLS), defaultWorkerCategories: defaults, knownToolPatterns: TOOLS.map(([k]) => k), knownTools: TOOLS.map(([pattern, summary]) => ({ pattern, summary })),
     mcpServers, lead: role("lead"), workerDefaults: role("workerDefaults"), harnessContext: { lead: harness, workerDefaults: harness } };
 }
@@ -98,6 +103,7 @@ if (cmd === "show") {
     dir: projDir,
     plannotatorProjectPath: projDir,
     manifest: {
+      ...(s.kind ? { kind: s.kind } : {}),
       slug: s.slug,
       name: s.name,
       onboarding: "ONBOARDING.md",
@@ -108,7 +114,7 @@ if (cmd === "show") {
     workers: s.liveWorkers,
     config: s.config,
     contextBudget: s.contextBudget,
-    contextProfile: contextProfile(s.config),
+    contextProfile: contextProfile(s.config, s.kind === "chief" ? path.join(projDir, "AGENTS.md") : ""),
     files: {
       core: [
         { name: "ONBOARDING.md", relPath: "ONBOARDING.md", absPath: path.join(projDir, "ONBOARDING.md"), bytes: 2480, exists: true, editable: true, previewMode: "markdown" },
@@ -161,8 +167,37 @@ if (cmd === "chief" && args[1] === "brief") {
     const titles = [`Amend 'Notes on the demo', published at ${url} (review first)`, `The handoff brief is ready at ${file}`, "Design a homepage for the demo as a static page, with its pictures, its changelog and a way to ask for an early copy of it", url];
     for (const [i, x] of [...o.commitments, ...o.upcoming].entries()) x.title = titles[i % titles.length];
   }
+  // Real terminals of the demo behind two of its projects, and what was closed or woken since.
+  const s = readState(), beta = brief.projects.find((p) => p.slug === "beta"), alpha = brief.projects.find((p) => p.slug === "alpha");
+  Object.assign(beta, { lead: s.leadTerminal, state: "needs-iury", waitingQuestion: "Which colour goes on the demo page?", inboxThreadUrl: "http://127.0.0.1:61726/#project=prj_beta&thread=thr_colour" });
+  Object.assign(alpha, { summary: "Notes and build of the demo", ...(s.woken?.alpha ? { lead: s.woken.alpha, state: "idle" } : {}) });
+  o.commitments = o.commitments.filter((x) => !(s.closedRequests ?? []).includes(x.id));
   if (mode === "legacy") delete brief.overview;
   console.log(JSON.stringify(brief));
+  process.exit(0);
+}
+
+if (cmd === "requests") {
+  const s = readState();
+  if (args.includes("--all")) {
+    console.log(JSON.stringify({ all: true, open: 2, requests: [
+      { project: "beta", taskId: "tsk_pick", status: "open", replyStatus: "needs-iury", replySummary: "Teal and amber both pass contrast. Teal matches the logo, amber stands out more. I need your pick before I publish." },
+      { project: "beta", taskId: "tsk_wait", status: "open", replyStatus: "blocked", replySummary: "Waiting on the colour." }] }));
+    process.exit(0);
+  }
+  const task = flagValue(args, "--close");
+  if (!task || !flagValue(args, "--reason")) { console.error("Error [USAGE]: --close needs --reason <text>"); process.exit(2); }
+  whole.closedRequests = [...(whole.closedRequests ?? []), `request:${args[1]}:${task}`];
+  writeState(s);
+  console.log(JSON.stringify({ slug: args[1], requests: [], open: 0, closed: { taskId: task, status: "closed" } }));
+  process.exit(0);
+}
+
+if (cmd === "lead") {
+  const s = readState();
+  whole.woken = { ...whole.woken, [args[1]]: s.liveWorkers[0]?.terminal };
+  writeState(s);
+  console.log(JSON.stringify({ slug: args[1], terminal: whole.woken[args[1]], status: "ok", woken: true }));
   process.exit(0);
 }
 
@@ -434,7 +469,7 @@ if (cmd === "config" && args[1] === "set") {
   }
   s.config[key] = val === "true" ? true : val === "false" ? false : val;
   writeState(s);
-  console.log(JSON.stringify({ ok: true, config: s.config, contextBudget: s.contextBudget, contextProfile: contextProfile(s.config) }));
+  console.log(JSON.stringify({ ok: true, config: s.config, contextBudget: s.contextBudget, contextProfile: contextProfile(s.config, s.kind === "chief" ? path.join(homeDir, ".projects/chief/AGENTS.md") : "") }));
   process.exit(0);
 }
 

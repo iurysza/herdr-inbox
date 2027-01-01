@@ -205,7 +205,7 @@ export function normalizeShow(raw, home = "") {
   };
   // project.json is nexus's to write (nexus config set): read-only here whatever an entry says.
   files.core = files.core.map((x) => x.name === "project.json" ? { ...x, editable: false } : x);
-  return { slug: str(m.slug) || str(raw?.slug), name: str(m.name) || str(m.slug), summary: str(m.summary), dir, board: normalizeBoard(raw),
+  return { slug: str(m.slug) || str(raw?.slug), kind: str(m.kind) || str(raw?.kind), name: str(m.name) || str(m.slug), summary: str(m.summary), dir, board: normalizeBoard(raw),
     folders: arr(m.folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean),
     plannotatorPath: str(raw?.plannotatorProjectPath) || str(m.plannotator?.projectPath) || dir,
     files: { core: files.core, links: files.links, artifacts: files.artifacts },

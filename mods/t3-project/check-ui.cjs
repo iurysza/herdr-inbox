@@ -1743,70 +1743,71 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.herdr.exec = realExec; env.herdr.spaces = realSpaces; env.herdr.focused = realFocused;
   }
 
-  // ---- nexus's Chief: its own read-only view, though its space and folder are a project's ----
+  // ---- nexus's Chief: a project of its own, with its tabs, whoever's space and folder it stands in ----
   {
-    const cx = makeCx(), real = { ...env.herdr }, realTerms = env.liveTerminals, calls = [], writes = [], asks = [];
-    let terminal = "t29a", machine = null, hold = null;
-    const chief = { address: "t204", id: "t204", state: "live", status: "idle", title: "Chief", labels: { "project.role": "chief", "project.title": "Shepherd" } };
-    env.liveTerminals = [{ address: "box/t204", id: "t204", state: "live", labels: { project: "ai" } }, ...realTerms, chief, { address: "sh1", id: "sh1", state: "live", labels: {} },
-      { address: "pc", id: "pc", state: "live", labels: { "project.role": "chief", project: "ai" } }];
-    const brief = { projects: [{ slug: "ai", name: "AI" }], overview: { version: 1, commitments: [{ id: "a1", project: "ai", title: "Pick a name", kind: "request", status: "needs-iury" }], upcoming: [], warnings: [] } };
+    const cx = makeCx(), real = { ...env.herdr }, realTerms = env.liveTerminals, calls = [];
+    let terminal = "t29a", hold = null, chiefShow = true, config = { "lead.model": "claude-code/opus:medium" }, profile = { ...CONTEXT_PROFILE_FIXTURE, categories: [...CONTEXT_PROFILE_FIXTURE.categories, "agent-workspace"],
+      skills: [...CONTEXT_PROFILE_FIXTURE.skills, { name: "projects", dirName: "projects", category: "agent-workspace", path: "/h/s/projects/SKILL.md" }], lead: { ...CONTEXT_PROFILE_FIXTURE.lead, resolvedSkills: [...CONTEXT_PROFILE_FIXTURE.lead.resolvedSkills, "projects"] } };
+    const chief = { address: "t204", id: "t204", state: "live", status: "idle", labels: { project: "chief", "project.role": "chief", "project.title": "Shepherd" } };
+    env.liveTerminals = [...realTerms, chief, { address: "old", id: "old", state: "live", labels: { "project.role": "chief" } }, { address: "pc", id: "pc", state: "live", labels: { "project.role": "chief", project: "ai" } }];
+    const brief = { projects: [{ slug: "ai", name: "AI", lead: "t28c", state: "idle" }], overview: { version: 1, commitments: [{ id: "request:ai:a1", project: "ai", title: "Pick a name", kind: "request", status: "needs-iury" }], upcoming: [], warnings: [] } };
+    const ok = (o) => ({ code: 0, stdout: JSON.stringify(o), stderr: "" });
     env.herdr.exec = async (cmd, args, opts) => {
-      if (args[0] === "chief") { asks.push([args.join(" "), opts.on]); return { code: 0, stdout: JSON.stringify(brief), stderr: "" }; }
-      calls.push(args);
-      if (args[0] === "show" && hold) await hold;
-      if (args[0] === "show") return { code: 0, stdout: JSON.stringify({ ...SHOW_FIXTURE, reminders: [{ id: "rem--ai--a", project: "ai", status: "active", terminal: "t204", message: "Check CI" }] }), stderr: "" };
+      calls.push(args.join(" "));
+      if (args[0] === "chief") return ok(brief);
+      if (args[0] === "requests") return ok({ requests: [] });
+      if (args[0] === "show" && args[1] === "ai" && hold) await hold;
+      if (args[0] === "show" && args[1] === "chief") return chiefShow ? ok({ ...SHOW_FIXTURE, dir: "/h/.projects/chief", manifest: { kind: "chief", slug: "chief", name: "Shepherd" }, lead: { terminal: "t204", status: "idle" }, workers: [], config, contextProfile: profile }) : { code: 1, stdout: "", stderr: "Error [NOT_FOUND]: project \"chief\" not found" };
+      if (args[0] === "room" && args[1] === "chief") return ok({ version: 1, project: "chief", agents: [], crew: [], contextEvents: [] });
+      if (args[0] === "config") { config = { ...config, [args[3]]: args[4] }; return ok({ config, contextProfile: profile }); }
       return real.exec(cmd, args, opts);
     };
-    env.herdr.writeTextFile = async (...a) => { writes.push(a); };
-    env.herdr.spaces = () => [{ ...real.spaces()[0], machine }];
-    env.herdr.panes = () => [{ id: "p1", tab: "tab1", cwd: "/h/.projects/ai", terminal: terminal || "t204" }];
-    env.herdr.focused = () => (terminal ? { terminal, pane: "p1", cwd: "/h/.projects/ai" } : null);
-    const Page = loadMod(env), p = new Page();
+    env.herdr.focused = () => ({ terminal, pane: "p1", cwd: "/h/.projects/ai" });
+    const p = new (loadMod(env))();
     p.init({}, cx);
-    // Not the tree itself: a fake element answers to `then`, so awaiting one never ends.
-    const to = async (next) => { terminal = next; p.look(cx); await cx.flush(); return { tree: p.render(cx) }; };
-    const keys = (tree) => walk(tree).map((n) => n.key).filter(Boolean);
-    let { tree } = await to("t29a");
-    assert.ok(p.project?.reminders.length === 1 && find(tree, "t3-project-config-gear"), "a worker's project, as ever");
+    const to = async (next) => { terminal = next; p.look(cx); await cx.flush(); };
+    const draw = () => p.render(cx), tabs = () => tabLabels(find(draw(), "t3-project-toggle")), press = async (id) => { fire(find(draw(), id), "on_click", {}, cx); await cx.flush(); };
+    await to("t29a");
+    p.setTab("agents", cx);
 
-    // Half way through a read, with an action armed and an edit open.
-    let release;
-    hold = new Promise((r) => { release = r; });
-    p.load(cx, true); await cx.flush();
-    assert.ok(p.inflight, "still reading");
-    p.reminderArmed = "rem--ai--a"; p.busy.add("x"); p.schedule.open = "ai/reviewer"; p.setTab("agents", cx);
-    terminal = "t204"; calls.length = 0;
-    p.look(cx);
-    assert.deepEqual([p.at, p.project, p.room.agents.length, p.reminderArmed, p.busy.size, p.schedule.open, p.fileEdit], [null, null, 0, "", 0, "", null], "nothing of the project is left");
-    release(); hold = null; await cx.flush();
-    tree = p.render(cx);
-    assert.equal(p.project, null, "its late answer doesn't bring it back");
-    const view = find(tree, "t3-project-chief");
-    assert.ok(view && ["Shepherd", "t204", "Idle", "~/.projects/ai", "Needs you", "Pick a name"].every((x) => strings(view).includes(x)), "who it is, where, and what waits");
-    const projectOnly = () => keys(p.render(cx)).filter((k) => !/^(t3-project$|t3-project-chief|t3-chief-|tip-)/.test(k));
-    assert.deepEqual(projectOnly(), [], "no tabs, config, refresh or reminders");
-    assert.ok(!walk(view).some((n) => Object.keys(n.handlers).some((k) => /^on_(click|mouse_down|mouse_up|action|key)/.test(k))), "nothing to press");
-    p.listAt = 0;
-    assert.deepEqual(plain(p.uiRead()), { pending: false, info: "the Chief, which has no project", elements: [{ key: "chief:needs you:a1", role: "row", label: "Pick a name", value: "needs-iury", detail: "needs you · ai" }] }, "herdr-ctl reads the same rows, and never waits for a project");
-    for (const tab of ["cards", "agents", "crew", "context", "changelog", "config"]) { p.setTab(tab, cx); assert.ok(find(p.render(cx), "t3-project-chief"), tab); assert.deepEqual(projectOnly(), [], tab); }
-    p.handlePanelLink({ action: "refresh" }, cx); p.remindAction("cancel", "rem--ai--a", cx); p.reloadLeadContext(cx); p.crewAction("run", "reviewer", cx);
-    p.listAt = 0; p.shownAt = 0; p.look(cx); await cx.flush();
-    assert.deepEqual([calls, writes], [[], []], "no project is read and nothing is written, whatever asks");
-    assert.deepEqual(plain(asks), [["chief brief --json", null]], "only the brief is read, and not again while fresh");
-    chief.status = "working"; p.look(cx);
-    assert.ok(strings(p.render(cx)).includes("Working"), "its status follows");
-    chief.status = "idle";
-    assert.ok(find((await to(null)).tree, "t3-project-chief"), "nor by its folder when no terminal is focused");
+    let release; hold = new Promise((r) => { release = r; });
+    p.load(cx, true); p.reminderArmed = "x"; p.busy.add("x");
+    await to("t204"); release(); hold = null; await cx.flush();
+    assert.deepEqual([p.project.slug, p.project.kind, p.reminderArmed, p.busy.size, p.tab], ["chief", "chief", "", 0, "overview"], "nothing of the last project is left, its late answer included");
+    assert.deepEqual(tabs(), ["Overview", "Schedule", "Artifacts", "Context", "Changelog"]);
+    assert.ok(strings(find(draw(), "t3-project-chief")).includes("Pick a name") && find(draw(), "t3-project-config-gear"), "its work, under a project's header");
+    assert.ok(p.uiRead().elements.some((x) => x.key === "chief:needs you:request:ai:a1" && x.label === "Pick a name") && p.uiRead().elements.filter((x) => x.role === "tab").length === 5, "herdr-ctl reads its tabs and rows");
+    calls.length = 0; await press("t3-project-refresh");
+    assert.ok(calls.includes("show chief --json") && calls.includes("chief brief --json"), "Refresh reads both");
+    for (const [tab, id] of [["crew", "t3-project-crew-body"], ["context", "t3-project-context-body"], ["changelog", "t3-project-changelog-body"]]) { p.setTab(tab, cx); assert.ok(find(draw(), id), tab); }
+    p.setTab("artifacts", cx); assert.ok(walk(draw()).some((n) => n.kind === "FileBrowser"));
+    p.setTab("cards", cx); assert.equal(p.tab, "overview", "no Tasks or Sessions of its own");
+    p.setTab("config", cx); assert.ok(find(draw(), "t3-project-key-lead.model") && !find(draw(), "t3-project-key-workerDefaults.model") && !find(draw(), "t3-project-key-herdr.workerMode"), "nor worker settings");
 
-    // Every other way to a project still works, straight from the Chief.
-    for (const [address, how] of [["t28c", "the Lead's label"], ["sh1", "a shell in the project's folder"], ["pc", "a chief role inside a project"]]) {
-      ({ tree } = await to(address));
-      assert.ok(p.project?.slug === "ai" && !p.chief && !find(tree, "t3-project-chief") && find(tree, "t3-project-toggle"), how);
-      assert.ok(find((await to("t204")).tree, "t3-project-chief"), "and back to the Chief");
-    }
-    machine = "box";
-    assert.ok(!find((await to("box/t204")).tree, "t3-project-chief") && p.project?.slug === "ai", "another machine's terminal of the same id isn't the Chief");
+    p.setTab("context", cx);
+    assert.deepEqual(plain(p.uiRead().elements.filter((x) => x.key.startsWith("context:")).map((x) => x.label)), ["Project", "Chief"]);
+    p.setContextTarget("worker", cx); assert.ok(strings(draw()).every((x) => x !== "Workers"), "nor by asking for them");
+    p.toggleContextOpen("cat:agent-workspace", cx);
+    assert.ok(!find(draw(), "t3-ctx-skill-toggle-projects").handlers.on_click, "the skill it works nexus with is locked");
+    assert.match(labelOf(p, "t3-ctx-skill-toggle-projects", cx), /needs this skill/);
+    calls.length = 0; p.toggleContextSkill("lead", "projects", cx); await cx.flush();
+    assert.ok(!calls.some((x) => x.startsWith("config")), "whatever asks");
+    await press("t3-ctx-thinking-high");
+    assert.ok(calls.includes("config set chief lead.model claude-code/opus:high --json"));
+    calls.length = 0; p.toggleContextMcp("lead", "notion", cx); await cx.flush();
+    assert.ok(calls.some((x) => x.startsWith("config set chief lead.")), "a switch saves to its project.json");
+    p.leadContextDirty = { dirty: true, items: ["mcps"], hasConfigChanges: true, hasDocChanges: false, docs: [] };
+    assert.ok(find(draw(), "t3-ctx-chief-bar") && !find(draw(), "t3-ctx-apply") && !find(draw(), "t3-ctx-wake-lead"));
+    calls.length = 0; p.reloadLeadContext(cx); p.wakeLeadContext(cx); await cx.flush();
+    assert.ok(!calls.some((x) => /^lead|reload/.test(x)), "its chat is never reloaded from here");
+
+    // An older nexus: no such project, so its Overview stands alone.
+    await to("t28c"); assert.deepEqual([p.project.slug, tabs()[0], p.isChief()], ["ai", "Tasks", false], "and back to a project");
+    await to("pc"); assert.ok(p.project.slug === "ai" && !p.isChief(), "a chief role inside another project");
+    chiefShow = false; await to("old");
+    p.setTab("overview", cx); p.look(cx); await cx.flush();
+    assert.ok(find(draw(), "t3-project-chief-identity") && strings(draw()).includes("Pick a name"));
+    p.setTab("context", cx); assert.ok(strings(draw()).includes("Couldn't read the Chief's project"));
     Object.assign(env.herdr, real); env.liveTerminals = realTerms;
   }
 

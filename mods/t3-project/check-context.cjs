@@ -17,7 +17,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode, crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields };",
+    "\nglobalThis.cm = { toggleChiefCategory, splitModel, DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode, crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields };",
   context,
 );
 const cm = context.cm;
@@ -943,6 +943,15 @@ function applyUpdates(profile, updates) {
   // A new Lead model waits for a reload like the rest, but isn't Revert's to undo.
   const lead = cm.captureLeadBaseline(p), moved = cm.normalizeContextProfile({ ...RAW_PROFILE, lead: { ...RAW_PROFILE.lead, model: "x/y" } }), pending = cm.computeLeadPending(lead, moved, []);
   eq([pending.items, pending.hasConfigChanges, cm.revertLeadUpdates(lead, moved)], [["model"], false, []]);
+}
+
+// ---- The Chief keeps the skill it works nexus with ----
+{
+  const withProjects = (lead = {}) => cm.normalizeContextProfile({ ...RAW_PROFILE, skills: [...RAW_PROFILE.skills, ...["herdr", "projects", "remind"].map((name) => ({ name, dirName: name, category: "agent-workspace" }))],
+    categories: [...RAW_PROFILE.categories, "agent-workspace"], lead: { ...RAW_PROFILE.lead, ...lead } });
+  eq(cm.toggleChiefCategory(withProjects({ resolvedSkills: ["herdr", "projects", "remind"] }), "agent-workspace").updates, [{ key: "lead.excludeSkills", value: ["herdr", "remind"] }], "its category turns off around it");
+  eq(cm.toggleChiefCategory(withProjects({ resolvedSkills: ["projects"], excludeSkills: ["herdr", "remind"] }), "agent-workspace").updates, [{ key: "lead.excludeSkills", value: [] }], "and on again");
+  eq([cm.splitModel("claude-code/opus:high"), cm.splitModel("ollama/qwen:7b")], [{ base: "claude-code/opus", level: "high" }, { base: "ollama/qwen:7b", level: "" }], "only a thinking level is split off a model");
 }
 
 console.log("ok: context-model.js verified (profile normalization, Lead/Worker skill, tool & MCP toggles, live argv parsing, startup docs, Lead baseline/revert, skillFileNode, compiled prompt preview, tool/MCP explainers & harnessContext)");

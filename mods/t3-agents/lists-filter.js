@@ -129,10 +129,11 @@ export function projectLabels(term) {
   return { lead: labels["project.role"] === "lead", projectSlug: typeof labels.project === "string" ? labels.project.trim() : "" };
 }
 
-// `proj`'s Chief: `project.role=chief` on a terminal in no project. Its name, `project.title`, else "Chief".
+// `nexus`'s Chief: `project.role=chief` on a terminal of its own project, or of none as an older nexus labels it. Its name, `project.title`, else "Chief".
+export const CHIEF_SLUG = "chief";
 export function chiefLabels(term) {
   const labels = term?.labels ?? {};
-  if (labels["project.role"] !== "chief" || projectLabels(term).projectSlug) return null;
+  if (labels["project.role"] !== "chief" || !["", CHIEF_SLUG].includes(projectLabels(term).projectSlug)) return null;
   const title = typeof labels["project.title"] === "string" ? labels["project.title"].trim() : "";
   return { title: title || "Chief" };
 }

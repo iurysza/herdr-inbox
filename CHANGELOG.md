@@ -5,7 +5,9 @@ English · [中文](CHANGELOG.zh-CN.md)
 ## 2027-01-01
 
 - The right panel, on every page, no longer runs off the window's right edge when it was made wide on a big display and then shown on a small or zoomed one. It narrows to fit, leaves the terminals at least 320px, and returns to your width when there is room (`t3-tabs`).
-- **Nexus** with the Chief focused now shows its work across projects under its name and status: **Needs you**, **In progress** and **Coming up**, each item with its project, owner and time. It is read-only. When a source can't be read, the page says so instead of showing nothing. What `nexus` doesn't cover, such as Google Calendar, is noted under **Coming up**. When `nexus` states why one item comes first, such as its deadline, that item has a **Why first** line. It needs a `nexus` whose `chief brief` has an overview; an older one gets a message to update (`t3-project`).
+- **Nexus** with the Chief focused is now a project page with five tabs: **Overview**, **Schedule**, **Artifacts**, **Context** and **Changelog**. **Overview** shows its work across projects: **Needs you**, **In progress**, **Projects** and **Coming up**, with each Lead's answer under its request. Click a row to go to its Lead, or to its Inbox thread when the Lead isn't running. **Wake** starts a stopped Lead. **Close request** stops tracking a stuck request; it can't be undone, so it takes a second press. When a source can't be read, the page says so. A **Why first** line gives the stated reason to start with an item (`t3-project`).
+- The Chief's **Context** tab changes its model, thinking level, skills, tools and MCP servers, and edits its files. The `projects` skill stays on, as the Chief needs it to run `nexus`. Changes apply when the Chief next starts: the page never reloads its chat. This needs a `nexus` that keeps the Chief as a project; with an older one only **Overview** works (`t3-project`).
+- The Chief keeps its own row at the top of **Inbox** when `nexus` labels it as a project (`t3-inbox`, `t3-chrome`, `t3-menu`).
 
 ## 2026-12-31
 

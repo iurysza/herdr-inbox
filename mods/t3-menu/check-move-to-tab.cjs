@@ -154,12 +154,12 @@ function loadPane(state) {
   assert.equal(find(pvMod.render(), "ph-t-pMod"), null, "mod pane header hides Move to new tab button");
 }
 
-// 3. Chief agent menu drops Pin and Snooze, while keeping Settle and Copy address.
-{
+// 3. Chief agent menu drops Pin and Snooze, while keeping Settle and Copy address, with nexus's project=chief label or without.
+for (const own of [{}, { project: "chief" }]) {
   const state = {
     spaces: [{ id: "sp1", active: true, tabs: [{ id: "tb1", name: "Chief", active: true }] }],
     panes: [{ pane: "p1", terminal: "t204", tab: "tb1", focused: true, zoomed: false }],
-    terminals: [{ address: "t204", state: "live", labels: { "project.role": "chief" }, turn: 2 }],
+    terminals: [{ address: "t204", state: "live", labels: { "project.role": "chief", ...own }, turn: 2 }],
     agents: [{ address: "t204", pane: "p1", tab: "tb1", status: "done", focused: true }],
   };
   const { c } = loadMenu(state);

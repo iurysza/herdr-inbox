@@ -95,7 +95,7 @@ function agentItems(address) {
   const rename = a && !isSubAgent(address, byAddress) && !(a.program?.key === "pi" && k.labels?.["pi.session"]);
   const pinned = pinList().includes(address), napping = Number(k.labels?.snoozed) > Date.now();
   // `proj`'s Chief (lists-filter.js chiefLabels) is fixed above the Inbox: never pinned or snoozed.
-  const chief = k.labels?.["project.role"] === "chief" && !String(k.labels?.project ?? "").trim();
+  const chief = k.labels?.["project.role"] === "chief" && ["", "chief"].includes(String(k.labels?.project ?? "").trim());
   // The settle key acts on the agent in view, so its key shows only there.
   const inView = every.find((x) => x.focused)?.address === address;
   return grouped(

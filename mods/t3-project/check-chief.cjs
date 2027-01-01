@@ -1,17 +1,18 @@
 // The Chief's overview: what each answer of nexus's sorts into, and what the page says of it, a stale or partial one included.
 const assert = require("node:assert/strict");
-const { find, strings, plain, walk } = require("../../shared/check-kit.js");
+const { find, fire, strings, plain, walk } = require("../../shared/check-kit.js");
 const { loadMod, makeCx, THEME } = require("./harness.cjs");
 
 const MIN = 60000, at = (min) => new Date(Date.now() + min * MIN).toISOString();
 const ok = (o) => ({ code: 0, stdout: JSON.stringify(o), stderr: "" }), no = (stderr) => ({ code: 1, stdout: "", stderr });
 const item = (id, status, more = {}) => ({ id, project: "ai", title: `T ${id}`, kind: "request", status, ...more });
-const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], overview: { version: 1, commitments: [], upcoming: [], warnings: [], ...o } });
+const v1 = (o = {}, projects = []) => ok({ projects, overview: { version: 1, commitments: [], upcoming: [], warnings: [], ...o } });
 
 (async () => {
   let answer = () => v1();
-  const asked = [], env = { runs: [], herdr: { home: () => "/h", settings: () => ({ zoom: 1, font_family: "m" }), exec: async (cmd, args, opts) => { asked.push([cmd, ...args, opts.on]); return answer(); } } };
-  const { readOverview, itemWords, whyFirst, whyFirstFull } = loadMod(env, "./chief-model.js"), ids = (list) => plain(list.map((x) => x.id));
+  let live = [], replies = () => no("Error [USAGE]: nexus requests <slug>"), acted = () => ok({});
+  const asked = [], jumps = [], env = { runs: [], herdr: { home: () => "/h", terminals: () => live, run: (...a) => { jumps.push(a); }, settings: () => ({ zoom: 1, font_family: "m" }), exec: async (cmd, args, opts) => { asked.push([cmd, ...args, opts.on]); return args[0] === "chief" ? answer() : args[1] === "--all" ? replies() : acted();  } } };
+  const chiefModel = loadMod(env, "./chief-model.js"), { readOverview, itemWords, whyFirst, whyFirstFull } = chiefModel, ids = (list) => plain(list.map((x) => x.id));
 
   const full = readOverview(v1({ commitments: [item("b", "blocked"), item("o", "open"), item("u", "uncertain"), item("n", "needs-iury"), item("d", "done"), item("o", "open")],
     upcoming: [item("p", "paused", { at: at(1) }), item("x", "scheduled"), item("l", "scheduled", { at: at(90) }), item("s", "scheduled", { at: at(5) }), item("f", "failed")] }));
@@ -45,8 +46,8 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
 
   // ---- The page ----
   const { ChiefState } = loadMod(env, "./chief-state.js"), { renderChief } = loadMod(env, "./chief-view.js"), cx = makeCx();
-  const page = { closed: false }, s = page.chiefState = new ChiefState(page), chief = { address: "t1", title: "Shepherd", status: "idle", machine: null, folder: "/h/chief" };
-  const draw = () => renderChief(page, THEME, chief), said = () => strings(draw()).join(" | ");
+  const page = { closed: false, machine: null, openValidatedUrl: (u) => { jumps.push(["url", u]); } }, s = page.chiefState = new ChiefState(page);
+  const draw = () => renderChief(page, THEME), said = () => strings(draw()).join(" | ");
   const read = async (next, machine = null) => { answer = next; s.askedAt = 0; s.tick(machine, cx); await cx.flush(); return said(); };
   assert.match(said(), /Reading the overview/);
   assert.match(await read(() => no("Error [OFFLINE]: store down")), /Couldn't read the overview \| store down/);
@@ -60,9 +61,9 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
   assert.ok(!/All clear|incomplete|couldn't/i.test(bounded), "and neither claims everything nor warns");
   clear.overview.warnings = ["Clockwork is unavailable"];
   assert.match(await read(() => ok(clear)), /This overview is incomplete \| Clockwork is unavailable \| Needs you.*Coming up.*not everything could be read\. \| Google Tasks/, "a warning and a scope stay apart");
-  const busy = () => v1({ commitments: [item("n", "needs-iury", { source: "rm -rf /", owner: "Lead" })] });
+  const roster = [{ slug: "ai", name: "Agent Infra" }], busy = () => v1({ commitments: [item("n", "needs-iury", { source: "rm -rf /", owner: "Lead" })] }, roster);
   assert.match(await read(busy), /Needs you \| 1 \| T n \| Agent Infra · Request · with Lead · from rm -rf \//);
-  assert.ok(!walk(draw()).some((n) => Object.keys(n.handlers).some((k) => /^on_(click|mouse_down|mouse_up|action|key)/.test(k))), "it only tells");
+assert.ok(!Object.keys(find(draw(), "t3-chief-needs-0").handlers).includes("on_click"), "with no Lead and no thread a row goes nowhere");
   assert.match(await read(() => no("Error [OFFLINE]: store down")), /Couldn't refresh: store down\. Last read.*T n.*None at the last read/, "the last answer stays, and says it is old");
   await read(() => v1());
   const lost = await read(() => no("Error [OFFLINE]: store down"));
@@ -116,7 +117,36 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
   const count = asked.length;
   s.tick("box", cx);
   assert.equal(asked.length, count, "not again while fresh");
-  assert.ok(asked.every((a) => a.slice(0, 4).join(" ") === "nexus chief brief --json") && asked.at(-1)[4] === "box", "one read-only command, on the Chief's machine");
-  assert.ok(find(draw(), "t3-project-chief-identity"));
-  console.log("ok: the Chief's overview sorts, reports gaps, keeps a stale answer and stays read-only");
+  assert.ok(asked.every((a) => ["nexus chief brief --json", "nexus requests --all --open --json"].includes(a.slice(0, -1).join(" "))) && asked.at(-1).at(-1) === "box", "by itself it only reads, on the Chief's machine");
+
+  // ---- What a press does ----
+  const id = "request:ai:tsk_1", thread = "https://p.example/#thread=m1", press = (key) => { let stopped = false; const node = find(draw(), key); fire(node, "on_click", {}, { ...cx, stop_propagation: () => { stopped = true; } }); return stopped; };
+  const work = (ai = {}) => () => v1({ commitments: [item(id, "blocked"), item("job::x", "failed", { kind: "job", project: "" })] }, [{ slug: "chief", name: "Chief", kind: "chief" }, { slug: "ai", name: "Agent Infra", lead: "t9", state: "idle", inboxThreadUrl: thread, ...ai }, { slug: "lab", name: "Lab", state: "stopped", lead: null }]);
+  live = [{ address: "t9" }]; replies = () => ok({ requests: [{ project: "ai", taskId: "tsk_1", replyStatus: "blocked", replySummary: "Waiting for a key" }] });
+  const shown = await read(work());
+  assert.match(shown, /Lead: Waiting for a key/, "the Lead's whole answer");
+  assert.ok(!find(draw(), "t3-chief-project-chief") && !find(draw(), "t3-chief-project-ai-wake"), "the Chief isn't its own project, and a live Lead needs no waking");
+  press("t3-chief-needs-0"); press("t3-chief-project-ai");
+  assert.deepEqual(plain(jumps.splice(0)), [["agent.focus", { terminal: "t9" }], ["agent.focus", { terminal: "t9" }]], "an item and a project go to the Lead");
+  assert.ok(press("t3-chief-project-ai-thread"), "a button in a row keeps its press");
+  live = []; draw(); press("t3-chief-needs-0");
+  assert.deepEqual(plain(jumps.splice(0)), [["url", thread], ["url", thread]], "its thread when the Lead isn't live");
+  assert.ok(!find(draw(), "t3-chief-needs-1-close"), "only a request can be closed");
+
+  asked.length = 0;
+  assert.ok(press("t3-chief-needs-0-close"));
+  assert.ok(asked.length === 0 && /Press again to close/.test(said()), "one press closes nothing, as it can't come back");
+  let done; acted = () => new Promise((r) => { done = r; });
+  press("t3-chief-needs-0-close"); await cx.flush();
+  assert.deepEqual(plain(asked), [["nexus", "requests", "ai", "--close", "tsk_1", "--reason", "Closed from the Chief's page", "--json", null]]);
+  assert.ok(/Closing…/.test(said()) && !find(draw(), "t3-chief-needs-0-close").handlers.on_click, "busy, it takes no second press");
+  answer = () => v1(); done(ok({})); await cx.flush();
+  assert.ok(!/T request/.test(said()) && !s.busy.size, "then it is read again");
+
+  acted = () => no("Error [RUNTIME]: no such model"); await read(work());
+  press("t3-chief-project-lab-wake"); await cx.flush();
+  assert.ok(asked.some((a) => a.slice(0, -1).join(" ") === "nexus lead lab --no-focus --json"));
+  assert.ok(/no such model/.test(said()) && !/Waking/.test(said()), "a failure is said under its row, with nothing left loading");
+  assert.ok(chiefModel.closeRequestArgs("job::x").error && chiefModel.closeRequestArgs("request:ai:--all").error && chiefModel.wakeArgs("--x").error, "nothing but a request or a slug reaches nexus");
+  console.log("ok: the Chief's overview sorts, reports gaps, keeps a stale answer, and its rows jump, wake and close");
 })().catch((e) => { console.error(e); process.exit(1); });

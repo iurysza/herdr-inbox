@@ -28,7 +28,8 @@ case $D in
   *) echo "DEMO must be under $temporary" >&2; exit 1 ;;
 esac
 mark=$D/.herdr-control-room-qa
-session=$(basename "$D" | tr -cd 'A-Za-z0-9_-')
+# Cut short: the core's socket path, which has it, may be 103 bytes at most.
+session=$(basename "$D" | tr -cd 'A-Za-z0-9_-' | cut -c1-16)
 [ -n "$session" ] || session=herdr-control-room-qa
 
 HERDR_BIN=$(realpath "$(command -v herdr-app 2>/dev/null || echo /Users/iurysouza/Applications/Herdr.app/Contents/MacOS/Herdr)")
@@ -175,6 +176,11 @@ EOF
     printf '<!doctype html><title>Front Page %s</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui;max-width:40em;margin:3em auto;padding:0 1em}</style><h1>Front Page</h1><h2>Offline sync replays without losing an event</h2><p>The retry queue now backs off and replays in order.</p>\n' "$day" > "$front/$day.html"
   done
 
+  mkdir -p "$H/.projects/chief"
+  cp "$pdir/MEMORY.md" "$pdir/STATE.md" "$pdir/ONBOARDING.md" "$H/.projects/chief/"
+  cp -R "$pdir/artifacts" "$H/.projects/chief/"
+  printf '# Chief\n\nRoute each request to the Lead of its project.\n' > "$H/.projects/chief/AGENTS.md"
+
   echo "full" > "$D/nexus-mode"
 }
 
@@ -183,10 +189,10 @@ write_nexus_state() {
   worker_t=$2
   blocked_t=$3
   crew_t=$4
-  "$NODE_BIN" - "$D/nexus-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" "$crew_t" <<'NODE'
+  "$NODE_BIN" - "$D/nexus-state.json" "$H" "$lead_t" "$worker_t" "$blocked_t" "$crew_t" "$5" <<'NODE'
 const fs = require("node:fs");
 const path = require("node:path");
-const [outPath, homeDir, leadT, workerT, blockedT, crewT] = process.argv.slice(2);
+const [outPath, homeDir, leadT, workerT, blockedT, crewT, chiefT] = process.argv.slice(2);
 const now = Date.now();
 const minsAgo = (m) => new Date(now - m * 60000).toISOString();
 const pdir = path.join(homeDir, ".projects", "beacon-app");
@@ -611,6 +617,14 @@ const state = {
   },
 };
 
+// The Chief's own project: no tasks, no workers.
+state.chief = {
+  kind: "chief", slug: "chief", name: "Shepherd", leadTerminal: chiefT, liveWorkers: [], links: [], board: { available: true, counts: {}, cards: [] }, reminders: [],
+  config: { "lead.model": "claude-code/claude-opus-5-6:medium", "policy.blockedModels": [] },
+  contextBudget: { limitBytes: 16384, totalBytes: 6100, truncated: false, warnings: [], sections: { contract: 2100, openWork: 0, onboarding: 2480, state: 620, memory: 900, inlineLinks: 0, artifacts: 0 }, links: [] },
+  agents: [], memory: [], crew: [state.otherProjects[0].crew[0]], crewTemplates: state.crewTemplates, consolidator: state.consolidator, otherProjects: [],
+  contextEvents: [{ ...state.contextEvents[1], id: "ctx_c1", summary: "Kept the rule that Leads own their own Boards" }],
+};
 fs.writeFileSync(outPath, JSON.stringify(state, null, 2));
 NODE
 }
@@ -757,13 +771,13 @@ EOF
     demo hc label "$bg_t" project=beacon-app project.role=crew "project.crew=$id" project.crew.trigger=schedule project.crew.quiet=true "project.title=$title" >/dev/null
   done
 
-  # nexus's Chief: a role and no project, in a space of its own.
+  # nexus's Chief, in a space of its own.
   mkdir -p "$H/chief"
   chief_t=$(demo herdr-app do space.new "$(jq -nc --arg f "$H/chief" --argjson a "$(jq -nc --arg b "$D/bin/pi" '[$b, "idle", "Shepherd"]')" '{name:"Shepherd", folder:$f, tab:"Shepherd", argv:$a}')" | jq -r '.terminal')
-  demo hc label "$chief_t" project.role=chief project.title=Shepherd >/dev/null
+  demo hc label "$chief_t" project=chief project.role=chief project.title=Shepherd >/dev/null
   echo "$chief_t" > "$D/chief-terminal"; echo "$lead_t" > "$D/lead-terminal"
 
-  write_nexus_state "$lead_t" "$worker_t" "$blocked_t" "$crew_t"
+  write_nexus_state "$lead_t" "$worker_t" "$blocked_t" "$crew_t" "$chief_t"
 
   # Open the right-hand space panel directly on the Project Control Room surface.
   demo herdr-app do pane.focus "$(jq -nc --arg t "$lead_t" '{terminal:$t}')" >/dev/null

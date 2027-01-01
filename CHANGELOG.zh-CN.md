@@ -5,7 +5,9 @@
 ## 2027-01-01
 
 - 在大屏幕上拖宽的右侧面板，换到小屏幕或放大缩放后，任何页面都不再超出窗口右边缘。它会自动收窄，为终端至少留出 320px，空间足够时恢复你设的宽度（`t3-tabs`）。
-- 聚焦 Chief 时，**Nexus** 在它的名字和状态下方显示它跨项目的工作：**Needs you**、**In progress** 和 **Coming up**，每一项写明项目、负责人和时间。页面只读。某个来源读不到时页面会说明，而不是显示为空。`nexus` 不包含的内容（例如 Google Calendar）在 **Coming up** 下方注明。`nexus` 给出某一项应最先处理的理由（例如截止时间）时，该项会多一行 **Why first**。需要 `chief brief` 带有 overview 的 `nexus`；旧版本会提示更新（`t3-project`）。
+- 聚焦 Chief 时，**Nexus** 现在是一个项目页面，有五个标签：**Overview**、**Schedule**、**Artifacts**、**Context** 和 **Changelog**。**Overview** 显示它跨项目的工作：**Needs you**、**In progress**、**Projects** 和 **Coming up**，负责人的答复显示在对应的请求下方。点击一行可前往它的负责人；负责人未运行时打开它的 Inbox 讨论。**Wake** 启动已停止的负责人。**Close request** 不再跟踪卡住的请求；此操作不能撤回，所以要按两次。某个来源读不到时页面会说明。**Why first** 一行写明建议先处理该项的理由（`t3-project`）。
+- Chief 的 **Context** 标签可更改模型、思考级别、技能、工具和 MCP 服务器，并编辑它的文件。`projects` 技能始终开启，因为 Chief 要靠它运行 `nexus`。更改在 Chief 下次启动时生效，页面不会重新加载它的对话。需要把 Chief 作为项目的 `nexus`；旧版本只有 **Overview** 可用（`t3-project`）。
+- `nexus` 把 Chief 标记为项目后，它仍在 **Inbox** 顶部保留自己的一行（`t3-inbox`、`t3-chrome`、`t3-menu`）。
 
 ## 2026-12-31
 

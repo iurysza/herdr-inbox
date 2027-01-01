@@ -586,10 +586,10 @@ export const crewIsScheduled = (c) => Boolean(c?.schedule) || arr(c?.triggers).i
 /** nexus's own, which has no crew files: it can't be run, paused or scheduled as a role. */
 export const crewBuiltIn = (c) => c.id === "memory-consolidator";
 // nexus offers every template to every project; this one reads all of them, so it is the Chief's alone.
-const CHIEF_PROJECT = "chief-bridge", CHIEF_TEMPLATES = ["composite-press"];
+const CHIEF_PROJECTS = ["chief", "chief-bridge"], CHIEF_TEMPLATES = ["composite-press"];
 /** The predefined roles this project doesn't have yet and can use. */
 export const crewAvailableTemplates = (room, slug) => arr(room?.crewTemplates)
-  .filter((tpl) => !tpl.installed && (slug === CHIEF_PROJECT || !CHIEF_TEMPLATES.includes(tpl.id)));
+  .filter((tpl) => !tpl.installed && (CHIEF_PROJECTS.includes(slug) || !CHIEF_TEMPLATES.includes(tpl.id)));
 /** The room once a template is added, until nexus's own answer: its role in the crew, with no job registered yet. */
 export function crewWithAdded(room, tpl) {
   const has = room.crew.some((c) => c.id === tpl.id);

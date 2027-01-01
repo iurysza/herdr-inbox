@@ -56,7 +56,8 @@ assert.deepEqual(shown({ projectsOnly: true }, "project"), ["s1:demo-lab", "s2:d
 assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief" } })), { title: "Chief" });
 assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", "project.title": " Chief of Staff " } })), { title: "Chief of Staff" });
 assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", "project.title": "  " } })), { title: "Chief" }, "a blank title is Chief");
-assert.equal(f.chiefLabels({ labels: { "project.role": "chief", project: "inbox" } }), null, "one in a project isn't the Chief");
+assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", project: "chief", "project.title": "Shepherd" } })), { title: "Shepherd" }, "the Chief's own project");
+assert.equal(f.chiefLabels({ labels: { "project.role": "chief", project: "inbox" } }), null, "one in another project isn't the Chief");
 assert.equal(f.chiefLabels({ labels: { "project.role": "lead", project: "inbox" } }), null);
 assert.equal(f.chiefLabels(undefined), null);
 // Its face (t3.settings chiefAlias, chiefIcon): the alias over the title, Shepherd for a badge it doesn't know.

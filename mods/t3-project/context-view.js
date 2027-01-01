@@ -16,7 +16,7 @@ import { card, hairline, line, note, openName, openRow, quiet, readout, ruled, s
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
-  activeHarnessContext, harnessDisplayName, crewSettings, harnessFileNode,
+  CHIEF_SKILL, THINKING, splitModel, activeHarnessContext, harnessDisplayName, crewSettings, harnessFileNode,
 } from "./context-model.js";
 
 const MOD = "mods/t3-project";
@@ -79,14 +79,16 @@ export function resolveContextTarget(view, p, profile, liveTerms) {
   const lead = resolveLead(p, view.room, liveTerms);
   const liveWorkers = liveWorkerTargets(liveTerms, p.slug, lead?.terminal || p.lead?.terminal || "", view.room?.agents ?? []);
   const want = view.ctxTarget || "lead", at = want.indexOf(":"), kind = at < 0 ? want : want.slice(0, at), id = at < 0 ? "" : want.slice(at + 1);
-  const base = { liveWorkers, liveInfo: null, live: null, crew: null };
+  // The Chief hands work to Leads: it has no workers, so nothing to set for them.
+  const chief = p.kind === "chief" || view.isChief();
+  const base = { liveWorkers: chief ? [] : liveWorkers, liveInfo: null, live: null, crew: null, chief };
   if (kind === "live") {
-    const live = liveWorkers.find((w) => w.address === id);
+    const live = base.liveWorkers.find((w) => w.address === id);
     if (live) return { ...base, activeTarget: want, kind, live, liveInfo: parseWorkerArgv(live.term, profile, live.agent) };
   } else if (kind === "crew") {
     const crew = view.room.crew.find((c) => c.id === id);
     if (crew) return { ...base, activeTarget: want, kind, crew };
-  } else return { ...base, activeTarget: want, kind };
+  } else if (kind !== "worker" || !chief) return { ...base, activeTarget: want, kind };
   return { ...base, activeTarget: "lead", kind: "lead" };
 }
 /** The skills, tools and servers a target has: its own, or what a live worker was started with. */
@@ -103,22 +105,22 @@ function targetRow(view, t, activeTarget, key, id, label, { mark, tip = "" } = /
     .when(Boolean(mark), (el) => el.child(mark)));
 }
 
-function targetList(view, t, { activeTarget, liveWorkers }) {
+function targetList(view, t, { activeTarget, liveWorkers, chief }) {
   const crew = view.room.crew, heading = (text) => div().px(10).pt(14).pb(4).child(labelOf(t, text));
   const pending = Boolean(view.leadContextDirty?.dirty);
   return v_flex().id("t3-ctx-targets").flex_none().min_w(0).gap(1)
     .child(targetRow(view, t, activeTarget, "project", "t3-ctx-target-project", "Project"))
-    .child(targetRow(view, t, activeTarget, "lead", "t3-ctx-target-lead", "Lead", { mark: pending && dot(WARN), tip: pending ? "It has changes to apply" : "" }))
-    .child(targetRow(view, t, activeTarget, "worker", "t3-ctx-target-worker", "Workers"))
+    .child(targetRow(view, t, activeTarget, "lead", "t3-ctx-target-lead", chief ? "Chief" : "Lead", { mark: pending && dot(WARN), tip: pending ? "It has changes to apply" : "" }))
+    .when(!chief, (el) => el.child(targetRow(view, t, activeTarget, "worker", "t3-ctx-target-worker", "Workers")))
     .when(crew.length > 0, (el) => el.child(heading("Crew")).children(crew.map((c) => targetRow(view, t, activeTarget, `crew:${c.id}`, `t3-ctx-target-crew-${c.id}`, c.title))))
     .when(liveWorkers.length > 0, (el) => el.child(heading("Running now"))
       .children(liveWorkers.map((w) => targetRow(view, t, activeTarget, `live:${w.address}`, `t3-ctx-target-live-${domKey(w.address)}`, w.label, { mark: dot(OK), tip: `${w.label} (${w.address}), as it was started` }))));
 }
 
 /** Every target there is, in the rail's order: `{ key, label }`. */
-export const contextTargets = (room, liveWorkers) => [["project", "Project"], ["lead", "Lead"], ["worker", "Workers"], ...room.crew.map((c) => [`crew:${c.id}`, c.title]), ...liveWorkers.map((w) => [`live:${w.address}`, w.label])]
+export const contextTargets = (room, liveWorkers, chief = false) => [["project", "Project"], ["lead", chief ? "Chief" : "Lead"], ...(chief ? [] : [["worker", "Workers"]]), ...room.crew.map((c) => [`crew:${c.id}`, c.title]), ...liveWorkers.map((w) => [`live:${w.address}`, w.label])]
   .map(([key, label]) => ({ key, label }));
-const targetName = ({ kind, crew, live }) => crew?.title ?? live?.label ?? { project: "Project", lead: "Lead", worker: "Workers" }[kind];
+const targetName = ({ kind, crew, live, chief }) => crew?.title ?? live?.label ?? { project: "Project", lead: chief ? "Chief" : "Lead", worker: "Workers" }[kind];
 
 /** Narrow: the one picked, which unfolds the list. */
 function targetPicker(view, t, target) {
@@ -134,6 +136,17 @@ function targetPicker(view, t, target) {
 }
 
 // ---- What a change needs ----
+
+/** The Chief's terminal is the person's own chat, maybe open on their phone: the page never reloads it, it says how to. */
+function chiefBar(view, t) {
+  const pending = view.leadContextDirty ?? {};
+  return !pending.dirty ? null : h_flex().id("t3-ctx-chief-bar").flex_none().min_w(0).mx(8).pl(12).pr(8).py(8).gap(8).items_center().flex_wrap().rounded(8).border(1).border_color(alpha(WARN, "55")).bg(alpha(WARN, "0f"))
+    .child(v_flex().flex_1().min_w(150).gap(1)
+      .child(div().text_size(12).font_medium().child("Saved · applies when the Chief next starts"))
+      .child(div().min_w(0).text_size(11).line_height("16px").text_color(t.dim).child("Its chat isn't reloaded for you. Start it again when it suits you.")))
+    .when(Boolean(pending.hasConfigChanges), (el) => el.child(button(t, "t3-ctx-revert", { text: view.ctxSaving ? "Reverting…" : "Revert", label: "Undo the Chief's skill, tool and MCP changes", variant: "outline", surface: "card", disabled: Boolean(view.ctxSaving), act: (cx) => view.revertLeadContext(cx) })))
+    .child(button(t, "t3-ctx-apply-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => view.dismissLeadContextBanner(cx) }));
+}
 
 function applyBar(view, t, p, liveTerms) {
   const reload = view.leadReload ?? { busy: false, error: "" }, pending = view.leadContextDirty ?? {};
@@ -159,7 +172,7 @@ function applyBar(view, t, p, liveTerms) {
 
 /** Over the page, not in it: a switch far down still shows what its press did. */
 function notices(view, t, p, target, liveTerms) {
-  const bar = ["lead", "project"].includes(target.kind) ? applyBar(view, t, p, liveTerms) : null, saved = view.ctxSaved, undo = view.ctxUndo;
+  const bar = ["lead", "project"].includes(target.kind) ? (target.chief ? chiefBar(view, t) : applyBar(view, t, p, liveTerms)) : null, saved = view.ctxSaved, undo = view.ctxUndo;
   if (!bar && !view.ctxError && !saved) return null;
   return v_flex().id("t3-ctx-notices").flex_none().w_full().max_w(760).mx_auto().min_w(0).pt(8).gap(6)
     .when(Boolean(bar), (el) => el.child(bar))
@@ -186,14 +199,18 @@ function skillsSection(view, t, profile, target, { crew = null, locked = false, 
     ruled(t, "t3-ctx-skills", [quiet(t, "t3-ctx-skills-unavail", "Update nexus for skill and tool visibility.")]));
   const live = target.liveInfo, role = contextRole(profile, target), fixed = Boolean(live), off = locked || view.ctxSaving;
   const on = new Set(role.resolvedSkills.map(low)), named = new Set((live ? live.explicitSkills : role.skills).map(low)), start = crew && new Set(crew.inherited.map(low));
+  const has = (s) => on.has(low(s.name));
   const query = low(view.ctxSkillInput.value()), preview = view.browser?.state?.preview?.id ?? "";
   const press = (what, name) => (cx) => (crew ? view.toggleCrewSkill(target.crew.id, what, name, cx)
     : what === "category" ? view.toggleContextCategory(target.kind, name, cx) : view.toggleContextSkill(target.kind, name, cx));
   const groups = profile.categories.map((cat) => {
-    const list = profile.skills.filter((s) => s.category === cat), auto = list.filter((s) => !s.manualOnly), has = (s) => on.has(low(s.name)), n = list.filter(has).length;
+    const list = profile.skills.filter((s) => s.category === cat), auto = list.filter((s) => !s.manualOnly), n = list.filter(has).length;
     return { cat, list, n, all: n > 0 && (auto.length ? auto.every(has) : n === list.length), shown: query ? list.filter((s) => low(s.name).includes(query)) : list };
   }).filter((g) => g.shown.length > 0);
 
+  /** Whether the group's own switch turns it off: the skill the Chief keeps doesn't count. */
+  const anyOn = (g) => g.list.some((s) => has(s) && !needed(s));
+  const needed = (s) => Boolean(target.chief) && target.kind === "lead" && low(s.name) === CHIEF_SKILL;
   const skillRow = (s) => (edge) => {
     const has = on.has(low(s.name)), key = domKey(s.name), byName = fixed && has && named.has(low(s.name));
     return edge(line(`t3-ctx-skill-${key}`)).min_h(34).py(4).pl(36)
@@ -201,7 +218,7 @@ function skillsSection(view, t, profile, target, { crew = null, locked = false, 
         div().min_w(0).truncate().text_size(12).text_color(has ? t.foreground : t.muted).child(s.name),
         s.manualOnly && badge(t, null, "manual"), s.projectLocal && badge(t, null, "local"), byName && badge(t, null, "by name")))
       .when(Boolean(start) && start.has(low(s.name)) !== has, (el) => el.child(readout(`t3-ctx-skill-own-${key}`, "changed", t.accent)))
-      .child(toggleSwitch(view, t, `t3-ctx-skill-toggle-${key}`, { on: has, label: fixed ? "Fixed when it started" : why || `Turn ${s.name} ${has ? "off" : "on"}`, locked: fixed || off, act: press("skill", s.name) }));
+      .child(toggleSwitch(view, t, `t3-ctx-skill-toggle-${key}`, { on: has, label: fixed ? "Fixed when it started" : why || (needed(s) && has ? "The Chief needs this skill to run nexus, so it stays on" : `Turn ${s.name} ${has ? "off" : "on"}`), locked: fixed || off || (needed(s) && has), act: press("skill", s.name) }));
   };
   const groupRows = (g) => {
     const key = `cat:${g.cat}`, open = Boolean(query) || view.ctxOpen.has(key), id = domKey(g.cat);
@@ -209,7 +226,7 @@ function skillsSection(view, t, profile, target, { crew = null, locked = false, 
       .child(openName(view, t, `t3-ctx-cat-open-${id}`, { tip: "", label: `${open ? "Hide" : "Show"} ${g.cat} skills`, on: false, act: (cx) => view.toggleContextOpen(key, cx) },
         svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim), div().min_w(0).truncate().text_size(13).text_color(g.n ? t.foreground : t.muted).child(g.cat)))
       .child(readout(`t3-ctx-cat-count-${id}`, `${g.n} of ${g.list.length}`, t.dim))
-      .child(toggleSwitch(view, t, `t3-ctx-cat-toggle-${id}`, { on: g.n > 0, mixed: g.n > 0 && !g.all, label: fixed ? "Fixed when it started" : why || `Turn all ${g.cat} skills ${g.n ? "off" : "on"}`, locked: fixed || off, act: press("category", g.cat) })),
+      .child(toggleSwitch(view, t, `t3-ctx-cat-toggle-${id}`, { on: g.n > 0, mixed: g.n > 0 && !g.all, label: fixed ? "Fixed when it started" : why || `Turn all ${g.cat} skills ${anyOn(g) ? "off" : "on"}`, locked: fixed || off, act: press("category", g.cat) })),
     ...(open ? g.shown.map(skillRow) : [])];
   };
   // A live worker's can't be turned on, so the ones it lacks fold into one row.
@@ -262,9 +279,9 @@ function mcpSection(view, t, profile, target) {
 }
 
 /** What nexus adds to the first prompt, as a share of its limit. */
-function startSection(view, t, p, isLead) {
+function startSection(view, t, p, isLead, chief = false) {
   const b = p.budget, limit = b.limit || LIMIT, parts = segments(b), free = Math.max(0, 1 - parts.reduce((a, s) => a + s.share, 0));
-  const warn = budgetLevel(b) !== "ok" || b.warnings.length > 0, preview = view.browser?.state?.preview?.id ?? "", role = isLead ? "lead" : "worker", name = isLead ? "Lead" : "Worker";
+  const warn = budgetLevel(b) !== "ok" || b.warnings.length > 0, preview = view.browser?.state?.preview?.id ?? "", role = isLead ? "lead" : "worker", name = chief ? "Chief" : isLead ? "Lead" : "Worker";
   const bar = (edge) => edge(v_flex().id("t3-ctx-budget")).px(12).py(10).gap(6)
     .child(h_flex().id("t3-ctx-budget-bar").h(6).rounded(4).overflow_hidden().bg(alpha(t.foreground, "10"))
       .children(parts.map((s) => tipped(view, t, `t3-ctx-seg-${s.key}`, `${s.label}: ${formatTokensDetail(s.bytes)}`, div().w_full().h(6).bg(SEG[s.key])).w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))))
@@ -309,15 +326,19 @@ function harnessSection(view, t, profile, target) {
 function rolePage(view, t, p, profile, target) {
   const isLead = target.kind === "lead", live = target.liveInfo, key = isLead ? "lead.model" : "workerDefaults.model", role = contextRole(profile, target);
   const model = live ? live.model || live.harness : p.config[key] || role?.model || role?.harness || "";
-  const reset = !live && profile && hasCustomOverrides(profile, target.kind) && tipped(view, t, "t3-ctx-reset", `Clear every skill, tool and MCP change made to ${isLead ? "the Lead" : "the Workers"}`,
+  const reset = !live && profile && hasCustomOverrides(profile, target.kind) && tipped(view, t, "t3-ctx-reset", `Clear every skill, tool and MCP change made to ${target.chief ? "the Chief" : isLead ? "the Lead" : "the Workers"}`,
     button(t, "t3-ctx-reset", { text: "Reset defaults", size: "xs", variant: "outline", surface: "card", disabled: view.ctxSaving, act: (cx) => view.resetContextTarget(target.kind, cx) }));
-  const about = isLead ? "Plans the work and talks to you. Changes apply when it reloads." : live ? `Running in ${live.address}. Its setup was fixed when it started, so it can only be read.`
+  const about = target.chief ? "Hands work to each project's Lead and talks to you. Changes apply when it next starts." : isLead ? "Plans the work and talks to you. Changes apply when it reloads." : live ? `Running in ${live.address}. Its setup was fixed when it started, so it can only be read.`
     : "The defaults for every new worker. Crew roles start from these skills too.";
+  // pi takes the level from the model's ending.
+  const { base, level } = splitModel(model), levels = ["low", "medium", "high", "xhigh", "max"], shown = !level || levels.includes(level) ? levels : THINKING.filter((x) => x === level || levels.includes(x));
+  const thinking = target.chief && isLead && base && settingRow(t, "t3-ctx-thinking", "Thinking", level ? "How long it thinks before it answers" : "The harness's default. Pick a level to set one.",
+    segmented(t, "t3-ctx-thinking-seg", { items: shown.map((x) => ({ key: x, label: x })), value: level, disabled: view.busy.has(key), cellId: (x) => `t3-ctx-thinking-${x}`, pick: (x, cx) => { if (x !== level) view.setConfig(cx, key, `${base}:${x}`); } }));
   const chips = live?.diffChips?.length ? h_flex().id("t3-ctx-live-diffs").pt(4).flex_wrap().gap(4).children(live.diffChips.map((d, i) => badge(t, `t3-ctx-live-diff-${i}`, d, { color: WARN }))) : null;
   return [pageHead(view, t, targetName(target), about, reset, chips),
     sectionWith(t, "t3-ctx-sec-settings", "Settings", [], ruled(t, "t3-ctx-settings", [modelRow(view, t, key, { value: model, sub: "", busy: view.busy.has(key),
-      start: live ? null : (cx) => view.startEdit(cx, key), save: (cx) => view.setConfig(cx, key, view.editing.input.value()) })])),
-    skillsSection(view, t, profile, target), toolsSection(view, t, profile, target), mcpSection(view, t, profile, target), startSection(view, t, p, isLead), harnessSection(view, t, profile, target)];
+      start: live ? null : (cx) => view.startEdit(cx, key), save: (cx) => view.setConfig(cx, key, view.editing.input.value()) }), ...(thinking ? [thinking] : [])])),
+    skillsSection(view, t, profile, target), toolsSection(view, t, profile, target), mcpSection(view, t, profile, target), startSection(view, t, p, isLead, target.chief), harnessSection(view, t, profile, target)];
 }
 
 function crewPage(view, t, profile, target) {
@@ -356,8 +377,8 @@ function crewPage(view, t, profile, target) {
     skillsSection(view, t, role.profile, target, { crew: role, locked: locked || Boolean(otherHarness), why: there || otherHarness }),
     sectionWith(t, "t3-ctx-sec-crew-tools", "Tools and MCP servers", [], ruled(t, "t3-ctx-crew-tools", [
       settingRow(t, "t3-ctx-crew-tools-row", "Tools", "The Workers' built-in list, changed by excludeTools and allowTools in role.json", div()),
-      settingRow(t, "t3-ctx-crew-mcps-row", "MCP servers", `Same as Workers: ${servers.length ? servers.join(", ") : "none on"}`,
-        button(t, "t3-ctx-open-workers", { text: "Open Workers", size: "xs", variant: "outline", surface: "card", act: (cx) => view.selectContextTarget("worker", cx) })),
+      settingRow(t, "t3-ctx-crew-mcps-row", "MCP servers", `${target.chief ? "The default for crew" : "Same as Workers"}: ${servers.length ? servers.join(", ") : "none on"}`,
+        target.chief ? div() : button(t, "t3-ctx-open-workers", { text: "Open Workers", size: "xs", variant: "outline", surface: "card", act: (cx) => view.selectContextTarget("worker", cx) })),
     ]))];
 }
 
@@ -430,7 +451,7 @@ export function renderToolInfoPreview(view, node, preview, t, liveTerms, _cx) {
         .child(div().id("t3-ctx-tool-pv-pattern").font_family(mono()).text_size(16).font_semibold().text_color(t.foreground).child(info.pattern))
         .child(h_flex().items_center().gap(6).flex_wrap()
           .child(badge(t, "t3-ctx-tool-pv-status", info.status, { size: "md", color: badgeColor, mono: true, strong: true }))
-          .child(badge(t, "t3-ctx-tool-pv-target", info.targetLabel, { size: "md", ink: t.muted }))
+          .child(badge(t, "t3-ctx-tool-pv-target", view.isChief() && info.target === "lead" ? "Chief" : info.targetLabel, { size: "md", ink: t.muted }))
           .when(!info.known, (el) => el.child(badge(t, "t3-ctx-tool-pv-custom", "custom pattern", { size: "md", color: PURPLE, ink: alpha(t.foreground, "c8"), mono: true })))))
       .child(v_flex().gap(4)
         .child(sectionLabel("What it controls"))
@@ -489,7 +510,7 @@ export function renderMcpInfoPreview(view, node, preview, t, liveTerms, _cx) {
         .child(div().id("t3-ctx-mcp-pv-server").font_family(mono()).text_size(16).font_semibold().text_color(t.foreground).child(info.name))
         .child(h_flex().items_center().gap(6).flex_wrap()
           .child(badge(t, "t3-ctx-mcp-pv-status", info.status, { size: "md", color: info.enabled ? OK : undefined, mono: true, strong: true }))
-          .child(badge(t, "t3-ctx-mcp-pv-target", info.targetLabel, { size: "md", ink: t.muted }))
+          .child(badge(t, "t3-ctx-mcp-pv-target", view.isChief() && info.targetKind === "lead" ? "Chief" : info.targetLabel, { size: "md", ink: t.muted }))
           .when(info.noMcp, (el) => el.child(badge(t, "t3-ctx-mcp-pv-nomcp", "--no-mcp", { size: "md", color: WARN, mono: true })))))
       .when(info.noMcp, (el) => el.child(div().id("t3-ctx-mcp-pv-nomcp-note").text_size(12).line_height("18px").text_color(t.dim)
         .child("All MCP servers are off for this target (--no-mcp), so Pi opens zero MCP connections.")))
