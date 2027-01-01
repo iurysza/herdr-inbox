@@ -1,9 +1,12 @@
 // The Routes page's full-tab view: a route's page live (browser-view.js), or the same page in Plannotator, whose feedback goes to the route's agent by `hc send`.
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, readTextFile, notify } from "herdr";
 import { button } from "./button.js";
-import { alpha } from "./color.js";
+import { blank } from "./parts.js";
+import { hairline, readout } from "./settings-card.js";
+import { tipped } from "./tipped.js";
+import { TEXT } from "./tokens.js";
 import { BrowserView } from "./browser-view.js";
 import { startPlannotatorSession, stopPlannotatorSession } from "./fb/fb-actions.js";
 
@@ -112,45 +115,36 @@ export class RoutePreview extends BrowserView {
   }
 
   // ---- the full-tab view ----
-  /** @param {{ wide: boolean, toggleWide: () => void, openOut: (url: string) => void, copy: (url: string, cx: any) => void, copied: boolean, hot: string | null, hover: (id: string, on: boolean, cx: any) => void }} o */
-  render(t, o) {
+  /** @param {any} view @param {any} t @param {{ wide: boolean, toggleWide: () => void, openOut: (url: string) => void, copy: (url: string, cx: any) => void, copied: string | null }} o */
+  render(view, t, o) {
     const op = this.open, r = op.route, annotating = op.mode === "annotate";
-    const shown = annotating ? op.url : this.nav.url || op.url;
-    const icon = (id, name, label, act, disabled = false) => button(t, `t3-routes-pv-${id}`, { icon: `${MOD}/icons/${name}.svg`, label, disabled, hot: o.hot === id, act })
-      .tooltip(label).on_hover((on, cx) => o.hover(id, on, cx));
-    const sep = () => div().w(1).h(14).mx(2).flex_none().bg(alpha(t.foreground, "14"));
+    const shown = annotating ? op.url : this.nav.url || op.url, copied = o.copied === shown;
+    const icon = (name, glyph, label, act, disabled = false) => { const id = `t3-routes-pv-${name}`; return tipped(view, t, id, label, button(t, id, { icon: `${MOD}/icons/${glyph}.svg`, label, disabled, surface: "card", hot: view.hot === id, act }), { below: true }); };
     const bar = v_flex().id("t3-routes-pv-bar").relative().flex_none().border_b(1).border_color(t.border)
-      .child(h_flex().id("t3-routes-pv-row").h(36).px(8).gap(4).items_center()
-        .child(button(t, "t3-routes-pv-back", { text: "Ports", icon: `${MOD}/icons/arrow-left.svg`, label: "Back to Ports (Esc)", hot: o.hot === "back", act: (cx) => this.close(cx) })
-          .on_hover((on, cx) => o.hover("back", on, cx)))
-        .child(sep())
-        .when(this.nav.canBack || this.nav.canForward, (el) => el
-          .child(icon("nav-back", "arrow-left", "Back in page (⌥←)", () => this.send({ t: "back" }), !this.nav.canBack)))
+      .child(h_flex().id("t3-routes-pv-row").h(40).pl(8).pr(12).gap(4).min_w(0).items_center()
+        .child(tipped(view, t, "t3-routes-pv-back", "Back to Ports (Esc)", button(t, "t3-routes-pv-back", { text: "Ports", icon: `${MOD}/icons/arrow-left.svg`, label: "Back to Ports", surface: "card", hot: view.hot === "t3-routes-pv-back", act: (cx) => this.close(cx) }), { below: true }))
+        .child(div().w(1).h(14).mx(2).flex_none().bg(hairline(t)))
+        .child(tipped(view, t, "t3-routes-pv-title", shown, div().min_w(0).px(4).truncate().text_size(TEXT.title).font_medium().child(annotating ? r.title : this.nav.title || r.title), { grow: true, below: true }))
+        .when(annotating && !op.error, (el) => el.child(tipped(view, t, "t3-routes-pv-chip", op.target ? `Notes go to ${op.target.name} when you send them` : "No agent: notes stay in Plannotator",
+          div().min_w(0).truncate().px(4).text_size(TEXT.label).text_color(t.dim).child(op.target ? `Notes to ${op.target.name}` : "Notes stay here"), { shrink: true, below: true })))
+        .when(!annotating && this.zoom !== 1, (el) => el.child(readout("t3-routes-pv-zoom", `${Math.round(this.zoom * 100)}%`, t.dim)))
+        .when(this.nav.canBack || this.nav.canForward, (el) => el.child(icon("nav-back", "chevron-left", "Back in page (⌥←)", () => this.send({ t: "back" }), !this.nav.canBack)))
         .child(icon("reload", "refresh-cw", "Reload (⌘R)", (cx) => this.reload(cx)))
-        .when(annotating, (el) => el.child(h_flex().id("t3-routes-pv-chip").h(20).px(6).gap(4).flex_none().min_w(0).items_center().rounded(4)
-          .bg(alpha(t.accent, "1c")).text_size(11).font_medium().text_color(t.accent)
-          .child(svg(`${MOD}/icons/plannotator.svg`).size(11).flex_none())
-          .child(div().truncate().child(op.target ? `Plannotator → ${op.target.name}` : "Plannotator"))
-          .tooltip(op.target ? `Notes go to ${op.target.name} when you send them` : "No agent: notes stay in Plannotator")))
-        .child(div().id("t3-routes-pv-title").flex_1().min_w(0).px(4).truncate().text_size(12).font_medium()
-          .child(annotating ? r.title : this.nav.title || r.title).tooltip(shown))
-        .when(!annotating && this.zoom !== 1, (el) => el.child(div().id("t3-routes-pv-zoom").text_size(10).text_color(t.dim).child(`${Math.round(this.zoom * 100)}%`)))
-        .child(icon("zen", "external-link", "Open in Zen (o)", () => o.openOut(annotating && op.session?.url ? op.session.url : shown)))
-        .child(icon("copy", o.copied ? "check" : "copy", o.copied ? "Copied" : "Copy URL (y)", (cx) => o.copy(shown, cx)))
-        .child(icon("wide", o.wide ? "minimize-2" : "maximize-2", o.wide ? "Narrow panel (f)" : "Widen panel (f)", () => o.toggleWide())))
+        .child(icon("zen", "external-link", "Open in Zen", () => o.openOut(annotating && op.session?.url ? op.session.url : shown)))
+        .child(icon("copy", copied ? "check" : "copy", copied ? "Copied" : "Copy link", (cx) => o.copy(shown, cx)))
+        .child(icon("wide", o.wide ? "minimize-2" : "maximize-2", o.wide ? "Restore panel" : "Expand panel", () => o.toggleWide())))
       .when(this.loading || Boolean(op.starting), (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(2).bg(t.accent)));
     return v_flex().id("t3-routes-pv").size_full().min_h(0).bg(t.background).child(bar).child(this.viewport(t, op, shown, o));
   }
 
   viewport(t, op, shown, o) {
-    const err = op.error || this.error;
+    const err = op.error || this.error, annotating = op.mode === "annotate";
     if (err || op.starting) {
-      return v_flex().id("t3-routes-pv-msg").flex_1().min_h(0).items_center().justify_center().gap(10).px(24).text_center()
-        .child(svg(`${MOD}/icons/${err ? "globe" : "plannotator"}.svg`).size(20).text_color(err ? t.ansi1 : t.dim))
-        .child(div().text_size(12).text_color(err ? t.foreground : t.dim).whitespace_normal().child(err || "Starting Plannotator…"))
+      return blank(t, "t3-routes-pv-msg", { icon: `${MOD}/icons/${err ? "globe" : "plannotator"}.svg`, color: err ? undefined : t.working,
+        title: err ? annotating ? "Couldn't annotate this page" : "Couldn't show this page" : "Starting Plannotator…", hint: err })
         .when(Boolean(err), (el) => el.child(h_flex().gap(6)
-          .child(button(t, "t3-routes-pv-retry", { variant: "outline", text: "Retry", act: (cx) => this.reload(cx) }))
-          .child(button(t, "t3-routes-pv-out", { variant: "primary", text: "Open in Zen", act: () => o.openOut(shown) }))));
+          .child(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) }))
+          .child(button(t, "t3-routes-pv-out", { variant: "outline", surface: "card", text: "Open in Zen", act: () => o.openOut(shown) }))));
     }
     return this.area(t, "t3-routes-pv-view");
   }

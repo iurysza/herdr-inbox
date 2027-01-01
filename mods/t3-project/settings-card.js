@@ -1,10 +1,12 @@
-// The settings pages' ruled cards (Schedule, Context): quiet names over cards of rows, a line between each two.
+// The ruled cards of the settings pages (Schedule, Context) and Ports: quiet names over cards of rows, a line between each two.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { alpha } from "./color.js";
 import { sectionLabel } from "./parts.js";
 import { tipped } from "./tipped.js";
 
+/** What a state's words and switches are drawn in, the same in every theme. */
+export const TONE = { good: "#8bc47a", warn: "#d4a656", bad: "#d46a6a", info: "#6e87a1" };
 export const hairline = (t) => alpha(t.foreground, "14");
 /** Settings rows in one ruled card, a line between each two. */
 export const card = (t, id, rows) => v_flex().id(id).flex_none().mx(8).min_w(0).rounded(8).border(1).border_color(hairline(t)).bg(alpha(t.foreground, "06"))
@@ -33,3 +35,11 @@ export const openName = (view, t, id, { tip, label, on, act, sub = "" }, ...item
   .when(Boolean(act), (el) => el.cursor_pointer().when(!on, (e) => e.hover((s) => s.bg(alpha(t.foreground, "0a")))).role("button").accessibility_label(label).on_click((_e, cx) => act(cx)))
   .child(h_flex().min_w(0).gap(6).items_center().children(items.filter(Boolean)))
   .when(Boolean(sub), (el) => el.child(div().min_w(0).truncate().text_size(11).line_height("16px").text_color(t.dim).child(sub))), { grow: true });
+
+/** A switch, 34 by 20; `locked` fades it and takes no press, `mixed` is a group with only some on. */
+export const toggleSwitch = (view, t, id, { on, mixed = false, label, locked = false, act, name = "" }) => tipped(view, t, id, label, h_flex().w(34).h(20).px(3).flex_none().rounded_full().items_center()
+  .bg(mixed || on ? TONE.good : alpha(t.foreground, "1c")).when(mixed, (el) => el.justify_center()).when(on && !mixed, (el) => el.justify_end()).when(!on && !mixed, (el) => el.justify_start())
+  .when(locked, (el) => el.opacity(0.55))
+  .role("switch").accessibility_label(name ? `${label}: ${name}` : label)
+  .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); }))
+  .child(mixed ? div().w(12).h(4).flex_none().rounded(2).bg("#ffffff") : div().size(14).flex_none().rounded_full().bg(on ? "#ffffff" : t.foreground)));

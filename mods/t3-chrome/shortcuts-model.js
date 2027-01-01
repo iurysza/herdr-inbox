@@ -139,8 +139,8 @@ export const BUILT_IN = [
   { id: "artifacts-keys", title: "In Artifacts", mod: "mentions", rows: [["i", "Switch between For me and All"], ["v", "Next view: cards, list, calendar"], ["c", "Calendar"], ["/", "Search"], ["j k", "Move down or up"],
     ["enter", "Open preview"], ["[ ]", "Previous or next preview"], ["a", "Annotate"], ["e", "Open in Neovim"], ["o", "Open in the default app"], ["y", "Copy path or link"], ["p", "Pin or unpin"], ["x", "Remove"]] },
   { id: "chats-keys", title: "In Chats", mod: "chats", rows: [["j k", "Move down or up"], ["enter", "Open chat"], ["f", "Next filter"], ["s", "Switch scope"], ["i", "Inspect chat"], ["cmd-enter", "Go to its terminal"], ["escape", "Back"]] },
-  { id: "ports-keys", title: "In Ports", mod: "t3-routes", rows: [["j k", "Move down or up"], ["enter", "Open preview"], ["1 2 3", "This space, All or Hidden"], ["a", "Annotate"], ["o", "Open in the browser"], ["y", "Copy link"], ["q", "QR code"],
-    ["e", "Expose or stop sharing"], ["h", "Hide or unhide"], ["p", "Pin or unpin"], ["x", "Stop the server"], ["r", "Refresh"]] },
+  { id: "ports-keys", title: "In Ports", mod: "t3-routes", rows: [["j k", "Move down or up"], ["right left", "Show or hide link and actions"], ["enter", "Open preview"], ["1 2 3", "This space, All or Hidden"], ["a", "Annotate"], ["o", "Open in the browser"], ["y", "Copy link"], ["q", "QR code"],
+    ["e", "Expose or stop sharing"], ["h", "Hide or show"], ["p", "Pin or unpin"], ["x", "Kill the process"], ["r", "Refresh"]] },
 ];
 
 const MOD_ALIAS = { control: "ctrl", option: "alt", opt: "alt", super: "cmd", win: "cmd", command: "cmd", secondary: "cmd" };

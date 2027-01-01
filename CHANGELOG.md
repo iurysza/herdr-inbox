@@ -2,6 +2,11 @@
 
 English · [中文](CHANGELOG.zh-CN.md)
 
+## 2027-01-02
+
+- **Ports** has a new look, in the style of **Nexus**. Servers stand in sections, **Pinned**, **Exposed**, **Local** and **Down**, as quiet rows with **Preview**, **Copy link** and the Expose switch. Click a row, or press `→`, for its link, **Open in Zen**, QR code, **Annotate**, **Pin**, **Hide** and **Kill**. Every control now fits in a narrow panel, where **Kill** used to be cut off (`t3-routes`).
+- When **Ports** can't refresh, it keeps the last list and says `Couldn't refresh` beside the filters; hover it for the reason and the time of the last read. A row you just changed no longer turns back for a moment when an older read arrives late (`t3-routes`).
+
 ## 2027-01-01
 
 - The right panel, on every page, no longer runs off the window's right edge when it was made wide on a big display and then shown on a small or zoomed one. It narrows to fit, leaves the terminals at least 320px, and returns to your width when there is room (`t3-tabs`).

@@ -12,13 +12,13 @@
 | Inbox | `t3-inbox`, and `t3-chrome` where the brand bar holds the filter | title search, every filter row, the cards (read only) |
 | Project | `t3-project` | the tabs, the rows of the tab in front, the session search; in Tasks, each card with its id, then its workers with their terminal and status; in Crew, its view, scope and log kind, never a switch, Run now or Cancel; in Context, whose settings show, never a switch; in the Chief's Overview, its items and projects, never Wake or Close request |
 | Panel | `t3-tabs` | the pages, through `showPage`, never `enterPanel`; then what the mod of the page in front says (`front`, read from the layout), if it answers |
-| Ports | `t3-routes`, through the panel | the cards listed (read only) |
+| Ports | `t3-routes`, through the panel | the rows listed (read only) |
 | Chats | `chats` (herdr-chats, a copy of `ui-surface.js`) | the threads drawn, by id, and which one is open (read only) |
 
 Pilot is mounted only while its popup is open, so `herdr-ctl` asks its own script for the picker's skills instead (herdr-pilot, `session-extract.mjs picker`).
 
 `Not seen`, `Leads only` and `Projects only` are listed even when they would match nothing and the menu leaves them out: count 0, and they can be turned on.
 
-`label` is always the whole text. `cut` says its owner measured it as wider than its room (`measured-text.js`); a mod that doesn't measure leaves it out. `selected` is the row its owner draws picked out (a Ports card, a highlighted card), from that mod's state. A colour is never described: a row that is only coloured has nothing to say here.
+`label` is always the whole text. `cut` says its owner measured it as wider than its room (`measured-text.js`); a mod that doesn't measure leaves it out. `selected` is the row its owner draws picked out (a Ports row, a highlighted card), from that mod's state. A colour is never described: a row that is only coloured has nothing to say here.
 
 A filter row added to `filter.js` or renamed there appears by itself (`filterElements`). Anything else is added in its mod's read, only if it can be done without `focus()` and undone. Closing, killing, typing in a terminal and submitting stay out.

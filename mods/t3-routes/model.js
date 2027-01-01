@@ -84,6 +84,21 @@ export function filterRoutes(routes, filter = "space", q = "") {
   });
 }
 
+/** @type {[string, string, (r: any) => boolean][]} */
+const SECTIONS = [["pinned", "Pinned", (r) => r.pinned], ["exposed", "Exposed", (r) => r.status === "exposed" || r.status === "external"],
+  ["local", "Local", (r) => r.status === "local"], ["down", "Down", () => true]];
+/** The list's sections as drawn, each card in the first that takes it, the empty ones left out. */
+export function sections(routes) {
+  const left = new Set(routes);
+  return SECTIONS.map(([key, title, takes]) => ({ key, title, routes: routes.filter((r) => left.has(r) && takes(r) && left.delete(r)) })).filter((s) => s.routes.length);
+}
+
+/** The line under a card's name: `state`, what neither its section nor its switch says, then its port and whose it is. */
+export function about(r) {
+  const state = r.status === "external" ? "Exposed by another tool" : r.pinned && r.status === "down" ? "Down" : "";
+  return { state, text: [r.port ? `:${r.port}` : "", r.agent || r.process || ""].filter(Boolean).join(" · ") || (state ? "" : bareUrl(shareUrl(r))) };
+}
+
 export const counts = (routes) => ({
   space: routes.filter((r) => !r.hidden && (r.inSpace || r.pinned)).length,
   all: routes.filter((r) => !r.hidden).length,
@@ -139,17 +154,9 @@ export function undoRoute(action, r, doc) {
   return r;
 }
 
-const DONE = { expose: "Exposed", stop: "Stopped", restore: "Restored", hide: "Hidden", unhide: "Shown", pin: "Pinned to this space", unpin: "Unpinned", kill: "Killed" };
+const DONE = { expose: "Exposed", stop: "Stopped", restore: "Restored", hide: "Hidden", unhide: "Shown", pin: "Pinned", unpin: "Unpinned", kill: "Killed" };
 /** The Undo notice's words for a finished action. */
 export const doneLabel = (action, r) => `${DONE[action] ?? "Done"} ${r?.title ?? ""}`.trim();
-
-// Monogram colors, muted to sit on either theme; a card keeps its color across refreshes because it comes from its key.
-const HUES = ["#c58a4f", "#5f9f7c", "#6e87a1", "#a7739b", "#b39a4f", "#4f8fb3", "#7a6bc4", "#b0705f"];
-export function hue(r) {
-  let h = 0;
-  for (const c of str(r?.agent || r?.title || r?.key)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return HUES[h % HUES.length];
-}
 
 /** The focused terminal's record: by address, else by an id only one has (another machine's may have the same). */
 export function frontTerminal(id, list) {
@@ -209,9 +216,6 @@ export function ago(ms, now = Date.now()) {
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
   return `${Math.floor(s / 86400)}d`;
 }
-
-/** The card's monogram: the title's first letter or digit. */
-export const letter = (r) => (str(r?.title).match(/[\p{L}\p{N}]/u)?.[0] ?? "#").toUpperCase();
 
 /** A link without its scheme and trailing slash, as cards print it. */
 export const bareUrl = (url) => str(url).replace(/^https?:\/\//, "").replace(/\/$/, "");

@@ -60,7 +60,7 @@
 | `rowFill` | 行的悬停和选中底 |
 | `blank` | 空状态和加载；`inline` 在列表顶部 |
 
-按钮仍是 `button.js`，菜单行 `menu-row.js`，面板标签 `tab.js`，状态 `status-mark.js`，键帽 `palette.js`。
+设置类页面（Nexus 的 Schedule、Context，Ports）的分组卡片、行和开关用 `shared/settings-card.js`。按钮仍是 `button.js`，菜单行 `menu-row.js`，面板标签 `tab.js`，状态 `status-mark.js`，键帽 `palette.js`。
 
 ## 圆角
 

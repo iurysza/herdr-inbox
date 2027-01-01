@@ -1,28 +1,31 @@
-// The space panel's Routes page (docs/internals/specs/routes.md): the web servers this Mac serves, as cards, each one tap from its
+// The space panel's Ports page (docs/internals/specs/routes.md): the web servers this Mac serves, as rows, each one tap from its
 // Tailnet link, a full-tab live Preview or Plannotator. Everything it learns or changes goes through `local-web-gateway` (model.js).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, theme, settings, notify } from "herdr";
 import { closeSurface, panelState, toggleWide } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
-import { badge, blank, segmented } from "./parts.js";
-import { button } from "./button.js";
+import { blank, segmented } from "./parts.js";
+import { TONE, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
+import { button, tint } from "./button.js";
+import { tipped } from "./tipped.js";
+import { TEXT } from "./tokens.js";
 import { alpha } from "./color.js";
 import { nameText, isTextCut } from "./measured-text.js";
 import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview } from "./preview.js";
 import {
-  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
-  undoRoute, doneLabel, parseJson, cliError, urlOpeners, letter, bareUrl, spaceFolders, hue, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
+  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
+  undoRoute, doneLabel, parseJson, cliError, urlOpeners, bareUrl, spaceFolders, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
 const MOD = "mods/t3-routes";
 // The focus each LOOK ms (no process); the list again each FRESH ms, only while the page is in front (ADR 0003).
 const LOOK = 1000, FRESH = 5000, WAIT = 15000, UNDO_MS = 6000, COPIED_MS = 1200;
-const STATUS = { exposed: ["Exposed", "ansi2"], local: ["Local", "dim"], down: ["Down", "ansi1"], external: ["External", "ansi4"] };
 
 const zoom = () => Number(settings()?.zoom) || 1;
+const iconPath = (name) => `${MOD}/icons/${name}.svg`;
 const mono = () => /** @type {string} */ (settings().font_family);
 const gateway = (args, on) => exec(GATEWAY, args, { on, timeout: WAIT }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
 // Two machines can serve the same port, so a card at work is known by both.
@@ -37,6 +40,8 @@ export default class Routes extends View {
     /** @type {any[]} */ this.routes = [];
     this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
+    /** The row whose actions show. @type {string | null} */ this.open = null;
+    /** Reads asked for, and when one last went well. */ this.reads = 0; this.readAt = 0;
     this.machine = null; this.spaceName = ""; this.folders = []; this.shown = false;
     this.busy = new Set(); this.hot = null; this.copied = null; this.qr = null;
     /** The card whose Kill is being confirmed, as it was when asked. @type {any} */ this.confirmKill = null;
@@ -81,7 +86,7 @@ export default class Routes extends View {
     const machine = sp?.machine ?? null, folders = sp ? spaceFolders(sp, panes()) : [], spaceName = sp?.name ?? "";
     const changed = machine !== this.machine || spaceName !== this.spaceName || folders.join(",") !== this.folders.join(",");
     // Another machine's cards share these keys (`port:4317`): none stays to be pressed as this one's.
-    if (machine !== this.machine) { this.routes = []; this.sel = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
+    if (machine !== this.machine) { this.routes = []; this.sel = this.open = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
     this.machine = machine; this.spaceName = spaceName; this.folders = folders;
     if (!sp && this.filter === "space" && !this.loadedOnce) this.filter = "all";
     if ((changed || Date.now() - this.loadedAt > FRESH) && !this.loading && ![...this.busy].some((k) => k.startsWith(busyKey({ machine, key: "" })))) this.load(cx, changed);
@@ -96,14 +101,16 @@ export default class Routes extends View {
   load(cx, fresh = false) {
     this.loading = true;
     if (fresh) cx.notify();
-    const machine = this.machine;
+    const machine = this.machine, n = ++this.reads;
     cx.spawn(async (cx) => {
       const res = await gateway(listArgs({ spaceName: this.spaceName, folders: this.folders }), machine);
+      // A slow read from before an action would put the old rows back for a moment.
+      if (n !== this.reads) return;
       if (machine !== this.machine) { this.loading = false; return; }
       this.loading = false; this.loadedAt = Date.now(); this.loadedOnce = true;
       const doc = parseJson(res);
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
-      this.problem = ""; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
+      this.problem = ""; this.readAt = this.loadedAt; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
       // Another process there now, or none: what was asked no longer holds, and the new one was never asked about.
       if (this.confirmKill && !this.routes.some((r) => sameProcess(this.confirmKill, r))) this.confirmKill = null;
@@ -186,7 +193,17 @@ export default class Routes extends View {
     return false;
   }
 
-  visible() { return filterRoutes(this.routes, this.filter); }
+  sections() { return sections(filterRoutes(this.routes, this.filter)); }
+  /** The rows in the order they are drawn, which the arrows and herdr-ctl follow. */
+  visible() { return this.sections().flatMap((s) => s.routes); }
+  // Folding a row also drops its Kill question, which would otherwise hold it open.
+  unfold(r, on, cx) {
+    this.sel = r.key; this.open = on ? r.key : this.open === r.key ? null : this.open;
+    if (!on && this.confirmKill?.key === r.key) this.confirmKill = null;
+    cx.notify();
+  }
+  isOpen(r) { return this.open === r.key || sameProcess(this.confirmKill, r); }
+
   selected() { return this.routes.find((r) => r.key === this.sel) ?? null; }
 
   key(e, cx) {
@@ -206,6 +223,7 @@ export default class Routes extends View {
     if (k === "cmd-z" && this.notice?.action) { this.undo(cx); return true; }
     if (!r) return false;
     if (k === "enter" || k === "space") this.openPreview(r, cx);
+    else if (k === "right" || k === "left") this.unfold(r, k === "right", cx);
     else if (k === "a") this.openAnnotate(r, cx);
     else if (k === "o") this.openOut(shareUrl(r));
     else if (k === "y") this.copy(shareUrl(r), cx);
@@ -221,115 +239,121 @@ export default class Routes extends View {
   // ---- view ----
   render(cx) {
     const t = theme();
-    const root = v_flex().id("t3-routes").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    const root = v_flex().id("t3-routes").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT.title)
       .on_size_change((size, cx) => { const w = size.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } });
     if (this.preview.isOpen()) {
-      return root.child(this.preview.render(t, {
-        wide: panelState().wide, toggleWide: () => toggleWide(), openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx),
-        copied: Boolean(this.copied), hot: this.hot, hover: (id, on, cx) => this.hover(id, on, cx),
-      }));
+      return root.child(this.preview.render(this, t, { wide: panelState().wide, toggleWide: () => toggleWide(), openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
     }
-    const list = this.visible(), n = counts(this.routes);
     return root.track_focus(this.handle)
       .on_key_down((e, cx) => { if (this.key(e, cx)) cx.stop_propagation(); })
       .child(this.head(t))
-      .child(this.filters(t, n))
-      .child(this.problem && !this.routes.length ? this.empty(t, "Couldn't read routes", this.problem)
-        : !this.loadedOnce ? this.empty(t, "Reading routes…", "", true)
-        : !list.length ? this.empty(t, this.filter === "hidden" ? "Nothing hidden" : this.filter === "space" ? "No routes in this space" : "No routes",
-          this.filter === "space" ? "Start a server in this space, or look in All." : "")
-        : div().id("t3-routes-list").flex_1().min_h(0).overflow_y_scrollbar()
-          .child(v_flex().id("t3-routes-cards").px(12).pb(16).gap(8).children(list.map((r) => this.card(t, r)))))
+      .child(this.bar(t))
+      .child(this.list(t))
       .when(Boolean(this.notice), (el) => el.child(this.noticeBar(t)))
       .when(Boolean(this.qr), (el) => el.child(this.qrSheet(t)));
   }
 
-  hover(id, on, cx) { const next = on ? id : this.hot === id ? null : this.hot; if (next !== this.hot) { this.hot = next; cx.notify(); } }
-
-  icon(t, id, icon, label, act, { disabled = false, color = undefined } = {}) {
-    return button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, disabled, color, surface: "card", hot: this.hot === id, act: (cx) => act(cx) })
-      .tooltip(label).on_hover((on, cx) => this.hover(id, on, cx))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+  /** An icon alone; its press stays off the row under it. */
+  icon(t, id, icon, label, act, { disabled = false, below = false, name = label } = {}) {
+    return tipped(this, t, id, label, button(t, id, { icon: iconPath(icon), label: name, disabled, surface: "card", hot: this.hot === id, act: (cx) => { cx.stop_propagation(); act(cx); } }), { below });
   }
 
   head(t) {
-    return h_flex().id("t3-routes-head").flex_none().h(40).px(12).gap(6).items_center()
-      .child(svg(`${MOD}/icons/radio-tower.svg`).size(14).flex_none().text_color(t.accent))
-      .child(div().id("t3-routes-title").font_semibold().child("Ports"))
-      .child(div().id("t3-routes-machine").flex_1().min_w(0).truncate().text_size(11).font_family(mono()).text_color(t.dim).child(this.meta.machine ?? ""))
-      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl))))
-      .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true)));
+    return h_flex().id("t3-routes-head").flex_none().h(40).px(12).gap(4).items_center()
+      .child(svg(iconPath("radio-tower")).size(14).flex_none().text_color(t.accent))
+      .child(div().id("t3-routes-title").flex_none().pl(4).font_semibold().child("Ports"))
+      .child(div().id("t3-routes-machine").flex_1().min_w(0).pl(4).truncate().text_size(TEXT.body).text_color(t.dim).child(this.meta.machine ?? ""))
+      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })))
+      .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true), { below: true }));
   }
 
-  filters(t, n) {
-    return div().flex_none().mx(12).mb(10).child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter, fill: true,
-      cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); }, wrap: (cell, item) => cell.tooltip(`${item.label} (${FILTERS.findIndex(([id]) => id === item.key) + 1})`) }));
+  // A failed refresh is told here, in room of its own, so the rows it leaves standing don't move.
+  bar(t) {
+    const n = counts(this.routes), stale = this.problem && this.routes.length > 0, at = new Date(this.readAt);
+    const clock = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
+    return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(4).pb(8).gap(8).items_center().justify_between()
+      .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter,
+        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); } }))
+      .when(Boolean(stale), (el) => el.child(tipped(this, t, "t3-routes-stale", `${this.problem[0].toUpperCase()}${this.problem.slice(1).replace(/\.$/, "")}. Last read at ${clock}.`,
+        div().min_w(0).truncate().pr(5).text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })));
   }
 
-  empty(t, title, hint, loading = false) {
-    return blank(t, "t3-routes-empty", { icon: `${MOD}/icons/radio-tower.svg`, color: loading ? t.working : undefined, title, hint });
+  list(t) {
+    const groups = this.sections();
+    if (!groups.length) return this.empty(t);
+    // Keyed by what it shows, so each filter opens at its top.
+    return div().id(`t3-routes-list-${this.filter}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
+      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(this.notice ? 64 : 28).gap(20)
+        .children(groups.map((s) => sectionWith(t, `t3-routes-${s.key}`, s.title, [readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim)],
+          ruled(t, `t3-routes-${s.key}-card`, s.routes.map((r) => this.row(t, r)))))));
   }
 
-  chip(t, r) {
-    const [label, tone] = STATUS[r.status];
-    const c = t[tone] ?? t.dim;
-    return badge(t, `t3-routes-chip-${idOf(r.key)}`, label, { size: "md", color: c });
+  empty(t) {
+    const say = (title, hint = "", color = undefined) => blank(t, "t3-routes-empty", { icon: iconPath("radio-tower"), color, title, hint });
+    if (this.problem && !this.routes.length) return say("Couldn't read the ports", this.problem[0].toUpperCase() + this.problem.slice(1));
+    if (!this.loadedOnce) return say("Reading ports…", "", t.working);
+    if (this.filter === "hidden") return say("Nothing hidden");
+    if (this.filter === "all" || !counts(this.routes).all) return say("No ports", "A web server shows here while it runs.");
+    return say("No ports in this space", "A web server started in this space shows here.")
+      .child(button(t, "t3-routes-show-all", { text: "Show all ports", variant: "outline", surface: "card", act: (cx) => { this.filter = "all"; cx.notify(); } }));
   }
 
-  // The Expose switch: on is exposed. Locked (faded, no press) for a route another tool maps, one that's down, or one it may not change.
+  // On while exposed. None for a port that's down or that another tool exposes: there is nothing to switch.
   toggle(t, r) {
-    const on = r.status === "exposed", action = switchAction(r), busy = this.busy.has(busyKey(r)), id = `t3-routes-sw-${idOf(r.key)}`;
-    const label = on ? (action ? "Stop sharing on the Tailnet (e)" : "Exposed by another tool") : action ? "Expose on the Tailnet (e)" : "Can't expose this one";
-    return h_flex().id(id).w(32).h(18).p(2).flex_none().rounded_full().items_center()
-      .bg(on ? t.ansi2 : alpha(t.foreground, "24")).when(on, (el) => el.justify_end())
-      .when(!action || busy, (el) => el.opacity(0.4))
-      .role("switch").accessibility_label(label).tooltip(label)
-      .when(Boolean(action) && !busy, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); this.flip(r, cx); }))
-      .child(div().size(14).rounded_full().bg(t.background));
+    if (r.status === "external" || r.status === "down") return null;
+    const on = r.status === "exposed", action = switchAction(r), busy = this.busy.has(busyKey(r));
+    const label = busy ? "Working…" : on ? (action ? "Stop sharing on the Tailnet (e)" : "Exposed by another tool") : action ? "Expose on the Tailnet (e)" : "Can't expose this one";
+    return toggleSwitch(this, t, `t3-routes-sw-${idOf(r.key)}`, { on, label, name: r.title, locked: !action || busy, act: (cx) => this.flip(r, cx) });
   }
 
-  card(t, r) {
-    const id = idOf(r.key), sel = this.sel === r.key, busy = this.busy.has(busyKey(r)), live = r.status !== "down";
-    const sub = [r.agent, r.port ? `:${r.port}` : null].filter(Boolean).join("  ");
-    const killing = sameProcess(this.confirmKill, r);
-    const act = (label, icon, a, disabled = false) => button(t, `t3-routes-${a}-${id}`, { variant: "outline", size: "compact", text: label, icon: `${MOD}/icons/${icon}.svg`, disabled, act: (cx) => a === "preview" ? this.openPreview(r, cx) : this.openAnnotate(r, cx) })
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
-    return v_flex().id(`t3-routes-card-${id}`).flex_none().p(10).gap(8).rounded(8).border_1()
-      .border_color(sel ? alpha(t.accent, "73") : t.border).bg(t.chrome).when(r.hidden, (el) => el.opacity(0.7))
-      .on_mouse_down("left", (_e, cx) => { this.sel = r.key; this.handle.focus(); cx.notify(); })
-      .child(h_flex().id(`t3-routes-top-${id}`).gap(10).items_center()
-        .child(div().size(32).flex_none().rounded(6).flex().items_center().justify_center().bg(hue(r)).text_color("#ffffff").font_bold().text_size(13).child(letter(r)))
-        .child(v_flex().flex_1().min_w(0).gap(1)
-          .child(h_flex().gap(5).items_center().min_w(0)
-            .when(r.pinned, (el) => el.child(svg(`${MOD}/icons/pin.svg`).size(12).flex_none().text_color(t.dim)))
-            .child(nameText(this, `route-${id}`, r.title, { size: 13, weight: "semibold" })))
-          .child(div().id(`t3-routes-sub-${id}`).truncate().text_size(11).text_color(t.dim).font_family(mono()).child(sub || bareUrl(shareUrl(r)))))
-        .child(this.chip(t, r))
-        .child(this.toggle(t, r)))
-      .when(r.status === "exposed" && Boolean(r.tailnetUrl), (el) => el.child(div().id(`t3-routes-url-${id}`).truncate().text_size(11).font_family(mono()).text_color(t.dim).child(bareUrl(r.tailnetUrl)).tooltip(r.tailnetUrl)))
-      .child(killing
-        ? h_flex().id(`t3-routes-kill-${id}`).gap(6).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.ansi1).child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
-          .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", size: "compact", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
-          .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", size: "compact", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
-        : h_flex().id(`t3-routes-acts-${id}`).gap(4).items_center()
-          .child(act("Preview", "eye", "preview", !live))
-          .child(act("Annotate", "message-square-text", "annotate", !live || !r.canAnnotate))
-          .child(div().flex_1())
-          .child(this.icon(t, `t3-routes-open-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(shareUrl(r)), { disabled: !live }))
-          .child(this.icon(t, `t3-routes-copy-${id}`, this.copied === shareUrl(r) ? "check" : "copy", "Copy URL (y)", (cx) => this.copy(shareUrl(r), cx)))
-          .child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }, { disabled: !r.tailnetUrl }))
-          .child(this.icon(t, `t3-routes-pin-${id}`, r.pinned ? "pin-off" : "pin", r.pinned ? "Unpin from this space (p)" : "Pin to this space (p)", (cx) => this.run(r.pinned ? "unpin" : "pin", r, cx), { disabled: busy || !this.spaceName }))
-          .child(this.icon(t, `t3-routes-hide-${id}`, r.hidden ? "eye" : "eye-off", r.hidden ? "Show (h)" : "Hide (h)", (cx) => this.run(r.hidden ? "unhide" : "hide", r, cx), { disabled: busy }))
-          .when(r.canKill, (el) => el.child(this.icon(t, `t3-routes-killb-${id}`, "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }, { disabled: busy }))));
+  row(t, r) {
+    const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, { state, text } = about(r), sw = this.toggle(t, r);
+    return (edge) => edge(v_flex().id(`t3-routes-row-${id}`)).min_w(0)
+      .child(h_flex().min_h(50).pl(8).pr(12).py(5).gap(6).min_w(0).items_center()
+        .child(h_flex().id(`t3-routes-open-${id}`).flex_1().min_w(0).px(4).py(4).gap(10).items_center().rounded(6).cursor_pointer()
+          .when(sel, (el) => el.bg(tint(t, "chrome", true))).when(!sel, (el) => el.hover((st) => st.bg(tint(t, "chrome", false))))
+          .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`)
+          .on_click((_e, cx) => { this.handle.focus(); this.unfold(r, !open, cx); })
+          .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
+          .child(v_flex().flex_1().min_w(0).gap(1)
+            .child(tipped(this, t, `t3-routes-name-${id}`, isTextCut(this, `route-${id}`) ? r.title : "", div().min_w(0).line_height("18px").child(nameText(this, `route-${id}`, r.title, { size: TEXT.title, weight: "medium" })), { shrink: true }))
+            .child(h_flex().id(`t3-routes-about-${id}`).min_w(0).gap(4).text_size(TEXT.body).line_height("16px").text_color(t.dim)
+              .when(Boolean(state), (el) => el.child(div().flex_none().when(r.status === "down", (e) => e.text_color(TONE.bad)).child(state)))
+              .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))))
+        .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
+        .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` }))
+        .when(Boolean(sw), (el) => el.child(sw)))
+      .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
+  }
+
+  // Under an open row: its link with what opens it elsewhere, then what can be done to it, or the Kill question in its place.
+  unfolded(t, r, id, url) {
+    const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
+    const act = (name, text, icon, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
+      button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }));
+    return v_flex().id(`t3-routes-more-${id}`).min_w(0).pl(34).pr(12).pb(12).gap(8)
+      .child(h_flex().id(`t3-routes-link-${id}`).h(24).min_w(0).gap(6).items_center()
+        .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).font_family(mono()).text_color(t.muted).child(bareUrl(url)), { grow: true }))
+        .when(live, (el) => el.child(this.icon(t, `t3-routes-out-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(url))))
+        .when(Boolean(r.tailnetUrl), (el) => el.child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }))))
+      .child(sameProcess(this.confirmKill, r)
+        ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(6).items_center()
+          .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
+          .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", surface: "card", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
+          .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", surface: "card", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
+        : h_flex().id(`t3-routes-acts-${id}`).min_w(0).gap(6).flex_wrap().items_center()
+          .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "message-square-text", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
+          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "pin-off", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
+          .child(r.hidden ? act("hide", "Show", "eye", "Take it out of Hidden (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "eye-off", "Move it to Hidden (h)", (cx) => this.run("hide", r, cx)))
+          .when(r.canKill, (el) => el.child(act("killb", "Kill", "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
   }
 
   noticeBar(t) {
     const u = this.notice;
-    return h_flex().id("t3-routes-notice").absolute().bottom(12).left(12).right(12).h(36).px(12).gap(8).items_center().rounded(8)
-      .bg(t.raised).border_1().border_color(t.border).shadow_md()
-      .child(div().flex_1().min_w(0).truncate().text_size(12).child(u.text))
-      .when(Boolean(u.action), (el) => el.child(button(t, "t3-routes-undo", { size: "compact", text: "Undo", label: "Undo (⌘Z)", act: (cx) => this.undo(cx) })));
+    return h_flex().id("t3-routes-notice-at").absolute().bottom(12).left(0).right(0).px(8).justify_center()
+      .child(h_flex().id("t3-routes-notice").w_full().max_w(744).h(36).pl(12).pr(6).gap(8).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
+        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).child(u.text))
+        .when(Boolean(u.action), (el) => el.child(tipped(this, t, "t3-routes-undo", "Undo (⌘Z)", button(t, "t3-routes-undo", { text: "Undo", variant: "plain", surface: "card", act: (cx) => this.undo(cx) })))));
   }
 
   // The QR sheet: dark modules on white whatever the theme, as a camera reads it, two modules of quiet zone round it.
@@ -345,14 +369,15 @@ export default class Routes extends View {
     }, 0));
     return v_flex().id("t3-routes-qr").absolute().top(0).left(0).right(0).bottom(0).items_center().justify_center().bg(alpha(t.background, "e6"))
       .on_mouse_down("left", (_e, cx) => { this.qr = null; cx.notify(); })
-      .child(v_flex().id("t3-routes-qr-card").p(16).gap(10).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
+      .child(v_flex().id("t3-routes-qr-card").max_w(Math.max(200, this.width - 24)).p(16).gap(12).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(div().text_size(13).font_semibold().child(r?.title ?? ""))
-        .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).bg("#ffffff").children(cells)
-          : div().text_size(12).text_color(t.dim).child("This link is too long for a QR code."))
-        .child(div().max_w(260).truncate().text_size(11).font_family(mono()).text_color(t.dim).child(bareUrl(url)))
+        .child(v_flex().w(260).max_w_full().min_w(0).gap(1).items_center()
+          .child(div().max_w_full().truncate().text_size(TEXT.title).line_height("18px").font_medium().child(r?.title ?? ""))
+          .child(div().max_w_full().truncate().text_size(TEXT.label).line_height("16px").font_family(mono()).text_color(t.dim).child(bareUrl(url))))
+        .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).rounded(4).overflow_hidden().bg("#ffffff").children(cells)
+          : div().text_size(TEXT.body).text_color(t.dim).child("This link is too long for a QR code."))
         .child(h_flex().gap(6)
-          .child(button(t, "t3-routes-qr-copy", { variant: "outline", size: "compact", text: this.copied === url ? "Copied" : "Copy URL", act: (cx) => this.copy(url, cx) }))
-          .child(button(t, "t3-routes-qr-close", { variant: "outline", size: "compact", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } }))));
+          .child(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }))
+          .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } }))));
   }
 }

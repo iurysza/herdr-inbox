@@ -29,7 +29,7 @@ const herdr = {
   },
 };
 const cache = new Map(), el = () => { const p = new Proxy(function () {}, { get: (_t, k) => k === "when" ? (on, draw) => (on && draw(p), p) : k === Symbol.toPrimitive ? () => "" : () => p, apply: () => p }); return p; };
-const kit = new Proxy({}, { get: (_t, k) => k === "View" ? class {} : () => el() });
+const kit = new Proxy({}, { get: (_t, k) => k === "View" ? class {} : k === "Popup" ? { new: () => el() } : () => el() });
 let buttons = {};
 function load(file) {
   if (cache.has(file)) return cache.get(file);
@@ -41,7 +41,7 @@ function load(file) {
     .replace(/^export default class (\w+)/gm, "exports.default = class $1")
     .replace(/^export ((?:async )?function|const|class) (\w+)/gm, (_, kind, name) => { names.push(name); return `${kind} ${name}`; });
   vm.runInThisContext(`(function (exports, need) {${src}\n;Object.assign(exports, { ${names.join(", ")} });})`, { filename: file })(exports,
-    (from) => from === "herdr" ? herdr : from === "./button.js" ? { button: (_t, id, o) => { buttons[id] = o; return el(); } } : from === "./parts.js" ? { badge: el, blank: el, segmented: el } : from.startsWith(".") ? load(path.resolve(path.dirname(file), from)) : kit);
+    (from) => from === "herdr" ? herdr : from === "./button.js" ? { button: (_t, id, o) => { buttons[id] = o; return el(); }, tint: () => "#000000" } : from === "./parts.js" ? { blank: el, segmented: el, sectionLabel: el } : from.startsWith(".") ? load(path.resolve(path.dirname(file), from)) : kit);
   return exports;
 }
 const Routes = load(path.join(__dirname, "main.js")).default;
@@ -130,7 +130,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   const draw = () => { buttons = {}; page.render(cx); return buttons; };
   const ran = () => world.execs.filter((e) => e.args[0] === "route").map((e) => [e.on, ...e.args.slice(1, -1)]);
   page.filter = "all";
-  const ask = async () => { Object.assign(world, { space: "Web", pid: 111, row: {}, twin: null }); await look("box", null); draw()[ASK].act(cx); const yes = draw()[YES]; world.execs.length = 0; return yes; };
+  const ask = async () => { Object.assign(world, { space: "Web", pid: 111, row: {}, twin: null }); await look("box", null); page.open = "port:1"; draw()[ASK].act(cx); const yes = draw()[YES]; world.execs.length = 0; return yes; };
   await ask(); await look("box", null);
   draw()[YES].act(cx); await settle();
   assert.deepEqual(ran(), [["box", "kill", "--port", "1", "--pid", "111"]], "a refresh that finds the same process keeps the question");
@@ -159,6 +159,15 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     assert.equal(draw()[YES], undefined, "there and back, it isn't asked again");
     assert.deepEqual(ran(), [], "dropped with its machine, the old button does nothing");
   }
+
+  // The question holds its row open, and folding the row drops it.
+  await ask();
+  page.unfold(page.routes[0], false, cx);
+  assert.deepEqual([page.confirmKill, page.isOpen(page.routes[0]), draw()[ASK]], [null, false, undefined]);
+  page.sel = "port:1"; page.key({ keystroke: "x" }, cx);
+  assert.ok(page.isOpen(page.routes[0]) && draw()[YES], "asked by key, a folded row shows it");
+  page.key({ keystroke: "escape" }, cx);
+  assert.equal(page.isOpen(page.routes[0]), false, "and folds again when it's put away");
 
   // Only the gateway's word that this very process ended says Killed. Anything else says so, reads the list again and asks nothing
   // and signals nothing by itself: the next Kill is asked and confirmed anew.
@@ -205,6 +214,17 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     world.execs.length = 0;
     page.undo(cx); await settle();
     assert.deepEqual(ran(), [["box", back, "--key", "port:1", "--space", "Web"]], `${action}, then Undo from Api on ${to ?? "this computer"}`);
+  }
+  // A read still on its way when a newer one was asked for is dropped, so an action's row never turns back for a moment.
+  {
+    let end;
+    world.hold = new Promise((r) => { end = r; });
+    world.pid = 1000; page.load(cx);
+    world.hold = null;
+    world.pid = 2000; page.load(cx); await settle();
+    assert.equal(page.routes[0].pid, 2000);
+    end(); await settle();
+    assert.deepEqual([page.routes[0].pid, page.loading], [2000, false]);
   }
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");

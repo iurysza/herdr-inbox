@@ -11,8 +11,7 @@ import { crewBuiltIn, crewIsScheduled, crewScheduleOn, resolveLead } from "./roo
 import { formatSchedule } from "./schedule.js";
 import { tipped } from "./tipped.js";
 import { badge, dot, field, sectionLabel as labelOf, segmented } from "./parts.js";
-import { toggleSwitch } from "./crew-view.js";
-import { card, hairline, line, note, openName, openRow, quiet, readout, ruled, sectionWith } from "./settings-card.js";
+import { card, hairline, line, note, openName, openRow, quiet, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,

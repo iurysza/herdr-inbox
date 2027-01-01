@@ -5,7 +5,7 @@ import { settings } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { field, sectionLabel, segmented } from "./parts.js";
-import { TONE } from "./crew-view.js";
+import { TONE } from "./settings-card.js";
 import { CREW_PRESETS, quietNote, scheduleOf } from "./crew-schedule.js";
 import { formatSchedule } from "./schedule.js";
 

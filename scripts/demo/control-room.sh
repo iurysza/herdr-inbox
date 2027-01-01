@@ -6,12 +6,13 @@
 #   control-room.sh up              create disposable profile, synthetic project, core & Herdr window
 #                                   (PLUGINS="<mod folder> …" also adds those as panel pages, e.g. mentions and chats)
 #   control-room.sh app             reopen the window over the same profile & core
-#   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
+#   control-room.sh sync            rsync local mods/t3-project and mods/t3-routes into the running disposable preview
 #   control-room.sh do <cmd...>     run herdr-app / hc / nexus inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
 #   control-room.sh full            give the panel the whole work area, or its width back
 #   control-room.sh window <w> <h> <zoom>   reopen the window at that size and zoom (e.g. 1511 942 1.2)
 #   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline; for the Chief also degraded | empty | advice | long
+#   control-room.sh ports <m>       switch the synthetic gateway behind Ports: full | empty | offline | slow | stuck
 #   control-room.sh focus <who>     focus the synthetic chief | lead, whose page the panel then shows
 #   control-room.sh shot <png>      capture the disposable Herdr window frame
 #   control-room.sh down            stop disposable Herdr + core and delete $DEMO
@@ -719,6 +720,9 @@ export CONTROL_ROOM_MODE="$D/nexus-mode"
 exec "$NODE_BIN" "$src/scripts/demo/fake-nexus.cjs" "\$@"
 EOF
   chmod +x "$H/.local/bin/nexus" "$src/scripts/demo/fake-nexus.cjs"
+  # Ports' made-up servers: fake-gateway.cjs, whose modes `ports` switches.
+  printf '#!/bin/sh\nexport GATEWAY_STATE="%s" GATEWAY_MODE="%s"\nexec "%s" "%s" "$@"\n' "$D/gateway-state.json" "$D/gateway-mode" "$NODE_BIN" "$src/scripts/demo/fake-gateway.cjs" > "$H/.local/bin/local-web-gateway"
+  chmod +x "$H/.local/bin/local-web-gateway"
   for a in claude codex pi; do ln -s "$src/scripts/demo/fake-agent" "$D/bin/$a"; done
   # The real Clockwork on its own folders and with no scheduler behind it, so no job made here ever runs by itself.
   if clockwork=$(command -v clockwork); then
@@ -799,8 +803,10 @@ window() {
 
 sync_mod() {
   [ -f "$mark" ] || { echo "$D wasn't made by $0 up" >&2; exit 1; }
-  rsync -a --exclude gpui-kit.d.ts --exclude jsconfig.json "$src/mods/t3-project/" "$A/mods/t3-project/"
-  echo "synced mods/t3-project -> $A/mods/t3-project"
+  for m in t3-project t3-routes; do
+    rsync -a --exclude gpui-kit.d.ts --exclude jsconfig.json "$src/mods/$m/" "$A/mods/$m/"
+    echo "synced mods/$m -> $A/mods/$m"
+  done
 }
 
 down() {
@@ -834,6 +840,7 @@ case ${1-} in
     shift
     echo "$1" > "$D/nexus-mode"
     ;;
+  ports) echo "${2:?full, empty, offline, slow or stuck}" > "$D/gateway-mode" ;;
   focus)
     demo herdr-app do pane.focus "$(jq -nc --arg t "$(cat "$D/${2:?chief or lead}-terminal")" '{terminal:$t}')" >/dev/null
     ;;
@@ -846,7 +853,7 @@ case ${1-} in
     demo "$@"
     ;;
   *)
-    sed -n '2,17p' "$0" >&2
+    sed -n '2,18p' "$0" >&2
     exit 1
     ;;
 esac

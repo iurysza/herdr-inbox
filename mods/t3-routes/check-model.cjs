@@ -12,7 +12,7 @@ const load = (file, names) => {
   return context.m;
 };
 const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "counts", "shareUrl", "viewUrl", "listArgs",
-  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "letter", "bareUrl", "spaceFolders", "hue", "feedbackTarget", "agentAt", "frontTerminal"]);
+  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, ...msg) => assert.deepEqual(plain(a), plain(b), ...msg);
@@ -59,6 +59,19 @@ eq(m.filterRoutes(routes, "hidden").map((r) => r.port), [8384]);
 eq(m.filterRoutes(routes, "all", "8855").map((r) => r.title), ["Camera Studio"]);
 eq(m.filterRoutes(routes, "all", "feed pt").map((r) => r.port), [4317]);
 eq(m.counts(routes), { space: 3, all: 5, hidden: 1 });
+
+// Sections: each route once, in the first that takes it; an empty one isn't drawn.
+const grouped = (list) => m.sections(list).map((s) => [s.title, ...s.routes.map((r) => r.port)]);
+eq(grouped(m.filterRoutes(routes, "all")), [["Pinned", 5600], ["Exposed", 8855, 51336], ["Local", 4317], ["Down", 9998]]);
+eq(grouped([{ ...down, pinned: true }]), [["Pinned", 9998]], "pinned wins over its state");
+eq(grouped([]), []);
+
+// The line under a name says a state only where the section and the switch don't.
+eq(m.about(cam), { state: "", text: ":8855 · Content Studio" });
+eq(m.about(ext), { state: "Exposed by another tool", text: ":51336" });
+eq(m.about(down).state, "");
+eq(m.about({ ...down, pinned: true }).state, "Down");
+eq(m.about(m.normalizeRoute({ key: "k", localUrl: "http://x.test/" })), { state: "", text: "x.test" }, "never an empty line");
 
 // Links: share the Tailnet one, load the local one.
 eq(m.shareUrl(cam), cam.tailnetUrl);
@@ -115,8 +128,6 @@ eq(m.cliError({ code: 1, stderr: "Unknown command: routes\nUsage: ..." }), "This
 eq(m.cliError({ code: -1, stderr: "Error: spawn local-web-gateway ENOENT" }), "local-web-gateway isn't installed.");
 eq(m.cliError({ code: 3, stderr: "" }), "local-web-gateway exited with 3.");
 eq(m.urlOpeners("https://x"), [["open", ["-b", "app.zen-browser.zen", "https://x"]], ["open", ["https://x"]]]);
-eq([m.letter(cam), m.letter({ title: "π builder" }), m.letter({ title: "" })], ["C", "Π", "#"]);
-eq(m.hue(cam), m.hue({ ...cam, port: 1 }), "a card's color stays with its name");
 
 // QR: byte mode, level M, module for module `qrencode -8 -l M -m 0` given its mask (2); the auto pick may differ, and any mask scans.
 const GOLDEN = ["111111100011010011111001101111111", "100000100001011101001010001000001", "101110101111110111101001101011101", "101110101110001010001110101011101", "101110101110110100100000101011101", "100000101011011110001110001000001", "111111101010101010101010101111111", "000000001000000100100111000000000", "101111100110111101001011001111100", "100000010101000010111101001101101", "000101110000000110100100000010110", "111010000000001100001110111011110", "100101100100100000100101100011011", "010101000011111111001011101000111", "100010110100110000110110111101110", "011111001000010010011110011001100", "000000101111100001011010010110001", "010000000011011011111001001101101", "000000101110001111001010111110100", "001001001001011101110001101111100", "000011101001110110001110010011010", "111001000111100101100101001000101", "101001111011100111001100001110010", "100011000111101100000110010011100", "101000110000010101101010111110011", "000000001011111010111101100010111", "111111100011101100101101101010110", "100000101101001110001111100011110", "101110101000101100110100111111010", "101110101111000111001111110010101", "101110101101001001010001111101000", "100000100101110010111110011010100", "111111101111001011010001101100010"];
