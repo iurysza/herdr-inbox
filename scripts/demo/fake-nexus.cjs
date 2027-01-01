@@ -155,6 +155,12 @@ if (cmd === "chief" && args[1] === "brief") {
     o.commitments = made.overview.commitments; brief.advice = made.advice;
     brief.projects.push({ slug: "atlas", name: "Atlas" }, { slug: "boreal", name: "Boreal" });
   }
+  // Rows wider than any page, some with nowhere to wrap, and enough of them to scroll.
+  if (mode === "long") {
+    const url = `https://demo.example.com/${"a-very-long-path-segment/".repeat(8)}index.html`, file = `/Users/demo/code/beacon-app/${"deeply/nested/".repeat(12)}handoff.md`;
+    const titles = [`Amend 'Notes on the demo', published at ${url} (review first)`, `The handoff brief is ready at ${file}`, "Design a homepage for the demo as a static page, with its pictures, its changelog and a way to ask for an early copy of it", url];
+    for (const [i, x] of [...o.commitments, ...o.upcoming].entries()) x.title = titles[i % titles.length];
+  }
   if (mode === "legacy") delete brief.overview;
   console.log(JSON.stringify(brief));
   process.exit(0);

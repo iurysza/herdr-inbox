@@ -4,11 +4,14 @@
 # Zero network clones, zero live Herdr/config/keys mutations, zero private data, and no focus stealing.
 #
 #   control-room.sh up              create disposable profile, synthetic project, core & Herdr window
+#                                   (PLUGINS="<mod folder> …" also adds those as panel pages, e.g. mentions and chats)
 #   control-room.sh app             reopen the window over the same profile & core
 #   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
 #   control-room.sh do <cmd...>     run herdr-app / hc / nexus inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
-#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline; for the Chief also degraded | empty | advice
+#   control-room.sh full            give the panel the whole work area, or its width back
+#   control-room.sh window <w> <h> <zoom>   reopen the window at that size and zoom (e.g. 1511 942 1.2)
+#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline; for the Chief also degraded | empty | advice | long
 #   control-room.sh focus <who>     focus the synthetic chief | lead, whose page the panel then shows
 #   control-room.sh shot <png>      capture the disposable Herdr window frame
 #   control-room.sh down            stop disposable Herdr + core and delete $DEMO
@@ -620,6 +623,12 @@ install_app() {
   cp "$src/shared/store.js" "$A/mods/demo-stage/"
   jq '(.. | objects | select(.id? == "work") | .children) += [{ "id": "stage", "type": "block", "size": { "px": 0 }, "content": { "mod": "demo-stage" } }]' \
     "$src/layouts/herdr-inbox.json" > "$A/layouts/herdr-inbox.json"
+  for d in ${PLUGINS-}; do
+    name=$(basename "$d")
+    rsync -a $gen "$d/" "$A/mods/$name/"
+    jq --arg m "$name" '(.. | objects | select(.id? == "panel-body") | .children) += [{ id: $m, type: "block", content: { mod: $m } }]' \
+      "$A/layouts/herdr-inbox.json" > "$A/layout.next" && mv "$A/layout.next" "$A/layouts/herdr-inbox.json"
+  done
   cp "$src/layouts/herdr-inbox.svg" "$A/layouts/"
   cp "$src"/extras/themes/*.json "$A/themes/"
   cp "$src/keys.json" "$A/"
@@ -653,7 +662,7 @@ if let s = chosen {
 SWIFT
   )
   [ -n "$display_uuid" ] || { echo "no display found" >&2; exit 1; }
-  jq -n --arg d "$display_uuid" '{state: "windowed", display: ($d | ascii_downcase), bounds: [80, 70, 1440, 960]}' > "$A/window.json"
+  jq -n --arg d "$display_uuid" --argjson w "${1:-1440}" --argjson h "${2:-960}" '{state: "windowed", display: ($d | ascii_downcase), bounds: [0, 33, $w, $h]}' > "$A/window.json"
 
   before_front=$(frontmost_app)
   # Opened behind and hidden, so it takes no focus. `open` hands on the environment `demo` gives it.
@@ -766,6 +775,14 @@ EOF
   echo "up: $D (session=$session, space=$sp, lead=$lead_t, worker=$worker_t, blocked=$blocked_t)"
 }
 
+window() {
+  [ $# = 3 ] || { echo "window <w> <h> <zoom>" >&2; exit 1; }
+  ! ours || kill "$(cat "$D/app.pid")"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do ours || break; sleep 0.5; done
+  jq --argjson z "$3" '.zoom = $z' "$A/settings.json" > "$A/settings.next" && mv "$A/settings.next" "$A/settings.json"
+  launch_app "$1" "$2"
+}
+
 sync_mod() {
   [ -f "$mark" ] || { echo "$D wasn't made by $0 up" >&2; exit 1; }
   rsync -a --exclude gpui-kit.d.ts --exclude jsconfig.json "$src/mods/t3-project/" "$A/mods/t3-project/"
@@ -797,6 +814,8 @@ case ${1-} in
     shift
     demo herdr-app do layout.resize "$(jq -nc --argjson px "$1" '{id:"panel", px:$px}')" >/dev/null
     ;;
+  full) demo herdr-app do t3-tabs.panel-wide '{}' >/dev/null ;;
+  window) shift; window "$@" ;;
   mode)
     shift
     echo "$1" > "$D/nexus-mode"
@@ -813,7 +832,7 @@ case ${1-} in
     demo "$@"
     ;;
   *)
-    sed -n '2,14p' "$0" >&2
+    sed -n '2,17p' "$0" >&2
     exit 1
     ;;
 esac

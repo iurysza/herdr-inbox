@@ -23,7 +23,7 @@ import { pinList, pin, unpin, putBack } from "./pins.js";
 import { writeLabel } from "./labels.js";
 import { openMenu } from "./menu.js";
 import { uiSurface } from "./ui-surface.js";
-import { panelState, showPage, togglePanel, toggleWide, togglePanelWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge } from "./panel.js";
+import { panelState, showPage, togglePanel, toggleWide, togglePanelWide, syncPanel, restorePanel, reviewRepo, layoutNode, enterPanel, toggleEnter, leavePanel, closeActiveSurface, stepSurface, resizeEdge, fitPanel } from "./panel.js";
 import { rememberTerminal } from "./terminal-context.js";
 import { stripAt, stripWheel, stripFades } from "./scroll-strip.js";
 import { button as drawButton, radiusOf, tint as ghostTint, GROUP_GAP } from "./button.js";
@@ -421,6 +421,7 @@ export default class Tabs extends View {
       this.navigation.advance();
       rememberTerminal();
       const space = syncPanel(this);
+      fitPanel(this, (globalThis.window.viewport_size?.().width ?? 0) / (Number(settings()?.zoom) || 1));
       keepRecent();
       this.fitRow(w, Boolean(space) && space === shared(KEY.home));
       return div();

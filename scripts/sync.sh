@@ -32,12 +32,12 @@ share sidebar mods/t3-chrome mods/t3-home mods/t3-tabs mods/t3-spaces mods/t3-ag
 share sidebar-nav mods/t3-tabs mods/t3-inbox mods/t3-agents mods/t3-spaces
 share layout-settings mods/t3-chrome mods/t3-tabs mods/t3-inbox mods/t3-agents mods/t3-project
 share snooze-presets mods/t3-inbox mods/t3-menu
-share store mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-picker mods/t3-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project
+share store mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-pane mods/t3-chrome mods/t3-spaces mods/t3-actions mods/t3-home mods/t3-new-menu mods/t3-picker mods/t3-menu mods/t3-files extras/mods/pulls-review extras/mods/review extras/mods/asciicn-wallpaper mods/t3-project mods/t3-routes
 share labels mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-menu
 share pins mods/t3-inbox mods/t3-agents mods/t3-tabs mods/t3-menu
 share notice mods/t3-tabs mods/t3-inbox
 share menu mods/t3-inbox mods/t3-agents mods/t3-spaces mods/t3-tabs mods/t3-pane mods/t3-chrome
-share panel mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review mods/t3-project
+share panel mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files mods/t3-routes extras/mods/pulls-review extras/mods/review mods/t3-project
 share panel-focus mods/t3-files extras/mods/review mods/t3-project
 share terminal-context mods/t3-tabs mods/t3-actions mods/t3-files mods/t3-chrome extras/mods/pulls-review extras/mods/review mods/t3-project
 share surfaces mods/t3-chrome mods/t3-tabs mods/t3-actions mods/t3-files extras/mods/pulls-review extras/mods/review mods/t3-project

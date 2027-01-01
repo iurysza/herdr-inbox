@@ -5,7 +5,7 @@ const machines = { a: null, b: null, home: null, far: 'devbox' };
 let cwd = {}, repos = {}, spaceReads = 0;
 const ran = [];
 const layout = () => ({ id: 'root', children: [{ id: 'work', hidden: ui.wide, children: [{ id: 'window-end', size: { px: ui.end } }] }, { id: 'panel', hidden: !ui.open, size: { ...ui.panelSize }, children: [{ id: 'panel-body', active: ui.page, children: ui.slots.map(id => ({ id })) }] }] });
-const context = vm.createContext({ KEY: { panels: 't3.panels' }, GROUP_GAP: 4, layout, Map, Date, Math, window: () => ({ buttons: ui.buttons }),
+const context = vm.createContext({ KEY: { panels: 't3.panels', panelWidth: 't3.panelWidth' }, GROUP_GAP: 4, layout, Map, Date, Math, window: () => ({ buttons: ui.buttons }),
   spaces: () => (spaceReads++, Object.keys(machines)).map(id => ({ id, active: id === ui.space, folder: '/space', machine: machines[id], tabs: [{ id: `${id}-tab`, active: true }] })),
   focused: () => cwd[ui.space] && !ui.inPanel ? { space: ui.space, tab: `${ui.space}-tab`, pane: `${ui.space}-p`, terminal: `${ui.space}-t` } : ui.inPanel ? { space: ui.space, tab: `${ui.space}-tab`, pane: null, terminal: null } : null,
   panes: () => Object.entries(cwd).map(([s, dir]) => ({ tab: `${s}-tab`, pane: `${s}-p`, terminal: `${s}-t`, cwd: dir, focused: false })),
@@ -18,7 +18,7 @@ const context = vm.createContext({ KEY: { panels: 't3.panels' }, GROUP_GAP: 4, l
 // shows the change has Details and the toggle where they end up. Checked at every step below.
 const endFits = () => assert.equal(ui.end, ui.open ? 0 : 4 + 28 + (ui.buttons ? 8 + 3 * 28 : 0), `window-end for a panel ${ui.open ? 'open' : 'closed'}`);
 for (const f of ['terminal-context.js', 'surfaces.js', 'panel.js']) vm.runInContext(fs.readFileSync(`${__dirname}/${f}`, 'utf8').replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, ''), context);
-const p = vm.runInContext('({ pickSurface, edgeResizePx, resizeEdge, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, togglePanelWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
+const p = vm.runInContext('({ pickSurface, edgeResizePx, resizeEdge, panelRoom, fitPanel, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, togglePanelWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
 for (const k of ['showPage', 'openFile', 'closeSurface', 'togglePanel', 'toggleWide', 'togglePanelWide', 'restorePanel', 'syncPanel', 'activateSurface']) { const f = p[k]; p[k] = (...a) => { const r = f(...a); endFits(); return r; }; }
 const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active ? '*' : '') + t.id).join(' ');
 
@@ -247,6 +247,34 @@ const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active 
     assert.equal(p.resizeEdge('panel', 40), true);
     assert.deepEqual([ui.panelSize, context.globalThis?.t3PanelPx ?? vm.runInContext('globalThis.t3PanelPx', context)], [{ px: 580 }, 580], 'the restored width follows the key');
     ui.open = false;
+  }
+  {
+    // A panel dragged wide on a big window, then shown on a small or zoomed one: it takes what the sidebar and the work column leave.
+    const tree = (panel, { rail = {}, work = {} } = {}) => ({ divider: { width: 1 }, children: [{ id: 'sidebar', size: { px: 321 }, ...rail }, { id: 'work', min: 320, ...work }, { id: 'panel', min: 360, size: { px: 1258 }, ...panel }] });
+    assert.equal(p.panelRoom(tree({}), 1511 / 1.2), 616, 'beside the sidebar and the work column');
+    assert.equal(p.panelRoom(tree({}, { work: { min: undefined } }), 1511 / 1.2), 616, 'an installed layout with no min for the work column');
+    assert.equal(p.panelRoom(tree({}, { rail: { hidden: true } }), 1511 / 1.2), 938, 'the sidebar hidden');
+    assert.equal(p.panelRoom(tree({}), 800), 360, 'never under its min');
+    assert.equal(p.panelRoom(tree({ hidden: true }), 1000), null, 'put away: its width waits');
+    assert.equal(p.panelRoom(tree({ size: { weight: 1 } }), 1000), null, 'expanded');
+    assert.equal(p.panelRoom(tree({}), 0), null, 'no window');
+    // The width asked for outlives the small window: `size` is what Herdr has, landing a draw late when `late`.
+    let size = { px: 1258 }, queued = null, late = false;
+    const realLayout = context.layout, realRun = context.run;
+    context.layout = () => tree({ size: { ...size } });
+    context.run = (cmd, a) => { assert.equal(cmd, 'layout.resize'); if (late) queued = { px: a.px }; else size = { px: a.px }; };
+    let view = {};
+    const draw = (width) => { p.fitPanel(view, width); p.fitPanel(view, width); if (queued) { size = queued; queued = null; } p.fitPanel(view, width); return size.px; };
+    const small = 1511 / 1.2, big = 3440 / 1.2, middle = 1800;
+    for (late of [false, true]) {
+      size = { px: 1258 }; delete saved['t3.panelWidth']; view = {};
+      assert.deepEqual([draw(small), draw(middle), draw(small), draw(big)], [616, 1157, 616, 1258], `narrow, part way, narrow, back to wide (late: ${late})`);
+      assert.equal(saved['t3.panelWidth'], null, 'nothing kept once it fits');
+      draw(small); view = {}; assert.equal(draw(big), 1258, 'after a restart on the small window');
+      draw(small); size = { px: 656 }; draw(small); assert.deepEqual([size.px, draw(big)], [616, 1258], 'pulled wider than fits: still the wide one');
+      draw(small); size = { px: 480 }; assert.deepEqual([draw(small), draw(big)], [480, 480], 'made narrower by hand: that is the new choice');
+    }
+    context.layout = realLayout; context.run = realRun;
   }
   {
     // The work column keeps a minimum width in the layout so opening a wide panel on a narrower or zoomed window never collapses terminals to 2 cols.

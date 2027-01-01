@@ -140,7 +140,7 @@ function setWide(wide) {
     run("layout.resize", { id: "panel", weight: 1 });
     run("layout.hide", { id: "work" });
   } else {
-    if (panel && !panel.size?.px) run("layout.resize", { id: "panel", px: globalThis.t3PanelPx ?? PANEL_PX });
+    if (panel && !panel.size?.px) run("layout.resize", { id: "panel", px: globalThis.t3PanelPx ?? shared(KEY.panelWidth)?.want ?? PANEL_PX });
     run("layout.show", { id: "work" });
   }
 }
@@ -262,6 +262,36 @@ export function resizeEdge(id, delta) {
   run("layout.resize", { id, px });
   if (id === "panel") globalThis.t3PanelPx = px;
   return true;
+}
+
+// What the work column keeps beside the panel; an installed layout may have no `min` for it.
+const WORK_MIN = 320;
+/** The widest the open panel can be, in px, in a window `width` logical px wide; null when its size isn't a px one on screen. */
+export function panelRoom(root, width) {
+  const panel = layoutNode(root, "panel"), rail = layoutNode(root, "sidebar"), work = layoutNode(root, "work");
+  if (!panel || panel.hidden || !Number.isFinite(panel.size?.px) || !(width > 0)) return null;
+  const line = root.divider?.width ?? 0;
+  const beside = (rail && !rail.hidden ? (rail.size?.px ?? 0) + line : 0) + (work && !work.hidden ? (work.min ?? WORK_MIN) + line : 0);
+  return Math.max(panel.min ?? 360, Math.floor(width - beside));
+}
+
+/**
+ * Keeps the open panel in the window and its asked-for width for a window with room. Herdr keeps a px node's size whatever the
+ * room, so one dragged wide on a big display runs off a small or zoomed one. KEY.panelWidth holds `want` while `fit` stands in
+ * for it; any other px is the person's own. Called from render by the copy that calls syncPanel.
+ */
+export function fitPanel(view, width) {
+  const root = layout(), room = panelRoom(root, width);
+  if (room === null) return;
+  const px = layoutNode(root, "panel").size.px, kept = shared(KEY.panelWidth);
+  // Its own resize lands after this frame: until then the old px isn't a choice.
+  if (view.panelFit?.from === px && Date.now() < view.panelFit.until) return;
+  view.panelFit = null;
+  const want = kept && (px === kept.fit || px > room) ? Math.max(kept.want, px) : px, next = Math.min(want, room);
+  if (next < want ? kept?.want !== want || kept?.fit !== next : kept) setShared(KEY.panelWidth, next < want ? { want, fit: next } : null);
+  if (next === px) return;
+  view.panelFit = { from: px, until: Date.now() + 1000 };
+  run("layout.resize", { id: "panel", px: next });
 }
 
 // The panel over the whole work area, the tab bar included, and back: for a split diff or a long file.
