@@ -137,42 +137,32 @@ function targetPicker(view, t, target) {
 
 // ---- What a change needs ----
 
-/** The Chief's terminal is the person's own chat, maybe open on their phone: the page never reloads it, it says how to. */
-function chiefBar(view, t) {
-  const pending = view.leadContextDirty ?? {};
-  return !pending.dirty ? null : h_flex().id("t3-ctx-chief-bar").flex_none().min_w(0).mx(8).pl(12).pr(8).py(8).gap(8).items_center().flex_wrap().rounded(8).border(1).border_color(alpha(WARN, "55")).bg(alpha(WARN, "0f"))
-    .child(v_flex().flex_1().min_w(150).gap(1)
-      .child(div().text_size(12).font_medium().child("Saved · applies when the Chief next starts"))
-      .child(div().min_w(0).text_size(11).line_height("16px").text_color(t.dim).child("Its chat isn't reloaded for you. Start it again when it suits you.")))
-    .when(Boolean(pending.hasConfigChanges), (el) => el.child(button(t, "t3-ctx-revert", { text: view.ctxSaving ? "Reverting…" : "Revert", label: "Undo the Chief's skill, tool and MCP changes", variant: "outline", surface: "card", disabled: Boolean(view.ctxSaving), act: (cx) => view.revertLeadContext(cx) })))
-    .child(button(t, "t3-ctx-apply-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => view.dismissLeadContextBanner(cx) }));
-}
-
-function applyBar(view, t, p, liveTerms) {
+function applyBar(view, t, p, liveTerms, chief = false) {
   const reload = view.leadReload ?? { busy: false, error: "" }, pending = view.leadContextDirty ?? {};
   if (!pending.dirty && !reload.busy && !reload.error) return null;
   const live = Boolean(resolveLead(p, view.room, liveTerms)?.live), items = pending.items ?? [], off = Boolean(reload.busy || view.ctxSaving);
+  const who = chief ? "Chief" : "Lead";
   const tone = reload.error ? OVER : WARN;
   return v_flex().id("t3-ctx-apply-bar").flex_none().min_w(0).mx(8).pl(12).pr(8).py(8).gap(6).rounded(8).border(1).border_color(alpha(tone, "55")).bg(alpha(tone, "0f"))
     .child(h_flex().min_w(0).gap_x(8).gap_y(6).items_center().flex_wrap()
       .child(v_flex().flex_1().min_w(150).gap(1)
-        .child(div().id("t3-ctx-apply-text").text_size(12).font_medium().child(live ? "Lead context changed" : "Saved · applies when Lead wakes"))
+        .child(div().id("t3-ctx-apply-text").text_size(12).font_medium().child(live ? `${who} context changed` : `Saved · applies when ${who} wakes`))
         .when(items.length > 0 && live, (el) => el.child(div().id("t3-ctx-apply-detail").min_w(0).truncate().text_size(11).text_color(t.dim).child(items.join(", ")))))
       .child(h_flex().id("t3-ctx-apply-actions").flex_none().gap(6).items_center()
-        .when(Boolean(pending.hasConfigChanges), (el) => el.child(tipped(view, t, "t3-ctx-revert", "Undo Lead skill, tool and MCP changes", button(t, "t3-ctx-revert", {
+        .when(Boolean(pending.hasConfigChanges), (el) => el.child(tipped(view, t, "t3-ctx-revert", `Undo ${who} skill, tool and MCP changes`, button(t, "t3-ctx-revert", {
           text: view.ctxSaving ? "Reverting…" : "Revert", variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.revertLeadContext(cx) }))))
         .child(live
-          ? tipped(view, t, "t3-ctx-apply", "Reload Lead with updated context", button(t, "t3-ctx-apply", {
+          ? tipped(view, t, "t3-ctx-apply", `Reload ${who} with updated context`, button(t, "t3-ctx-apply", {
             text: reload.busy ? "Reloading…" : "Apply changes", icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"), variant: "primary", size: "xs", disabled: off, act: (cx) => view.reloadLeadContext(cx) }))
-          : tipped(view, t, "t3-ctx-wake-lead", "Start Lead with updated context", button(t, "t3-ctx-wake-lead", {
-            text: reload.busy ? "Waking…" : "Wake Lead", icon: iconPath(reload.busy ? "loader-circle" : "play"), variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.wakeLeadContext(cx) })))
+          : tipped(view, t, "t3-ctx-wake-lead", `Start ${who} with updated context`, button(t, "t3-ctx-wake-lead", {
+            text: reload.busy ? "Waking…" : `Wake ${who}`, icon: iconPath(reload.busy ? "loader-circle" : "play"), variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.wakeLeadContext(cx) })))
         .when(!reload.busy, (el) => el.child(tipped(view, t, "t3-ctx-apply-dismiss", "Dismiss notice", button(t, "t3-ctx-apply-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => view.dismissLeadContextBanner(cx) }))))))
     .when(Boolean(reload.error), (el) => el.child(div().id("t3-ctx-apply-err").text_size(11).line_height("16px").text_color(OVER).child(reload.error)));
 }
 
 /** Over the page, not in it: a switch far down still shows what its press did. */
 function notices(view, t, p, target, liveTerms) {
-  const bar = ["lead", "project"].includes(target.kind) ? (target.chief ? chiefBar(view, t) : applyBar(view, t, p, liveTerms)) : null, saved = view.ctxSaved, undo = view.ctxUndo;
+  const bar = ["lead", "project"].includes(target.kind) ? applyBar(view, t, p, liveTerms, Boolean(target.chief)) : null, saved = view.ctxSaved, undo = view.ctxUndo;
   if (!bar && !view.ctxError && !saved) return null;
   return v_flex().id("t3-ctx-notices").flex_none().w_full().max_w(760).mx_auto().min_w(0).pt(8).gap(6)
     .when(Boolean(bar), (el) => el.child(bar))
@@ -328,14 +318,17 @@ function rolePage(view, t, p, profile, target) {
   const model = live ? live.model || live.harness : p.config[key] || role?.model || role?.harness || "";
   const reset = !live && profile && hasCustomOverrides(profile, target.kind) && tipped(view, t, "t3-ctx-reset", `Clear every skill, tool and MCP change made to ${target.chief ? "the Chief" : isLead ? "the Lead" : "the Workers"}`,
     button(t, "t3-ctx-reset", { text: "Reset defaults", size: "xs", variant: "outline", surface: "card", disabled: view.ctxSaving, act: (cx) => view.resetContextTarget(target.kind, cx) }));
-  const about = target.chief ? "Hands work to each project's Lead and talks to you. Changes apply when it next starts." : isLead ? "Plans the work and talks to you. Changes apply when it reloads." : live ? `Running in ${live.address}. Its setup was fixed when it started, so it can only be read.`
+  const reloadBtn = target.chief && isLead && tipped(view, t, "t3-ctx-chief-reload", "Restart Chief in a fresh terminal with current settings",
+    button(t, "t3-ctx-chief-reload", { text: view.leadReload?.busy ? "Reloading…" : "Reload Chief", icon: iconPath(view.leadReload?.busy ? "loader-circle" : "refresh-cw"), size: "xs", variant: "outline", surface: "card", disabled: Boolean(view.leadReload?.busy || view.ctxSaving), act: (cx) => view.reloadLeadContext(cx) }));
+  const headActions = reset || reloadBtn ? h_flex().gap(6).items_center().when(Boolean(reset), (el) => el.child(reset)).when(Boolean(reloadBtn), (el) => el.child(reloadBtn)) : null;
+  const about = target.chief ? "Hands work to each project's Lead and talks to you. Changes apply when it reloads." : isLead ? "Plans the work and talks to you. Changes apply when it reloads." : live ? `Running in ${live.address}. Its setup was fixed when it started, so it can only be read.`
     : "The defaults for every new worker. Crew roles start from these skills too.";
   // pi takes the level from the model's ending.
   const { base, level } = splitModel(model), levels = ["low", "medium", "high", "xhigh", "max"], shown = !level || levels.includes(level) ? levels : THINKING.filter((x) => x === level || levels.includes(x));
   const thinking = target.chief && isLead && base && settingRow(t, "t3-ctx-thinking", "Thinking", level ? "How long it thinks before it answers" : "The harness's default. Pick a level to set one.",
     segmented(t, "t3-ctx-thinking-seg", { items: shown.map((x) => ({ key: x, label: x })), value: level, disabled: view.busy.has(key), cellId: (x) => `t3-ctx-thinking-${x}`, pick: (x, cx) => { if (x !== level) view.setConfig(cx, key, `${base}:${x}`); } }));
   const chips = live?.diffChips?.length ? h_flex().id("t3-ctx-live-diffs").pt(4).flex_wrap().gap(4).children(live.diffChips.map((d, i) => badge(t, `t3-ctx-live-diff-${i}`, d, { color: WARN }))) : null;
-  return [pageHead(view, t, targetName(target), about, reset, chips),
+  return [pageHead(view, t, targetName(target), about, headActions, chips),
     sectionWith(t, "t3-ctx-sec-settings", "Settings", [], ruled(t, "t3-ctx-settings", [modelRow(view, t, key, { value: model, sub: "", busy: view.busy.has(key),
       start: live ? null : (cx) => view.startEdit(cx, key), save: (cx) => view.setConfig(cx, key, view.editing.input.value()) }), ...(thinking ? [thinking] : [])])),
     skillsSection(view, t, profile, target), toolsSection(view, t, profile, target), mcpSection(view, t, profile, target), startSection(view, t, p, isLead, target.chief), harnessSection(view, t, profile, target)];

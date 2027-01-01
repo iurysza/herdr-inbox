@@ -14,11 +14,6 @@ export const DEFAULT_TOOL_PATTERNS = [
   "mpl_render",
   "create_visual_artifact",
   "choose_visual_artifact_direction",
-  "Agent",
-  "SubagentWorkflow",
-  "get_subagent_result",
-  "steer_subagent",
-  "answer_subagent",
 ];
 
 export const CONTEXT_MCP_MODE_KEYS = ["lead.mcp", "workerDefaults.mcp"];

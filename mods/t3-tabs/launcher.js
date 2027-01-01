@@ -1,7 +1,7 @@
 // ⌥T, ⌥1…⌥4 and ⌥Tab (keys.json layout:herdr-inbox). t3-tabs answers them: t3-chrome's panel head is hidden with the panel, and a
 // hidden copy hears no command.
 import { run, layout, openOverlay, notify } from "herdr";
-import { panelState, enterPanel, leavePanel, togglePanel, focusTerminal } from "./panel.js";
+import { panelState, enterPanel, leavePanel, togglePanel, focusTerminal, dismissDetails } from "./panel.js";
 import { sidebarParts } from "./sidebar.js";
 import { launcherItems, launcherLabel, launcherSize } from "./surface-launcher.js";
 
@@ -33,7 +33,7 @@ export function focusChat(saved, fit) {
   if (step.hide) {
     if (step.hide.left) { run("layout.hide", { id: "sidebar" }); fit(true); }
     if (step.hide.right) leavePanel();
-    run("t3-actions.dismiss-details", {});
+    dismissDetails();
     // leavePanel gives the keyboard back itself; with only the left one going, it may have been in the sidebar.
     if (!step.hide.right) focusTerminal();
   } else if (step.show) {

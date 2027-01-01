@@ -18,7 +18,7 @@ const context = vm.createContext({ KEY: { panels: 't3.panels', panelWidth: 't3.p
 // shows the change has Details and the toggle where they end up. Checked at every step below.
 const endFits = () => assert.equal(ui.end, ui.open ? 0 : 4 + 28 + (ui.buttons ? 8 + 3 * 28 : 0), `window-end for a panel ${ui.open ? 'open' : 'closed'}`);
 for (const f of ['terminal-context.js', 'surfaces.js', 'panel.js']) vm.runInContext(fs.readFileSync(`${__dirname}/${f}`, 'utf8').replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, ''), context);
-const p = vm.runInContext('({ pickSurface, edgeResizePx, resizeEdge, panelRoom, fitPanel, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, togglePanelWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
+const p = vm.runInContext('({ dismissDetails, pickSurface, edgeResizePx, resizeEdge, panelRoom, fitPanel, toggleEnter, enterPanel, leavePanel, stepSurface, hidePanel, panelState, showPage, openFile, closeSurface, togglePanel, toggleWide, togglePanelWide, restorePanel, syncPanel, activateSurface, resetFilesTabs, reviewRepo, openReview, reviewShown, surfacesFor })', context);
 for (const k of ['showPage', 'openFile', 'closeSurface', 'togglePanel', 'toggleWide', 'togglePanelWide', 'restorePanel', 'syncPanel', 'activateSurface']) { const f = p[k]; p[k] = (...a) => { const r = f(...a); endFits(); return r; }; }
 const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active ? '*' : '') + t.id).join(' ');
 
@@ -281,6 +281,22 @@ const tabs = () => p.panelState().tabs.map(t => (t.id === p.panelState().active 
     const layoutJson = JSON.parse(fs.readFileSync(`${__dirname}/../layouts/herdr-inbox.json`, 'utf8'));
     const work = layoutJson.children.find(c => c.id === 'work');
     assert.ok(Number.isFinite(work?.min) && work.min >= 240, `work column must set a positive min width >= 240, got ${work?.min}`);
+  }
+  {
+    // Switching tabs while `work` is hidden (expanded panel) or on `work-home` must not call `t3-actions.dismiss-details`, because t3-actions is unmounted there.
+    const calls = [], realLayout = context.layout, realRun = context.run;
+    let workHidden = true, workView = 'work-away';
+    context.layout = () => ({ children: [{ id: 'work', hidden: workHidden, children: [{ id: 'work-view', active: workView, children: [{ id: 'actions' }] }] }, { id: 'panel', hidden: false, children: [{ id: 'panel-body', active: 'files', children: [{ id: 'files' }, { id: 'project' }, { id: 'panel-empty' }] }] }] });
+    context.run = (cmd) => { calls.push(cmd); };
+    p.dismissDetails();
+    assert.deepEqual(calls, [], 'work hidden: t3-actions is not mounted');
+    workHidden = false; workView = 'work-home';
+    p.dismissDetails();
+    assert.deepEqual(calls, [], 'work-home active: t3-actions is not mounted');
+    workView = 'work-away';
+    p.dismissDetails();
+    assert.deepEqual(calls, ['t3-actions.dismiss-details'], 'work-away visible: Details dismissed');
+    context.layout = realLayout; context.run = realRun;
   }
   console.log('ok: each space keeps its panel and tabs, hides, widens and restores; Review reads the tab\'s repository; Herdr\'s own stack');
 })().catch(e => { console.error(e); process.exit(1); });

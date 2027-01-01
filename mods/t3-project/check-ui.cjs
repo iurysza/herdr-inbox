@@ -1797,9 +1797,9 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     calls.length = 0; p.toggleContextMcp("lead", "notion", cx); await cx.flush();
     assert.ok(calls.some((x) => x.startsWith("config set chief lead.")), "a switch saves to its project.json");
     p.leadContextDirty = { dirty: true, items: ["mcps"], hasConfigChanges: true, hasDocChanges: false, docs: [] };
-    assert.ok(find(draw(), "t3-ctx-chief-bar") && !find(draw(), "t3-ctx-apply") && !find(draw(), "t3-ctx-wake-lead"));
-    calls.length = 0; p.reloadLeadContext(cx); p.wakeLeadContext(cx); await cx.flush();
-    assert.ok(!calls.some((x) => /^lead|reload/.test(x)), "its chat is never reloaded from here");
+    assert.ok(find(draw(), "t3-ctx-apply"), "Chief gets Apply changes / reload bar");
+    calls.length = 0; p.reloadLeadContext(cx); await cx.flush();
+    assert.ok(calls.some((x) => x === "lead chief --reload --focus --json"), "Chief reloads via nexus lead chief --reload");
 
     // An older nexus: no such project, so its Overview stands alone.
     await to("t28c"); assert.deepEqual([p.project.slug, tabs()[0], p.isChief()], ["ai", "Tasks", false], "and back to a project");

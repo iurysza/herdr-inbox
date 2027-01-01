@@ -1322,8 +1322,7 @@ export default class Project extends View {
 
   runLeadCommand(argv, okTitle, okBody, cx) {
     const slug = this.project?.slug;
-    // Never the Chief: its terminal is the chat the person is in, maybe from their phone.
-    if (!slug || this.leadReload.busy || this.isChief()) return;
+    if (!slug || this.leadReload.busy) return;
     const pSeq = this.projectSeq;
     const machine = this.machine;
     const seq = ++this.leadReloadSeq;
@@ -1357,13 +1356,15 @@ export default class Project extends View {
   reloadLeadContext(cx) {
     const { argv, error } = leadReloadArgs(this.project?.slug);
     if (error) { this.leadReload = { busy: false, error }; cx.notify(); return; }
-    this.runLeadCommand(argv, "Reloaded Lead", (parsed) => parsed.terminal ? `Started fresh Lead in ${parsed.terminal}.` : "Started fresh Lead.", cx);
+    const who = this.isChief() ? "Chief" : "Lead";
+    this.runLeadCommand(argv, `Reloaded ${who}`, (parsed) => parsed.terminal ? `Started fresh ${who} in ${parsed.terminal}.` : `Started fresh ${who}.`, cx);
   }
 
   wakeLeadContext(cx) {
     const { argv, error } = leadWakeArgs(this.project?.slug);
     if (error) { this.leadReload = { busy: false, error }; cx.notify(); return; }
-    this.runLeadCommand(argv, "Started Lead", (parsed) => parsed.terminal ? `Lead running in ${parsed.terminal}.` : "Lead started with updated context.", cx);
+    const who = this.isChief() ? "Chief" : "Lead";
+    this.runLeadCommand(argv, `Started ${who}`, (parsed) => parsed.terminal ? `${who} running in ${parsed.terminal}.` : `${who} started with updated context.`, cx);
   }
 
   beginFileEdit(node, cx) {

@@ -73,12 +73,22 @@ function save(want) {
   setShared(KEY.panels, { ...all, [id]: { tabs: was.tabs ?? [], active: was.active ?? null, open: Boolean(was.open), wide: Boolean(was.wide), ...want } });
 }
 
+/** Closes Details when `t3-actions` is mounted; calling it while `work` is hidden (wide panel) or on Home fails in Herdr. */
+export function dismissDetails() {
+  const root = layout();
+  if (layoutNode(root, "work")?.hidden) return;
+  const view = layoutNode(root, "work-view");
+  if (view?.active && view.active !== "work-away") return;
+  if (layoutNode(root, "actions")?.hidden) return;
+  run("t3-actions.dismiss-details", {});
+}
+
 // A step's result shown: stored, its slot selected, the panel open. Opening the panel puts Details away (T3).
 function showSurfaces(next, keepDetails = false) {
   save({ tabs: next.tabs, active: next.active, open: true });
   run("layout.select", { stack: "panel-body", child: slot(next.active) });
   showPanel(true);
-  if (!keepDetails) run("t3-actions.dismiss-details", {});
+  if (!keepDetails) dismissDetails();
 }
 
 /** A tab picked (its tab, a key): it shows and is revealed again. */
@@ -240,7 +250,7 @@ export function togglePanel(page) {
   else {
     run("layout.select", { stack: "panel-body", child: "panel-empty" });
     showPanel(true);
-    run("t3-actions.dismiss-details", {});
+    dismissDetails();
     save({ open: true, wide: false });
   }
 }
