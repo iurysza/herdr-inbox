@@ -1,0 +1,127 @@
+{
+  "projects": [
+    {
+      "slug": "beta",
+      "name": "Proj beta",
+      "state": "idle",
+      "folder": "~/.projects/beta",
+      "lead": "t8",
+      "leadModel": "claude-code/claude-opus-5-6:medium"
+    },
+    {
+      "slug": "alpha",
+      "name": "Alpha",
+      "state": "stopped",
+      "folder": "~/dev/alpha",
+      "leadModel": "claude-code/claude-opus-5-6:medium"
+    }
+  ],
+  "overview": {
+    "version": 1,
+    "commitments": [
+      {
+        "id": "request:beta:tsk_pick",
+        "project": "beta",
+        "title": "Pick a demo colour",
+        "kind": "request",
+        "status": "needs-iury",
+        "at": "2026-12-13T18:59:00Z",
+        "owner": "lead:beta",
+        "source": "Nexus requests",
+        "askId": "ask-demo"
+      },
+      {
+        "id": "request:beta:tsk_wait",
+        "project": "beta",
+        "title": "Publish the demo page",
+        "kind": "request",
+        "status": "blocked",
+        "at": "2026-12-13T18:59:00Z",
+        "owner": "lead:beta",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:beta:tsk_fail",
+        "project": "beta",
+        "title": "Rename the demo",
+        "kind": "request",
+        "status": "failed",
+        "at": "2026-12-13T18:00:00Z",
+        "owner": "lead:beta",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:alpha:tsk_cut",
+        "project": "alpha",
+        "title": "Check the demo build",
+        "kind": "request",
+        "status": "uncertain",
+        "at": "2026-12-13T18:00:00Z",
+        "owner": "lead:alpha",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:alpha:tsk_open",
+        "project": "alpha",
+        "title": "Draft the demo notes",
+        "kind": "request",
+        "status": "open",
+        "at": "2026-12-13T18:00:00Z",
+        "owner": "lead:alpha",
+        "source": "Nexus requests"
+      }
+    ],
+    "upcoming": [
+      {
+        "id": "job::demo-import",
+        "project": "",
+        "title": "demo-import",
+        "kind": "job",
+        "status": "failed",
+        "at": "2026-12-13T22:00:00Z",
+        "source": "Clockwork"
+      },
+      {
+        "id": "job::demo-late",
+        "project": "",
+        "title": "demo-late",
+        "kind": "job",
+        "status": "overdue",
+        "at": "2026-12-13T18:00:00Z",
+        "source": "Clockwork"
+      },
+      {
+        "id": "reminder:alpha:rem--alpha--a1b2c3",
+        "project": "alpha",
+        "title": "Look at the demo",
+        "kind": "reminder",
+        "status": "scheduled",
+        "at": "2026-12-13T20:00:00Z",
+        "owner": "terminal t1",
+        "source": "Nexus reminders"
+      },
+      {
+        "id": "crew:alpha:docs",
+        "project": "alpha",
+        "title": "Docs",
+        "kind": "crew",
+        "status": "scheduled",
+        "at": "2026-12-13T21:00:00Z",
+        "owner": "lead:alpha",
+        "source": "Nexus crew"
+      },
+      {
+        "id": "job::demo-off",
+        "project": "",
+        "title": "demo-off",
+        "kind": "job",
+        "status": "paused",
+        "source": "Clockwork"
+      }
+    ],
+    "warnings": [],
+    "scope": [
+      "Google Tasks and Calendar are not read here"
+    ]
+  }
+}

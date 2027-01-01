@@ -16,11 +16,11 @@ The Nexus page (`t3-project`; its page, mod and command ids stay `project`): the
 
 The focused terminal with `project.role=chief` and no `project` label (`lists-filter.js` `chiefLabels`) is `nexus`'s Chief, checked before anything below, as a project may own its space or folder. It clears the project and shows `chief-view.js`: name and badge as Inbox's, status, terminal, machine, folder, then its overview. No tabs, no controls.
 
-The overview is `nexus chief brief --json`'s `overview` (`version: 1`, `commitments[]`, `upcoming[]`, `warnings[]`), the only thing run while the Chief is up: every 15 s with the page in front, 10 s at most, on the Chief's machine (`chief-state.js`, `chief-model.js`).
+The overview is `nexus chief brief --json`'s `overview` (`version: 1`, `commitments[]`, `upcoming[]`, `warnings[]`, optional `scope[]`), the only thing run while the Chief is up: every 15 s with the page in front, 10 s at most, on the Chief's machine (`chief-state.js`, `chief-model.js`).
 
-- **Needs you** is every `blocked`, `needs-iury`, `uncertain` or `failed` item of either list; **In progress** the other commitments; **Coming up** the other upcoming items, by time, then those without one, then `paused`. An unknown status shows as written.
+- **Needs you** is every `blocked`, `needs-iury`, `uncertain` or `failed` item of either list; **In progress** the other commitments and every `running` item; **Coming up** the other upcoming items, by time, then those without one, then `paused`. An unknown status shows as written. Only `overdue`, or `scheduled` more than 2 minutes past (`nexus`'s own allowance), is late. A `failed` item's time to come is its next run.
 - All of it is text. `source` is a label and is never opened or run, and `askId` isn't shown.
-- An empty section says there is nothing only when there are no `warnings`, no missing list and no unreadable item. Otherwise a card names what is missing.
+- An empty section says there is nothing only when there are no `warnings`, no missing list and no unreadable item. Otherwise a card names what is missing. `scope` is what `nexus` leaves out by design: dim lines under **Coming up**, never in that card. With a scope an empty overview keeps its sections instead of **All clear**, which would speak for what wasn't looked at.
 - No `overview` is an older `nexus`; another `version` is a newer one. A failed read keeps the last answer's items and says when they were read; with no items to keep, the page says it couldn't read.
 
 `detectProject`, first match wins: the focused terminal's `project=<slug>` label; the active space's name in a project's `spaces` (from `nexus list`) or equal to its name; the focused `cwd` inside a project's folders or its `~/.projects/<slug>` directory, the longest match. Polled every second; a change drops the sheet, edits and row errors.

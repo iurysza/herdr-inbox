@@ -656,10 +656,8 @@ SWIFT
   jq -n --arg d "$display_uuid" '{state: "windowed", display: ($d | ascii_downcase), bounds: [80, 70, 1440, 960]}' > "$A/window.json"
 
   before_front=$(frontmost_app)
-  (
-    cd "$H"
-    demo python3 -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' "$HERDR_BIN" > "$D/app.log" 2>&1 < /dev/null &
-  )
+  # Opened behind and hidden, so it takes no focus. `open` hands on the environment `demo` gives it.
+  demo /usr/bin/open -n -g -j --stdout "$D/app.log" --stderr "$D/app.log" "$app_bundle"
 
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     demo herdr-app status >/dev/null 2>&1 && break

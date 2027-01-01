@@ -137,31 +137,18 @@ if (cmd === "show") {
   process.exit(0);
 }
 
-// The Chief's brief, overview v1. Made-up asks, reminders and jobs; `legacy` is a nexus from before the overview.
+// The Chief's brief: nexus's own test fixture, its clock moved to now, plus a run under way. `legacy` is a nexus from before the overview.
 if (cmd === "chief" && args[1] === "brief") {
   if (mode === "offline") {
     console.error("Error [OFFLINE]: nexus store unavailable (simulated offline)");
     process.exit(1);
   }
-  const s = readState(), at = (min) => new Date(Date.now() + min * 60000).toISOString();
-  const brief = { markdown: "", projects: [{ slug: s.slug, name: s.name }, ...s.otherProjects.map(({ slug, name }) => ({ slug, name }))], herdrAvailable: true };
-  const commitments = [
-    { id: "ask:beacon-app:1", project: "beacon-app", title: "Choose how long a sign-in lasts before v2.4 ships: 15 minutes is safer, 24 hours keeps offline users signed in", kind: "request", status: "needs-iury", at: at(-190), owner: "Beacon Lead", source: "nexus requests", askId: "ask_release" },
-    { id: "ask:harbor-web:2", project: "harbor-web", title: "Berth map can't load its test tiles", kind: "request", status: "blocked", at: at(-46), owner: "Harbor Lead", source: "nexus requests" },
-    { id: "ask:harbor-web:3", project: "harbor-web", title: "Ask for the spring timetable copy", kind: "request", status: "uncertain", at: at(-12), owner: "Harbor Lead", source: "nexus requests" },
-    { id: "ask:beacon-app:4", project: "beacon-app", title: "Retry failed offline syncs with a growing delay and record each attempt", kind: "request", status: "open", at: at(-72), owner: "Beacon Lead", source: "nexus requests", askId: "ask_release" },
-    { id: "ask:harbor-web:5", project: "harbor-web", title: "Draft the ferry delay banner", kind: "request", status: "open", at: at(-8), owner: "Harbor Lead", source: "nexus requests" },
-  ];
-  const upcoming = [
-    { id: "crew:beacon-app:docs", project: "beacon-app", title: "Docs gardener", kind: "crew", status: "scheduled", at: at(130), owner: "Beacon Lead", source: "nexus crew" },
-    { id: "rem:beacon-app:1", project: "beacon-app", title: "Check whether the release build went green", kind: "reminder", status: "scheduled", at: at(-4), owner: "sync-queue", source: "nexus remind" },
-    { id: "rem:harbor-web:2", project: "harbor-web", title: "Compare the new berth map with the printed one", kind: "reminder", status: "scheduled", at: at(25), owner: "Harbor Lead", source: "nexus remind" },
-    { id: "job::backup", project: "", title: "nightly-backup", kind: "job", status: "failed", at: at(-610), source: "Clockwork" },
-    { id: "crew:harbor-web:press", project: "harbor-web", title: "Daily Press", kind: "crew", status: "paused", source: "nexus crew" },
-  ];
-  if (mode === "empty") brief.overview = { version: 1, commitments: [], upcoming: [], warnings: [] };
-  else if (mode === "degraded") brief.overview = { version: 1, commitments: commitments.slice(3), upcoming: [], warnings: ["Clockwork didn't answer, so scheduled jobs are missing.", "Harbor Web's request ledger couldn't be read."] };
-  else if (mode !== "legacy") brief.overview = { version: 1, commitments, upcoming, warnings: [] };
+  const brief = require("./chief-brief-v1.json"), o = brief.overview, shift = Date.now() - Date.parse("2026-12-13T19:00:00Z");
+  o.upcoming.push({ id: "job::demo-sync", project: "", title: "demo-sync", kind: "job", status: "running", at: "2026-12-13T18:48:00Z", source: "Clockwork" });
+  for (const x of [...o.commitments, ...o.upcoming]) if (x.at) x.at = new Date(Date.parse(x.at) + shift).toISOString();
+  if (mode === "empty") Object.assign(o, { commitments: [], upcoming: [] });
+  if (mode === "degraded") Object.assign(o, { commitments: o.commitments.filter((x) => x.status === "open"), upcoming: [], warnings: ["Clockwork is unavailable: run times are unknown and standalone jobs are missing", "requests of beta are unreadable: some may be missing"] });
+  if (mode === "legacy") delete brief.overview;
   console.log(JSON.stringify(brief));
   process.exit(0);
 }

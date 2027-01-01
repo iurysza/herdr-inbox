@@ -47,7 +47,7 @@ const itemRow = (view, t, x, names, part, i) => (edge) => {
         .when(soon && Boolean(w.clock), (el) => el.child(div().flex_none().text_color(t.muted).child(w.clock)))
         .child(tipped(view, t, `${id}-about`, about, div().min_w(0).truncate().child(about), { shrink: true }))))
     .child(h_flex().h(18).flex_none().gap(6).items_center()
-      .when(Boolean(w.badge), (el) => el.child(badge(t, `${id}-status`, w.badge, { color: TONE[w.tone] })))
+      .when(Boolean(w.badge), (el) => el.child(badge(t, `${id}-status`, w.badge, { color: w.late ? TONE.warn : TONE[w.tone] })))
       .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim)))));
 };
 
@@ -67,10 +67,10 @@ function overview(view, t) {
   if (got.kind === "legacy") return empty("nexus-warp", "No overview from this nexus", "Update nexus to see what needs you, what is in progress and what is coming up.");
   if (got.kind === "newer") return empty("nexus-warp", "This nexus is newer than this page", "Update Herdr Inbox to read its overview.");
   const partial = got.gaps.length > 0, gaps = partial && gapsCard(t, got.gaps);
-  if (!partial && !items) return empty("circle-check", "All clear", "Nothing needs you, nothing is in progress and nothing is coming up.");
-  const section = (part, title, items, none) => sectionWith(t, `t3-chief-${part}`, title, [items.length > 0 && readout(`t3-chief-${part}-count`, String(items.length), t.dim)],
-    ruled(t, `t3-chief-${part}-card`, items.length ? items.map((x, i) => itemRow(view, t, x, got.names, part, i)) : [quiet(t, `t3-chief-${part}-none`, partial ? "None reported, but not everything could be read." : stale ? "None at the last read." : none)]));
-  return [stale, gaps, section("needs", "Needs you", got.needs, "Nothing needs you."), section("active", "In progress", got.active, "Nothing is in progress."), section("next", "Coming up", got.next, "Nothing is scheduled.")];
+  if (!partial && !items && !got.scope.length) return empty("circle-check", "All clear", "Nothing needs you, nothing is in progress and nothing is coming up.");
+  const section = (part, title, items, none, ...below) => sectionWith(t, `t3-chief-${part}`, title, [items.length > 0 && readout(`t3-chief-${part}-count`, String(items.length), t.dim)],
+    ruled(t, `t3-chief-${part}-card`, items.length ? items.map((x, i) => itemRow(view, t, x, got.names, part, i)) : [quiet(t, `t3-chief-${part}-none`, partial ? "None reported, but not everything could be read." : stale ? "None at the last read." : none)]), ...below);
+  return [stale, gaps, section("needs", "Needs you", got.needs, "Nothing needs you."), section("active", "In progress", got.active, "Nothing is in progress."), section("next", "Coming up", got.next, "Nexus has nothing coming up.", ...got.scope.map((text, i) => note(t, `t3-chief-scope-${i}`, text)))];
 }
 
 /** @param {any} view @param {any} t @param {{ address: string, title: string, status: string, machine: string | null, folder: string }} chief */

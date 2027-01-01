@@ -304,7 +304,7 @@ export default class Project extends View {
     // The Chief has no project (chief-view.js), and none is on its way.
     if (this.chief) {
       const { answer: got, problem } = this.chiefState, rows = (part, items) => (items ?? []).map((x) => ({ key: `chief:${part}:${x.id}`, role: "row", label: x.title, value: x.status || null, detail: [part, x.project].filter(Boolean).join(" · ") }));
-      const state = got?.kind === "ok" ? [got.gaps.length && "incomplete", problem && "not refreshed"] : [got ? "no overview from this nexus" : problem && "couldn't read the overview"];
+      const state = got?.kind === "ok" ? [got.gaps.length && "incomplete", problem && "not refreshed", ...got.scope] : [got ? "no overview from this nexus" : problem && "couldn't read the overview"];
       return { pending: !got && !problem, info: ["the Chief, which has no project", ...state.filter(Boolean)].join("; "), elements: [...rows("needs you", got?.needs), ...rows("in progress", got?.active), ...rows("coming up", got?.next)] };
     }
     // Just opened, it has yet to list the projects, then to look which one this is: "no project" is an answer only after both.

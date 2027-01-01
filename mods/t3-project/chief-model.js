@@ -17,6 +17,8 @@ const TONES = { blocked: "warn", "needs-iury": "warn", uncertain: "warn", failed
 const ENDED = ["done", "completed", "cancelled", "expired"];
 /** What its section's name already says of it. */
 const PLAIN = ["needs-iury", "open", "scheduled"];
+/** nexus's own allowance before a run that hasn't started is overdue. */
+const LATE = 2 * 60000;
 
 const normalizeItem = (raw) => {
   const id = str(raw?.id), title = str(raw?.title);
@@ -26,6 +28,7 @@ const normalizeItem = (raw) => {
 /**
  * A run of CHIEF_ARGS as one of: `ok` with its sections; `legacy`, a nexus from before the overview; `newer`, one this page
  * can't read; `failed` with why. `gaps` is what couldn't be read: while there are any, an empty section isn't known to be empty.
+ * `scope` is what nexus leaves out by design: no failure, but nothing here speaks for it.
  */
 export function readOverview(res) {
   const raw = parseJson(res);
@@ -36,7 +39,8 @@ export function readOverview(res) {
   const o = raw.overview;
   if (!o || typeof o !== "object") return { kind: "legacy" };
   if (o.version !== VERSION) return { kind: "newer" };
-  const gaps = (Array.isArray(o.warnings) ? o.warnings : []).map((w) => str(w)).filter(Boolean), seen = new Set();
+  const texts = (v) => (Array.isArray(v) ? v : []).map((x) => str(x).replace(/^./, (c) => c.toUpperCase())).filter(Boolean);
+  const gaps = texts(o.warnings), scope = texts(o.scope), seen = new Set();
   let unread = 0;
   const take = (key) => {
     if (!Array.isArray(o[key])) { gaps.push(`nexus didn't report its ${key === "upcoming" ? "upcoming items" : key}.`); return []; }
@@ -46,22 +50,24 @@ export function readOverview(res) {
       return Boolean(seen.add(x.id));
     });
   };
-  const commitments = take("commitments"), upcoming = take("upcoming"), waits = (x) => x.status in TONES;
+  const commitments = take("commitments"), upcoming = take("upcoming"), waits = (x) => x.status in TONES, runs = (x) => x.status === "running";
   if (unread) gaps.push(`${unread} ${unread === 1 ? "item" : "items"} couldn't be read.`);
   const names = Object.fromEntries((Array.isArray(raw.projects) ? raw.projects : []).map((p) => [str(p?.slug), str(p?.name)]));
   const order = (x) => (x.status === "paused" ? 2 : x.at ? 0 : 1);
-  return { kind: "ok", names, gaps, needs: [...commitments, ...upcoming].filter(waits), active: commitments.filter((x) => !waits(x)),
-    next: upcoming.filter((x) => !waits(x)).sort((a, b) => order(a) - order(b) || a.at - b.at) };
+  return { kind: "ok", names, gaps, scope, needs: [...commitments, ...upcoming].filter(waits), active: [...commitments.filter((x) => !waits(x)), ...upcoming.filter(runs)],
+    next: upcoming.filter((x) => !waits(x) && !runs(x)).sort((a, b) => order(a) - order(b) || a.at - b.at) };
 }
 
-/** An item in words. `soon`: it is in Coming up, where a time gone by is overdue. */
+/** An item in words. `soon`: it is in Coming up, where a run that should have started is late. */
 export function itemWords(x, names = {}, { soon = false, now = Date.now() } = {}) {
   const age = x.at && x.at <= now ? relAge(new Date(x.at).toISOString(), now) : "", ago = age && (age === "now" ? "just now" : `${age} ago`);
-  const paused = x.status === "paused", late = soon && Boolean(ago) && !paused;
+  const paused = x.status === "paused", due = soon && Boolean(ago) && ["scheduled", "overdue"].includes(x.status);
+  const late = soon && (x.status === "overdue" || (due && now - x.at > LATE)), lead = /^lead:(.+)$/.exec(x.owner)?.[1];
+  const owner = !lead ? x.owner : lead === x.project ? "its Lead" : `${names[lead] || lead} Lead`;
   return {
-    tone: TONES[x.status] ?? "dim", badge: PLAIN.includes(x.status) ? "" : words(x.status), late,
-    time: !x.at || paused ? "" : ago ? (late ? `Due ${ago}` : ago) : untilText(new Date(x.at).toISOString(), now),
+    tone: TONES[x.status] ?? "dim", badge: PLAIN.includes(x.status) || (late && due) ? "" : words(x.status), late,
+    time: !x.at || paused ? "" : ago ? (due ? `Due ${ago}` : ago) : `${x.status === "failed" ? "Next " : ""}${untilText(new Date(x.at).toISOString(), now)}`,
     clock: x.at ? `${dayText(x.at, now)} ${clockText(x.at)}` : "",
-    about: [x.project && (names[x.project] || x.project), words(x.kind), x.owner && `with ${x.owner}`, x.source && `from ${x.source}`].filter(Boolean),
+    about: [x.project && (names[x.project] || x.project), words(x.kind), owner && `with ${owner}`, x.source && `from ${x.source}`].filter(Boolean),
   };
 }
