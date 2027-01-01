@@ -43,14 +43,28 @@ function readFirst(advice, ranked, shown) {
   return highFor === null || dueFor === null || !(high || due || unblocks) ? null : { id: item.id, high, highFor, due, dueFor, unblocks };
 }
 
-/** `first` in words, "" without one. Further off than today or yesterday a deadline is its day alone, unless `exact`. */
-export function whyFirst(first, now = Date.now(), exact = false) {
+const sentence = (parts) => parts.filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase());
+const cut = (title, max) => { const c = [...title]; return c.length > max ? `${c.slice(0, max - 1).join("").trimEnd()}…` : title; };
+const counted = (n) => `unblocks ${n} ${n === 1 ? "item" : "items"}`;
+
+/** `first` in full, for the hover label; "" without one. */
+export function whyFirstFull(first, now = Date.now()) {
   if (!first) return "";
   const { high, highFor, due, dueFor, unblocks } = first, lent = (title) => (title ? ` for “${title}”` : "");
-  const day = due ? dayText(due, now) : "", near = /^(Today|Yesterday)$/.test(day);
-  const when = due && `${due < now ? "overdue since" : "due"} ${near ? day.toLowerCase() : day}${near || exact ? ` ${clockText(due)}` : ""}`;
+  const when = due && `${due < now ? "overdue since" : "due"} ${dayText(due, now).replace(/^(Today|Yesterday)$/, (d) => d.toLowerCase())} ${clockText(due)}`;
   const stated = high && due && highFor === dueFor ? [`high priority, ${when}${lent(dueFor)}`] : [high && `high priority${lent(highFor)}`, due && `${when}${lent(dueFor)}`];
-  return [...stated, unblocks && `unblocks ${unblocks} ${unblocks === 1 ? "item" : "items"}`].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase());
+  return sentence([...stated, unblocks && counted(unblocks)]);
+}
+
+/** `first` short enough for two lines of the narrowest panel: what it blocks is named with what that lends it, and long titles are cut. */
+export function whyFirst(first, now = Date.now()) {
+  if (!first) return "";
+  const { high, highFor, due, dueFor, unblocks } = first, day = due ? dayText(due, now) : "";
+  const date = day === "Today" ? `today ${clockText(due)}` : day.replace(/^\w+ (?=\d)/, ""), late = due && due < now;
+  const own = [high && !highFor && "high priority", due && !dueFor && (late ? "overdue" : `due ${date}`)].filter(Boolean).join(", ");
+  const lenders = [...new Set([high && highFor, due && dueFor].filter(Boolean))], more = lenders.length > 1 ? 0 : unblocks - lenders.length;
+  const named = lenders.map((title) => `“${cut(title, lenders.length > 1 ? 16 : 24)}” (${[title === highFor && "high priority", title === dueFor && (late ? "overdue" : date)].filter(Boolean).join(", ")})`);
+  return sentence([own, lenders.length ? `blocks ${named.join(" and ")}${more > 0 ? ` and ${more} more` : ""}` : unblocks && counted(unblocks)]);
 }
 
 /**

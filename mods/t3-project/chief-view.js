@@ -9,7 +9,7 @@ import { STATUS_COLOR } from "./inspector.js";
 import { badge, blank, dot } from "./parts.js";
 import { card, note, quiet, readout, ruled, sectionWith } from "./settings-card.js";
 import { TONE } from "./crew-view.js";
-import { itemWords, whyFirst } from "./chief-model.js";
+import { itemWords, whyFirst, whyFirstFull } from "./chief-model.js";
 import { clockText, dayText } from "./schedule-model.js";
 import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
@@ -51,7 +51,7 @@ const itemRow = (view, t, x, names, part, i, first) => (edge) => {
       .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim)))));
   return edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(1).child(row)
     .when(Boolean(why), (el) => el.child(h_flex().min_w(0).pl(24).text_size(TEXT.body).line_height("16px").text_color(t.dim)
-      .child(tipped(view, t, `${id}-why`, whyFirst(first, Date.now(), true), div().min_w(0).truncate().child(`Why first: ${why}`), { shrink: true }))));
+      .child(tipped(view, t, `${id}-why`, whyFirstFull(first), div().min_w(0).child(`Why first: ${why}`), { grow: true }))));
 };
 
 function gapsCard(t, gaps) {

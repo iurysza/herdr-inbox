@@ -11,7 +11,7 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
 (async () => {
   let answer = () => v1();
   const asked = [], env = { runs: [], herdr: { home: () => "/h", settings: () => ({ zoom: 1, font_family: "m" }), exec: async (cmd, args, opts) => { asked.push([cmd, ...args, opts.on]); return answer(); } } };
-  const { readOverview, itemWords, whyFirst } = loadMod(env, "./chief-model.js"), ids = (list) => plain(list.map((x) => x.id));
+  const { readOverview, itemWords, whyFirst, whyFirstFull } = loadMod(env, "./chief-model.js"), ids = (list) => plain(list.map((x) => x.id));
 
   const full = readOverview(v1({ commitments: [item("b", "blocked"), item("o", "open"), item("u", "uncertain"), item("n", "needs-iury"), item("d", "done"), item("o", "open")],
     upcoming: [item("p", "paused", { at: at(1) }), item("x", "scheduled"), item("l", "scheduled", { at: at(90) }), item("s", "scheduled", { at: at(5) }), item("f", "failed")] }));
@@ -74,11 +74,15 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
   const why = (...a) => whyFirst(readOverview(advised(...a)).first, NOW);
   assert.deepEqual([why({ priority: "high", dueAt: soonAt, unblocks: 2 }), why({ priority: "high", dueAt: soonAt, priorityFrom: other, dueFrom: other, unblocks: 1 }), why({ priority: "high", dueAt: soonAt, dueFrom: other }),
     why({ priority: "normal", dueAt: new Date(2026, 11, 11, 9, 5).toISOString(), dueFrom: first }), why({ priority: "low", unblocks: 1 })],
-  ["High priority, due Mon 14 Dec · unblocks 2 items", "High priority, due Mon 14 Dec for “Draft the demo notes” · unblocks 1 item", "High priority · due Mon 14 Dec for “Draft the demo notes”",
-    "Overdue since Fri 11 Dec", "Unblocks 1 item"], "local time, and another item by its title");
+  ["High priority, due 14 Dec · unblocks 2 items", "Blocks “Draft the demo notes” (high priority, 14 Dec)", "High priority · blocks “Draft the demo notes” (14 Dec)",
+    "Overdue", "Unblocks 1 item"], "local time, and another item by its title");
+  const lent = { id: "x", high: true, highFor: "Review the whole launch checklist with everyone", due: Date.parse(soonAt), dueFor: "Draft the demo notes", unblocks: 4 };
+  assert.equal(whyFirst(lent, NOW), "Blocks “Review the whol…” (high priority) and “Draft the demo…” (14 Dec)");
+  assert.equal(whyFirst({ ...lent, high: false, highFor: "", dueFor: lent.highFor, unblocks: 3 }, Date.parse(soonAt) + MIN), "Blocks “Review the whole launch…” (overdue) and 2 more", "a long title is cut, never what follows it");
+  assert.equal(whyFirstFull(lent, NOW), "High priority for “Review the whole launch checklist with everyone” · due Mon 14 Dec 09:05 for “Draft the demo notes” · unblocks 4 items", "the hover label has all of it");
   const far = readOverview(advised({ dueAt: soonAt })).first;
   assert.equal(whyFirst(far, Date.parse(soonAt) - MIN), "Due today 09:05");
-  assert.equal(whyFirst(far, NOW, true), "Due Mon 14 Dec 09:05", "the hover label has the time");
+  assert.equal(whyFirstFull(far, NOW), "Due Mon 14 Dec 09:05");
   for (const [name, ...a] of [["no basis", undefined], ["nothing in it", {}], ["nothing that ranks", { priority: "normal", unblocks: 0 }], ["an unknown priority", { priority: "asap", unblocks: 1 }], ["a time without its zone", { priority: "high", dueAt: "2026-12-14T09:00:00" }],
     ["a count that isn't one", { priority: "high", unblocks: 1.5 }], ["a source that isn't shown", { priority: "high", dueAt: soonAt, dueFrom: "request:beta:gone" }], ["a normal priority's source that isn't shown", { priority: "normal", dueAt: soonAt, priorityFrom: "request:beta:gone" }], ["a source of nothing", { priority: "high", dueFrom: other }],
     ["an item that isn't shown", { priority: "high" }, { id: "request:beta:gone" }], ["an uncertain item", { priority: "high" }, { id: "request:alpha:tsk_cut" }], ["a partial overview", { priority: "high" }, { warnings: ["Clockwork is down"] }],
@@ -88,7 +92,7 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
   // nexus's own `chief-advice-v1.json` (09c5251): a deadline inherited from the work it holds up.
   const real = require("../../scripts/demo/chief-advice-v1.json"), led = readOverview(ok({ projects: [], overview: real.overview, advice: real.advice }));
   assert.equal(led.first.id, "request:atlas:rehearsal-venue");
-  assert.match(whyFirst(led.first, Date.parse(real.now)), /^Due \w+ \d+ Jan for “Launch the demo” · unblocks 1 item$/);
+  assert.match(whyFirst(led.first, Date.parse(real.now)), /^Blocks “Launch the demo” \(\d+ Jan\)$/);
   assert.deepEqual(ids(led.active), real.overview.commitments.filter((x) => x.status === "open").map((x) => x.id), "and the order is the overview's");
 
   const plainPage = await read(() => ok(brief())), high = () => advised({ priority: "high" }), lined = await read(high);
