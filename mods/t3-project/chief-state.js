@@ -14,6 +14,9 @@ export class ChiefState {
     /** Why the latest read failed, "" when it didn't. */ this.problem = "";
   }
 
+  /** Whether the last answer still stands: the latest read didn't fail, and the next isn't long overdue. */
+  current() { return !this.problem && Date.now() - this.answeredAt < 2 * FRESH; }
+
   /** nexus answers for its machine, so another Chief on the same one keeps the answer. */
   tick(machine, cx) {
     if (machine !== this.on) { this.on = machine; this.reset(); }

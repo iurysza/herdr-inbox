@@ -8,7 +8,7 @@
 #   control-room.sh sync            rsync local mods/t3-project into the running disposable preview
 #   control-room.sh do <cmd...>     run herdr-app / hc / nexus inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
-#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline; for the Chief also degraded | empty
+#   control-room.sh mode <m>        switch synthetic nexus mode: full | legacy | offline; for the Chief also degraded | empty | advice
 #   control-room.sh focus <who>     focus the synthetic chief | lead, whose page the panel then shows
 #   control-room.sh shot <png>      capture the disposable Herdr window frame
 #   control-room.sh down            stop disposable Herdr + core and delete $DEMO

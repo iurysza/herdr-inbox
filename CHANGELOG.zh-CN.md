@@ -4,7 +4,7 @@
 
 ## 2027-01-01
 
-- 聚焦 Chief 时，**Nexus** 在它的名字和状态下方显示它跨项目的工作：**Needs you**、**In progress** 和 **Coming up**，每一项写明项目、负责人和时间。页面只读。某个来源读不到时页面会说明，而不是显示为空。`nexus` 不包含的内容（例如 Google Calendar）在 **Coming up** 下方注明。需要 `chief brief` 带有 overview 的 `nexus`；旧版本会提示更新（`t3-project`）。
+- 聚焦 Chief 时，**Nexus** 在它的名字和状态下方显示它跨项目的工作：**Needs you**、**In progress** 和 **Coming up**，每一项写明项目、负责人和时间。页面只读。某个来源读不到时页面会说明，而不是显示为空。`nexus` 不包含的内容（例如 Google Calendar）在 **Coming up** 下方注明。`nexus` 给出某一项应最先处理的理由（例如截止时间）时，该项会多一行 **Why first**。需要 `chief brief` 带有 overview 的 `nexus`；旧版本会提示更新（`t3-project`）。
 
 ## 2026-12-31
 

@@ -11,7 +11,7 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
 (async () => {
   let answer = () => v1();
   const asked = [], env = { runs: [], herdr: { home: () => "/h", settings: () => ({ zoom: 1, font_family: "m" }), exec: async (cmd, args, opts) => { asked.push([cmd, ...args, opts.on]); return answer(); } } };
-  const { readOverview, itemWords } = loadMod(env, "./chief-model.js"), ids = (list) => plain(list.map((x) => x.id));
+  const { readOverview, itemWords, whyFirst } = loadMod(env, "./chief-model.js"), ids = (list) => plain(list.map((x) => x.id));
 
   const full = readOverview(v1({ commitments: [item("b", "blocked"), item("o", "open"), item("u", "uncertain"), item("n", "needs-iury"), item("d", "done"), item("o", "open")],
     upcoming: [item("p", "paused", { at: at(1) }), item("x", "scheduled"), item("l", "scheduled", { at: at(90) }), item("s", "scheduled", { at: at(5) }), item("f", "failed")] }));
@@ -67,6 +67,40 @@ const v1 = (o = {}) => ok({ projects: [{ slug: "ai", name: "Agent Infra" }], ove
   await read(() => v1());
   const lost = await read(() => no("Error [OFFLINE]: store down"));
   assert.ok(/Couldn't read the overview/.test(lost) && !/All clear/.test(lost), "an old empty answer never says all clear");
+
+  // ---- Why first: nexus's advice, one line in the row it names ----
+  const soonAt = new Date(2026, 11, 14, 9, 5).toISOString(), first = "request:beta:tsk_wait", other = "request:alpha:tsk_open";
+  const advised = (basis, { id = first, advice = {}, ...o } = {}) => { const b = brief(); b.advice = { ranked: [{ id, reasons: [`due 2026-12-14T09:00:00Z, from ${other}`], basis }], warnings: [], ...advice }; Object.assign(b.overview, o); return ok(b); };
+  const why = (...a) => whyFirst(readOverview(advised(...a)).first, NOW);
+  assert.deepEqual([why({ priority: "high", dueAt: soonAt, unblocks: 2 }), why({ priority: "high", dueAt: soonAt, priorityFrom: other, dueFrom: other, unblocks: 1 }), why({ priority: "high", dueAt: soonAt, dueFrom: other }),
+    why({ priority: "normal", dueAt: new Date(2026, 11, 11, 9, 5).toISOString(), dueFrom: first }), why({ priority: "low", unblocks: 1 })],
+  ["High priority, due Mon 14 Dec · unblocks 2 items", "High priority, due Mon 14 Dec for “Draft the demo notes” · unblocks 1 item", "High priority · due Mon 14 Dec for “Draft the demo notes”",
+    "Overdue since Fri 11 Dec", "Unblocks 1 item"], "local time, and another item by its title");
+  const far = readOverview(advised({ dueAt: soonAt })).first;
+  assert.equal(whyFirst(far, Date.parse(soonAt) - MIN), "Due today 09:05");
+  assert.equal(whyFirst(far, NOW, true), "Due Mon 14 Dec 09:05", "the hover label has the time");
+  for (const [name, ...a] of [["no basis", undefined], ["nothing in it", {}], ["nothing that ranks", { priority: "normal", unblocks: 0 }], ["an unknown priority", { priority: "asap", unblocks: 1 }], ["a time without its zone", { priority: "high", dueAt: "2026-12-14T09:00:00" }],
+    ["a count that isn't one", { priority: "high", unblocks: 1.5 }], ["a source that isn't shown", { priority: "high", dueAt: soonAt, dueFrom: "request:beta:gone" }], ["a normal priority's source that isn't shown", { priority: "normal", dueAt: soonAt, priorityFrom: "request:beta:gone" }], ["a source of nothing", { priority: "high", dueFrom: other }],
+    ["an item that isn't shown", { priority: "high" }, { id: "request:beta:gone" }], ["an uncertain item", { priority: "high" }, { id: "request:alpha:tsk_cut" }], ["a partial overview", { priority: "high" }, { warnings: ["Clockwork is down"] }],
+    ["a doubted ranking", { priority: "high" }, { advice: { warnings: ["a fact was ignored"] } }]]) assert.equal(why(...a), "", name);
+  assert.deepEqual(plain(readOverview(advised({ priority: "high" }, { advice: { warnings: ["x"] } })).gaps), [], "advice is no part of the overview's own gaps");
+
+  // nexus's own `chief-advice-v1.json` (09c5251): a deadline inherited from the work it holds up.
+  const real = require("../../scripts/demo/chief-advice-v1.json"), led = readOverview(ok({ projects: [], overview: real.overview, advice: real.advice }));
+  assert.equal(led.first.id, "request:atlas:rehearsal-venue");
+  assert.match(whyFirst(led.first, Date.parse(real.now)), /^Due \w+ \d+ Jan for “Launch the demo” · unblocks 1 item$/);
+  assert.deepEqual(ids(led.active), real.overview.commitments.filter((x) => x.status === "open").map((x) => x.id), "and the order is the overview's");
+
+  const plainPage = await read(() => ok(brief())), high = () => advised({ priority: "high" }), lined = await read(high);
+  assert.ok(!/Why first/.test(plainPage));
+  assert.equal(lined.replace(" | Why first: High priority", ""), plainPage, "one line more, and every row where it was");
+  assert.match(strings(find(draw(), "t3-chief-needs-1")).join(" | "), /Publish the demo page.*Why first: High priority/);
+  s.answeredAt -= MIN;
+  assert.ok(!/Why first/.test(said()), "an old answer says nothing of what is first");
+  await read(high);
+  const unread = await read(() => no("Error [OFFLINE]: store down"));
+  assert.ok(/Publish the demo page/.test(unread) && !/Why first/.test(unread), "nor does one that couldn't be refreshed");
+  await read(busy);
 
   // Another machine's Chief: nothing of this one's is left, and a late answer from here is dropped.
   let release; const slow = new Promise((r) => { release = r; });

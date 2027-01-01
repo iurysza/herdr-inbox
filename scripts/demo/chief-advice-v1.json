@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "now": "2027-01-06T12:00:00Z",
+  "overview": {
+    "version": 1,
+    "commitments": [
+      {
+        "id": "request:boreal:rehearsal-polish-2",
+        "project": "boreal",
+        "title": "Polish slide 3",
+        "kind": "request",
+        "status": "blocked",
+        "at": "2027-01-06T11:50:00Z",
+        "owner": "lead:boreal",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:atlas:rehearsal-venue",
+        "project": "atlas",
+        "title": "Confirm the demo venue",
+        "kind": "request",
+        "status": "open",
+        "at": "2027-01-02T09:00:00Z",
+        "owner": "lead:atlas",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:boreal:rehearsal-launch",
+        "project": "boreal",
+        "title": "Launch the demo",
+        "kind": "request",
+        "status": "open",
+        "at": "2027-01-04T09:00:00Z",
+        "owner": "lead:boreal",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:boreal:rehearsal-polish-0",
+        "project": "boreal",
+        "title": "Polish slide 1",
+        "kind": "request",
+        "status": "open",
+        "at": "2027-01-06T11:30:00Z",
+        "owner": "lead:boreal",
+        "source": "Nexus requests"
+      },
+      {
+        "id": "request:boreal:rehearsal-polish-1",
+        "project": "boreal",
+        "title": "Polish slide 2",
+        "kind": "request",
+        "status": "open",
+        "at": "2027-01-06T11:40:00Z",
+        "owner": "lead:boreal",
+        "source": "Nexus requests"
+      }
+    ],
+    "upcoming": [],
+    "warnings": []
+  },
+  "facts": [
+    {
+      "item": "request:atlas:rehearsal-venue",
+      "blocks": [
+        "request:boreal:rehearsal-launch"
+      ],
+      "evidence": "venue note"
+    },
+    {
+      "item": "request:boreal:rehearsal-launch",
+      "dueAt": "2027-01-08T17:00:00Z",
+      "evidence": "launch plan"
+    }
+  ],
+  "want": [
+    "request:atlas:rehearsal-venue",
+    "request:boreal:rehearsal-launch"
+  ],
+  "unranked": [
+    "request:boreal:rehearsal-polish-2",
+    "request:boreal:rehearsal-polish-0",
+    "request:boreal:rehearsal-polish-1"
+  ],
+  "advice": {
+    "ranked": [
+      {
+        "id": "request:atlas:rehearsal-venue",
+        "status": "open",
+        "reasons": [
+          "priority unknown, counted as normal",
+          "due 2027-01-08T17:00:00Z, from request:boreal:rehearsal-launch which it blocks",
+          "unblocks 1"
+        ],
+        "evidence": [
+          "venue note",
+          "launch plan"
+        ],
+        "basis": {
+          "dueAt": "2027-01-08T17:00:00Z",
+          "unblocks": 1,
+          "dueFrom": "request:boreal:rehearsal-launch"
+        }
+      },
+      {
+        "id": "request:boreal:rehearsal-launch",
+        "status": "open",
+        "reasons": [
+          "priority unknown, counted as normal",
+          "due 2027-01-08T17:00:00Z"
+        ],
+        "evidence": [
+          "launch plan"
+        ],
+        "basis": {
+          "dueAt": "2027-01-08T17:00:00Z"
+        }
+      }
+    ],
+    "unranked": [
+      "request:boreal:rehearsal-polish-2",
+      "request:boreal:rehearsal-polish-0",
+      "request:boreal:rehearsal-polish-1"
+    ],
+    "warnings": []
+  }
+}

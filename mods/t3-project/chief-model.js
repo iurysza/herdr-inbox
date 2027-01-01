@@ -25,10 +25,38 @@ const normalizeItem = (raw) => {
   return id && title ? { id, title, project: str(raw.project), kind: str(raw.kind), status: str(raw.status).toLowerCase(), at: Date.parse(str(raw.at)) || 0, owner: str(raw.owner), source: str(raw.source) } : null;
 };
 
+const ZONED = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/i;
+
+/**
+ * What nexus's `advice` says puts its top item first, null unless every stated part can be read and named. Its `reasons` are
+ * prose with raw ids, so only `basis` counts. `priorityFrom` and `dueFrom` are the items it blocks that lend it theirs.
+ */
+function readFirst(advice, ranked, shown) {
+  const top = advice?.ranked?.[0], b = top?.basis, item = ranked.find((x) => x.id === str(top?.id));
+  if (!b || typeof b !== "object" || !item || item.status === "uncertain" || advice.warnings?.length) return null;
+  const { priority = "", dueAt = "", unblocks = 0 } = b, due = ZONED.test(dueAt) ? Date.parse(dueAt) : 0;
+  if (!["", "high", "normal", "low"].includes(priority) || (dueAt !== "" && !due) || !Number.isInteger(unblocks) || unblocks < 0) return null;
+  if ((b.priorityFrom && !priority) || (b.dueFrom && !due)) return null;
+  const nameOf = (from) => { if (!from || from === item.id) return ""; const x = shown.find((y) => y.id === from); return x && x.title !== x.id ? x.title : null; };
+  // Only a high priority puts anything first.
+  const high = priority === "high", highFor = nameOf(b.priorityFrom), dueFor = nameOf(b.dueFrom);
+  return highFor === null || dueFor === null || !(high || due || unblocks) ? null : { id: item.id, high, highFor, due, dueFor, unblocks };
+}
+
+/** `first` in words, "" without one. Further off than today or yesterday a deadline is its day alone, unless `exact`. */
+export function whyFirst(first, now = Date.now(), exact = false) {
+  if (!first) return "";
+  const { high, highFor, due, dueFor, unblocks } = first, lent = (title) => (title ? ` for “${title}”` : "");
+  const day = due ? dayText(due, now) : "", near = /^(Today|Yesterday)$/.test(day);
+  const when = due && `${due < now ? "overdue since" : "due"} ${near ? day.toLowerCase() : day}${near || exact ? ` ${clockText(due)}` : ""}`;
+  const stated = high && due && highFor === dueFor ? [`high priority, ${when}${lent(dueFor)}`] : [high && `high priority${lent(highFor)}`, due && `${when}${lent(dueFor)}`];
+  return [...stated, unblocks && `unblocks ${unblocks} ${unblocks === 1 ? "item" : "items"}`].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase());
+}
+
 /**
  * A run of CHIEF_ARGS as one of: `ok` with its sections; `legacy`, a nexus from before the overview; `newer`, one this page
  * can't read; `failed` with why. `gaps` is what couldn't be read: while there are any, an empty section isn't known to be empty.
- * `scope` is what nexus leaves out by design: no failure, but nothing here speaks for it.
+ * `scope` is what nexus leaves out by design: no failure, but nothing here speaks for it. `first` is readFirst's.
  */
 export function readOverview(res) {
   const raw = parseJson(res);
@@ -54,7 +82,8 @@ export function readOverview(res) {
   if (unread) gaps.push(`${unread} ${unread === 1 ? "item" : "items"} couldn't be read.`);
   const names = Object.fromEntries((Array.isArray(raw.projects) ? raw.projects : []).map((p) => [str(p?.slug), str(p?.name)]));
   const order = (x) => (x.status === "paused" ? 2 : x.at ? 0 : 1);
-  return { kind: "ok", names, gaps, scope, needs: [...commitments, ...upcoming].filter(waits), active: [...commitments.filter((x) => !waits(x)), ...upcoming.filter(runs)],
+  const needs = [...commitments, ...upcoming].filter(waits), active = [...commitments.filter((x) => !waits(x)), ...upcoming.filter(runs)];
+  return { kind: "ok", names, gaps, scope, needs, active, first: gaps.length ? null : readFirst(raw.advice, [...needs, ...active], [...commitments, ...upcoming]),
     next: upcoming.filter((x) => !waits(x) && !runs(x)).sort((a, b) => order(a) - order(b) || a.at - b.at) };
 }
 

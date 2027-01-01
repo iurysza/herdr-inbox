@@ -137,7 +137,7 @@ if (cmd === "show") {
   process.exit(0);
 }
 
-// The Chief's brief: nexus's own test fixture, its clock moved to now, plus a run under way. `legacy` is a nexus from before the overview.
+// The Chief's brief: nexus's own test fixtures, their clock moved to now, plus a run under way. `legacy` is a nexus from before the overview.
 if (cmd === "chief" && args[1] === "brief") {
   if (mode === "offline") {
     console.error("Error [OFFLINE]: nexus store unavailable (simulated offline)");
@@ -148,6 +148,13 @@ if (cmd === "chief" && args[1] === "brief") {
   for (const x of [...o.commitments, ...o.upcoming]) if (x.at) x.at = new Date(Date.parse(x.at) + shift).toISOString();
   if (mode === "empty") Object.assign(o, { commitments: [], upcoming: [] });
   if (mode === "degraded") Object.assign(o, { commitments: o.commitments.filter((x) => x.status === "open"), upcoming: [], warnings: ["Clockwork is unavailable: run times are unknown and standalone jobs are missing", "requests of beta are unreadable: some may be missing"] });
+  if (mode === "advice") {
+    const made = require("./chief-advice-v1.json"), moved = (at) => new Date(Date.parse(at) + Date.now() - Date.parse(made.now)).toISOString();
+    for (const x of made.overview.commitments) x.at = moved(x.at);
+    for (const { basis } of made.advice.ranked) if (basis?.dueAt) basis.dueAt = moved(basis.dueAt);
+    o.commitments = made.overview.commitments; brief.advice = made.advice;
+    brief.projects.push({ slug: "atlas", name: "Atlas" }, { slug: "boreal", name: "Boreal" });
+  }
   if (mode === "legacy") delete brief.overview;
   console.log(JSON.stringify(brief));
   process.exit(0);

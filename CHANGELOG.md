@@ -4,7 +4,7 @@ English · [中文](CHANGELOG.zh-CN.md)
 
 ## 2027-01-01
 
-- **Nexus** with the Chief focused now shows its work across projects under its name and status: **Needs you**, **In progress** and **Coming up**, each item with its project, owner and time. It is read-only. When a source can't be read, the page says so instead of showing nothing. What `nexus` doesn't cover, such as Google Calendar, is noted under **Coming up**. It needs a `nexus` whose `chief brief` has an overview; an older one gets a message to update (`t3-project`).
+- **Nexus** with the Chief focused now shows its work across projects under its name and status: **Needs you**, **In progress** and **Coming up**, each item with its project, owner and time. It is read-only. When a source can't be read, the page says so instead of showing nothing. What `nexus` doesn't cover, such as Google Calendar, is noted under **Coming up**. When `nexus` states why one item comes first, such as its deadline, that item has a **Why first** line. It needs a `nexus` whose `chief brief` has an overview; an older one gets a message to update (`t3-project`).
 
 ## 2026-12-31
 

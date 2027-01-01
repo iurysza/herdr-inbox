@@ -9,7 +9,7 @@ import { STATUS_COLOR } from "./inspector.js";
 import { badge, blank, dot } from "./parts.js";
 import { card, note, quiet, readout, ruled, sectionWith } from "./settings-card.js";
 import { TONE } from "./crew-view.js";
-import { itemWords } from "./chief-model.js";
+import { itemWords, whyFirst } from "./chief-model.js";
 import { clockText, dayText } from "./schedule-model.js";
 import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
@@ -35,11 +35,11 @@ function identity(view, t, chief) {
       .when(Boolean(folder), (el) => el.child(tipped(view, t, "t3-project-chief-folder", folder, div().min_w(0).truncate().child(folder), { shrink: true, below: true }))));
 }
 
-/** `part` "needs" shows its whole title, as that is what the person has to read. */
-const itemRow = (view, t, x, names, part, i) => (edge) => {
+/** `part` "needs" shows its whole title, as that is what the person has to read. `first` is why it comes first, if it does. */
+const itemRow = (view, t, x, names, part, i, first) => (edge) => {
   const id = `t3-chief-${part}-${i}`, soon = part === "next", w = itemWords(x, names, { soon }), ink = TONE[w.tone] ?? t.dim, about = w.about.join(" · ");
   const title = div().min_w(0).text_size(TEXT.title).line_height("18px").text_color(x.status === "paused" ? t.muted : t.foreground).child(x.title);
-  return edge(h_flex().id(id)).min_w(0).px(12).py(8).gap(10).items_start()
+  const why = whyFirst(first), row = h_flex().min_w(0).gap(10).items_start()
     .child(h_flex().h(18).flex_none().items_center().child(svg(iconPath(KIND_ICON[x.kind] ?? "message-square")).size(14).flex_none().text_color(ink)))
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(part === "needs" ? title : tipped(view, t, `${id}-title`, x.title, title.truncate(), { shrink: true }))
@@ -49,6 +49,9 @@ const itemRow = (view, t, x, names, part, i) => (edge) => {
     .child(h_flex().h(18).flex_none().gap(6).items_center()
       .when(Boolean(w.badge), (el) => el.child(badge(t, `${id}-status`, w.badge, { color: w.late ? TONE.warn : TONE[w.tone] })))
       .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim)))));
+  return edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(1).child(row)
+    .when(Boolean(why), (el) => el.child(h_flex().min_w(0).pl(24).text_size(TEXT.body).line_height("16px").text_color(t.dim)
+      .child(tipped(view, t, `${id}-why`, whyFirst(first, Date.now(), true), div().min_w(0).truncate().child(`Why first: ${why}`), { shrink: true }))));
 };
 
 function gapsCard(t, gaps) {
@@ -68,8 +71,9 @@ function overview(view, t) {
   if (got.kind === "newer") return empty("nexus-warp", "This nexus is newer than this page", "Update Herdr Inbox to read its overview.");
   const partial = got.gaps.length > 0, gaps = partial && gapsCard(t, got.gaps);
   if (!partial && !items && !got.scope.length) return empty("circle-check", "All clear", "Nothing needs you, nothing is in progress and nothing is coming up.");
+  const first = s.current() ? got.first : null;
   const section = (part, title, items, none, ...below) => sectionWith(t, `t3-chief-${part}`, title, [items.length > 0 && readout(`t3-chief-${part}-count`, String(items.length), t.dim)],
-    ruled(t, `t3-chief-${part}-card`, items.length ? items.map((x, i) => itemRow(view, t, x, got.names, part, i)) : [quiet(t, `t3-chief-${part}-none`, partial ? "None reported, but not everything could be read." : stale ? "None at the last read." : none)]), ...below);
+    ruled(t, `t3-chief-${part}-card`, items.length ? items.map((x, i) => itemRow(view, t, x, got.names, part, i, x.id === first?.id ? first : null)) : [quiet(t, `t3-chief-${part}-none`, partial ? "None reported, but not everything could be read." : stale ? "None at the last read." : none)]), ...below);
   return [stale, gaps, section("needs", "Needs you", got.needs, "Nothing needs you."), section("active", "In progress", got.active, "Nothing is in progress."), section("next", "Coming up", got.next, "Nexus has nothing coming up.", ...got.scope.map((text, i) => note(t, `t3-chief-scope-${i}`, text)))];
 }
 
