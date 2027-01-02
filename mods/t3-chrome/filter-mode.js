@@ -33,11 +33,15 @@ export function tabAction({ view, part, footer, filterOpen, centerOpen, sidebarH
 // the filter's own context, these win while it or its inputs have the keyboard (as pilot's PilotSearch > Input).
 export const FILTER_KEYS = ["T3Filter > Input", "T3Filter"].flatMap((context) => [
   { keystroke: "tab", action: "t3_filter_mode", context },
-  { keystroke: "shift-tab", action: "t3_filter_mode", context },
+  { keystroke: "shift-tab", action: "t3_filter_mode_back", context },
   { keystroke: "escape", action: "t3_filter_escape", context },
   { keystroke: "cmd-k", action: "t3_filter_close", context },
   { keystroke: "cmd-shift-backspace", action: "t3_filter_clear", context },
-]);
+]).concat(["enter", "space"].map((keystroke) => ({ keystroke, action: "t3_filter_press", context: "T3FilterButton" })));
+
+// While the custom range is open Tab walks it and the search box, round the ends, and doesn't switch the mode: that would close it.
+const RANGE_STOPS = ["search", "from", "to", "cancel", "apply"];
+export const rangeStep = (at, back) => RANGE_STOPS[(Math.max(RANGE_STOPS.indexOf(at), 0) + (back ? RANGE_STOPS.length - 1 : 1)) % RANGE_STOPS.length];
 
 // Escape pops one thing at a time: a submenu, the date range, the search text, then the filter itself.
 export function escapeAction({ subMenu, customOpen, query }) {

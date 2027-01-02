@@ -64,13 +64,13 @@ for (const pick of ["click", "enter"]) {
   assert.deepEqual([h.m.readListsFilter().updated, h.view.customOpen, h.view.rangeFocused], ["custom", false, false]);
   assert.equal(h.c.focused, h.view.titleInput);
 }
-// So do Tab and closing the filter: a field taken away may never say it lost the keyboard, and the arrows would stay dead.
+// So do switching to Projects and closing the filter: a field taken away may never say it lost the keyboard, and the arrows would stay dead.
 {
   const h = open({ agents: [agent("a")], spaces: [{ id: "s1", name: "web", tabs: [] }] });
   const inDate = () => { h.view.customOpen = true; h.view.rangeTo.fire("focus"); assert.equal(h.view.rangeFocused, true); };
   inDate();
-  h.press("tab");
-  assert.deepEqual([h.view.customOpen, h.view.rangeFocused], [false, false], "Tab in a date");
+  h.m.setFilterMode(h.view, "projects", cx);
+  assert.deepEqual([h.view.customOpen, h.view.rangeFocused], [false, false], "Projects, from a date");
   assert.equal(h.c.focused, h.view.projectSearch);
   h.press("down");
   assert.equal(h.view.filterAt, 0, "the arrows walk Projects");
@@ -105,5 +105,21 @@ for (const pick of ["click", "enter"]) {
   h.view.filterFocus.focus(); h.view.filterHandledSubmitAt = 0;
   h.press("enter");
   assert.equal(h.m.readListsFilter().leadsOnly, false, "the panel has it: it acts");
+}
+// The custom range by keys alone: Enter on its row goes into it, Tab reaches every control, ringed, and both buttons press.
+for (const [stops, name, updated] of [[3, "apply", "custom"], [2, "cancel", null]]) {
+  const h = open({ agents: [agent("a")] });
+  h.view.filterAt = h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).findIndex((x) => x.id === "updated-custom"); h.view.filterKeys = true;
+  h.view.titleInput.fire("submit");
+  assert.ok(h.view.customOpen && cx.held === h.view.rangeFrom, "the keyboard is in From");
+  assert.equal(find(h.draw(), "sidebar-filter-range-from").style.border_color, "accent");
+  assert.notEqual(find(h.draw(), "sidebar-filter-updated-custom").style.border_color, "accent", "one ring at a time");
+  for (let i = 0; i < stops; i++) { h.view.filterPressAt = {}; h.press("tab"); }
+  assert.equal(h.view.customOpen, true, "Tab doesn't switch the mode under the form");
+  const b = find(h.draw(), `sidebar-filter-range-${name}`);
+  assert.ok(cx.held === h.view.rangeKeys[name] && kit.walk(b).some((n) => n.style?.border_color === "accent"), `${name}, ringed`);
+  kit.fire(b, "on_action:t3_filter_press", {}, cx);
+  assert.deepEqual([h.m.readListsFilter().updated ?? null, h.view.customOpen], [updated, false]);
+  assert.equal(cx.held, h.view.titleInput, "and the search box has the keyboard again");
 }
 console.log("ok: the brand bar's filter");
