@@ -11,7 +11,7 @@ const load = (file, names) => {
   vm.runInContext(src + `\nglobalThis.m = { ${names.join(", ")} };`, context);
   return context.m;
 };
-const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "counts", "shareUrl", "viewUrl", "listArgs",
+const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "shareUrl", "viewUrl", "listArgs",
   "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -52,13 +52,12 @@ eq(cam.agent, "Content Studio");
 eq(m.agentName({ agentAlias: "t29q" }), null);
 eq(m.agentName({ agentAlias: "  " , spaceName: "Agent Infra" }), "Agent Infra");
 
-// Filters and their counts; hidden routes only under Hidden; search across title, port, agent and link.
+// Filters; hidden routes only under Hidden; search across title, port, agent and link.
 eq(m.filterRoutes(routes, "space").map((r) => r.port), [5600, 8855, 4317], "the space's routes and the pinned one");
 eq(m.filterRoutes(routes, "all").length, 5);
 eq(m.filterRoutes(routes, "hidden").map((r) => r.port), [8384]);
 eq(m.filterRoutes(routes, "all", "8855").map((r) => r.title), ["Camera Studio"]);
 eq(m.filterRoutes(routes, "all", "feed pt").map((r) => r.port), [4317]);
-eq(m.counts(routes), { space: 3, all: 5, hidden: 1 });
 
 // Sections: each route once, in the first that takes it; an empty one isn't drawn.
 const grouped = (list) => m.sections(list).map((s) => [s.title, ...s.routes.map((r) => r.port)]);

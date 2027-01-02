@@ -16,7 +16,7 @@ import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview } from "./preview.js";
 import {
-  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
+  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
   undoRoute, doneLabel, parseJson, cliError, urlOpeners, bareUrl, spaceFolders, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
@@ -246,7 +246,6 @@ export default class Routes extends View {
     }
     return root.track_focus(this.handle)
       .on_key_down((e, cx) => { if (this.key(e, cx)) cx.stop_propagation(); })
-      .child(this.head(t))
       .child(this.bar(t))
       .child(this.list(t))
       .when(Boolean(this.notice), (el) => el.child(this.noticeBar(t)))
@@ -258,24 +257,18 @@ export default class Routes extends View {
     return tipped(this, t, id, label, button(t, id, { icon: iconPath(icon), label: name, disabled, surface: "card", hot: this.hot === id, act: (cx) => { cx.stop_propagation(); act(cx); } }), { below });
   }
 
-  head(t) {
-    return h_flex().id("t3-routes-head").flex_none().h(40).px(12).gap(4).items_center()
-      .child(svg(iconPath("radio-tower")).size(14).flex_none().text_color(t.accent))
-      .child(div().id("t3-routes-title").flex_none().pl(4).font_semibold().child("Ports"))
-      .child(div().id("t3-routes-machine").flex_1().min_w(0).pl(4).truncate().text_size(TEXT.body).text_color(t.dim).child(this.meta.machine ?? ""))
-      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })))
-      .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true), { below: true }));
-  }
-
-  // A failed refresh is told here, in room of its own, so the rows it leaves standing don't move.
+  // The panel's tab already names the page; only another machine's list says whose it is. A failed refresh is told here, in room of
+  // its own, so the rows it leaves standing don't move.
   bar(t) {
-    const n = counts(this.routes), stale = this.problem && this.routes.length > 0, at = new Date(this.readAt);
+    const stale = this.problem && this.routes.length > 0, at = new Date(this.readAt);
     const clock = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
-    return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(4).pb(8).gap(8).items_center().justify_between()
-      .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter,
+    return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(12).pt(8).pb(8).gap(8).items_center()
+      .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label })), value: this.filter,
         cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); } }))
+      .child(div().id("t3-routes-machine").flex_1().min_w(0).truncate().text_size(TEXT.label).text_color(t.dim).child(this.machine && !stale ? this.meta.machine ?? this.machine : ""))
       .when(Boolean(stale), (el) => el.child(tipped(this, t, "t3-routes-stale", `${this.problem[0].toUpperCase()}${this.problem.slice(1).replace(/\.$/, "")}. Last read at ${clock}.`,
-        div().min_w(0).truncate().pr(5).text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })));
+        div().min_w(0).truncate().text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })))
+      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })));
   }
 
   list(t) {
@@ -293,7 +286,7 @@ export default class Routes extends View {
     if (this.problem && !this.routes.length) return say("Couldn't read the ports", this.problem[0].toUpperCase() + this.problem.slice(1));
     if (!this.loadedOnce) return say("Reading ports…", "", t.working);
     if (this.filter === "hidden") return say("Nothing hidden");
-    if (this.filter === "all" || !counts(this.routes).all) return say("No ports", "A web server shows here while it runs.");
+    if (this.filter === "all" || !this.routes.some((r) => !r.hidden)) return say("No ports", "A web server shows here while it runs.");
     return say("No ports in this space", "A web server started in this space shows here.")
       .child(button(t, "t3-routes-show-all", { text: "Show all ports", variant: "outline", surface: "card", act: (cx) => { this.filter = "all"; cx.notify(); } }));
   }

@@ -99,12 +99,6 @@ export function about(r) {
   return { state, text: [r.port ? `:${r.port}` : "", r.agent || r.process || ""].filter(Boolean).join(" · ") || (state ? "" : bareUrl(shareUrl(r))) };
 }
 
-export const counts = (routes) => ({
-  space: routes.filter((r) => !r.hidden && (r.inSpace || r.pinned)).length,
-  all: routes.filter((r) => !r.hidden).length,
-  hidden: routes.filter((r) => r.hidden).length,
-});
-
 /** The link a card opens and shares: its Tailnet link when it has one, else the local one. */
 export const shareUrl = (r) => r?.tailnetUrl || r?.localUrl || "";
 /** The link Preview and Annotate load: the local one is faster and needs no Tailnet. */
