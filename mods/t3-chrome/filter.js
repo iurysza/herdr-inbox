@@ -1,7 +1,7 @@
 // Unified sidebar Filter, Grouping and Ordering popover in the brand bar, shared across Inbox, Spaces and Agents via t3.listsFilter.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
+import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay, layout } from "herdr";
 import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
 import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
 import { projectMark } from "./project.js";
@@ -11,6 +11,7 @@ import { glow, tip } from "./tip.js";
 import { stop } from "./focus.js";
 import { filterElements, withFixedSwitches } from "./ui-surface.js";
 import { KEY } from "./store.js";
+import { sidebarParts } from "./sidebar.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf, DISABLED } from "./button.js";
 import { keycap } from "./palette.js";
@@ -31,6 +32,13 @@ const FILTER_ROW = 32;
 const FILTER_MAX_H = 480;
 // The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
 const CENTER_FACETS_W = 300;
+
+// The grouping in effect in the list the sidebar shows: unless one is chosen, Inbox has none and Agents its old sort.
+function groupingNow(filters, known) {
+  const inbox = sidebarParts(layout()).stack?.active === "inbox";
+  const fallback = inbox ? "none" : shared("agents.sort") === "grouped" ? "space" : "status";
+  return effectiveGrouping(filters.grouping ?? fallback, known, fallback);
+}
 
 // All or Projects, kept across both forms and every copy (mods share one JS context), so flipping placement keeps it.
 export const filterMode = () => globalThis.t3FilterMode === "projects" ? "projects" : "all";
@@ -144,7 +152,7 @@ export function initSidebarFilter(view, cx) {
       const knownMachines = model.known ?? [""];
       const opts = view.subMenu === "grouping" ? GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1) : ORDERING_OPTIONS;
       const opt = opts[view.subAt];
-      if (opt && view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx);
+      if (opt && view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx, groupingNow(model.filters, knownMachines));
       else if (opt) pickSidebarOrdering(view, opt.id, cx);
       return;
     }
@@ -155,7 +163,7 @@ export function initSidebarFilter(view, cx) {
         ? GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1)
         : ORDERING_OPTIONS;
       const curId = item.value === "grouping"
-        ? effectiveGrouping(model.filters.grouping ?? "none", knownMachines, "none")
+        ? groupingNow(model.filters, knownMachines)
         : (model.filters.ordering ?? "priority");
       const hit = opts.findIndex((o) => o.id === curId);
       view.subMenu = item.value;
@@ -411,9 +419,8 @@ export function sidebarFilterElements(view) {
   ].map((el) => ({ ...el, busy })) };
 }
 
-export function pickSidebarGrouping(view, value, cx, current = null) {
-  const cur = current ?? readListsFilter().grouping ?? "none";
-  const next = cur === value ? "none" : value;
+export function pickSidebarGrouping(view, value, cx, current) {
+  const next = current === value ? "none" : value;
   writeListsFilter({ grouping: next });
   if (next === "space") setShared("agents.sort", "grouped");
   else if (next === "status") setShared("agents.sort", "priority");
@@ -558,7 +565,7 @@ function filterSummary(filters, sp, agentsList) {
   return parts.length ? `Filter: ${parts.join(", ")}` : "Filter";
 }
 
-export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {}) {
+export function sidebarFilterTrigger(view, t, { cx = null } = /** @type {{ inbox?: boolean, cx?: any }} */ ({})) {
   const toggleAt = shared("t3.filterToggle") ?? 0;
   if (toggleAt && toggleAt !== (view.filterToggleSeen ?? 0)) {
     view.filterToggleSeen = toggleAt;
@@ -634,14 +641,14 @@ export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {})
       cx.notify();
     })
     .trigger(triggerBtn)
-    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover", inbox })));
+    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover" })));
 
   return { filters, filterW, trigger: tip(view, t, "sidebar-filter", summary, popover, { action: "t3-tabs.filter", off: Boolean(view.filterOpen), below: true }) };
 }
 
 // The filter's body, one for both forms: "popover" hangs under the brand bar's button, "center" is the popup t3-tabs opens
 // (filterPlacement). Same rows, keys and modes; the center form lays All out in two columns and gives Projects the whole list.
-export function filterBody(view, t, model, { form = "popover", inbox = false } = {}) {
+export function filterBody(view, t, model, { form = "popover" } = {}) {
   const { sp, ps, filters } = model, center = form === "center", mode = filterMode(), projectsMode = mode === "projects";
   const active = hasActiveListsFilters(filters);
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
@@ -649,8 +656,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
   const knownMachines = model.known ?? [""];
   const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
-  const fallbackGrouping = inbox ? "none" : (shared("agents.sort") === "grouped" ? "space" : "status");
-  const activeGrouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, knownMachines, fallbackGrouping);
+  const activeGrouping = groupingNow(filters, knownMachines);
   const activeOrdering = filters.ordering ?? "priority";
   const subOptions = view.subMenu === "grouping" ? groupingOptions : view.subMenu === "ordering" ? ORDERING_OPTIONS : [];
   const subIconPath = (icon) => icon === "folder" ? "mods/t3-chrome/icons/folder.svg"

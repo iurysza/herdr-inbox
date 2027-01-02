@@ -1,0 +1,41 @@
+// The brand bar's filter (filter.js) in a fake kit: what its rows say and do matches the sidebar list it filters.
+const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
+const kit = require("./check-kit.js");
+const element = kit.elements(), { find, strings } = kit;
+const src = kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"), "filter.js");
+
+const cx = { notify() {}, stop_propagation() {}, bind_keys() {}, spawn() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after: () => ({ cancel() {} }) } };
+function open({ active = "inbox", agents = [], terminals = agents, panes = [], spaces = [], shared = {}, form = "center" } = {}) {
+  const reads = {}, read = (name, list) => () => { reads[name] = (reads[name] ?? 0) + 1; return list; };
+  const c = vm.createContext({
+    div: () => element(), h_flex: () => element(), v_flex: () => element(), svg: (s) => element("svg", s), image: (s) => element("image", s),
+    Popup: { new: (_id, child) => element("popup").child(child) }, Popover: { new: () => element("popover") }, Input: { new: () => element("input") }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
+    InputState: { new: () => { const on = {}; let value = ""; return { on(e, f) { on[e] = f; }, fire: (e) => on[e]({}, cx), value: () => value, set_value(v) { value = v; }, type(v) { value = v; on.change({}, cx); },
+      focus() { c.focused = this; }, set_selected_range() {} }; } },
+    agents: read("agents", agents), terminals: read("terminals", terminals), panes: () => panes, spaces: () => spaces, machines: () => [], checking: () => true,
+    settings: () => ({ zoom: 1 }), props: () => ({}), run() {}, closeOverlay() {}, window: () => ({}), keys: () => [],
+    layout: () => ({ id: "sidebar", children: [{ id: "sidebar-lists", active, children: [] }] }),
+    shared: (k) => shared[k], setShared: (k, v) => { shared[k] = v; },
+  });
+  vm.runInContext(`${src}\nglobalThis.m = { initSidebarFilter, filterBody, sidebarFilterModel, sidebarFilterItems, sidebarFilterTrigger, activateSidebarFilterItem, applySidebarCustomRange, setFilterMode, readListsFilter };`, c);
+  const view = {}, t = new Proxy({}, { get: (_t, k) => String(k) });
+  c.m.initSidebarFilter(view, cx);
+  const draw = () => c.m.filterBody(view, t, c.m.sidebarFilterModel(), { form });
+  return { c, m: c.m, view, t, shared, reads, draw, press: (key) => draw().handlers.on_key_down({ key, modifiers: {} }, cx) };
+}
+const pi = { key: "pi", name: "Pi", agent: true };
+const agent = (address, o = {}) => ({ address, pane: `p-${address}`, tab: `tab-${address}`, space: "s1", space_name: "web", state: "live", status: "idle", program: pi, title: address, labels: {}, ...o });
+
+// With no grouping chosen, each list has its own: the row names the one in view, and picking Status there turns it on.
+for (const [active, says] of [["inbox", "None"], ["lists", "Status"]]) {
+  const h = open({ active });
+  assert.deepEqual(strings(find(h.draw(), "sidebar-filter-grouping")), ["Grouping", says], `${active}: the list's own grouping`);
+}
+for (const pick of ["click", "enter"]) {
+  const h = open();
+  h.view.subMenu = "grouping";
+  if (pick === "click") find(h.draw(), "sidebar-filter-grouping-status").handlers.on_click({}, cx);
+  else { h.view.subKeys = true; h.view.subAt = 2; h.view.titleInput.fire("submit"); }
+  assert.equal(h.m.readListsFilter().grouping, "status", `Inbox, ${pick}: Status groups by status`);
+}
+console.log("ok: the brand bar's filter");
