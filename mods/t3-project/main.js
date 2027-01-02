@@ -1917,6 +1917,14 @@ export default class Project extends View {
         .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(stateNode)));
     }
 
+    const more = this.roomHasMore && f.status !== "active" && h_flex().justify_center().pt(6)
+      .child(button(t, "t3-agents-more", {
+        text: this.loadingMore ? "Loading…" : "Load more history",
+        size: "xs",
+        variant: "outline",
+        disabled: this.loadingMore,
+        act: (cx) => this.loadMoreAgents(cx),
+      }));
     if (!groups.length) {
       const emptyNode = v_flex().id("t3-agents-empty").items_center().gap(6).px(24).py(28).text_center()
         .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
@@ -1931,7 +1939,8 @@ export default class Project extends View {
             this.agentFilter = { status: "all", role: "all", cardId: "" };
             cx.notify();
           },
-        })));
+        })))
+        .when(Boolean(more), (el) => el.child(more));
       return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
         .child(searchAndFilters)
         .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(emptyNode)));
@@ -1947,14 +1956,7 @@ export default class Project extends View {
           .children(groups.map((g, gi) => v_flex().id(`t3-agents-group-${g.key}`).flex_none().gap(2).when(gi > 0, (el) => el.mt(8))
             .child(this.groupHead(t, g.title, g.agents.length, g.key === "active" ? BLUE : null))
             .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms, isSplit, picked?.taskId ?? "")))))
-          .when(this.roomHasMore && f.status !== "active", (el) => el.child(h_flex().justify_center().pt(6)
-            .child(button(t, "t3-agents-more", {
-              text: this.loadingMore ? "Loading…" : "Load more history",
-              size: "xs",
-              variant: "outline",
-              disabled: this.loadingMore,
-              act: (cx) => this.loadMoreAgents(cx),
-            })))),
+          .when(Boolean(more), (el) => el.child(more)),
       );
     if (!isSplit) return v_flex().id("t3-project-agents-body").flex_1().min_h(0).child(searchAndFilters).child(list);
     return h_flex().id("t3-project-agents-body").flex_1().min_h(0).w_full().overflow_hidden()

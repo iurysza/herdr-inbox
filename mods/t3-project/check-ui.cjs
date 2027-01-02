@@ -1884,6 +1884,26 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.readFile = env.writeFile = null;
   }
 
+  // ---- Sessions' history, a project left mid-action, a renamed manifest and a project Plannotator learns of later ----
+  {
+    const cx = makeCx(), wasRoom = env.roomResponse, wasExec = env.herdr.exec, wasFocused = env.herdr.focused;
+    const run = (n) => ({ taskId: `tsk_${n}`, title: `Run ${n}`, role: "worker", status: "done", startedAt: new Date(1e12 + n * 1000).toISOString(), finishedAt: new Date(1e12 + n * 1000 + 500).toISOString() });
+    let known = [], focus = "t29a";
+    env.roomResponse = (a) => { const at = (f) => Number(a[a.indexOf(f) + 1]), all = Array.from({ length: 45 }, (_, i) => run(45 - i)); return { code: 0, stdout: JSON.stringify({ version: 1, project: a[2], agents: all.slice(at("--offset"), at("--offset") + at("--limit")) }), stderr: "" }; };
+    env.herdr.focused = () => ({ ...wasFocused(), terminal: focus });
+    env.herdr.exec = async (cmd, args, opts) => (cmd === "plannotator" ? { code: 0, stdout: JSON.stringify({ projects: known }), stderr: "" } : wasExec(cmd, args, opts));
+    const p = new (loadMod(env))();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    p.setTab("agents", cx);
+    p.agentQueryInput.set_value("Run 2 nowhere");
+    assert.ok(find(p.render(cx), "t3-agents-more"), "no match so far, with older ones to look through");
+    p.agentQueryInput.set_value("");
+    p.loadMoreAgents(cx); await cx.flush();
+    assert.deepEqual([p.room.agents.length, p.roomHasMore], [45, false]);
+
+    env.roomResponse = wasRoom; env.herdr.exec = wasExec; env.herdr.focused = wasFocused;
+  }
+
   // ---- What a run made: any file in the project's folder previews, listed or not; a web page opens in the browser ----
   {
     const cx = makeCx(), p = new (loadMod(env))();
