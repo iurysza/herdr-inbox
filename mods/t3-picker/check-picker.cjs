@@ -58,6 +58,8 @@ delete shared["t3-tabs.recent"];
 // Typing its program picks its row; Enter goes to its pane.
 m = open(); m.input.type("lazygit"); m.render(); m.input.submit();
 assert.deepEqual(take(), [["pane.focus", { pane: "p2" }]]);
+m = open(); m.input.type("lazyg ");
+assert.deepEqual(keys(m), ["pane:p2"], "spaces around the query don't count");
 // A name that matches goes before a folder or space that does.
 panes[0].cwd = "/work/pi-tools";
 m = open(); m.input.type("pi");
