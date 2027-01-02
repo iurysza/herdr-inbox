@@ -144,8 +144,8 @@ function agentsView(view, t, p, liveTerms) {
 
 const reminderRow = (view, t, r, now) => (edge) => {
   const id = `t3-sched-reminder-${domKey(r.id)}`, key = `remind:${r.id}`, busy = view.busy.has(key), err = view.rowError[key], armed = view.reminderArmed === r.id;
-  const address = view.machine && !r.terminal.includes("/") ? `${view.machine}/${r.terminal}` : r.terminal, when = reminderWhen(r, now);
-  const focus = () => (r.alive ? run("agent.focus", { terminal: address }) : notify({ title: "Terminal no longer live", body: r.terminal, level: "info" }));
+  const when = reminderWhen(r, now);
+  const focus = () => (r.alive ? run("agent.focus", { terminal: r.terminal }) : notify({ title: "Terminal no longer live", body: r.terminal, level: "info" }));
   return edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(4)
     .on_hover((over, cx) => { if (!over && view.reminderArmed === r.id) { view.reminderArmed = ""; cx.notify(); } })
     .child(h_flex().gap(10).min_w(0).items_center()

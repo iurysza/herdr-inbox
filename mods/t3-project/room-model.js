@@ -62,6 +62,16 @@ export const isCrewAgent = (agent) => str(agent?.role).trim().toLowerCase() === 
 /** What an agent is called in a row. */
 export const roleLabel = (agent) => (isLeadAgent(agent) ? "Lead" : isCrewAgent(agent) ? "Crew" : str(agent?.role));
 
+/** A terminal nexus named on `machine` (null: this computer) as Herdr lists it here, `machine/tN`: its bare id may be another terminal's. */
+export const terminalOn = (machine, terminal) => (machine && terminal && !terminal.includes("/") ? `${machine}/${terminal}` : terminal);
+/** `room` with its runs' terminals as terminalOn names them. */
+export const roomOn = (machine, room) => (machine ? { ...room, agents: room.agents.map((a) => ({ ...a, terminal: terminalOn(machine, a.terminal) })) } : room);
+/** nexus show's project, its Lead, cards and reminders the same way. */
+export const projectOn = (machine, p) => (machine ? { ...p, lead: p.lead && { ...p.lead, terminal: terminalOn(machine, p.lead.terminal) },
+  board: { ...p.board, cards: p.board.cards.map((c) => ({ ...c, workers: c.workers.map((w) => ({ ...w, terminal: terminalOn(machine, w.terminal) })) })) },
+  reminders: remindersOn(machine, p.reminders) } : p);
+export const remindersOn = (machine, list) => arr(list).map((r) => ({ ...r, terminal: terminalOn(machine, r.terminal) }));
+
 /** True when a terminal address currently exists in Herdr's live terminals list. */
 export function isTerminalLive(terminalAddr, liveTerms = []) {
   const addr = str(terminalAddr).trim();
@@ -425,13 +435,13 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
 
 // ---- Pagination helpers (N+1 probe capped at nexus's MaxRoomLimit = 200) ----
 
-/** Limit to send to `nexus room show --limit` so N+1 detects whether another page exists without phantom Load More. */
 /** What a Sessions row says beside its title: Lead and its terminal, each only when the title doesn't name it. */
 export function agentRowMeta(a, lead) {
   const title = String(a?.title ?? ""), term = String(a?.terminal ?? "");
   return [lead && !/\blead\b/i.test(title) ? "Lead" : "", term && !title.includes(term) ? term : ""].filter(Boolean).join(" · ");
 }
 
+/** Limit to send to `nexus room show --limit` so N+1 detects whether another page exists without phantom Load More. */
 export function pageQueryLimit(desired) {
   const n = Math.max(1, Math.floor(num(desired)));
   return n < MAX_ROOM_LIMIT ? n + 1 : MAX_ROOM_LIMIT;
@@ -591,8 +601,6 @@ export function crewWithAdded(room, tpl) {
   return { ...room, crew: has ? room.crew : [...room.crew, normalizeCrew(tpl, "")],
     crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) };
 }
-export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
-  .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
 /** The scopes the context edits touched, each with its count: the project's own first, then as they come. */
 export function eventScopes(events) {
   const counts = new Map();
@@ -802,13 +810,13 @@ export function parsePanelLink(cmd) {
  * Resolve `agent.delegatedBy` cleanly whether `nexus` stored a `taskId`, a `<machine>/<terminal>` / `<terminal>` address,
  * or a plain label, avoiding broken `--task <terminal>` inspector jumps.
  */
-export function resolveDelegator(agent, agents = [], liveTerms = []) {
+export function resolveDelegator(agent, agents = [], liveTerms = [], machine = null) {
   const raw = str(agent?.delegatedBy).trim();
   if (!raw || raw === str(agent?.parentTaskId).trim()) return null;
   const list = arr(agents);
   const byTask = list.find((a) => a.taskId === raw);
   if (byTask) return { kind: "task", taskId: byTask.taskId, label: byTask.title || byTask.taskId };
-  const bare = raw.includes("/") ? raw.split("/").filter(Boolean).at(-1) ?? raw : raw;
+  const bare = terminalOn(machine, raw.split("/").filter(Boolean).at(-1) ?? raw);
   const byTerm = list
     .filter((a) => a.terminal && (a.terminal === raw || a.terminal === bare))
     .sort((a, b) => Number(isLeadAgent(b)) - Number(isLeadAgent(a)) || Number(isActiveAgent(b, liveTerms)) - Number(isActiveAgent(a, liveTerms)) || (ts(b.startedAt) - ts(a.startedAt)))[0];
@@ -832,20 +840,28 @@ export function matchCardWorkerAgent(cardAgents, allAgents, terminal, liveTerms 
   return rank(arr(allAgents).filter((a) => !a.cardId));
 }
 
+/** `path` from the project's own folder when it is an absolute path in it, else as it is. */
+export function projectRelPath(project, path) {
+  const dir = str(project?.dir).replace(/\/+$/, ""), clean = str(path).trim().replace(/^\.\//, "");
+  return dir && clean.startsWith(`${dir}/`) ? clean.slice(dir.length + 1) : clean;
+}
+
 /**
  * Find a project file for `openFile(want)`: matches exact rel/abs/name, leading `./`, artifact paths with or without
- * the `artifacts/` prefix, inner files of a studio bundle, and unambiguous artifact basenames.
+ * the `artifacts/` prefix, inner files of a studio bundle, and unambiguous artifact basenames. An absolute path names one
+ * file, so it never matches another by its basename.
  */
 export function findProjectFile(project, want) {
   if (!project?.files) return null;
-  const clean = str(want).trim().replace(/^\.\//, "");
+  const clean = projectRelPath(project, want), absolute = str(want).trim().startsWith("/");
   if (!clean) return null;
   const core = arr(project.files.core);
   const links = arr(project.files.links);
   const artifacts = arr(project.files.artifacts);
   const all = [...core, ...links, ...artifacts];
-  const exact = all.find((x) => x.rel === clean || x.abs === clean || x.name === clean);
+  const exact = all.find((x) => x.rel === clean || x.abs === str(want).trim() || (!absolute && x.name === clean));
   if (exact) return exact;
+  if (clean.startsWith("/")) return null;
   const noArtPrefix = clean.replace(/^artifacts\//, "");
   const artRel = artifacts.find((x) => {
     const r = str(x.rel).replace(/^\.\//, "");
@@ -856,6 +872,7 @@ export function findProjectFile(project, want) {
   if (artRel) return artRel;
   const bundleHit = artifacts.find((x) => x.bundle && x.rel && (clean.startsWith(x.rel.replace(/\/+$/, "") + "/") || `artifacts/${noArtPrefix}`.startsWith(x.rel.replace(/\/+$/, "") + "/")));
   if (bundleHit) return bundleHit;
+  if (absolute) return null;
   const base = artifactDisplayName(clean);
   if (base) {
     const byBase = artifacts.filter((x) => x.name === base || artifactDisplayName(x.rel) === base);

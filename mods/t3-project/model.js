@@ -1,11 +1,11 @@
 // The Project page's one seam with `nexus` (docs/internals/specs/project.md): every command it runs and every field it reads.
-// Pure, so a renamed field is a one-line change here and in check-project.cjs. No imports: the check loads it alone.
+// Pure, so a renamed field is a one-line change here and in check-model.cjs. No imports: the check loads it alone.
 
 export const LIMIT = 16 * 1024;
-// nexus's own caps (internal/domain/context.go), for the fallback when `nexus show` has no contextBudget.
+// nexus's own caps, for the fallback when `nexus show` has no contextBudget.
 const INLINE_MAX = 8 * 1024, CONTRACT_GUESS = 5 * 1024;
 
-// nexus's contract order (internal/domain/context.go): what an agent reads first comes first.
+// nexus's contract order: what an agent reads first comes first.
 export const SECTIONS = [
   ["contract", "Contract"], ["openWork", "Open work"], ["onboarding", "Onboarding"], ["state", "State"], ["memory", "Memory"],
   ["inlineLinks", "Inline links"], ["artifacts", "Artifacts"],
@@ -214,33 +214,6 @@ export function normalizeShow(raw, home = "") {
     config: Object.fromEntries(CONFIG_KEYS.map(({ key }) => [key, cfg[key]])), trust, budget: normalizeBudget(raw?.contextBudget),
     contextProfile: raw?.contextProfile ?? null,
     lead: raw?.lead ? { terminal: str(raw.lead.terminal), status: str(raw.lead.status) } : null, workers: arr(raw?.workers).length };
-}
-
-const SEGMENT = /^[a-z0-9._-]+$/i;
-
-/**
- * Where a `commit:<repo>@<sha>` may live, most likely first: a folder named <repo>; <folder>/<rest> for
- * `<folderBase>-<rest>` (herdr-inbox -> herdr/inbox); a folder whose name shares a hyphen suffix; a sibling
- * <parent>/<repo> of any folder; then every other folder, and fallbackDir last.
- */
-export function commitRepoCandidates(repo, folders = [], fallbackDir = "") {
-  const dirs = arr(folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean).map((f) => f.replace(/\/+$/, "") || "/");
-  const base = (f) => (f.split("/").filter(Boolean).at(-1) ?? "").toLowerCase();
-  const repoLow = str(repo).toLowerCase(), safe = SEGMENT.test(repoLow) && repoLow !== "." && repoLow !== "..";
-  const out = [];
-  const add = (d) => { if (d && !out.includes(d)) out.push(d); };
-  if (repoLow) {
-    for (const f of dirs) if (base(f) === repoLow) add(f);
-    for (const f of dirs) {
-      const b = base(f), rest = repoLow.startsWith(`${b}-`) ? str(repo).slice(b.length + 1) : "";
-      if (b && rest && SEGMENT.test(rest) && rest !== "." && rest !== "..") add(`${f}/${rest}`);
-    }
-    for (const f of dirs) { const b = base(f); if (b && (repoLow.endsWith(`-${b}`) || b.endsWith(`-${repoLow}`))) add(f); }
-    if (safe) for (const parent of new Set(dirs.map((f) => f.slice(0, f.lastIndexOf("/"))).filter(Boolean))) add(`${parent}/${str(repo)}`);
-  }
-  for (const f of dirs) add(f);
-  add(str(fallbackDir));
-  return out;
 }
 
 /** A config value as its row shows it and as `nexus config set` takes it back ("a, b" lists, "true"/"false"). */

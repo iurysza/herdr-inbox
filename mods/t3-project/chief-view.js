@@ -5,7 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { home, run, terminals } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { isTerminalLive } from "./room-model.js";
+import { isTerminalLive, terminalOn } from "./room-model.js";
 import { chiefFace } from "./lists-filter.js";
 import { t3Settings } from "./layout-settings.js";
 import { STATUS_COLOR } from "./inspector.js";
@@ -42,7 +42,7 @@ export function renderChiefHead(view, t, chief) {
 /** Where a press on a project's row or item goes: its live Lead, else its Inbox thread, else nowhere. */
 export function chiefOpens(view, project, liveTerms) {
   if (!project) return null;
-  const address = view.machine && project.lead && !project.lead.includes("/") ? `${view.machine}/${project.lead}` : project.lead;
+  const address = terminalOn(view.machine, project.lead);
   if (isTerminalLive(address, liveTerms)) return { tip: `Go to ${project.name}'s Lead (${project.lead})`, act: () => run("agent.focus", { terminal: address }) };
   return project.thread ? { tip: `Open ${project.name}'s Inbox thread`, act: () => view.openValidatedUrl(project.thread) } : null;
 }
@@ -79,7 +79,7 @@ const itemRow = (view, t, x, got, part, i, first, liveTerms) => (edge) => {
 const STATES = { "needs-iury": ["Needs you", "warn"], blocked: ["Blocked", "warn"], working: ["Working", "info"] };
 const projectRow = (view, t, p, liveTerms) => (edge) => {
   const s = view.chiefState, id = `t3-chief-project-${p.slug}`, key = `wake:${p.slug}`, busy = s.busy.has(key), opens = chiefOpens(view, p, liveTerms);
-  const live = Boolean(p.lead) && isTerminalLive(view.machine && !p.lead.includes("/") ? `${view.machine}/${p.lead}` : p.lead, liveTerms);
+  const live = isTerminalLive(terminalOn(view.machine, p.lead), liveTerms);
   const [word, tone] = STATES[p.state] ?? ["", "dim"], about = p.question || p.blocked || p.summary;
   return pressable(t, edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(2), opens, p.name)
     .child(h_flex().min_w(0).gap(10).items_center()

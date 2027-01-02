@@ -17,7 +17,7 @@ const src = fs.readFileSync(path.join(__dirname, "context-model.js"), "utf8")
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, ...modelCtx.__tok });
 vm.runInContext(
   src +
-    "\nglobalThis.cm = { toggleChiefCategory, splitModel, DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, addDirtyItem, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode, crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields };",
+    "\nglobalThis.cm = { toggleChiefCategory, splitModel, DEFAULT_WORKER_CATEGORIES, DEFAULT_TOOL_PATTERNS, CONTEXT_MCP_MODE_KEYS, CONTEXT_CONFIG_KEYS, UNCATEGORIZED, estTokens, formatTokens, formatTokensShort, formatTokensDetail, catKey, matchToolPattern, resolveExcludeTools, mcpNamespace, mcpToolPattern, resolveMcpSelection, selectSkills, normalizeContextProfile, withContextProfile, contextConfigArgs, toggleSkill, toggleCategory, toggleToolPattern, toggleMcpServer, hasCustomOverrides, resetTargetUpdates, allToolPatterns, liveWorkerTargets, parseWorkerArgv, isLeadContextDoc, captureLeadBaseline, computeLeadPending, revertLeadUpdates, skillFileNode, harnessDisplayName, activeHarnessContext, projectFileNode, harnessFileNode, startupDocRows, leadWakeArgs, contextCompileArgs, normalizeCompiledPrompt, compiledPromptNode, resolveToolInfo, toolInfoNode, resolveMcpInfo, mcpInfoNode, crewSettings, crewTemplateDir, toggleCrewSkills, resetCrewSkills, withRoleFields };",
   context,
 );
 const cm = context.cm;
@@ -383,6 +383,10 @@ function applyUpdates(profile, updates) {
   p = applyUpdates(p, r.updates);
   eq(p.lead.effectiveExcludeTools, []);
 
+  // nexus keeps edit and write from every Lead, whatever excludeTools says: what was let back in stays in.
+  p = applyUpdates(p, [{ key: "lead.excludeTools", value: ["talkto_*"] }, { key: "lead.allowTools", value: ["edit"] }]);
+  eq(cm.toggleToolPattern(p, "lead", "talkto_*").updates, [{ key: "lead.excludeTools", value: [] }]);
+
   // Worker defaults (empty excludeTools): allowing a default adds it to workerDefaults.allowTools!
   r = cm.toggleToolPattern(p, "worker", "mpl_render");
   assert.equal(r.excluded, false);
@@ -484,12 +488,6 @@ function applyUpdates(profile, updates) {
   assert.equal(cm.isLeadContextDoc({ name: "STATE.md" }, proj), true);
   assert.equal(cm.isLeadContextDoc({ name: "nexus.json" }, proj), false);
   assert.equal(cm.isLeadContextDoc({ name: "report.md" }, proj), false);
-
-  let dirty = { dirty: false, items: [] };
-  dirty = cm.addDirtyItem(dirty, "skills");
-  dirty = cm.addDirtyItem(dirty, "skills");
-  dirty = cm.addDirtyItem(dirty, "ONBOARDING.md");
-  eq(dirty, { dirty: true, items: ["skills", "ONBOARDING.md"] });
 
   eq(cm.leadWakeArgs("ai").argv, ["lead", "ai", "--focus", "--json"]);
   assert.ok(cm.leadWakeArgs("-bad").error);

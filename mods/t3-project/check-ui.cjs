@@ -1734,6 +1734,17 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.runs.length = 0; on.length = 0;
     fire(find(section(), "t3-reminder-rem--ai--a"), "on_click", {}, cx);
     assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "box/t29a" }]], "not this computer's terminal of the same id");
+    {
+      // Its sessions, Lead and tasks too: the same ids are live here as well.
+      env.liveTerminals = [...env.liveTerminals, { address: "box/t28c", state: "live", labels: { project: "ai", "project.role": "lead" } }];
+      env.runs.length = 0;
+      fire(find(p.render(cx), "t3-agent-tsk_w1"), "on_hover", true, cx);
+      fire(find(p.render(cx), "t3-agent-tsk_w1-peek"), "on_click", {}, cx);
+      assert.deepEqual(plain(env.runs), [["terminal.peek", { terminal: "box/t29a" }]]);
+      assert.ok(find(p.render(cx), "t3-agent-tsk_w1-reminders"), "its reminder still marks its row");
+      assert.ok(strings(find(p.render(cx), "t3-project-lead-strip")).includes("box/t28c"));
+      assert.ok(p.project.board.cards.flatMap((c) => c.workers).every((w) => w.terminal.startsWith("box/")));
+    }
     await press("rem--ai--a", "pause");
     assert.deepEqual(plain(on.find(([a]) => a[0] === "remind")), [["remind", "pause"], "box"]);
     machine = null; env.liveTerminals = realTerms; asked = here;
@@ -1812,6 +1823,126 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(find(draw(), "t3-project-chief-identity") && strings(draw()).includes("Pick a name"));
     p.setTab("context", cx); assert.ok(strings(draw()).includes("Couldn't read the Chief's project"));
     Object.assign(env.herdr, real); env.liveTerminals = realTerms;
+  }
+
+  // ---- The inspector: Refresh shows what it read, never another machine's run, and starting an agent gets the time nexus takes ----
+  {
+    const was = env.roomResponse, open = (o) => { env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "report", followUp: false, machine: null, overlay: "ov_r", ...o }; const v = new Project(), c = makeCx(); v.init({}, c); env.currentProps = {}; return [v, c]; };
+    const [v, c] = open();
+    assert.ok(find(v.render(c), "t3-ins-tabs"), "drawn from the page's last answer");
+    const fresh = ROOM_FIXTURE.agents.find((a) => a.taskId === "tsk_w2");
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, agents: [{ ...fresh, report: "Written since." }] }), stderr: "" });
+    fire(find(v.render(c), "t3-ins-refresh"), "on_click", {}, c); await c.flush();
+    assert.equal(find(v.render(c), "t3-ins-report-md-md").source, "Written since.");
+    fire(find(v.render(c), "t3-ins-report-copy"), "on_click", {}, c);
+    assert.ok(strings(find(v.render(c), "t3-ins-report-copy")).includes("Copied"));
+    fire(find(v.render(c), "t3-ins-tab-overview"), "on_click", {}, c);
+    fire(find(v.render(c), "t3-ins-parent"), "on_click", {}, c);
+    assert.equal(v.insCopied, "", "another session's report hasn't been copied");
+
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, agents: [{ ...fresh, taskId: "tsk_other" }] }), stderr: "" });
+    const [far, fc] = open({ machine: "box" });
+    await fc.flush();
+    assert.ok(find(far.render(fc), "t3-ins-missing") && strings(far.render(fc)).some((x) => x.includes("was not returned")), "the same slug here isn't the other machine's, and another run isn't this one");
+
+    env.roomResponse = was;
+    const [w, wc] = open({ tab: "overview" });
+    fire(find(w.render(wc), "t3-ins-resume"), "on_click", {}, wc); await wc.flush();
+    fire(find(w.render(wc), "t3-ins-followup"), "on_click", {}, wc);
+    w.insFollowUp.taskInput.set_value("Go on");
+    fire(find(w.render(wc), "t3-fu-submit"), "on_click", {}, wc); await wc.flush();
+    for (const verb of ["resume", "spawn"]) assert.ok(env.execOpts.findLast(([, a]) => a.includes(verb))[2].timeout > 20000, `${verb}: nexus waits up to 20 s for the agent to start`);
+  }
+
+  // ---- Editing: a file outside the tree opens in its editor, and unsaved text is never dropped by opening or saving another ----
+  {
+    const cx = makeCx(), disk = { "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy.", "/h/.projects/ai/STATE.md": "Now." };
+    env.readFile = async (f) => disk[f] ?? "";
+    let saving = null;
+    env.writeFile = async (f, text) => { await saving; disk[f] = text; };
+    const p = new (loadMod(env))();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    p.width = 1200; p.setTab("context", cx);
+    const role = p.crewDocNode("janitor", "ROLE.md"), state = "core:/h/.projects/ai/STATE.md", sheet = () => find(p.render(cx), "t3-project-sheet-name");
+    p.beginFileEdit(role, cx); await cx.flush();
+    assert.ok(strings(sheet()).includes("crew/janitor/ROLE.md"), "Edit shows the editor");
+    p.fileEdit.editor.set_value("Tidy more."); p.fileEdit.editor.emit("change", cx);
+    const edit = p.fileEdit;
+    env.notes.length = 0;
+    p.openContextFile(state, cx); p.openToolInfo("ask_user", cx); p.beginFileEdit(p.project && { ...role, id: "x" }, cx);
+    assert.ok(p.fileEdit === edit && strings(sheet()).includes("crew/janitor/ROLE.md"), "it stays in front with its text");
+    assert.equal(env.notes.length, 3, "and each says why");
+
+    // Escape while it saves, then another edit: the save that lands late leaves that one alone.
+    let land; saving = new Promise((done) => { land = done; });
+    p.saveFileEdit(cx); await cx.flush();
+    p.cancelFileEdit(cx);
+    p.openContextFile(state, cx); p.beginFileEdit(p.browser.previewNode(), cx); await cx.flush();
+    const next = p.fileEdit;
+    land(); await cx.flush();
+    assert.equal(disk["/h/.projects/ai/crew/janitor/ROLE.md"], "Tidy more.");
+    assert.ok(next && p.fileEdit === next && p.browser.state.preview.mode === "edit");
+    p.openToolInfo("ask_user", cx);
+    assert.equal(p.fileEdit, null, "one with nothing typed gives way");
+    env.readFile = env.writeFile = null;
+  }
+
+  // ---- Sessions' history, a project left mid-action, a renamed manifest and a project Plannotator learns of later ----
+  {
+    const cx = makeCx(), wasRoom = env.roomResponse, wasExec = env.herdr.exec, wasFocused = env.herdr.focused;
+    const run = (n) => ({ taskId: `tsk_${n}`, title: `Run ${n}`, role: "worker", status: "done", startedAt: new Date(1e12 + n * 1000).toISOString(), finishedAt: new Date(1e12 + n * 1000 + 500).toISOString() });
+    let known = [], focus = "t29a";
+    env.roomResponse = (a) => { const at = (f) => Number(a[a.indexOf(f) + 1]), all = Array.from({ length: 45 }, (_, i) => run(45 - i)); return { code: 0, stdout: JSON.stringify({ version: 1, project: a[2], agents: all.slice(at("--offset"), at("--offset") + at("--limit")) }), stderr: "" }; };
+    env.herdr.focused = () => ({ ...wasFocused(), terminal: focus });
+    env.herdr.exec = async (cmd, args, opts) => (cmd === "plannotator" ? { code: 0, stdout: JSON.stringify({ projects: known }), stderr: "" } : wasExec(cmd, args, opts));
+    const p = new (loadMod(env))();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    p.setTab("agents", cx);
+    p.agentQueryInput.set_value("Run 2 nowhere");
+    assert.ok(find(p.render(cx), "t3-agents-more"), "no match so far, with older ones to look through");
+    p.agentQueryInput.set_value("");
+    p.loadMoreAgents(cx); await cx.flush();
+    assert.deepEqual([p.room.agents.length, p.roomHasMore], [45, false]);
+
+    env.gate = new Promise(() => {}); p.resolveAgent("ai", p.room.agents[0], cx); env.gate = null;
+    assert.ok(p.resolvingTaskId);
+    const list = p.projects; p.projects = [...list, { slug: "web", name: "web", folders: [], spaces: [] }];
+    env.liveTerminals = [...env.liveTerminals, { address: "tw", id: "tw", state: "live", labels: { project: "web" } }];
+    focus = "tw"; p.look(cx);
+    assert.deepEqual([p.at.slug, p.resolvingTaskId], ["web", ""], "another project's Resolve isn't held by it");
+    focus = "t29a"; p.look(cx); await cx.flush();
+    env.liveTerminals = env.liveTerminals.slice(0, -1);
+
+    p.openProjectPath("project.json", cx);
+    assert.equal(p.browser.previewNode()?.path, "/h/.projects/ai/nexus.json", "an edit logged under the manifest's old name");
+
+    assert.equal((await p.inboxLinks()).id, "");
+    known = [{ id: "prj_new", root: "/h/.projects/ai" }];
+    assert.equal((await p.inboxLinks()).id, "prj_new");
+
+    const old = { ...run(1), startedAt: new Date().toISOString(), finishedAt: new Date().toISOString() };
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ version: 1, project: "ai", agents: [old] }), stderr: "" });
+    env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_1", tab: "overview", machine: "pc", overlay: "ov_now" };
+    const v = new Project(), vc = makeCx(); v.init({}, vc); env.currentProps = {}; await vc.flush();
+    assert.ok(strings(v.render(vc)).some((x) => x.startsWith("just now")) && !strings(v.render(vc)).some((x) => x.includes("now ago")));
+    env.roomResponse = wasRoom; env.herdr.exec = wasExec; env.herdr.focused = wasFocused;
+  }
+
+  // ---- What a run made: any file in the project's folder previews, listed or not; a web page opens in the browser ----
+  {
+    const cx = makeCx(), p = new (loadMod(env))();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    const open = async (path) => { p.setTab("agents", cx); env.notes.length = 0; env.execs.length = 0; p.openFile(path, cx); await cx.flush(); return [p.tab, p.browser.previewNode()?.path ?? null, env.notes.length]; };
+    for (const path of ["/h/.projects/ai/journal/2027-01-01.html", "journal/2027-01-01.html"]) {
+      assert.deepEqual(plain(await open(path)), ["context", "/h/.projects/ai/journal/2027-01-01.html", 0], path);
+      p.refreshRoots(cx);
+      assert.ok(p.browser.isPreviewOpen(), "a refresh keeps it open");
+      p.browser.closePreview(cx);
+      assert.equal(p.tab, "agents", "and Back returns");
+    }
+    for (const path of ["/tmp/control-room.md", "/h/.projects/ai/../web/x.md", "/h/.projects/ai-two/x.md"]) assert.deepEqual(plain(await open(path)), ["agents", null, 1], `${path} is another folder's`);
+    assert.deepEqual(plain(await open("https://github.com/x/y/runs/1")), ["agents", null, 0]);
+    assert.ok(env.execs.some(([cmd, a]) => cmd === "open" && a.at(-1) === "https://github.com/x/y/runs/1"));
   }
 
   finished = true;

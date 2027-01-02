@@ -1,5 +1,5 @@
 // Pure logic for the Project Context tab (`t3-project`): contextProfile normalization,
-// Lead & Worker skill/category/tool/MCP toggle math mirroring `nexus` (`internal/domain/{skills,mcp}.go`),
+// Lead & Worker skill/category/tool/MCP toggle math mirroring `nexus`,
 // live worker argv parsing, startup doc rows, compiled prompt & tool/MCP explainer nodes, and Lead dirty-state tracking.
 import { estTokens, formatTokens, formatTokensShort, formatTokensDetail } from "./model.js";
 export { estTokens, formatTokens, formatTokensShort, formatTokensDetail };
@@ -809,7 +809,6 @@ export function toggleToolPattern(profile, target, pattern) {
       ex = ex.filter((x) => low(x) !== low(pat));
       const stillBlocked = resolveExcludeTools(ex, al, []).some((x) => isExcludedEntryAllowed(x, [pat]));
       if (stillBlocked && !al.some((a) => low(a) === low(pat))) al.push(pat);
-      if (ex.length === 0) al = [];
     }
     return { updates: diffUpdates(prefix, tp, { excludeTools: ex, allowTools: al }), excluded: wantExcluded };
   }
@@ -840,7 +839,7 @@ export function toggleToolPattern(profile, target, pattern) {
         const stillBlocked = resolveExcludeTools(ex, al, known).some((x) => isExcludedEntryAllowed(x, [pat]));
         if (stillBlocked && !al.some((a) => low(a) === low(pat))) al.push(pat);
       } else {
-        // Keep excludeTools non-empty and allow this pattern so nexus doesn't fall back to all 12 built-in defaults.
+        // Keep excludeTools non-empty and allow this pattern so nexus doesn't fall back to the built-in defaults.
         if (!al.some((a) => low(a) === low(pat))) al.push(pat);
       }
     }
@@ -1294,14 +1293,6 @@ export function isLeadContextDoc(file, project) {
     low(project?.stateFile),
   ]);
   return targets.has(low(name));
-}
-
-/** Add a dirty item label without duplicates. */
-export function addDirtyItem(state, label) {
-  const item = str(label).trim();
-  const prev = arr(state?.items);
-  const items = item && !prev.includes(item) ? [...prev, item] : prev;
-  return { dirty: true, items };
 }
 
 const LEAD_BASELINE_FIELDS = ["skillCategories", "skills", "excludeSkills", "excludeTools", "allowTools", "mcpServers", "excludeMcps"];

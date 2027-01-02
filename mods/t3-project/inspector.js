@@ -6,21 +6,21 @@ import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { chip, segmented } from "./parts.js";
-import { crewBadges } from "./crew-view.js";
+import { ageText, crewBadges } from "./crew-view.js";
 import { markdownProse } from "./prose.js";
 import { tipped } from "./tipped.js";
-import { cliError, parseJson, relAge } from "./model.js";
+import { cliError, parseJson } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
   classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isCrewAgent, roleLabel, isAgentLive, resolveLead, leadOnTerminal,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
-  encodePanelLink, resolveDelegator,
+  encodePanelLink, resolveDelegator, roomOn, terminalOn,
 } from "./room-model.js";
 
 const MOD = "mods/t3-project";
 const NEXUS_WAIT = 15000;
-// nexus lead --reload runs verifyStartup (up to 20s) before exiting.
-const NEXUS_RELOAD_WAIT = 45000;
+// What starts an agent (lead --reload, room resume, spawn) exits only once it is up, which nexus waits up to 20 s for.
+const NEXUS_START_WAIT = 45000;
 const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1";
 
 export const STATUS_COLOR = {
@@ -134,8 +134,21 @@ function releaseFollowUpInputs(view) {
   view.insFollowUp = null;
 }
 
+/** The page's last answer for this window's project; the same slug on another machine is another project. */
+function currentSnapshot(view) {
+  const snap = getRoomSnapshot(view.overlaySlug);
+  return snap && (snap.machine ?? null) === view.overlayMachine ? snap : null;
+}
+
 function currentRoom(view) {
-  return getRoomSnapshot(view.overlaySlug)?.room ?? emptyRoom({ available: false });
+  return currentSnapshot(view)?.room ?? emptyRoom({ available: false });
+}
+
+/** Keeps `agent` as just read, also over the page's older answer, which currentAgent reads first. */
+function keepAgent(view, agent) {
+  view.insFetchedAgent = agent;
+  const snap = currentSnapshot(view);
+  if (snap?.room?.agents) snap.room = { ...snap.room, agents: snap.room.agents.map((a) => (a.taskId === agent.taskId ? agent : a)) };
 }
 
 function currentAgent(view) {
@@ -156,6 +169,7 @@ function switchInspectorTask(view, taskId, cx, tab = "overview") {
   view.insWantFollowUp = false;
   view.insTaskId = taskId;
   view.insTab = tab;
+  view.insCopied = "";
   view.insLoading = false;
   view.insError = "";
   view.insResume = { busy: false, error: "", terminal: "" };
@@ -186,15 +200,15 @@ function refreshInspectorTask(view, cx) {
       cx.notify();
       return;
     }
-    const norm = normalizeRoom(raw, view.overlaySlug);
+    const norm = roomOn(view.overlayMachine, normalizeRoom(raw, view.overlaySlug));
     if (!norm.available) {
       view.insError = norm.error;
       cx.notify();
       return;
     }
-    const hit = norm.agents.find((a) => a.taskId === targetId) ?? norm.agents[0] ?? null;
+    const hit = norm.agents.find((a) => a.taskId === targetId) ?? null;
     if (hit) {
-      view.insFetchedAgent = hit;
+      keepAgent(view, hit);
       if (view.insWantFollowUp) { view.insWantFollowUp = false; openFollowUpDrawer(view, hit, cx); }
       if (view.insTab === "session" && hit.sessionId && view.insSession.taskId !== hit.taskId) {
         loadInspectorSession(view, hit, cx);
@@ -251,7 +265,7 @@ function runExplicitResume(view, agent, cx) {
   view.insResume = { busy: true, error: "", terminal: "" };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await nexusExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_START_WAIT);
     if (view.insResumeSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -265,7 +279,7 @@ function runExplicitResume(view, agent, cx) {
       cx.notify();
       return;
     }
-    view.insResume = { busy: false, error: "", terminal: parsed.terminal };
+    view.insResume = { busy: false, error: "", terminal: terminalOn(view.overlayMachine, parsed.terminal) };
     notify({ title: `Resumed ${agent.title}`, body: parsed.terminal ? `Opened visible terminal ${parsed.terminal}.` : "Opened visible session terminal.", level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
@@ -300,14 +314,7 @@ function runResolveTask(view, agent, cx) {
       return;
     }
     view.insResolve = { busy: false, error: "", resolved: true };
-    view.insFetchedAgent = { ...agent, status: parsed.status, resolutionNote: parsed.note || agent.resolutionNote };
-    const snap = getRoomSnapshot(view.overlaySlug);
-    if (snap?.room?.agents) {
-      snap.room = {
-        ...snap.room,
-        agents: snap.room.agents.map((a) => (a.taskId === targetId ? { ...a, status: parsed.status, resolutionNote: parsed.note || a.resolutionNote } : a)),
-      };
-    }
+    keepAgent(view, { ...agent, status: parsed.status, resolutionNote: parsed.note || agent.resolutionNote });
     notify({ title: `Resolved ${agent.title}`, body: `Marked ${targetId} as ${parsed.status}.`, level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
@@ -332,7 +339,7 @@ function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
       cx.notify();
       return;
     }
-    const norm = normalizeRoom(raw, view.overlaySlug);
+    const norm = roomOn(view.overlayMachine, normalizeRoom(raw, view.overlaySlug));
     if (!norm.available) {
       view.insError = norm.error;
       cx.notify();
@@ -342,7 +349,7 @@ function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
     const byTerm = preferredTerminal ? leadOnTerminal(norm.agents, preferredTerminal, liveTerms) : null;
     const hit = byTerm ?? resolveLead(preferredTerminal ? { lead: { terminal: preferredTerminal } } : null, norm, liveTerms)?.agent ?? null;
     if (hit) {
-      view.insFetchedAgent = hit;
+      keepAgent(view, hit);
       if (hit.taskId !== targetId) {
         switchInspectorTask(view, hit.taskId, cx, view.insTab);
         return;
@@ -368,7 +375,7 @@ function runReloadLead(view, agent, cx) {
   view.insReload = { busy: true, error: "" };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await nexusExec(argv, view.overlayMachine, NEXUS_RELOAD_WAIT);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_START_WAIT);
     if (view.insReloadSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -392,7 +399,7 @@ function runReloadLead(view, agent, cx) {
     if (parsed.taskId && parsed.taskId !== targetId) {
       switchInspectorTask(view, parsed.taskId, cx, view.insTab);
     } else {
-      refreshInspectorLiveLead(view, cx, parsed.terminal);
+      refreshInspectorLiveLead(view, cx, terminalOn(view.overlayMachine, parsed.terminal));
     }
   });
 }
@@ -444,7 +451,7 @@ function submitFollowUp(view, agent, cx) {
   f.error = "";
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await nexusExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_START_WAIT);
     if (view.insFollowUp !== f || view.insTaskId !== targetId) return;
     f.busy = false;
     const raw = parseJson(res);
@@ -459,7 +466,7 @@ function submitFollowUp(view, agent, cx) {
       cx.notify();
       return;
     }
-    f.result = { terminal: parsed.terminal, taskId: parsed.taskId, cardId: parsed.cardId };
+    f.result = { terminal: terminalOn(view.overlayMachine, parsed.terminal), taskId: parsed.taskId, cardId: parsed.cardId };
     notify({ title: "Follow-up spawned", body: parsed.terminal ? `Started ${parsed.terminal} from ${agent.taskId}.` : `Spawned follow-up from ${agent.taskId}.`, level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
@@ -544,7 +551,7 @@ function renderInspector(view, cx) {
   }
 
   // The Chief spawns no workers, and its chat is never reloaded from a page.
-  const chief = getRoomSnapshot(view.overlaySlug)?.project?.kind === "chief";
+  const chief = currentSnapshot(view)?.project?.kind === "chief";
   const actionBar = v_flex().id("t3-ins-actions").flex_none().px(12).py(8).gap(6).border_b(1).border_color(t.border)
     .on_mouse_down("left", stopDown)
     .child(h_flex().items_center().gap(6).flex_wrap()
@@ -649,16 +656,17 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
   const dur = formatDuration(agent.startedAt, agent.finishedAt);
   const children = childAgents(room.agents, agent.taskId);
   const parentAgent = agent.parentTaskId ? room.agents.find((a) => a.taskId === agent.parentTaskId) : null;
-  const delegator = resolveDelegator(agent, room.agents, liveTerms);
+  const delegator = resolveDelegator(agent, room.agents, liveTerms, view.overlayMachine);
 
   const link = (id, label, tip, act) => h_flex().flex_1().min_w(0).child(linkChip(view, t, id, label, tip, act));
-  const started = agent.startedAt && `${relAge(agent.startedAt)} ago`;
+  const started = agent.startedAt && ageText(agent.startedAt);
+  const elapsed = dur && `${agent.finishedAt ? "took" : agent.status === "running" ? "running for" : agent.status} ${dur}`;
 
   return v_flex().id("t3-ins-overview").gap(16)
     .child(v_flex()
       .when(Boolean(agent.resolutionNote), (el) => el.child(metaRow(t, "Resolution", agent.resolutionNote)))
       .when(isCrewAgent(agent), (el) => el.child(metaRow(t, "Run", crewBadges(view, t, "t3-ins-crew", agent))))
-      .when(Boolean(started), (el) => el.child(metaRow(t, "Started", tipped(view, t, "t3-ins-started", agent.startedAt, div().flex_none().child([started, dur && `${agent.finishedAt ? "took" : "running for"} ${dur}`].filter(Boolean).join(", "))))))
+      .when(Boolean(started), (el) => el.child(metaRow(t, "Started", tipped(view, t, "t3-ins-started", agent.startedAt, div().flex_none().child([started, elapsed].filter(Boolean).join(", "))))))
       .when(Boolean(agent.cardId), (el) => el.child(metaRow(t, "Task", link("t3-ins-card", agent.cardTitle || agent.cardId, "Open on the Board", () => run(encodePanelLink("open-card", view.overlaySlug, agent.cardId))))))
       .when(Boolean(agent.parentTaskId), (el) => el.child(metaRow(t, "Parent", link("t3-ins-parent", parentAgent ? parentAgent.title : agent.parentTaskId, agent.parentTaskId, (cx) => switchInspectorTask(view, agent.parentTaskId, cx)))))
       .when(Boolean(delegator), (el) => el.child(metaRow(t, "Delegated by", delegator.kind === "text" ? div().id("t3-ins-delegator").flex_1().min_w(0).child(delegator.label)

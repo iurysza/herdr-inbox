@@ -23,7 +23,7 @@ import {
   emptyRoom, crewId, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewResult, crewResultTip, crewResultTone, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewIsScheduled, crewBuiltIn, roleJsonSchedules,
+  findProjectFile, projectRelPath, projectOn, roomOn, formatDuration, isCrewAgent, roleLabel, crewResult, crewResultTip, crewResultTone, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewIsScheduled, crewBuiltIn, roleJsonSchedules,
   normalizeReminders, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs,
 } from "./room-model.js";
 import {
@@ -237,6 +237,12 @@ export default class Project extends View {
       // It leaves the keyboard on its list, which the tab gone back to doesn't draw.
       if (open && this.tab !== "context" && !this.fileEdit) this.handle.focus();
     };
+    // A preview that would take the place of unsaved text doesn't open; one over an untouched edit ends it.
+    const baseOpenPreview = this.browser.openPreview.bind(this.browser);
+    this.browser.openPreview = (nodeOrId, cx, opts) => {
+      if (this.keepsEdit(typeof nodeOrId === "string" ? nodeOrId : nodeOrId?.id)) { this.externalPreviewNode = this.fileEdit.node ?? null; cx?.notify(); return; }
+      baseOpenPreview(nodeOrId, cx, opts);
+    };
     const basePreviewNode = this.browser.previewNode.bind(this.browser);
     this.browser.previewNode = () => {
       const hit = basePreviewNode();
@@ -366,7 +372,7 @@ export default class Project extends View {
 
   /** Whose settings Context shows; what was open for the last one closes. */
   selectContextTarget(key, cx) {
-    if (this.fileEdit?.dirty) { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); return; }
+    if (this.fileEdit?.dirty) { this.sayUnsaved(); return; }
     this.previewReturnTab = null;
     if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
     this.stopEdit();
@@ -500,7 +506,10 @@ export default class Project extends View {
   }
 
   // A file of the project by its path there: a crew's ROLE.md or MEMORY.md, or what a context event names.
-  openProjectPath(rel, cx, { node = projectFileNode(this.project?.dir, rel) } = {}) {
+  openProjectPath(path, cx, { node = null } = {}) {
+    // Edits logged before nexus 2 name the manifest as it was called then.
+    const rel = path === "project.json" ? "nexus.json" : path;
+    node ??= projectFileNode(this.project?.dir, rel);
     this.previewFromHere();
     const listed = this.project?.files?.core?.find((f) => f.rel === rel || f.name === rel);
     if (listed) return this.openContextFile(`core:${listed.abs || listed.name}`, cx);
@@ -656,7 +665,7 @@ export default class Project extends View {
 
   openCrewForm(cx) {
     if (this.crewForm) return;
-    if (this.fileEdit?.dirty) { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); return; }
+    if (this.fileEdit?.dirty) { this.sayUnsaved(); return; }
     this.stopFileEdit();
     this.dropCrewForms();
     const form = this.crewForm = { title: InputState.new({ placeholder: "Docs gardener" }), id: InputState.new({ placeholder: "docs-gardener" }), custom: InputState.new({ placeholder: "0 9 * * MON-FRI" }),
@@ -877,21 +886,22 @@ export default class Project extends View {
     }
   }
 
-  // A file by name, relPath or absPath, previewed in Context.
+  // A file by name, relPath or absPath, previewed in Context: one nexus lists, else any in the project's folder. A web page opens in the browser.
   openFile(want, cx) {
     const p = this.project;
     if (!p) return;
-    const f = findProjectFile(p, want);
-    if (!f) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
+    if (safeHttpUrl(want)) { this.openValidatedUrl(want); return; }
+    const f = findProjectFile(p, want), node = f ? null : projectFileNode(p.dir, projectRelPath(p, want));
+    if (!f && !node) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
     const returnTo = this.tab !== "context" ? this.tab : null;
     this.setTab("context");
     this.previewReturnTab = returnTo;
-    this.externalPreviewNode = null;
-    const id = f.group === "core"
+    this.externalPreviewNode = node;
+    const id = node ?? (f.group === "core"
       ? `core:${f.abs || f.name}`
       : f.group === "links"
         ? `link:${f.label || f.abs || f.url || f.name}`
-        : `art:${f.abs || f.rel || f.name}`;
+        : `art:${f.abs || f.rel || f.name}`);
     this.browser.openPreview(id, cx, { expanded: Boolean(returnTo) });
     cx.notify();
   }
@@ -934,7 +944,7 @@ export default class Project extends View {
     const newChief = (chief?.address ?? null) !== (this.chief?.address ?? null);
     const chiefChanged = JSON.stringify(chief) !== JSON.stringify(this.chief);
     this.chief = chief;
-    if (!chief && Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
+    if (Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
     const at = chief ? { slug: CHIEF_SLUG, by: "role" } : detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     // The same slug on another machine is another project.
@@ -953,7 +963,7 @@ export default class Project extends View {
       this.agentQueryInput.set_value("");
       this.agentFilter = { status: "all", role: "all", cardId: "" };
       this.agentFilterOpen = false;
-      this.hoveredAgentId = "";
+      this.hoveredAgentId = ""; this.resolvingTaskId = "";
       this.crewSyncAgain.clear(); this.schedule.reset();
       this.dropCrewForms();
       this.changelogScope = "";
@@ -1064,7 +1074,7 @@ export default class Project extends View {
         const p = normalizeShow(rawShow, home());
         const budget = p.budget ?? await this.estimate(p);
         if (stale()) return;
-        nextProject = { ...p, budget, reminders: normalizeReminders(rawShow.reminders, slug) };
+        nextProject = projectOn(machine, { ...p, budget, reminders: normalizeReminders(rawShow.reminders, slug) });
       }
 
       this.loading = false;
@@ -1099,7 +1109,7 @@ export default class Project extends View {
           this.roomStaleError = "";
         }
       } else {
-        const norm = normalizeRoom(rawRoom, slug);
+        const norm = roomOn(machine, normalizeRoom(rawRoom, slug));
         if (!norm.available) {
           if (this.roomLoaded && this.room.available) this.roomStaleError = norm.error;
           else this.room = norm;
@@ -1140,7 +1150,7 @@ export default class Project extends View {
         cx.notify();
         return;
       }
-      const norm = normalizeRoom(raw, slug);
+      const norm = roomOn(machine, normalizeRoom(raw, slug));
       if (!norm.available) {
         this.roomStaleError = norm.error;
         cx.notify();
@@ -1355,9 +1365,22 @@ export default class Project extends View {
     this.runLeadCommand(argv, `Started ${who}`, (parsed) => parsed.terminal ? `${who} running in ${parsed.terminal}.` : `${who} started with updated context.`, cx);
   }
 
+  /** Whether an edit of another file than `id` has unsaved text, and says so; one without ends. */
+  keepsEdit(id) {
+    if (!this.fileEdit || this.fileEdit.id === id) return false;
+    if (!this.fileEdit.dirty) { this.stopFileEdit(); return false; }
+    this.sayUnsaved();
+    return true;
+  }
+
+  sayUnsaved() { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); }
+
   beginFileEdit(node, cx) {
-    if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine) return;
+    if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine || this.keepsEdit(node.id)) return;
+    if (this.fileEdit?.dirty) return;
     this.stopFileEdit();
+    // A crew role's files aren't in the tree previewNode looks in.
+    this.externalPreviewNode = node;
     const edit = { id: node.id, node, file: node.data ?? { name: node.name, abs: node.path }, original: null, editor: null, loading: true, dirty: false, saving: false, error: "" };
     this.fileEdit = edit;
     const keepSplit = this.tab === "context" && this.width >= CONTEXT_SPLIT_WIDTH && !this.browser.isExpanded();
@@ -1394,21 +1417,24 @@ export default class Project extends View {
   saveFileEdit(cx) {
     const s = this.fileEdit;
     if (!s?.editor || s.saving) return;
-    const text = s.editor.value();
+    const text = s.editor.value(), pSeq = this.projectSeq;
     s.saving = true; s.error = ""; cx.notify();
     cx.spawn(async (cx) => {
       try {
         await writeTextFile(s.file.abs, text, s.original);
+        if (this.closed || this.projectSeq !== pSeq) return;
         s.original = text; s.dirty = false; s.saving = false;
         if (isLeadContextDoc(s.file, this.project) || (this.isChief() && s.file.harnessFile)) {
           const prevDocs = this.leadContextDirty?.docs ?? [];
           const nextDocs = prevDocs.includes(s.file.name) ? prevDocs : [...prevDocs, s.file.name];
           this.syncLeadContextDirty(nextDocs);
         }
-        this.stopFileEdit();
-        this.browser.setPreviewText(text);
-        this.browser.setPreviewMode("preview", cx);
-        this.browser.focusList();
+        if (this.fileEdit === s) {
+          this.stopFileEdit();
+          this.browser.setPreviewText(text);
+          this.browser.setPreviewMode("preview", cx);
+          this.browser.focusList();
+        }
         this.readContextRole(cx);
         this.load(cx);
         this.syncSavedRole(s.file, text, cx);
@@ -1452,7 +1478,8 @@ export default class Project extends View {
       const local = typeof cfg?.url === "string" ? cfg.url.replace(/\/+$/, "") : "", tail = typeof cfg?.tailscale?.url === "string" ? cfg.tailscale.url.replace(/\/+$/, "") : "";
       this.inbox.base = (machine ? tail || local : local || tail) || null;
     }
-    if (!this.inbox.ids) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: NEXUS_WAIT }).catch(() => null));
+    // Asked again when it isn't among those known: it may have been added since.
+    if (!plannotatorProjectId(this.inbox.ids, projectPath)) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: NEXUS_WAIT }).catch(() => null));
     return { base: this.inbox.base, id: plannotatorProjectId(this.inbox.ids, projectPath) };
   }
 
@@ -1630,7 +1657,7 @@ export default class Project extends View {
     // Wide: the groups stand side by side as the Board's columns, so the width carries structure instead of one long row.
     if (this.width >= SPLIT_WIDTH && groups.length > 1) {
       return withFooter(body.child(h_flex().id("t3-project-cards-columns").w_full().items_start()
-        .children(groups.map((g, i) => v_flex().id(`t3-project-cards-col-${g.key}`).flex_1().min_w(0)
+        .children(groups.map((g) => v_flex().id(`t3-project-cards-col-${g.key}`).flex_1().min_w(0)
           .child(groupNode(g))))));
     }
     return withFooter(body.children(groups.map(groupNode)));
@@ -1689,8 +1716,6 @@ export default class Project extends View {
     const id = `t3-reminder-${r.id}`, key = `remind:${r.id}`, busy = this.busy.has(key), error = this.rowError[key];
     const armed = this.reminderArmed === r.id, paused = r.status === "paused", over = this.hoveredReminder === r.id;
     const when = reminderWhen(r, now), expiry = reminderExpiry(r, now);
-    // A remote terminal's address carries its machine; nexus there names it alone, as another machine may its own.
-    const address = this.machine && !r.terminal.includes("/") ? `${this.machine}/${r.terminal}` : r.terminal;
     const act = (verb, icon, label) => this.icon(t, `${id}-${verb}`, icon, label, (cx) => this.remindAction(verb, r.id, cx));
     // A cancelled reminder can't come back, so it takes a second press.
     const cancel = this.icon(t, `${id}-cancel`, "x", armed ? "Press again to cancel" : "Cancel reminder", (cx) => {
@@ -1698,7 +1723,7 @@ export default class Project extends View {
       this.reminderArmed = r.id;
       cx.notify();
     }, armed);
-    const focus = () => (r.alive ? run("agent.focus", { terminal: address }) : notify({ title: "Terminal no longer live", body: r.terminal, level: "info" }));
+    const focus = () => (r.alive ? run("agent.focus", { terminal: r.terminal }) : notify({ title: "Terminal no longer live", body: r.terminal, level: "info" }));
     return this.rowShell(t, id).gap(3).when(Boolean(r.terminal), (el) => el.cursor_pointer().role("button").accessibility_label(`Focus ${r.terminal}: ${r.message}`).on_click(focus))
       .on_hover((on, cx) => {
         if (on) this.hoveredReminder = r.id;
@@ -1796,6 +1821,14 @@ export default class Project extends View {
         .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(stateNode)));
     }
 
+    const more = this.roomHasMore && f.status !== "active" && h_flex().justify_center().pt(6)
+      .child(button(t, "t3-agents-more", {
+        text: this.loadingMore ? "Loading…" : "Load more history",
+        size: "xs",
+        variant: "outline",
+        disabled: this.loadingMore,
+        act: (cx) => this.loadMoreAgents(cx),
+      }));
     if (!groups.length) {
       const emptyNode = v_flex().id("t3-agents-empty").items_center().gap(6).px(24).py(28).text_center()
         .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
@@ -1809,7 +1842,8 @@ export default class Project extends View {
             this.agentFilter = { status: "all", role: "all", cardId: "" };
             cx.notify();
           },
-        })));
+        })))
+        .when(Boolean(more), (el) => el.child(more));
       return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
         .child(searchAndFilters)
         .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(emptyNode)));
@@ -1825,14 +1859,7 @@ export default class Project extends View {
           .children(groups.map((g, gi) => v_flex().id(`t3-agents-group-${g.key}`).flex_none().gap(2).when(gi > 0, (el) => el.mt(8))
             .child(this.groupHead(t, g.title))
             .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms, isSplit, picked?.taskId ?? "", g.key === "active" ? "running" : "done")))))
-          .when(this.roomHasMore && f.status !== "active", (el) => el.child(h_flex().justify_center().pt(6)
-            .child(button(t, "t3-agents-more", {
-              text: this.loadingMore ? "Loading…" : "Load more history",
-              size: "xs",
-              variant: "outline",
-              disabled: this.loadingMore,
-              act: (cx) => this.loadMoreAgents(cx),
-            })))),
+          .when(Boolean(more), (el) => el.child(more)),
       );
     if (!isSplit) return v_flex().id("t3-project-agents-body").flex_1().min_h(0).child(searchAndFilters).child(list);
     return h_flex().id("t3-project-agents-body").flex_1().min_h(0).w_full().overflow_hidden()
