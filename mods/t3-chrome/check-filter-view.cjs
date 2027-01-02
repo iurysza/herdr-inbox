@@ -56,4 +56,12 @@ for (const pick of ["click", "enter"]) {
   h.view.projectSearch.fire("submit");
   assert.deepEqual([h.m.readListsFilter().leadsOnly, h.view.filterAt], [false, -1]);
 }
+// Applying the range takes its fields away: the search box has the keyboard again.
+{
+  const h = open();
+  h.view.customOpen = true; h.view.rangeFrom.set_value("2027-01-01"); h.view.rangeTo.set_value("2027-01-02");
+  h.view.rangeFrom.fire("focus"); h.view.rangeFrom.fire("submit");
+  assert.deepEqual([h.m.readListsFilter().updated, h.view.customOpen, h.view.rangeFocused], ["custom", false, false]);
+  assert.equal(h.c.focused, h.view.titleInput);
+}
 console.log("ok: the brand bar's filter");

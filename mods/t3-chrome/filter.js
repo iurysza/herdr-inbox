@@ -75,6 +75,14 @@ export function filterClear(view, cx) {
   focusSearch(view);
 }
 const closeSub = (view) => { view.subMenu = null; view.subAt = -1; view.subKeys = false; view.subOver = false; if (view.subState) subOpened(view.subState, null); };
+// The range's fields go with it: the keyboard in one returns to the search box, or the arrows would reach nothing.
+function closeRange(view) {
+  view.customOpen = false;
+  view.customError = null;
+  if (!view.rangeFocused) return;
+  view.rangeFocused = false;
+  focusSearch(view);
+}
 // Escape pops one thing (filter-mode.js escapeAction); the search box keeps the keyboard until the filter closes.
 export function filterEscape(view, cx, close) {
   if (!once(view, "escape")) return;
@@ -82,7 +90,7 @@ export function filterEscape(view, cx, close) {
   const act = escapeAction({ subMenu: view.subMenu, customOpen: view.customOpen, query: input?.value?.() });
   if (act === "close") { close(); cx.notify(); return; }
   if (act === "submenu") closeSub(view);
-  else if (act === "custom") { view.customOpen = false; view.customError = null; }
+  else if (act === "custom") closeRange(view);
   else { input.set_value(""); view.filterAt = -1; if (filterMode() === "all") writeListsFilter({ titleQuery: "" }); }
   focusSearch(view);
   cx.notify();
@@ -449,8 +457,7 @@ export function applySidebarCustomRange(view, cx) {
     cx.notify();
     return;
   }
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   writeListsFilter({ updated: "custom", customRange: parsed });
   cx.notify();
 }
@@ -459,8 +466,7 @@ export function clearAllSidebarFilters(view, cx) {
   view.filterAt = -1;
   view.titleInput?.set_value("");
   view.projectSearch?.set_value("");
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   clearListsFilter();
   cx.notify();
 }
@@ -509,9 +515,10 @@ function applyFilterItem(view, item, cx) {
   }
   if (item.kind === "updated") {
     if (item.value === "custom") {
-      view.customOpen = !view.customOpen;
-      view.customError = null;
-      if (view.customOpen) {
+      if (view.customOpen) closeRange(view);
+      else {
+        view.customOpen = true;
+        view.customError = null;
         const now = Date.now();
         view.rangeFrom.set_value(cur.customRange?.fromText ?? formatIsoDate(now - 7 * FILTER_DAY));
         view.rangeTo.set_value(cur.customRange?.toText ?? formatIsoDate(now));
@@ -519,8 +526,7 @@ function applyFilterItem(view, item, cx) {
       cx.notify();
       return;
     }
-    view.customOpen = false;
-    view.customError = null;
+    closeRange(view);
     writeListsFilter({ updated: cur.updated === item.value ? null : item.value });
     cx.notify();
     return;
@@ -873,7 +879,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
           .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
           .child(h_flex().gap(6).justify_end()
             .child(button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
-              .on_click((_e, cx) => { cx.stop_propagation(); view.customOpen = false; view.customError = null; cx.notify(); }))
+              .on_click((_e, cx) => { cx.stop_propagation(); closeRange(view); cx.notify(); }))
             .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
               .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
       }
