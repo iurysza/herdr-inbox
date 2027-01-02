@@ -43,8 +43,8 @@ function groupingNow(filters, known) {
 }
 
 // All or Projects, kept across both forms and every copy (mods share one JS context), so flipping placement keeps it.
-export const filterMode = () => globalThis.t3FilterMode === "projects" ? "projects" : "all";
-export function setFilterMode(view, mode, cx) {
+const filterMode = () => globalThis.t3FilterMode === "projects" ? "projects" : "all";
+function setFilterMode(view, mode, cx) {
   globalThis.t3FilterMode = mode;
   view.filterAt = -1;
   view.filterKeys = false;
@@ -56,7 +56,7 @@ export function setFilterMode(view, mode, cx) {
   (mode === "projects" ? view.projectSearch : view.titleInput)?.focus();
   cx.notify();
 }
-export const switchFilterMode = (view, cx) => setFilterMode(view, otherMode(filterMode()), cx);
+const switchFilterMode = (view, cx) => setFilterMode(view, otherMode(filterMode()), cx);
 
 const searchInput = (view) => filterMode() === "projects" ? view.projectSearch : view.titleInput;
 const focusSearch = (view) => (searchInput(view) ?? view.filterFocus)?.focus();
@@ -68,7 +68,7 @@ function once(view, key) {
   return true;
 }
 export function filterTab(view, cx) { if (once(view, "tab")) switchFilterMode(view, cx); }
-export function filterClear(view, cx) {
+function filterClear(view, cx) {
   if (!once(view, "clear")) return;
   const dirty = hasActiveListsFilters(readListsFilter()) || Boolean(view.titleInput?.value?.()) || Boolean(view.projectSearch?.value?.());
   if (dirty) clearAllSidebarFilters(view, cx);
@@ -84,7 +84,7 @@ function closeRange(view) {
   focusSearch(view);
 }
 // Escape pops one thing (filter-mode.js escapeAction); the search box keeps the keyboard until the filter closes.
-export function filterEscape(view, cx, close) {
+function filterEscape(view, cx, close) {
   if (!once(view, "escape")) return;
   const input = searchInput(view);
   const act = escapeAction({ subMenu: view.subMenu, customOpen: view.customOpen, query: input?.value?.() });
@@ -110,17 +110,16 @@ function typeIntoSearch(view, e, cx) {
   return true;
 }
 
-const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
-function navStep(e, at, n, allowVim = true) {
+function navStep(e, at, n) {
   if (!n) return -1;
-  const down = e.key === "down" || (ctrlOnly(e) && (e.key === "j" || e.key === "n")) || (allowVim && noMod(e) && !e.modifiers?.shift && e.key === "j");
-  const up = e.key === "up" || (ctrlOnly(e) && (e.key === "k" || e.key === "p")) || (allowVim && noMod(e) && !e.modifiers?.shift && e.key === "k");
+  const down = e.key === "down" || (ctrlOnly(e) && (e.key === "j" || e.key === "n"));
+  const up = e.key === "up" || (ctrlOnly(e) && (e.key === "k" || e.key === "p"));
   if (!down && !up) return -1;
   return down ? (at + 1) % n : (at <= 0 ? n : at) - 1;
 }
-const navRight = (e, allowVim = true) => (allowVim && (e.key === "right" || (noMod(e) && !e.modifiers?.shift && e.key === "l"))) || (ctrlOnly(e) && e.key === "l");
-const navLeft = (e, allowVim = true) => (allowVim && (e.key === "left" || (noMod(e) && !e.modifiers?.shift && e.key === "h"))) || (ctrlOnly(e) && e.key === "h");
+const navRight = (e) => e.key === "right" || (ctrlOnly(e) && e.key === "l");
+const navLeft = (e) => e.key === "left" || (ctrlOnly(e) && e.key === "h");
 
 export function initSidebarFilter(view, cx) {
   view.filterScroll = ScrollHandle.new();
@@ -215,7 +214,7 @@ export function closeSidebarFilter(view) {
   view.projectScroll = null;
 }
 
-export function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
+function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
   view.filterOpen = !view.filterOpen;
   if (view.subState) subLeft(view.subState);
   view.subState = {};
@@ -416,7 +415,7 @@ function sidebarFilterSections(view, { now, runs, all, sp, ps, known, reportedMa
   return { quick, updated, agentRows, machineRows, projects, showProjects };
 }
 
-export function sidebarFilterItems(view, model) {
+function sidebarFilterItems(view, model) {
   const rows = filterNavOrder(filterMode(), sidebarFilterSections(view, model));
   return hasActiveListsFilters(model.filters) ? [...rows, CLEAR] : rows;
 }
@@ -432,7 +431,7 @@ export function sidebarFilterElements(view) {
   ].map((el) => ({ ...el, busy })) };
 }
 
-export function pickSidebarGrouping(view, value, cx, current) {
+function pickSidebarGrouping(view, value, cx, current) {
   const next = current === value ? "none" : value;
   writeListsFilter({ grouping: next });
   if (next === "space") setShared("agents.sort", "grouped");
@@ -444,7 +443,7 @@ export function pickSidebarGrouping(view, value, cx, current) {
   cx.notify();
 }
 
-export function pickSidebarOrdering(view, value, cx) {
+function pickSidebarOrdering(view, value, cx) {
   writeListsFilter({ ordering: value });
   view.subMenu = null;
   view.subAt = -1;
@@ -453,7 +452,7 @@ export function pickSidebarOrdering(view, value, cx) {
   cx.notify();
 }
 
-export function applySidebarCustomRange(view, cx) {
+function applySidebarCustomRange(view, cx) {
   const parsed = parseDateRange(view.rangeFrom.value(), view.rangeTo.value());
   if (!parsed) {
     view.customError = "Use YYYY-MM-DD with From on or before To.";
@@ -465,7 +464,7 @@ export function applySidebarCustomRange(view, cx) {
   cx.notify();
 }
 
-export function clearAllSidebarFilters(view, cx) {
+function clearAllSidebarFilters(view, cx) {
   view.filterAt = -1;
   view.titleInput?.set_value("");
   view.projectSearch?.set_value("");
@@ -474,7 +473,7 @@ export function clearAllSidebarFilters(view, cx) {
   cx.notify();
 }
 
-export function activateSidebarFilterItem(view, item, cx) {
+function activateSidebarFilterItem(view, item, cx) {
   if (!item) return;
   applyFilterItem(view, item, cx);
   // Rows come and go with the counts: the keys' highlight stays on the row they toggled.
@@ -1066,15 +1065,14 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
       if (e.key === "tab" && !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt) { cx.stop_propagation(); filterTab(view, cx); return; }
       if (view.rangeFocused) return;
       // Bare letters type into the search box; rows walk by arrows and ctrl-j/k/n/p.
-      const allowVim = false;
       const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
       if (!inInput && typeIntoSearch(view, e, cx)) { cx.stop_propagation(); return; }
       if (view.subMenu && view.subKeys && subOptions.length > 0) {
-        if (navLeft(e, allowVim) || e.key === "left") {
+        if (navLeft(e)) {
           view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null);
           cx.stop_propagation(); cx.notify(); return;
         }
-        const subTo = navStep(e, view.subAt, subOptions.length, allowVim);
+        const subTo = navStep(e, view.subAt, subOptions.length);
         if (subTo >= 0) {
           view.subAt = subTo;
           cx.stop_propagation(); cx.notify(); return;
@@ -1086,11 +1084,11 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
           cx.stop_propagation(); return;
         }
       }
-      if ((navRight(e, allowVim) || e.key === "right") && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
+      if (navRight(e) && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
         enterSubmenu(navItems[view.filterAt].value, cx);
         return;
       }
-      const to = navStep(e, view.filterAt, navItems.length, allowVim);
+      const to = navStep(e, view.filterAt, navItems.length);
       if (to >= 0) {
         view.filterAt = to;
         view.filterKeys = true;

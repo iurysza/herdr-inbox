@@ -96,7 +96,7 @@ export function inboxSearchResults(model, query) {
   }).sort((x, y) => y.score - x.score);
 }
 
-export function agentChoices(known, entries) {
+function agentChoices(known, entries) {
   const byKey = new Map();
   for (const p of Array.isArray(known) ? known : []) {
     if (!p?.key || p.installed === false) continue;
@@ -109,8 +109,7 @@ export function agentChoices(known, entries) {
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
-export function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine, query = "" }) {
-  const q = query.trim().toLowerCase();
+function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine }) {
   const machines = normalizeMachines(machine);
   const open = sp
     .filter((s) => s.id !== homeId && (!machines.length || machines.includes(s.machine ?? "")))
@@ -119,10 +118,10 @@ export function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines
     .filter((p) => !machines.length || machines.includes(p.machine ?? ""))
     .map((p) => ({ id: `${PROJECT_KEY_PREFIX}${p.machine ?? ""}\0${p.folder}`, kind: "project", name: p.name, machine: p.machine ?? "", spaceId: null, dormant: true }));
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
-  return [...open, ...dormant].sort(byName).filter((p) => !q || p.name.toLowerCase().includes(q));
+  return [...open, ...dormant].sort(byName);
 }
 
-export function visibleFilterSections(view, model) {
+function visibleFilterSections(view, model) {
   const { now, sp, ps, scope = [], known = [""], machine = [], reportedMachines = [], entries = [], filters } = model;
   const selectedMachines = normalizeMachines(machine);
   const count = (omit, pred) => entries.filter((e) => matchesFilters(e, filters, now, omit) && pred(e)).length;
@@ -176,7 +175,7 @@ export function visibleFilterSections(view, model) {
     return { id: `machine-${c}`, kind: "machine", machine: c, label: choiceLabel(c), rowCount, checked };
   }) : [];
 
-  const allProjects = visibleProjects(projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines, query: "" }).map((p) => {
+  const allProjects = visibleProjects(projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines }).map((p) => {
     const checked = scope.includes(p.id);
     const rowCount = p.spaceId ? count("scope", (e) => inScope(e.a.space, e.projectSlug, [p.spaceId], filters.spaceSlugs)) : 0;
     return { ...p, label: p.name, rowCount, checked };
@@ -198,7 +197,7 @@ export function inboxFilterItems(view, model) {
   ];
 }
 
-export function pickInboxMachine(view, choice, cx) {
+function pickInboxMachine(view, choice, cx) {
   const current = normalizeMachines(view.machine);
   view.machine = choice == null ? []
     : current.includes(choice) ? current.filter((m) => m !== choice) : [...current, choice];
@@ -217,34 +216,34 @@ export function pickInboxSpace(view, s, _shift, cx) {
   cx.notify();
 }
 
-export function toggleNotSeen(view, cx) {
+function toggleNotSeen(view, cx) {
   view.notSeen = !view.notSeen;
   localStorage.setItem("filter.notSeen", String(view.notSeen));
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleLeadsOnly(view, cx) {
+function toggleLeadsOnly(view, cx) {
   view.leadsOnly = !view.leadsOnly;
   localStorage.setItem("filter.leads", String(view.leadsOnly));
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleProjectsOnly(view, cx) {
+function toggleProjectsOnly(view, cx) {
   view.projectsOnly = !view.projectsOnly;
   localStorage.setItem("filter.projects", String(view.projectsOnly));
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleHideChief(view, cx) {
+function toggleHideChief(view, cx) {
   view.hideChief = !view.hideChief;
   localStorage.setItem("filter.chief", String(view.hideChief));
   cx.notify();
 }
 
-export function toggleCrew(view, item, cx) {
+function toggleCrew(view, item, cx) {
   const next = pickCrew(view, item);
   view.crew = next.crew;
   view.crewKind = next.crewKind;
@@ -253,7 +252,7 @@ export function toggleCrew(view, item, cx) {
   cx.notify();
 }
 
-export function pickGrouping(view, value, cx) {
+function pickGrouping(view, value, cx) {
   const next = view.grouping === value ? "none" : value;
   view.grouping = next;
   localStorage.setItem("filter.grouping", next);
@@ -264,7 +263,7 @@ export function pickGrouping(view, value, cx) {
   cx.notify();
 }
 
-export function pickOrdering(view, value, cx) {
+function pickOrdering(view, value, cx) {
   view.ordering = value;
   localStorage.setItem("filter.ordering", value);
   view.subMenu = null;
@@ -283,7 +282,7 @@ function closeRange(view) {
   view.filterFocus?.focus();
 }
 
-export function pickUpdated(view, value, cx) {
+function pickUpdated(view, value, cx) {
   if (value === "custom") {
     if (view.customOpen) closeRange(view);
     else {
@@ -321,7 +320,7 @@ export function applyCustomRange(view, cx) {
   cx.notify();
 }
 
-export function toggleAgentFilter(view, key, cx) {
+function toggleAgentFilter(view, key, cx) {
   view.agentFilter = view.agentFilter.includes(key)
     ? view.agentFilter.filter((k) => k !== key)
     : [...view.agentFilter, key];
