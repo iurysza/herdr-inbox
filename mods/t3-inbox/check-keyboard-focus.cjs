@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const kit = require("./check-kit.js");
 
 const element = kit.elements({ args: "auto", adds: ["child", "content", "trigger"] });
-const { find } = kit;
+const { find, fire } = kit;
 const t = {
   foreground: "#eeeeef", muted: "#96989c", dim: "#65696f", accent: "#96b2d7", chrome: "#111720", background: "#111720", popover: "#1c1c1f",
   border: "#2c2c2f", selected: "#ffffff24", hover: "#ffffff14", input: "#26262a", solid: "#ffffff", solid_foreground: "#000000", raised: "#252529",
@@ -78,8 +78,9 @@ const ctx = vm.createContext({
   }),
   localStorage: { getItem: noop, setItem: noop },
 });
-vm.runInContext(kit.bundle(read, "main.js"), ctx);
+vm.runInContext(kit.bundle(read, "main.js").replace("globalThis.Mod = class", "const pinAgent = pin;\nglobalThis.Mod = class") + "\nglobalThis.api = { inboxRowView, chiefSlot, stopsInit, focusStop, onStop };", ctx);
 const Inbox = ctx.Mod;
+const { api } = ctx;
 
 // 1. navTab enters keyboard focus mode on the cursor's row, clears navKeyboard, and advances after TAB_DRAWN.
 {
@@ -111,6 +112,71 @@ const Inbox = ctx.Mod;
   assert.ok(wrap, "inbox-nav-wrap is rendered");
   assert.equal(wrap.style.tab_stop, false, "inbox-nav-wrap disables tab_stop");
   assert.equal(wrap.style.key_context, "InboxNav", "inbox-nav-wrap sets InboxNav key_context");
+}
+
+// 2. Pin, unpin, settle, and unsettle from the keyboard move focus onto a visible replacement stop, and navRows includes worker rows.
+{
+  const view = {};
+  api.stopsInit(view, cx);
+  sharedMap.set("t3.focus", view.fs.me);
+  view.worktrees = { frame: () => ({ get: () => null, flush: noop }) };
+  view.plannotator = { frame: () => ({ forAddress: () => null, cardFor: () => null, flush: noop }) };
+  view.roster = { frame: () => ({ roles: () => [], flush: noop }) };
+  view.foldedCards = {};
+  view.foldedSubs = {};
+  view.foldedAutomation = {};
+
+  const a1 = { address: "t1", status: "idle", space: "s1", space_name: "Alpha", program: { name: "pi" } };
+  const a2 = { address: "t2", status: "idle", space: "s1", space_name: "Alpha", program: { name: "pi" } };
+  const w1 = { address: "w1", parent: "t1", state: "live", status: "working", name: "worker-1", program: { name: "pi" } };
+  const baseModel = (pins = [], settled = false) => ({
+    now: 1_000_000, ps: [], sp: [{ id: "s1", name: "Alpha", tabs: [] }], all: [a1, a2, w1], every: [a1, a2],
+    term: new Map([[a1.address, a1], [a2.address, a2], [w1.address, w1]]),
+    facts: () => ({ branch: "", machine: "", attention: null, failed: false }),
+    state: () => "idle", viewing: () => false, running: () => false, woke: () => false, busy: () => false,
+    pins, started: () => 0, since: () => 0, wake: noop, hidden: () => false, napUntil: () => 0,
+    settledAt: () => (settled ? [999_000, 1] : null),
+    pinned: pins.length ? [a1] : [], out: pins.length ? [a2] : [a1, a2], visibleOut: pins.length ? [a2] : [a1, a2], busyRows: [],
+  });
+  const actions = { settle: () => false, unsettle: noop, away: noop, pick: noop, unpinRow: noop, go: noop };
+  const drag = { dragging: false, plan: null, verb: null, badge: noop, swept: () => false, row: (el) => el, open: () => noop, sweepFrom: () => noop, justDropped: () => false };
+
+  // Pin from keyboard -> unpin-t1
+  api.focusStop(view, "pin-t1");
+  let rows = api.inboxRowView(view, t, baseModel([]), actions, drag);
+  let cardEl = rows.card(a1, false);
+  fire(find(cardEl, "pin-t1"), "on_click", {}, cx);
+  assert.equal(api.onStop(view), "unpin-t1", "pinning by keyboard moves focus to unpin-t1");
+
+  // Unpin from keyboard -> card-t1
+  rows = api.inboxRowView(view, t, baseModel(["t1"]), actions, drag);
+  cardEl = rows.card(a1, false);
+  fire(find(cardEl, "unpin-t1"), "on_click", {}, cx);
+  assert.equal(api.onStop(view), "card-t1", "unpinning by keyboard moves focus to card-t1");
+
+  // Settle background card from keyboard -> neighbor card-t2
+  api.focusStop(view, "settle-t1");
+  rows = api.inboxRowView(view, t, baseModel([]), actions, drag);
+  cardEl = rows.card(a1, false);
+  fire(find(cardEl, "settle-t1"), "on_click", {}, cx);
+  assert.equal(api.onStop(view), "card-t2", "settling a background card by keyboard moves focus to the next card");
+
+  // Unsettle slim row from keyboard -> card-t1
+  api.focusStop(view, "unsettle-t1");
+  rows = api.inboxRowView(view, t, baseModel([], true), actions, drag);
+  const slimEl = rows.slim(a1, false);
+  fire(find(slimEl, "unsettle-t1"), "on_click", {}, cx);
+  assert.equal(api.onStop(view), "card-t1", "unsettling a slim row by keyboard moves focus to card-t1");
+
+  // navRows includes worker sub-agent rows under the card
+  const nav = rows.navRows(a1, 3);
+  assert.ok(nav.some((x) => x.id === "inbox-sub-w1" && x.parentId === "card-t1"), "worker sub-agent row is included in arrow navRows");
+
+  // Compact Chief row in search is a focus stop
+  const chiefEl = api.chiefSlot(view, t, { chief: a1, chiefFace: { title: "Chief", icon: "shepherd" }, state: () => "idle", viewing: () => false });
+  const chiefBtn = find(chiefEl, "inbox-chief");
+  assert.ok(chiefBtn, "compact Chief row renders");
+  assert.equal(chiefBtn.style.tab_index, 0, "compact Chief row is a Tab stop in keyboard mode");
 }
 
 console.log("ok: t3-inbox keyboard focus invariants");
