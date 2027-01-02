@@ -38,4 +38,22 @@ for (const pick of ["click", "enter"]) {
   else { h.view.subKeys = true; h.view.subAt = 2; h.view.titleInput.fire("submit"); }
   assert.equal(h.m.readListsFilter().grouping, "status", `Inbox, ${pick}: Status groups by status`);
 }
+// The highlight is a place in the walked rows: it stays on the row Enter toggled when others go, and never falls on another.
+{
+  const lead = agent("lead", { labels: { "project.role": "lead", project: "x" } }), done = agent("done", { status: "done" });
+  const h = open({ agents: [done, lead] });
+  const ids = () => h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).map((x) => x.id);
+  h.view.filterAt = ids().indexOf("leads-only"); h.view.filterKeys = true;
+  assert.ok(ids().includes("not-seen"));
+  h.view.titleInput.fire("submit");
+  assert.ok(!ids().includes("not-seen"), "nothing unseen among the Leads: that row goes");
+  assert.equal(ids()[h.view.filterAt], "leads-only");
+  h.view.titleInput.type("le");
+  assert.equal(h.view.filterAt, -1, "a new search lights no row");
+  // Projects has its own search box: Enter on Clear there clears too.
+  h.m.setFilterMode(h.view, "projects", cx);
+  h.view.filterAt = ids().length - 1; h.view.filterKeys = true;
+  h.view.projectSearch.fire("submit");
+  assert.deepEqual([h.m.readListsFilter().leadsOnly, h.view.filterAt], [false, -1]);
+}
 console.log("ok: the brand bar's filter");
