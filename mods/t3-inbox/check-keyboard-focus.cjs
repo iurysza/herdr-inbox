@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const kit = require("./check-kit.js");
 
 const element = kit.elements({ args: "auto", adds: ["child", "content", "trigger"] });
-const { find, fire } = kit;
+const { find, walk, fire } = kit;
 const t = {
   foreground: "#eeeeef", muted: "#96989c", dim: "#65696f", accent: "#96b2d7", chrome: "#111720", background: "#111720", popover: "#1c1c1f",
   border: "#2c2c2f", selected: "#ffffff24", hover: "#ffffff14", input: "#26262a", solid: "#ffffff", solid_foreground: "#000000", raised: "#252529",
@@ -78,7 +78,7 @@ const ctx = vm.createContext({
   }),
   localStorage: { getItem: noop, setItem: noop },
 });
-vm.runInContext(kit.bundle(read, "main.js").replace("globalThis.Mod = class", "const pinAgent = pin;\nglobalThis.Mod = class") + "\nglobalThis.api = { inboxRowView, chiefSlot, stopsInit, focusStop, onStop };", ctx);
+vm.runInContext(kit.bundle(read, "main.js").replace("globalThis.Mod = class", "const pinAgent = pin;\nglobalThis.Mod = class") + "\nglobalThis.api = { inboxRowView, inboxActions, chiefSlot, initCustom, customView, customTab, snoozeButton, stopsInit, focusStop, onStop };", ctx);
 const Inbox = ctx.Mod;
 const { api } = ctx;
 
@@ -177,6 +177,62 @@ const { api } = ctx;
   const chiefBtn = find(chiefEl, "inbox-chief");
   assert.ok(chiefBtn, "compact Chief row renders");
   assert.equal(chiefBtn.style.tab_index, 0, "compact Chief row is a Tab stop in keyboard mode");
+}
+
+// 3. Custom snooze traps Tab/Shift-Tab, rings Time and Duration inputs, and restores focus from the calendar.
+{
+  const view = {};
+  api.initCustom(view, cx);
+  assert.equal(view.timeFocused, true, "Custom snooze starts focused on Time input");
+  let tree = api.customView(view);
+  assert.ok(walk(tree).some((n) => n.style?.border === 2 && n.style?.border_color === t.accent), "Time input draws a 2px accent focus ring");
+
+  const visited = [];
+  for (let i = 0; i < 6; i++) {
+    api.customTab(view, 1, cx);
+    visited.push(view.timeFocused ? "custom-time" : api.onStop(view));
+  }
+  assert.deepEqual(visited, ["custom-cancel", "custom-submit", "mode-date", "mode-duration", "custom-date-button", "custom-time"], "Tab wraps cleanly inside Custom snooze Date mode");
+
+  // Duration mode cycles through Duration input (with focus ring) and Unit select.
+  view.mode = "duration";
+  view.timeFocused = false;
+  view.amountFocused = true;
+  tree = api.customView(view);
+  assert.ok(walk(tree).some((n) => n.style?.border === 2 && n.style?.border_color === t.accent), "Duration NumberInput draws a 2px accent focus ring");
+  api.customTab(view, 1, cx);
+  assert.equal(api.onStop(view), "custom-unit-button", "Tab advances from Duration to Unit");
+
+  // Calendar opening initializes dayAt to current date; closing restores focus to custom-date-button.
+  view.mode = "date";
+  view.amountFocused = false;
+  tree = api.customView(view);
+  const pop = find(tree, "custom-date");
+  fire(pop, "on_open_change", true, cx);
+  assert.ok(view.dayAt, "opening calendar initializes dayAt for visible keyboard highlight");
+  fire(pop, "on_open_change", false, cx);
+  assert.equal(api.onStop(view), "custom-date-button", "closing calendar restores focus to Date button");
+}
+
+// 4. Snooze popover menu closes cleanly on Tab and returns focus to its trigger; snoozing a background card moves focus to its neighbor.
+{
+  const view = { napMenu: "t1", napAt: 0, napKeys: makeHandle(), remember: () => ({ drop: noop }), setLabel: noop };
+  api.stopsInit(view, cx);
+  sharedMap.set("t3.focus", view.fs.me);
+  view.fs.keyboard = true;
+  const a1 = { address: "t1", status: "idle" }, a2 = { address: "t2", status: "idle" };
+  const btn = api.snoozeButton(view, t, a1, { now: 1_000_000, offer: true, delay: 0 }, noop);
+  const panel = find(btn, "snooze-panel-t1");
+  fire(panel, "on_action:t3_inbox_snooze_tab", {}, cx);
+  assert.equal(view.napMenu, null, "Tab closes Snooze menu");
+  assert.equal(api.onStop(view), "snooze-t1", "Tab returns focus to Snooze trigger");
+
+  const acts = api.inboxActions(view, {
+    every: [a1, a2], viewing: () => false, term: new Map(), napUntil: () => 0, wake: noop,
+    state: () => "idle", settledAt: () => null, busy: () => false, chief: null, pinned: [], out: [a1, a2], visibleOut: [a1, a2], busyRows: [],
+  });
+  acts.pick(a1, { hours: 1 }, cx);
+  assert.equal(api.onStop(view), "card-t2", "snoozing a background card from keyboard moves focus to the next card");
 }
 
 console.log("ok: t3-inbox keyboard focus invariants");

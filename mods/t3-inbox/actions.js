@@ -4,6 +4,7 @@ import { detailsFor } from "./details.js";
 import { t3Settings } from "./layout-settings.js";
 import { KEY } from "./store.js";
 import { pinList, unpin, putBack } from "./pins.js";
+import { focusStop } from "./focus.js";
 
 export function inboxActions(view, model) {
   const { every, viewing, term, napUntil, wake, state, settledAt, busy, chief, pinned, out, visibleOut = out, busyRows } = model;
@@ -82,13 +83,17 @@ export function inboxActions(view, model) {
     return moved;
   };
   const snooze = (a, at, cx) => {
-    const seen = viewing(a);
+    const seen = viewing(a), kb = Boolean(view.fs?.keyboard);
+    const cards = [...(chief ? [chief] : []), ...pinned, ...visibleOut, ...busyRows];
+    const ci = cards.findIndex((x) => x.address === a.address);
+    const neighbor = cards[ci + 1] ?? cards[ci - 1];
     const note = view.remember("Snoozed", 1, () => { wake(a, cx); if (seen) bringBack(a); }, cx);
     view.setLabel("snoozed", a.address, String(at), cx, () => note.drop(1, cx));
     // The card moves away without a pointer-leave event, for it or for the clock under the pointer.
     view.napMenu = view.hovered = view.hot = null;
     detailsFor(view, null, cx);
-    moveOn([a]);
+    const moved = moveOn([a]);
+    if (kb && !moved) focusStop(view, neighbor ? `card-${neighbor.address}` : "snoozed-header");
   };
   // As T3's pick: a duration counts from the click; a time that passed since the menu was drawn is refused.
   const pick = (a, p, cx) => {
