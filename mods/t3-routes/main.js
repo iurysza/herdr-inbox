@@ -204,7 +204,8 @@ export default class Routes extends View {
   }
   isOpen(r) { return this.open === r.key || sameProcess(this.confirmKill, r); }
 
-  selected() { return this.routes.find((r) => r.key === this.sel) ?? null; }
+  /** The picked row while it is listed, so no key reaches one out of sight. */
+  selected() { return this.visible().find((r) => r.key === this.sel) ?? null; }
 
   key(e, cx) {
     const k = e.keystroke, list = this.visible(), r = this.selected();
