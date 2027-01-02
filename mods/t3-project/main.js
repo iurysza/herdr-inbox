@@ -1548,7 +1548,7 @@ export default class Project extends View {
         }
       })
       .on_key_down((e, cx) => {
-        if (e.key === "tab" && !this.fs?.handles?.size && !this.editing && !this.fileEdit) {
+        if ((e.keystroke === "tab" || e.keystroke === "shift-tab") && !this.fs?.handles?.size && !this.editing && !this.fileEdit) {
           enter(this, cx, this.firstStopId());
           cx.stop_propagation();
           return;
@@ -1750,11 +1750,11 @@ export default class Project extends View {
     return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(tight ? 0 : 4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
       .on_key_down((e, cx) => {
-        if (e.key !== "left" && e.key !== "right") return;
+        if (e.keystroke !== "left" && e.keystroke !== "right") return;
         const cur = onStop(this);
         const idx = list.findIndex(([id]) => `t3-project-tab-${id}` === cur);
         if (idx < 0) return;
-        const next = list[(idx + (e.key === "right" ? 1 : -1) + list.length) % list.length][0];
+        const next = list[(idx + (e.keystroke === "right" ? 1 : -1) + list.length) % list.length][0];
         this.setTab(next, cx);
         focusStop(this, `t3-project-tab-${next}`);
         cx.stop_propagation();
@@ -1947,7 +1947,7 @@ export default class Project extends View {
       .content(v_flex().id("t3-agent-filter-menu").w(208).p(4).gap(2).rounded(8).border(1).border_color(t.border).bg(t.popover).shadow_xl()
         .on_key_down((e, c) => {
           if (e.keystroke === "escape") { this.agentFilterOpen = false; focusStop(this, "t3-agent-filter-btn"); c.stop_propagation(); c.notify(); return; }
-          if (e.key === "down" || e.key === "up") { moveStop(this, filterIds, e.key === "down" ? 1 : -1, c); c.stop_propagation(); }
+          if (e.keystroke === "down" || e.keystroke === "up") { moveStop(this, filterIds, e.keystroke === "down" ? 1 : -1, c); c.stop_propagation(); }
         })
         .child(div().px(8).pt(4).pb(2).text_size(10).font_medium().text_color(t.dim).child("Status"))
         .child(statusRow("all", "All", counts.total))

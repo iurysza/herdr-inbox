@@ -752,7 +752,7 @@ function renderArtifactsTab(view, t, agent, _cx) {
     .children(agent.artifacts.map((rel, i) => h_flex().id(`t3-ins-art-${i}`).px(10).py(8).gap(8).items_center().rounded(6)
       .border(1).border_color(t.border).bg(t.background)
       .child(svg(`${MOD}/icons/file-text.svg`).size(14).flex_none().text_color(ART))
-      .child(v_flex().flex_1().min_w(0).gap(1).cursor_pointer().role("button").accessibility_label(`Preview ${artifactDisplayName(rel)}`)
+      .child(v_flex().flex_1().min_w(0).gap(1).cursor_pointer()
         .on_click(() => run(encodePanelLink("open", view.overlaySlug, rel)))
         .child(div().truncate().text_size(12).font_medium().child(artifactDisplayName(rel)))
         .child(div().truncate().text_size(10).font_family(mono()).text_color(t.dim).child(rel)))

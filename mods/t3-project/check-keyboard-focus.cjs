@@ -52,14 +52,13 @@ function makeFocusEnv(extra = {}) {
 }
 
 const nodeIsStop = (node) => Boolean(node && node.style?.tab_index === 0 && node.style?.track_focus);
-const isTabStop = (tree, id) => {
-  const n = find(tree, id);
-  if (nodeIsStop(n)) return true;
-  // kbdToggle / kbdOpenName wrap tipped(), so track_focus/tab_index sits on the tip wrapper around `id`.
-  for (const w of walk(tree)) if (nodeIsStop(w) && find(w, id)) return true;
-  return false;
-};
+const isTabStop = (tree, id) => nodeIsStop(find(tree, id));
 const hasFocusRing = (node) => Boolean(node && walk(node).some((n) => n.style?.border === 2 && n.style?.border_color === THEME.accent));
+function fireKey(node, event, cx) {
+  let stopped = false;
+  fire(node, "on_key_down", event, { ...cx, stop_propagation: () => { stopped = true; } });
+  return stopped;
+}
 
 function seedProject(view) {
   view.at = { slug: "alpha", by: "label" };
@@ -116,12 +115,14 @@ function seedProject(view) {
   seedProject(view);
   view.width = 800;
 
-  // Before keyboard mode, controls do not steal focus on click
+  // Before keyboard mode, controls do not steal focus on click; ctrl-tab chord propagates untouched
   let tree = view.render(cx);
   assert.equal(isTabStop(tree, "t3-project-board"), false, "no tab stops before focus mode");
+  assert.equal(fireKey(tree, { key: "tab", keystroke: "ctrl-tab" }, cx), false, "ctrl-tab propagates untouched");
+  assert.equal(view.fs.handles.size, 0, "ctrl-tab does not arm focus mode");
 
   // Initial Tab on root arms focus mode and focuses first stop with visible accent ring
-  fire(tree, "on_key_down", { key: "tab", keystroke: "tab" }, cx);
+  assert.equal(fireKey(tree, { key: "tab", keystroke: "tab" }, cx), true, "plain tab arms focus mode");
   tree = view.render(cx);
   assert.equal(isTabStop(tree, "t3-project-lead-strip"), true, "lead pill becomes tab stop");
   assert.equal(hasFocusRing(find(tree, "t3-project-lead-strip")), true, "first stop renders visible accent ring");
@@ -134,10 +135,12 @@ function seedProject(view) {
   view.setTab("agents", cx);
   assert.equal(view.fs.last, null, "setTab clears stale fs.last");
 
-  // Left/Right arrow navigation on primary tab bar switches tabs and moves focus ring
+  // Left/Right arrow navigation on primary tab bar switches tabs and moves focus ring; cmd-right propagates untouched
   view.setTab("cards", cx);
   view.fs.handles.get("t3-project-tab-cards").focus();
-  fire(find(tree, "t3-project-toggle"), "on_key_down", { key: "right", keystroke: "right" }, cx);
+  assert.equal(fireKey(find(tree, "t3-project-toggle"), { key: "right", keystroke: "cmd-right" }, cx), false, "cmd-right propagates untouched");
+  assert.equal(view.tab, "cards", "cmd-right does not switch tabs");
+  assert.equal(fireKey(find(tree, "t3-project-toggle"), { key: "right", keystroke: "right" }, cx), true, "ArrowRight switches tabs");
   assert.equal(view.tab, "agents", "ArrowRight on Tasks tab switches to Sessions");
   tree = view.render(cx);
   assert.equal(hasFocusRing(find(tree, "t3-project-tab-agents")), true, "focus ring moves to Sessions tab");
@@ -190,7 +193,10 @@ function seedProject(view) {
   assert.equal(view.agentFilterOpen, true, "Enter opens filter popover");
   tree = view.render(cx);
   assert.equal(hasFocusRing(find(tree, "t3-af-all")), true, "opening filter popover focuses first row");
-  fire(find(tree, "t3-agent-filter-menu"), "on_key_down", { key: "down", keystroke: "down" }, cx);
+  assert.equal(fireKey(find(tree, "t3-agent-filter-menu"), { key: "down", keystroke: "cmd-down" }, cx), false, "cmd-down propagates untouched");
+  tree = view.render(cx);
+  assert.equal(hasFocusRing(find(tree, "t3-af-all")), true, "cmd-down does not move filter focus");
+  assert.equal(fireKey(find(tree, "t3-agent-filter-menu"), { key: "down", keystroke: "down" }, cx), true, "ArrowDown moves filter focus");
   tree = view.render(cx);
   assert.equal(hasFocusRing(find(tree, "t3-af-active")), true, "ArrowDown moves focus to next filter row");
   fire(find(tree, "t3-agent-filter-menu"), "on_key_down", { key: "escape", keystroke: "escape" }, cx);

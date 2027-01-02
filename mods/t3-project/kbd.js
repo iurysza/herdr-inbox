@@ -1,21 +1,18 @@
 // Keyboard focus helpers for mods/t3-project: adopts shared focus.js, arms keyboard mode when entering the panel or
 // pressing Tab from its root/inputs, and wraps buttons, switches, segmented cells and rows with T3's 2px accent ring.
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
 import { shared, setShared } from "herdr";
+import { alpha } from "./color.js";
 import { stopsInit, stopsEnd, enter, focusRoot, focusStop, onStop, stop, within } from "./focus.js";
 import { radiusOf } from "./button.js";
-import { openName, toggleSwitch } from "./settings-card.js";
+import { TONE } from "./settings-card.js";
+import { tipped } from "./tipped.js";
 import { KEY } from "./store.js";
 
 export { stopsEnd, enter, focusRoot, focusStop, onStop, stop, within };
 
 const MODE = KEY.focus;
-
-const onActivate = (view, id, act) => (k, cx) => {
-  if ((k.keystroke !== "enter" && k.keystroke !== "space") || onStop(view) !== id) return;
-  cx.stop_propagation();
-  act(cx);
-  cx.notify();
-};
 
 /**
  * Initialize focus.js on a Project view or Inspector overlay. Pre-allocates extra focus handles so dense views
@@ -61,18 +58,25 @@ export function kbdStop(view, t, id, el, radius = 6, opts) {
   return stop(view, t, id, el, radius, opts);
 }
 
-/** A settings-card toggleSwitch wrapped with a pill-shaped focus ring and Enter/Space activation when unlocked. */
-export function kbdToggle(view, t, id, opts) {
-  const el = toggleSwitch(view, t, id, opts);
-  if (opts?.locked || !view?.fs) return el;
-  return stop(view, t, id, el, 10).on_key_down(onActivate(view, id, (cx) => opts.act?.(cx)));
+/** A settings-card toggleSwitch wrapped with a pill-shaped focus ring when unlocked. */
+export function kbdToggle(view, t, id, { on, mixed = false, label, locked = false, act, name = "" }) {
+  const inner = h_flex().w(34).h(20).px(3).flex_none().rounded_full().items_center()
+    .bg(mixed || on ? TONE.good : alpha(t.foreground, "1c")).when(mixed, (el) => el.justify_center()).when(on && !mixed, (el) => el.justify_end()).when(!on && !mixed, (el) => el.justify_start())
+    .when(locked, (el) => el.opacity(0.55))
+    .role("switch").accessibility_label(name ? `${label}: ${name}` : label)
+    .when(!locked, (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); }))
+    .child(mixed ? div().w(12).h(4).flex_none().rounded(2).bg("#ffffff") : div().size(14).flex_none().rounded_full().bg(on ? "#ffffff" : t.foreground));
+  return tipped(view, t, id, label, !locked && view?.fs ? stop(view, t, id, inner, 10) : inner);
 }
 
-/** A settings-card openName wrapped as a focus stop with Enter/Space activation when actionable. */
-export function kbdOpenName(view, t, id, opts, ...items) {
-  const el = openName(view, t, id, opts, ...items);
-  if (!opts?.act || !view?.fs) return el;
-  return stop(view, t, id, el, 6).on_key_down(onActivate(view, id, opts.act));
+/** A settings-card openName wrapped as a focus stop when actionable. */
+export function kbdOpenName(view, t, id, { tip, label, on, act, sub = "" }, ...items) {
+  const inner = v_flex().flex_1().min_w(0).ml(-6).px(6).py(3).rounded(6)
+    .when(on, (el) => el.bg(alpha(t.foreground, "12")))
+    .when(Boolean(act), (el) => el.cursor_pointer().when(!on, (e) => e.hover((s) => s.bg(alpha(t.foreground, "0a")))).role("button").accessibility_label(label).on_click((_e, cx) => act(cx)))
+    .child(h_flex().min_w(0).gap(6).items_center().children(items.filter(Boolean)))
+    .when(Boolean(sub), (el) => el.child(div().min_w(0).truncate().text_size(11).line_height("16px").text_color(t.dim).child(sub)));
+  return tipped(view, t, id, tip, act && view?.fs ? stop(view, t, id, inner, 6) : inner, { grow: true });
 }
 
 /**
