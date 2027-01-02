@@ -284,9 +284,7 @@ export default class Routes extends View {
     if (this.problem && !this.routes.length) return say("Couldn't read the ports", this.problem[0].toUpperCase() + this.problem.slice(1));
     if (!this.loadedOnce) return say("Reading ports…", "", t.working);
     if (this.filter === "hidden") return say("Nothing hidden");
-    if (this.filter === "all" || !this.routes.some((r) => !r.hidden)) return say("No ports", "A web server shows here while it runs.");
-    return say("No ports in this space", "A web server started in this space shows here.")
-      .child(button(t, "t3-routes-show-all", { text: "Show all ports", variant: "outline", surface: "card", act: (cx) => { this.filter = "all"; cx.notify(); } }));
+    return say(this.filter === "all" || !this.routes.some((r) => !r.hidden) ? "No ports" : "No ports in this space");
   }
 
   // On while exposed. None for a port that's down or that another tool exposes: there is nothing to switch.
