@@ -1583,8 +1583,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const edits = () => walk(find(p2.render(c2), "t3-changelog-list")).filter((n) => n.style.role === "button").map((n) => n.key);
     assert.deepEqual(edits(), ["t3-changelog-ctx_1", "t3-changelog-ctx_0"], "newest first");
     const event = strings(find(tree, "t3-changelog-ctx_1"));
-    for (const word of ["Added the solid bg() rule", "crew:reviewer", "crew/reviewer/MEMORY.md", "+2/-0"]) assert.ok(event.includes(word), `the edit says ${word}`);
-    assert.ok(event.some((x) => x.startsWith("reviewer-pilot-tags · ") && x.endsWith(" ago")), "who and when");
+    for (const word of ["Added the solid bg() rule", "crew/reviewer/MEMORY.md · reviewer-pilot-tags"]) assert.ok(event.includes(word), `the edit says ${word}`);
+    assert.ok(event.some((x) => x.endsWith(" ago")), "and when");
     fire(find(tree, "t3-changelog-scope-project"), "on_click", {}, c2);
     assert.deepEqual(edits(), ["t3-changelog-ctx_0"], "kept to one scope");
     p2.room = { ...p2.room, contextEvents: p2.room.contextEvents.filter((e) => e.scope !== "project") };

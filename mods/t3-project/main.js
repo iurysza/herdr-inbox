@@ -14,7 +14,7 @@ import { markdownProse } from "./prose.js";
 import { FileBrowser } from "./fb/fb-view.js";
 import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
-  LIMIT, CONFIG_KEYS, formatTokens, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, budgetLevel, configText, configArgs,
+  LIMIT, CONFIG_KEYS, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, budgetLevel, configText, configArgs,
   linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners,
   projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, relAge, columnLabel, cardBoardUrl,
   threadUrl, utf8Bytes,
@@ -38,7 +38,7 @@ import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
 import { blank, chip as chipOf, clearButton, count as tally, dot, field, sectionHead, sectionLabel, segmented } from "./parts.js";
 import { crewBadges } from "./crew-view.js";
-import { TONE } from "./settings-card.js";
+import { TONE, card, sectionWith } from "./settings-card.js";
 import { renderChief, renderChiefHead } from "./chief-view.js";
 import { ChiefState } from "./chief-state.js";
 import { CHIEF_SLUG, chiefLabels } from "./lists-filter.js";
@@ -119,7 +119,7 @@ export default class Project extends View {
     /** @type {string | null} */ this.picking = null;
     /** @type {{ key: string, text: string } | null} */ this.saved = null;
     /** @type {any} */ this.fileEdit = null;
-    this.rowError = {}; this.busy = new Set(); this.open = new Set(["context", "config", "trust", "reminders"]);
+    this.rowError = {}; this.busy = new Set(); this.open = new Set(["reminders"]);
     /** The reminder the pointer is on, the one whose Cancel was pressed once, and when a drawn countdown next changes (ms). */
     this.hoveredReminder = ""; this.reminderArmed = ""; this.reminderClock = Infinity;
     /** Crew tab: the new agent being filled in, and the role whose schedule is being changed. @type {any} */ this.crewForm = null;
@@ -1950,36 +1950,22 @@ export default class Project extends View {
 
   // ---- Config (reached via Config gear in header) ----
 
-  group(t, id, title, count, body) {
-    const open = this.open.has(id);
-    return v_flex().id(`t3-project-group-${id}`).flex_none()
-      .child(sectionHead(t, `t3-project-group-${id}-head`, title, { arrow: `${MOD}/icons/chevron-${open ? "down" : "right"}.svg`,
-        toggle: (cx) => { if (open) this.open.delete(id); else this.open.add(id); cx.notify(); } }).when(count != null, (el) => el.child(tally(t, count))))
-      .when(open, (el) => el.child(body));
-  }
-
   config(t, p) {
-    const links = p.budget.links;
-    return v_flex().id("t3-project-config").pb(12)
-      .child(h_flex().px(12).py(4).items_center().justify_between().text_size(11).text_color(t.dim)
-        .child("Project settings")
-        .child(div().cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .on_click((_e, cx) => { this.setTab(this.lastMainTab); cx.notify(); }).child("Done")))
-      .child(this.group(t, "context", "Context links", links.length, v_flex().id("t3-project-links")
-        .children(links.length ? links.map((l, i) => this.linkRow(t, l, i)) : [div().id("t3-project-links-none").px(28).py(4).text_size(12).text_color(t.dim).child("No links")])))
-      .child(this.group(t, "config", "nexus.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.filter((k) => !this.isChief() || !WORKER_KEYS.includes(k.key)).map((k) => this.keyRow(t, p, k)))))
-      .child(this.group(t, "trust", "Bootstrap", null, this.trustRow(t, p)));
+    const links = p.budget.links, tr = p.trust, keys = CONFIG_KEYS.filter((k) => !this.isChief() || !WORKER_KEYS.includes(k.key));
+    return v_flex().id("t3-project-config").w_full().max_w(760).mx_auto().pt(12).pb(28).gap(20)
+      .child(sectionWith(t, "t3-project-group-config", "nexus.json", [], card(t, "t3-project-keys", keys.map((k) => this.keyRow(t, p, k)))))
+      .when(links.length > 0, (el) => el.child(sectionWith(t, "t3-project-group-context", "Context links", [], card(t, "t3-project-links", links.map((l, i) => this.linkRow(t, l, i))))))
+      .when(tr.configured || tr.state !== "none", (el) => el.child(sectionWith(t, "t3-project-group-trust", "Bootstrap", [], card(t, "t3-project-trust-card", [this.trustRow(t, p)]))));
   }
 
   linkRow(t, l, i) {
     const key = `link:${l.label}`, busy = this.busy.has(key), err = this.rowError[key];
-    return v_flex().id(`t3-project-link-${i}`).pl(28).pr(12).py(3).border_b(1).border_color(alpha(t.border, "80"))
-      .child(h_flex().id(`t3-project-link-${i}-row`).gap(6).items_center().text_size(12)
-        .child(tipped(this, t, `t3-project-link-${i}-label`, l.target, div().flex_1().min_w(0).truncate().text_color(l.exists ? t.foreground : t.dim).child(l.label), { grow: true }))
-        .child(tipped(this, t, `t3-project-link-${i}-size`, formatTokensDetail(l.bytes), div().font_family(mono()).text_size(11).text_color(l.inlined ? OK : t.dim).child(formatTokens(l.bytes))))
+    return v_flex().id(`t3-project-link-${i}`).min_h(38).px(12).py(6).justify_center()
+      .child(h_flex().id(`t3-project-link-${i}-row`).gap(10).items_center()
+        .child(tipped(this, t, `t3-project-link-${i}-label`, `${l.target} · ${formatTokensDetail(l.bytes)}`, div().flex_1().min_w(0).truncate().text_size(13).text_color(l.exists ? t.foreground : t.dim).child(l.label), { grow: true }))
         .child(segmented(t, `t3-project-link-${i}-load`, { items: ["inline", "reference"].map((key) => ({ key, label: key })), value: l.load, size: "sm", disabled: busy || Boolean(l.url),
           cellId: (load) => `t3-project-link-${i}-${load}`, pick: (load, cx) => { if (load !== l.load) this.toggleLink(cx, l); } })))
-      .when(l.load === "inline" && !l.inlined, (el) => el.child(div().id(`t3-project-link-${i}-note`).text_size(10).text_color(WARN).child("Inline but not inlined: past the ~2.0k tok (8 KB) link cap or missing.")))
+      .when(l.load === "inline" && !l.inlined, (el) => el.child(div().id(`t3-project-link-${i}-note`).text_size(11).text_color(WARN).child("Not inlined: missing, or over the 8 KB cap for links.")))
       .when(Boolean(err), (el) => el.child(div().id(`t3-project-link-${i}-err`).text_size(11).text_color(OVER).child(err)));
   }
 
@@ -1990,32 +1976,29 @@ export default class Project extends View {
     const strip = h_flex().id(`t3-project-key-${k.key}-picker`).flex_1().min_w(0).h(22).items_center().gap(4)
       .child(segmented(t, `t3-project-key-${k.key}-choices`, { items: (choices ?? []).map((c) => ({ key: c, label: c })), value: text, size: "sm", mono: true,
         cellId: (c) => `t3-project-key-${k.key}-pick-${c}`, pick: (c, cx) => this.pick(cx, k.key, c),
-        wrap: (cell, c) => tipped(this, t, `t3-project-key-${k.key}-pick-${c.key}`, c.key === text ? "Current value" : `Set ${c.key}`, cell) }))
+        wrap: (cell, c) => tipped(this, t, `t3-project-key-${k.key}-pick-${c.key}`, "", cell) }))
       .child(tipped(this, t, `t3-project-key-${k.key}-pick-cancel`, "Cancel (Esc)", clearButton(t, `t3-project-key-${k.key}-pick-cancel`, `${MOD}/icons/x.svg`, "Cancel", (cx) => { this.picking = null; cx.notify(); })));
-    return v_flex().id(`t3-project-key-${k.key}`).pl(28).pr(12).py(4).gap(2).border_b(1).border_color(alpha(t.border, "80"))
+    return v_flex().id(`t3-project-key-${k.key}`).min_h(38).px(12).py(6).gap(2).justify_center()
       .child(h_flex().id(`t3-project-key-${k.key}-row`).gap(8).items_center()
-        .child(tipped(this, t, `t3-project-key-${k.key}-label`, k.key, div().w(110).flex_none().text_size(11).text_color(t.dim).child(k.label)))
+        .child(tipped(this, t, `t3-project-key-${k.key}-label`, k.key, div().w(130).flex_none().text_size(13).child(k.label)))
         .child(editing
           ? div().flex_1().min_w(0).h(22).child(Input.new(this.editing.input).w_full().h_full().text_size(12).font_family(mono()))
           : picking ? strip
-          : tipped(this, t, `t3-project-key-${k.key}-value`, choices ? "Click to choose" : "Click to edit, Enter to save", div().flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(4).text_size(12).font_family(mono())
+          : tipped(this, t, `t3-project-key-${k.key}-value`, "", div().flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(4).text_size(12).font_family(mono())
             .text_color(text ? t.foreground : t.dim).when(busy, (el) => el.opacity(0.5))
             .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
             .on_click((_e, cx) => { if (busy) return; if (choices) this.startPick(cx, k.key); else this.startEdit(cx, k.key); })
             .child(text || "—"), { grow: true })))
-      .when(editing, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim)
-        .child(k.kind === "list" ? "Comma-separated. Empty clears. Enter saves, Esc cancels." : "Enter saves, Esc cancels.")))
-      .when(picking, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim).child("Pick a value to save it. Esc or × cancels.")))
+      .when(editing && k.kind === "list", (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(11).text_color(t.dim).child("Separate with commas.")))
       .when(Boolean(saved) && !picking && !busy, (el) => el.child(div().id(`t3-project-key-${k.key}-saved`).text_size(10).text_color(t.dim).child(saved)))
       .when(Boolean(err), (el) => el.child(div().id(`t3-project-key-${k.key}-err`).text_size(11).text_color(OVER).child(err)));
   }
 
   trustRow(t, p) {
     const tr = p.trust, color = tr.mismatch ? OVER : tr.trusted ? OK : t.dim;
-    const word = !tr.configured && tr.state === "none" ? "none configured" : tr.mismatch ? "changed since approved" : tr.trusted ? "trusted" : tr.state;
-    return v_flex().id("t3-project-trust").pl(28).pr(12).py(4).gap(3)
+    const word = !tr.configured && tr.state === "none" ? "" : tr.mismatch ? "changed since approved" : tr.trusted ? "trusted" : tr.state;
+    return v_flex().id("t3-project-trust").min_h(38).px(12).py(8).gap(3).justify_center()
       .child(h_flex().id("t3-project-trust-row").gap(8).items_center()
-        .child(svg(`${MOD}/icons/lock.svg`).size(12).flex_none().text_color(t.dim))
         .child(div().flex_1().text_size(12).text_color(color).child(word))
         .when(Boolean(tr.sha), (el) => el.child(tipped(this, t, "t3-project-trust-sha", tr.sha, div().font_family(mono()).text_size(11).text_color(t.dim).child(tr.sha.slice(0, 12))))))
       .when(Boolean(tr.reason), (el) => el.child(div().id("t3-project-trust-reason").text_size(11).text_color(t.dim).child(tr.reason)))
