@@ -9,7 +9,7 @@ const kit = require("./check-kit.js");
 const element = kit.elements(), { find, strings } = kit;
 const src = kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"));
 
-function harness(part) {
+function harness(part, live = {}) {
   const node = (id, extra = {}) => ({ id, ...extra });
   const root = node("root", { children: [
     node("sidebar", { children: [node("sidebar-lists", { active: "inbox", children: [] })] }),
@@ -34,7 +34,7 @@ function harness(part) {
     focused: () => ({ space: "s1", tab: "tb1", pane: "p1" }), window: () => ({}), settings: () => ({ zoom: 1 }), keys: () => [],
     appHome: () => "/tmp", readTextFile: async () => null, writeTextFile: async () => {}, exec: async () => ({ code: 1 }), notify: () => "n",
     openOverlay: () => "ov2", closeOverlay: (id) => { state.closed.push(id); }, nextCommand: () => new Promise(() => {}),
-    machines: () => [], pointerAt: () => null,
+    machines: () => [], pointerAt: () => null, localStorage: { getItem: () => null, setItem() {} }, ...live,
   });
   vm.runInContext(src, c);
   const view = new c.Mod();
@@ -60,4 +60,17 @@ for (const part of ["surface-menu", "surface-empty"]) {
   assert.equal(h.state.closed.length, part === "surface-menu" ? 8 : 0, `${part}: the popup closes as it picks; the docked page stays`);
 }
 
-console.log("ok check-surface-menu");
+// A command goes to one waiter of a copy: the panel's head waits once, or ⌘T opens its menu every other press.
+{
+  let waiting = 0, opened = 0, hear;
+  const h = harness("panel", { checking: () => false, nextCommand: () => { waiting++; return new Promise((r) => { hear = r; }); } });
+  const cx = { ...h.cx, spawn: (fn) => { fn(h.cx); } };
+  h.view.init({}, cx);
+  assert.equal(waiting, 1);
+  h.view.openSurfaceMenu = () => { opened++; };
+  (async () => {
+    for (let i = 0; i < 2; i++) { hear("surface-menu"); await new Promise(setImmediate); }
+    assert.equal(opened, 2);
+    console.log("ok check-surface-menu");
+  })().catch((e) => { console.error(e); process.exit(1); });
+}
