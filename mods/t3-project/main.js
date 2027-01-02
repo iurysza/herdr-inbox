@@ -8,7 +8,7 @@ import { closeSurface, surfaceBorn } from "./panel.js";
 import { uiSurface } from "./ui-surface.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
-import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, kbdBtn, kbdSegWrap, kbdStop, moveStop, within } from "./kbd.js";
+import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, onStop, kbdBtn, kbdSegWrap, kbdStop, moveStop, within } from "./kbd.js";
 import { alpha } from "./color.js";
 import { glow, tip } from "./tip.js";
 import { markdownProse } from "./prose.js";
@@ -1734,7 +1734,7 @@ export default class Project extends View {
     // All five fit at 360.
     const tight = this.width < 420;
     const list = this.tabs();
-    const tab = (id, label, idx) => {
+    const tab = (id, label) => {
       const on = this.tab === id, tabId = `t3-project-tab-${id}`;
       return kbdStop(this, t, tabId, h_flex().id(tabId).relative().h(32).px(tight ? 6 : 8).flex_none().items_center().justify_center()
         .cursor_pointer().text_size(12).font_medium()
@@ -1742,21 +1742,24 @@ export default class Project extends View {
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .role("tab").aria_selected(on).accessibility_label(label)
         .on_click((_e, cx) => { this.setTab(id, cx); cx.notify(); })
-        .on_key_down((e, cx) => {
-          if (e.key !== "left" && e.key !== "right") return;
-          const next = list[(idx + (e.key === "right" ? 1 : -1) + list.length) % list.length][0];
-          this.setTab(next, cx);
-          focusStop(this, `t3-project-tab-${next}`);
-          cx.stop_propagation();
-          cx.notify();
-        })
         .child(div().whitespace_nowrap().child(label))
         .when(on, (el) => el.child(div().id(`${tabId}-bar`).absolute().bottom(0).left(tight ? 6 : 8).right(tight ? 6 : 8).h(1).bg(t.foreground))), 6);
     };
 
     return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(tight ? 0 : 4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
-      .children(list.map(([id, label], idx) => tab(id, label, idx)));
+      .on_key_down((e, cx) => {
+        if (e.key !== "left" && e.key !== "right") return;
+        const cur = onStop(this);
+        const idx = list.findIndex(([id]) => `t3-project-tab-${id}` === cur);
+        if (idx < 0) return;
+        const next = list[(idx + (e.key === "right" ? 1 : -1) + list.length) % list.length][0];
+        this.setTab(next, cx);
+        focusStop(this, `t3-project-tab-${next}`);
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .children(list.map(([id, label]) => tab(id, label)));
   }
 
   // ---- Tasks (the Board's open cards) ----
@@ -1928,14 +1931,14 @@ export default class Project extends View {
 
     const filterOn = activeFilters > 0 || this.agentFilterOpen;
     const filterTrigger = kbdBtn(this, t, "t3-agent-filter-btn", button(t, "t3-agent-filter-btn", { icon: `${MOD}/icons/list-filter.svg`, text: summary || undefined, label: "Filter sessions by status or role", on: filterOn, size: "compact" })
-      .cursor_pointer().on_hover(glow(this, "t3-agent-filter-btn"))
+      .cursor_pointer().on_hover(glow(this, "t3-agent-filter-btn")), { size: "compact" })
       .on_key_down((e, c) => {
         if (e.keystroke !== "enter" && e.keystroke !== "space" && e.keystroke !== "down") return;
         this.agentFilterOpen = !this.agentFilterOpen || e.keystroke === "down";
         if (this.agentFilterOpen) focusStop(this, filterIds[0]);
         c.stop_propagation();
         c.notify();
-      }), { size: "compact" });
+      });
 
     const filterPopover = Popover.new("t3-agent-filter-popover").anchor("top_right").open(this.agentFilterOpen)
       .on_open_change((open, c) => { this.agentFilterOpen = open; if (!open && this.fs?.keyboard) focusStop(this, "t3-agent-filter-btn"); c.notify(); })
