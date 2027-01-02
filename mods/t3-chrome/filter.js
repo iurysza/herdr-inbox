@@ -30,6 +30,8 @@ import {
 
 const FILTER_ROW = 32;
 const FILTER_MAX_H = 480;
+// The last row ↑/↓ walk, while a filter is on.
+const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
 // The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
 const CENTER_FACETS_W = 300;
 
@@ -141,13 +143,12 @@ export function initSidebarFilter(view, cx) {
   view.titleInput = InputState.new({ placeholder: "Search title, branch, space..." });
   view.titleInput.on("focus", (_e, cx) => { view.titleFocused = true; cx.notify(); });
   view.titleInput.on("blur", (_e, cx) => { view.titleFocused = false; cx.notify(); });
-  view.titleInput.on("change", (_e, cx) => { writeListsFilter({ titleQuery: view.titleInput.value().trim() }); cx.notify(); });
+  view.titleInput.on("change", (_e, cx) => { view.filterAt = -1; writeListsFilter({ titleQuery: view.titleInput.value().trim() }); cx.notify(); });
   view.titleInput.set_value(readListsFilter().titleQuery ?? "");
   view.titleInput.on("submit", (_e, cx) => {
     view.filterHandledSubmitAt = Date.now();
     const model = sidebarFilterModel();
     const items = sidebarFilterItems(view, model);
-    if (hasActiveListsFilters(model.filters)) items.push({ id: "clear", kind: "clear", label: "Clear filters" });
     if (view.subMenu && view.subKeys && view.subAt >= 0) {
       const knownMachines = model.known ?? [""];
       const opts = view.subMenu === "grouping" ? GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1) : ORDERING_OPTIONS;
@@ -405,7 +406,8 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
 }
 
 export function sidebarFilterItems(view, model) {
-  return filterNavOrder(filterMode(), sidebarFilterSections(view, model));
+  const rows = filterNavOrder(filterMode(), sidebarFilterSections(view, model));
+  return hasActiveListsFilters(model.filters) ? [...rows, CLEAR] : rows;
 }
 
 /** The filter for herdr-ctl (ui-surface.js): every switch the open filter lists, and the title search. Left alone while it is open. */
@@ -454,6 +456,7 @@ export function applySidebarCustomRange(view, cx) {
 }
 
 export function clearAllSidebarFilters(view, cx) {
+  view.filterAt = -1;
   view.titleInput?.set_value("");
   view.projectSearch?.set_value("");
   view.customOpen = false;
@@ -464,6 +467,12 @@ export function clearAllSidebarFilters(view, cx) {
 
 export function activateSidebarFilterItem(view, item, cx) {
   if (!item) return;
+  applyFilterItem(view, item, cx);
+  // Rows come and go with the counts: the keys' highlight stays on the row they toggled.
+  if (view.filterKeys && view.filterAt >= 0) view.filterAt = sidebarFilterItems(view, sidebarFilterModel()).findIndex((x) => x.id === item.id);
+}
+
+function applyFilterItem(view, item, cx) {
   if (item.kind === "clear") return clearAllSidebarFilters(view, cx);
   if (item.kind === "submenu") {
     view.subMenu = view.subMenu === item.value ? null : item.value;
@@ -935,7 +944,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   addChild(div().id("sidebar-filter-bottom-pad").flex_none().h(4));
 
   const clearIdx = active ? navItems.length : -1;
-  if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
+  if (active) navItems.push(CLEAR);
   const clearLit = active && view.filterAt === clearIdx;
   const clearKeyRing = clearLit && view.filterKeys && !view.subKeys;
   const clearRow = h_flex().id("sidebar-filter-clear").h(FILTER_ROW).px(8).gap(center ? 8 : 10).flex_none().items_center().rounded(6)
