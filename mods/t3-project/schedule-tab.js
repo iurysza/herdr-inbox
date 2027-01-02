@@ -35,7 +35,9 @@ function entryOpens(view, p, e, liveTerms) {
 
 /** `own`: among one role's runs, which needn't say whose it is. */
 const logRow = (view, t, p, e, liveTerms, id, { own = false, titles = {} } = {}) => (edge) => {
-  const { word, tone } = entryStatus(e), text = entryText(e), opens = entryOpens(view, p, e, liveTerms), name = entryName(e, titles), took = durationText(e.ms);
+  // A reminder is told by its message: its id says nothing.
+  const { word, tone } = entryStatus(e), words = entryText(e), asked = e.kind === "reminder" && Boolean(words), text = asked ? "" : words;
+  const opens = entryOpens(view, p, e, liveTerms), name = asked ? words : entryName(e, titles), took = durationText(e.ms);
   const said = div().id(`${id}-text`).min_w(0).truncate().text_size(12).line_height("17px").text_color(t.dim).child(text || (own ? "No summary" : ""));
   return edge(h_flex().id(id)).min_h(own ? 32 : 38).px(own ? 8 : 12).py(own ? 5 : 8).gap(10).min_w(0).items_center()
     .when(Boolean(opens), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0a"))).role("button").accessibility_label(`${opens.tip}: ${name}, ${word}`).on_click((_e, cx) => opens.act(cx)))

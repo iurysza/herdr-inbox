@@ -232,7 +232,7 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   const rowOf = (name) => rows().find((n) => strings(n).includes(name));
   assert.match(strings(rowOf("Janitor")).join(" "), /Janitor AI Nothing changed since its last run \(all 3 .*\) skipped$/);
   assert.match(strings(rowOf("Reviewer")).join(" "), /Reviewer AI Looks right 2m$/);
-  assert.match(strings(rowOf("Reminder aa")).join(" "), /Reminder aa AI Check CI$/);
+  assert.match(strings(rowOf("Check CI")).join(" "), /Check CI AI$/);
   assert.match(strings(rowOf("Composite Press")).join(" "), /Chief needs a key blocked$/);
   assert.equal(rowOf("Janitor").handlers.on_click, undefined, "nothing to open");
   fire(rowOf("Front Page"), "on_click", {}, cx); await cx.flush();
