@@ -65,10 +65,14 @@ assert.equal(items.at(-1).kind, "clear", "Clear filters can be entered");
       rangeKeys: { cancel: focusable("cancel"), apply: focusable("apply") },
       filterFocus: focusable("panel"),
     });
-    const draw = () => m.inboxTop(v, t, { ...model(), scope: [] });
+    const draw = () => m.inboxTop(v, t, { ...model({ notSeen: true }), scope: [] });
     m.activateFilterItem(v, { kind: "updated", value: "custom" }, cx);
     assert.deepEqual([v.customOpen, held], [true, "from"], "opening Custom range focuses From");
     assert.equal(kit.find(draw(), "filter-range-from").style.border_color, "accent");
+    const ring = (id) => { const s = kit.find(draw(), id).style; return [s.border_color, "aria_active_descendant" in s]; };
+    assert.deepEqual(ring("filter-grouping"), [undefined, false], "no ring on Grouping while range has focus");
+    v.scopeAt = m.inboxFilterItems(v, model({ notSeen: true })).length - 1;
+    assert.deepEqual(ring("filter-clear"), [undefined, false], "no ring on Clear filters while range has focus");
     for (let i = 0; i < tabs; i++) kit.fire(kit.find(draw(), "inbox-scope-panel"), "on_action:t3_inbox_filter_tab", {}, cx);
     assert.equal(held, btnId.endsWith("apply") ? "apply" : "cancel", `Tab reaches ${btnId}`);
     kit.fire(kit.find(draw(), btnId), "on_action:t3_inbox_filter_press", {}, cx);

@@ -112,7 +112,8 @@ for (const [stops, name, updated] of [[3, "apply", "custom"], [2, "cancel", null
   h.view.filterAt = h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).findIndex((x) => x.id === "updated-custom"); h.view.filterKeys = true;
   h.view.titleInput.fire("submit");
   assert.ok(h.view.customOpen && cx.held === h.view.rangeFrom, "the keyboard is in From");
-  assert.equal(find(h.draw(), "sidebar-filter-range-from").style.border_color, "accent");
+  const fromStyle = find(h.draw(), "sidebar-filter-range-from").style;
+  assert.deepEqual([fromStyle.border, fromStyle.border_color, fromStyle.px], [2, "accent", 7], "focused date field wears 2px accent ring");
   assert.notEqual(find(h.draw(), "sidebar-filter-updated-custom").style.border_color, "accent", "one ring at a time");
   for (let i = 0; i < stops; i++) { h.view.filterPressAt = {}; h.press("tab"); }
   assert.equal(h.view.customOpen, true, "Tab doesn't switch the mode under the form");
@@ -121,5 +122,22 @@ for (const [stops, name, updated] of [[3, "apply", "custom"], [2, "cancel", null
   kit.fire(b, "on_action:t3_filter_press", {}, cx);
   assert.deepEqual([h.m.readListsFilter().updated ?? null, h.view.customOpen], [updated, false]);
   assert.equal(cx.held, h.view.titleInput, "and the search box has the keyboard again");
+}
+// Clicking To focuses it with the 2px ring, and custom range focus suppresses rings on Grouping, Sorting, and Clear filters.
+{
+  const h = open({ agents: [agent("a", { status: "done" })] });
+  const items = () => h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel());
+  h.m.activateSidebarFilterItem(h.view, items().find((x) => x.id === "not-seen"), cx);
+  h.view.filterAt = items().findIndex((x) => x.id === "updated-custom"); h.view.filterKeys = true;
+  h.view.titleInput.fire("submit");
+  kit.fire(find(h.draw(), "sidebar-filter-range-to"), "on_mouse_down:left", {}, cx);
+  const toStyle = find(h.draw(), "sidebar-filter-range-to").style;
+  assert.equal(cx.held, h.view.rangeTo, "clicking To focuses it");
+  assert.deepEqual([toStyle.border, toStyle.border_color, toStyle.px], [2, "accent", 7], "clicked date field wears 2px accent ring");
+  const ring = (id) => { const s = find(h.draw(), id).style; return [s.border_color, "aria_active_descendant" in s]; };
+  h.view.filterAt = 0; h.view.filterKeys = true;
+  assert.deepEqual(ring("sidebar-filter-grouping"), [undefined, false], "no ring on Grouping while range has focus");
+  h.view.filterAt = items().length - 1; h.view.filterKeys = true;
+  assert.deepEqual(ring("sidebar-filter-clear"), [undefined, false], "no ring on Clear filters while range has focus");
 }
 console.log("ok: the brand bar's filter");

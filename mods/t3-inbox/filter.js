@@ -512,7 +512,7 @@ export function inboxTop(view, t, model) {
       navItems.push(item);
       const open = view.subMenu === kind;
       const lit = view.scopeAt === idx || open;
-      const keyRing = view.scopeAt === idx && view.scopeKeys && !view.subKeys;
+      const keyRing = view.scopeAt === idx && view.scopeKeys && !view.subKeys && !rangeStop(view);
       return h_flex().id(`filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
         .when(lit && !keyRing, (r) => r.bg(t.selected))
         .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
@@ -714,7 +714,7 @@ export function inboxTop(view, t, model) {
     const clearIdx = active ? navItems.length : -1;
     if (active) navItems.push(CLEAR);
     const clearLit = active && view.scopeAt === clearIdx;
-    const clearKeyRing = clearLit && view.scopeKeys && !view.subKeys;
+    const clearKeyRing = clearLit && view.scopeKeys && !view.subKeys && !rangeStop(view);
     const clearRow = h_flex().id("filter-clear").h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6)
       .role("button").accessibility_label("Clear filters").when(clearKeyRing, (el) => el.aria_active_descendant())
       .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))

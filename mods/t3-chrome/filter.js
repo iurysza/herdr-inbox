@@ -753,7 +753,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     navItems.push(item);
     const open = view.subMenu === kind;
     const lit = view.filterAt === idx || open;
-    const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys;
+    const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys && !rangeStop(view);
     return h_flex().id(`sidebar-filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
       .when(lit && !keyRing, (r) => r.bg(t.selected))
       .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
@@ -898,8 +898,10 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
       if (view.customOpen) {
         const onStop = rangeStop(view);
         view.rangeScroll = at();
-        const dateField = (id, name, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(onStop === name ? t.accent : t.border).bg(t.input).items_center()
-          .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
+        const dateField = (id, name, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6)
+          .when(onStop === name, (f) => f.border(2).border_color(t.accent).px(7)).when(onStop !== name, (f) => f.border_1().border_color(t.border))
+          .bg(t.input).items_center()
+          .on_mouse_down("left", (_e, cx) => { focusRange(view, name); cx.stop_propagation(); cx.notify(); })
           .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
         // Enter and Space are bound here: under the button the Popover has them, and would only close.
         const rangeButton = (name, el, act) => el.cursor_pointer().track_focus(view.rangeKeys[name]).tab_index(0).key_context("T3FilterButton")
@@ -984,7 +986,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   const clearIdx = active ? navItems.length : -1;
   if (active) navItems.push(CLEAR);
   const clearLit = active && view.filterAt === clearIdx;
-  const clearKeyRing = clearLit && view.filterKeys && !view.subKeys;
+  const clearKeyRing = clearLit && view.filterKeys && !view.subKeys && !rangeStop(view);
   const clearRow = h_flex().id("sidebar-filter-clear").h(FILTER_ROW).px(8).gap(center ? 8 : 10).flex_none().items_center().rounded(6)
     .role("button").accessibility_label("Clear filters").when(clearKeyRing, (el) => el.aria_active_descendant())
     .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))
