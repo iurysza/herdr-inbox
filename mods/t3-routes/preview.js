@@ -50,7 +50,7 @@ export class RoutePreview extends BrowserView {
         if (data?.stateFile || data?.pid) stopPlannotatorSession({ scriptPath: sessionScript(), stateFile: data.stateFile, pid: data.pid });
         return;
       }
-      if (!data?.ok || !data.url) { this.open = { ...this.open, starting: false, error: data?.error || "Plannotator didn't start." }; cx.notify(); return; }
+      if (!data?.ok || !data.url) { this.loading = false; this.open = { ...this.open, starting: false, error: data?.error || "Plannotator didn't start." }; cx.notify(); return; }
       this.open = { ...this.open, starting: false, session: { url: data.url, stateFile: data.stateFile, pid: data.pid, done: false } };
       this.load(data.url, cx);
       this.poll(seq, cx);

@@ -36,5 +36,9 @@ const did = (name) => calls.filter((x) => x[0] === name);
   p.loading = false; p.reload(cx);
   assert.equal(did("send").length, 1, "a page that shows is reloaded where it is");
 
+  const a = make();
+  a.annotate(route, "http://a/", null, cx); await settle();
+  assert.deepEqual([a.open.error, a.loading], ["no plannotator", false], "nothing loads once it has failed");
+
   console.log("routes preview ok");
 })().catch((e) => { console.error(e); process.exit(1); });
