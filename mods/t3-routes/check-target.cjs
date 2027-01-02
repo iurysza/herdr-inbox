@@ -247,6 +247,14 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   page.key({ keystroke: "e" }, cx); page.key({ keystroke: "x" }, cx); await settle();
   assert.deepEqual([ran(), page.confirmKill], [[], null]);
   page.filter = "all";
+  // The QR sheet is for a Tailnet link: no key opens it without one, and it goes when its link does.
+  page.sel = "port:1"; page.key({ keystroke: "q" }, cx);
+  assert.equal(page.qr, "port:1");
+  world.row = { tailnetUrl: null, status: "local" }; page.load(cx); await settle();
+  assert.equal(page.qr, null, "its link went");
+  page.key({ keystroke: "q" }, cx);
+  assert.equal(page.qr, null, "no link, no sheet");
+  world.row = {};
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -112,6 +112,7 @@ export default class Routes extends View {
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
       this.problem = ""; this.readAt = this.loadedAt; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
+      if (this.qr && !this.routes.some((r) => r.key === this.qr && r.tailnetUrl)) this.qr = null;
       // Another process there now, or none: what was asked no longer holds, and the new one was never asked about.
       if (this.confirmKill && !this.routes.some((r) => sameProcess(this.confirmKill, r))) this.confirmKill = null;
       cx.notify();
@@ -185,6 +186,8 @@ export default class Routes extends View {
     this.browserFocus.focus();
   }
 
+  openQr(r, cx) { if (r?.tailnetUrl) { this.qr = r.key; cx.notify(); } }
+
   /** Esc's and the panel's close: the QR sheet, a pending kill, the full-tab view, in that order; false when there's nothing. */
   back(cx) {
     if (this.qr) { this.qr = null; cx.notify(); return true; }
@@ -228,7 +231,7 @@ export default class Routes extends View {
     else if (k === "a") this.openAnnotate(r, cx);
     else if (k === "o") this.openOut(shareUrl(r));
     else if (k === "y") this.copy(shareUrl(r), cx);
-    else if (k === "q") { this.qr = r.key; cx.notify(); }
+    else if (k === "q") this.openQr(r, cx);
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
@@ -336,7 +339,7 @@ export default class Routes extends View {
       .child(h_flex().id(`t3-routes-link-${id}`).h(24).min_w(0).gap(6).items_center()
         .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).font_family(mono()).text_color(t.muted).child(bareUrl(url)), { grow: true }))
         .when(live, (el) => el.child(this.icon(t, `t3-routes-out-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(url))))
-        .when(Boolean(r.tailnetUrl), (el) => el.child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }))))
+        .when(Boolean(r.tailnetUrl), (el) => el.child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => this.openQr(r, cx)))))
       .child(sameProcess(this.confirmKill, r)
         ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(6).items_center()
           .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
@@ -360,7 +363,8 @@ export default class Routes extends View {
   // The QR sheet: dark modules on white whatever the theme, as a camera reads it, two modules of quiet zone round it.
   qrSheet(t) {
     const r = this.routes.find((x) => x.key === this.qr), url = r?.tailnetUrl ?? "";
-    const m = url ? qrMatrix(url) : null;
+    if (this.qrCode?.url !== url) this.qrCode = { url, matrix: qrMatrix(url) };
+    const m = this.qrCode.matrix;
     const side = m ? m.length + 4 : 0, px = side ? Math.max(2, Math.floor(Math.min(this.width - 80, 260) / side)) : 0;
     // Dark runs placed at absolute offsets on one white square: widths rounded one by one would add up along a row and clip it.
     const cells = [];
