@@ -459,7 +459,7 @@ export default class Inbox extends View {
       if (--w.out === 0) delete this.writing[slot];
       if (!written) {
         if (this.pending[key][addr] === value) delete this.pending[key][addr];
-        failed?.();
+        failed?.(cx);
         this.refused[`${key} ${addr} ${value}`] = Date.now();
       }
       if (w.out === 0 && w.unsure && this.pending[key][addr] !== undefined) this.setLabel(key, addr, this.pending[key][addr], cx);
