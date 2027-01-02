@@ -239,9 +239,13 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   }
   // The machine named in the head goes with its list.
   page.meta = { machine: "here", dashboardUrl: "https://here/" };
-  Object.assign(world, { machine: "box", hold: new Promise(() => {}) }); page.look(cx);
-  assert.equal(page.meta.machine, null);
-  Object.assign(world, { machine: null, hold: null }); page.look(cx); await settle();
+  {
+    let end;
+    Object.assign(world, { machine: "box", hold: new Promise((r) => { end = r; }) }); page.look(cx);
+    assert.equal(page.meta.machine, null);
+    Object.assign(world, { machine: null, hold: null }); page.look(cx); await settle();
+    end(); await settle();
+  }
   // A picked row that the filter leaves out takes no key.
   page.filter = "hidden"; page.sel = "port:1"; page.confirmKill = null; world.execs.length = 0;
   page.key({ keystroke: "e" }, cx); page.key({ keystroke: "x" }, cx); await settle();
