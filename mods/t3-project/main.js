@@ -23,7 +23,7 @@ import {
   emptyRoom, crewId, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewIsScheduled, crewBuiltIn, roleJsonSchedules,
+  findProjectFile, projectRelPath, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewIsScheduled, crewBuiltIn, roleJsonSchedules,
   normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs,
 } from "./room-model.js";
 import {
@@ -888,21 +888,22 @@ export default class Project extends View {
     }
   }
 
-  // A file by name, relPath or absPath, previewed in Context.
+  // A file by name, relPath or absPath, previewed in Context: one nexus lists, else any in the project's folder. A web page opens in the browser.
   openFile(want, cx) {
     const p = this.project;
     if (!p) return;
-    const f = findProjectFile(p, want);
-    if (!f) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
+    if (safeHttpUrl(want)) { this.openValidatedUrl(want); return; }
+    const f = findProjectFile(p, want), node = f ? null : projectFileNode(p.dir, projectRelPath(p, want));
+    if (!f && !node) { notify({ title: "Not in this project's files", body: want, level: "warning" }); return; }
     const returnTo = this.tab !== "context" ? this.tab : null;
     this.setTab("context");
     this.previewReturnTab = returnTo;
-    this.externalPreviewNode = null;
-    const id = f.group === "core"
+    this.externalPreviewNode = node;
+    const id = node ?? (f.group === "core"
       ? `core:${f.abs || f.name}`
       : f.group === "links"
         ? `link:${f.label || f.abs || f.url || f.name}`
-        : `art:${f.abs || f.rel || f.name}`;
+        : `art:${f.abs || f.rel || f.name}`);
     this.browser.openPreview(id, cx, { expanded: Boolean(returnTo) });
     cx.notify();
   }

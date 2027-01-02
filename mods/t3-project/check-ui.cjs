@@ -1811,6 +1811,23 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     Object.assign(env.herdr, real); env.liveTerminals = realTerms;
   }
 
+  // ---- What a run made: any file in the project's folder previews, listed or not; a web page opens in the browser ----
+  {
+    const cx = makeCx(), p = new (loadMod(env))();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    const open = async (path) => { p.setTab("agents", cx); env.notes.length = 0; env.execs.length = 0; p.openFile(path, cx); await cx.flush(); return [p.tab, p.browser.previewNode()?.path ?? null, env.notes.length]; };
+    for (const path of ["/h/.projects/ai/journal/2027-01-01.html", "journal/2027-01-01.html"]) {
+      assert.deepEqual(plain(await open(path)), ["context", "/h/.projects/ai/journal/2027-01-01.html", 0], path);
+      p.refreshRoots(cx);
+      assert.ok(p.browser.isPreviewOpen(), "a refresh keeps it open");
+      p.browser.closePreview(cx);
+      assert.equal(p.tab, "agents", "and Back returns");
+    }
+    for (const path of ["/tmp/control-room.md", "/h/.projects/ai/../web/x.md", "/h/.projects/ai-two/x.md"]) assert.deepEqual(plain(await open(path)), ["agents", null, 1], `${path} is another folder's`);
+    assert.deepEqual(plain(await open("https://github.com/x/y/runs/1")), ["agents", null, 0]);
+    assert.ok(env.execs.some(([cmd, a]) => cmd === "open" && a.at(-1) === "https://github.com/x/y/runs/1"));
+  }
+
   finished = true;
   console.log("ok: t3-project Control Room UI, floating Agent Inspector, Context tab, session states, follow-up/resume actions, legacy fallback and cross-project isolation verified");
 })().catch((e) => {

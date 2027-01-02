@@ -835,20 +835,28 @@ export function matchCardWorkerAgent(cardAgents, allAgents, terminal, liveTerms 
   return rank(arr(allAgents).filter((a) => !a.cardId));
 }
 
+/** `path` from the project's own folder when it is an absolute path in it, else as it is. */
+export function projectRelPath(project, path) {
+  const dir = str(project?.dir).replace(/\/+$/, ""), clean = str(path).trim().replace(/^\.\//, "");
+  return dir && clean.startsWith(`${dir}/`) ? clean.slice(dir.length + 1) : clean;
+}
+
 /**
  * Find a project file for `openFile(want)`: matches exact rel/abs/name, leading `./`, artifact paths with or without
- * the `artifacts/` prefix, inner files of a studio bundle, and unambiguous artifact basenames.
+ * the `artifacts/` prefix, inner files of a studio bundle, and unambiguous artifact basenames. An absolute path names one
+ * file, so it never matches another by its basename.
  */
 export function findProjectFile(project, want) {
   if (!project?.files) return null;
-  const clean = str(want).trim().replace(/^\.\//, "");
+  const clean = projectRelPath(project, want), absolute = str(want).trim().startsWith("/");
   if (!clean) return null;
   const core = arr(project.files.core);
   const links = arr(project.files.links);
   const artifacts = arr(project.files.artifacts);
   const all = [...core, ...links, ...artifacts];
-  const exact = all.find((x) => x.rel === clean || x.abs === clean || x.name === clean);
+  const exact = all.find((x) => x.rel === clean || x.abs === str(want).trim() || (!absolute && x.name === clean));
   if (exact) return exact;
+  if (clean.startsWith("/")) return null;
   const noArtPrefix = clean.replace(/^artifacts\//, "");
   const artRel = artifacts.find((x) => {
     const r = str(x.rel).replace(/^\.\//, "");
@@ -859,6 +867,7 @@ export function findProjectFile(project, want) {
   if (artRel) return artRel;
   const bundleHit = artifacts.find((x) => x.bundle && x.rel && (clean.startsWith(x.rel.replace(/\/+$/, "") + "/") || `artifacts/${noArtPrefix}`.startsWith(x.rel.replace(/\/+$/, "") + "/")));
   if (bundleHit) return bundleHit;
+  if (absolute) return null;
   const base = artifactDisplayName(clean);
   if (base) {
     const byBase = artifacts.filter((x) => x.name === base || artifactDisplayName(x.rel) === base);

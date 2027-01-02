@@ -422,6 +422,9 @@ const fullRoomRaw = {
   assert.equal(r.findProjectFile(projFiles, "./artifacts/reports/audit.md").rel, "artifacts/reports/audit.md");
   assert.equal(r.findProjectFile(projFiles, "reports/audit.md").rel, "artifacts/reports/audit.md", "matches relative path without artifacts/ prefix");
   assert.equal(r.findProjectFile(projFiles, "artifacts/studios/demo/index.html").rel, "artifacts/studios/demo", "matches inner file to studio bundle");
+  const here = { ...projFiles, dir: "/p/" };
+  assert.equal(r.findProjectFile(here, "/p/artifacts/studios/demo/index.html").rel, "artifacts/studios/demo", "an absolute path in the project reads as its relative one");
+  for (const other of ["/q/artifacts/reports/audit.md", "/tmp/audit.md", "/p/journal/audit.md"]) assert.equal(r.findProjectFile(here, other), null, `${other} isn't the artifact that shares its name`);
 }
 
 // 10. Closed blocked workers move to History (not Active) and do not trigger live blocked alert; resolve CLI helpers
