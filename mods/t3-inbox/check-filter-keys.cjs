@@ -1,11 +1,16 @@
 // The standalone Inbox's filter (filter.js): the rows Enter acts on are the rows drawn, and what closes the date range keeps the keyboard.
 const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 const kit = require("./check-kit.js");
+const element = kit.elements();
 
-const c = vm.createContext({ terminals: () => [], agents: () => [], spaces: () => [], panes: () => [], shared: () => null, setShared() {}, props: () => ({}), settings: () => ({ zoom: 1 }), localStorage: { getItem: () => null, setItem() {} } });
+const c = vm.createContext({
+  div: () => element(), h_flex: () => element(), v_flex: () => element(), svg: (s) => element("svg", s), image: (s) => element("image", s),
+  Popup: { new: (_id, child) => element("popup").child(child) }, Popover: { new: (id) => element("popover").id(id) }, Input: { new: () => element("input") }, run() {}, machines: () => [], layout: () => ({}),
+  terminals: () => [], agents: () => [], spaces: () => [], panes: () => [], shared: () => null, setShared() {}, props: () => ({}), settings: () => ({ zoom: 1 }), localStorage: { getItem: () => null, setItem() {} },
+});
 vm.runInContext(`${kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"), "filter.js")}
-globalThis.m = { inboxFilterItems, activateFilterItem, applyCustomRange, inboxSearchResults };`, c);
-const m = c.m, cx = { notify() {} };
+globalThis.m = { inboxFilterItems, activateFilterItem, applyCustomRange, inboxSearchResults, inboxTop };`, c);
+const m = c.m, cx = { notify() {}, stop_propagation() {} };
 const input = (value = "") => ({ value: () => value, set_value(v) { value = v; } });
 const filters = (o = {}) => ({ machine: [], scope: [], titleQuery: "", agentFilter: [], ...o });
 const model = (o) => ({ now: 0, sp: [], ps: [], entries: [], filters: filters(o) });
@@ -27,6 +32,21 @@ assert.equal(items.at(-1).kind, "clear", "Clear filters can be entered");
   assert.deepEqual([v.updated, v.customOpen, v.rangeFocused, focused], ["custom", false, false, 1], "Enter in a date applies it and the panel has the keyboard");
   m.activateFilterItem(v, { kind: "updated", value: "today" }, cx);
   assert.equal(focused, 1, "the keyboard isn't moved when it wasn't in a date");
+}
+// A field taken away may never say it lost the keyboard: whatever takes it away says so, or the panel's keys stay dead.
+{
+  let focused = 0;
+  const t = new Proxy({}, { get: (_t, k) => String(k) });
+  const v = view({ fs: { modal: true, handles: new Map(), free: [], own: new Set() }, inline: { query: "", at: null }, scopeOpen: true, scopeAt: 0, customOpen: true, rangeFocused: true, rangeFrom: input(), rangeTo: input(), filterFocus: { focus() { focused++; } } });
+  const draw = () => m.inboxTop(v, t, { ...model(), scope: [] });
+  const press = (key) => kit.fire(kit.find(draw(), "inbox-scope-panel"), "on_key_down", { key, modifiers: {} }, cx);
+  press("escape");
+  assert.deepEqual([v.scopeOpen, v.customOpen, v.rangeFocused, focused > 0], [true, false, false, true], "Escape in a date closes the range alone");
+  press("down");
+  assert.equal(v.scopeAt, 1, "and the arrows walk the rows");
+  v.customOpen = v.rangeFocused = true;
+  kit.fire(kit.find(draw(), "inbox-scope-menu"), "on_open_change", false, cx);
+  assert.deepEqual([v.customOpen, v.rangeFocused], [false, false], "closing the filter from a date");
 }
 // Search matches the names the cards show, a paneless crew's among them: the model's own, not a second reading of the lists.
 {

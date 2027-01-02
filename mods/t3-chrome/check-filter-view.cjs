@@ -9,7 +9,7 @@ function open({ active = "inbox", agents = [], terminals = agents, panes = [], s
   const reads = {}, read = (name, list) => () => { reads[name] = (reads[name] ?? 0) + 1; return list; };
   const c = vm.createContext({
     div: () => element(), h_flex: () => element(), v_flex: () => element(), svg: (s) => element("svg", s), image: (s) => element("image", s),
-    Popup: { new: (_id, child) => element("popup").child(child) }, Popover: { new: () => element("popover") }, Input: { new: () => element("input") }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
+    Popup: { new: (_id, child) => element("popup").child(child) }, Popover: { new: (id) => element("popover").id(id) }, Input: { new: () => element("input") }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     InputState: { new: () => { const on = {}; let value = ""; return { on(e, f) { on[e] = f; }, fire: (e) => on[e]({}, cx), value: () => value, set_value(v) { value = v; }, type(v) { value = v; on.change({}, cx); },
       focus() { c.focused = this; }, set_selected_range() {} }; } },
     agents: read("agents", agents), terminals: read("terminals", terminals), panes: () => panes, spaces: () => spaces, machines: () => [], checking: () => true,
@@ -17,7 +17,7 @@ function open({ active = "inbox", agents = [], terminals = agents, panes = [], s
     layout: () => ({ id: "sidebar", children: [{ id: "sidebar-lists", active, children: [] }] }),
     shared: (k) => shared[k], setShared: (k, v) => { shared[k] = v; },
   });
-  vm.runInContext(`${src}\nglobalThis.m = { initSidebarFilter, filterBody, sidebarFilterModel, sidebarFilterItems, sidebarFilterTrigger, activateSidebarFilterItem, applySidebarCustomRange, setFilterMode, readListsFilter };`, c);
+  vm.runInContext(`${src}\nglobalThis.m = { initSidebarFilter, filterBody, sidebarFilterModel, sidebarFilterItems, sidebarFilterTrigger, toggleSidebarFilter, activateSidebarFilterItem, applySidebarCustomRange, setFilterMode, readListsFilter };`, c);
   const view = { fs: { modal: true, handles: new Map(), free: [], own: new Set() } }, t = new Proxy({}, { get: (_t, k) => String(k) });
   c.m.initSidebarFilter(view, cx);
   const draw = () => c.m.filterBody(view, t, c.m.sidebarFilterModel(), { form });
@@ -63,6 +63,26 @@ for (const pick of ["click", "enter"]) {
   h.view.rangeFrom.fire("focus"); h.view.rangeFrom.fire("submit");
   assert.deepEqual([h.m.readListsFilter().updated, h.view.customOpen, h.view.rangeFocused], ["custom", false, false]);
   assert.equal(h.c.focused, h.view.titleInput);
+}
+// So do Tab and closing the filter: a field taken away may never say it lost the keyboard, and the arrows would stay dead.
+{
+  const h = open({ agents: [agent("a")], spaces: [{ id: "s1", name: "web", tabs: [] }] });
+  const inDate = () => { h.view.customOpen = true; h.view.rangeTo.fire("focus"); assert.equal(h.view.rangeFocused, true); };
+  inDate();
+  h.press("tab");
+  assert.deepEqual([h.view.customOpen, h.view.rangeFocused], [false, false], "Tab in a date");
+  assert.equal(h.c.focused, h.view.projectSearch);
+  h.press("down");
+  assert.equal(h.view.filterAt, 0, "the arrows walk Projects");
+  h.view.filterOpen = true; inDate();
+  h.m.toggleSidebarFilter(h.view, cx);
+  assert.deepEqual([h.view.filterOpen, h.view.rangeFocused], [false, false], "the filter's key closes it");
+  h.view.filterOpen = true; inDate();
+  kit.fire(kit.walk(h.m.filterBody(h.view, h.t, h.m.sidebarFilterModel(), { form: "popover" })).find((n) => n.handlers?.["on_action:t3_filter_close"]), "on_action:t3_filter_close", {}, cx);
+  assert.deepEqual([h.view.filterOpen, h.view.rangeFocused], [false, false], "so does its close key");
+  h.view.filterOpen = true; inDate();
+  kit.fire(find(h.m.sidebarFilterTrigger(h.view, h.t, { cx }).trigger, "sidebar-filter-menu"), "on_open_change", false, cx);
+  assert.deepEqual([h.view.filterOpen, h.view.rangeFocused], [false, false], "a press outside closes it");
 }
 // Counts read the agents as Agents does: a sub-agent's project counts for its space, and names are the cards'.
 {

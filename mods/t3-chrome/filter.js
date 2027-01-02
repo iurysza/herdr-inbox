@@ -53,6 +53,7 @@ function setFilterMode(view, mode, cx) {
   view.subKeys = false;
   if (view.subState) subOpened(view.subState, null);
   view.customOpen = false;
+  view.rangeFocused = false;
   (mode === "projects" ? view.projectSearch : view.titleInput)?.focus();
   cx.notify();
 }
@@ -237,6 +238,7 @@ function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
     view.subKeys = false;
     view.customOpen = false;
     view.customError = null;
+    view.rangeFocused = false;
   }
   if (!deferFocus) cx?.notify();
 }
@@ -656,6 +658,7 @@ export function sidebarFilterTrigger(view, t, { cx = null } = /** @type {{ inbox
         view.subKeys = false;
         view.customOpen = false;
         view.customError = null;
+        view.rangeFocused = false;
       }
       cx.notify();
     })
@@ -671,7 +674,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   const { sp, ps, filters } = model, center = form === "center", mode = filterMode(), projectsMode = mode === "projects";
   const active = hasActiveListsFilters(filters);
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
-  const close = () => { if (center) closeOverlay(props().overlay); else view.filterOpen = false; };
+  const close = () => { if (center) closeOverlay(props().overlay); else { view.filterOpen = false; view.rangeFocused = false; } };
   const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
   const knownMachines = model.known ?? [""];
   const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
