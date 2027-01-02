@@ -8,7 +8,8 @@ import { MOTION, foldArrow } from "./motion.js";
 import { detailsLive, detailsFor, detailsLine, detailsCard, detailsAt } from "./details.js";
 import { programIcon } from "./program.js";
 import { statusMark, took } from "./status-mark.js";
-import { stop, within } from "./focus.js";
+import { focusStop, onStop, stop, within } from "./focus.js";
+import { leaveSidebar } from "./sidebar-nav.js";
 import { snoozeButton } from "./snooze.js";
 import { SLIM } from "./list-view.js";
 import { TRUNK, ago, inboxCardFace, inboxSubRows, overSubRow } from "./row-model.js";
@@ -72,6 +73,13 @@ export function inboxRowView(view, t, model, actions, drag) {
   const avatar = (id, name, size) => projectMark("mods/t3-inbox", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
   // A control's label in a row belongs to the same group as the row's card, so it too opens at once.
   const delay = detailsLive(view) ? 0 : 150;
+  // When a keyboard-focused card leaves Active/Pinned (Settle), land on its neighbor card instead of an unmounted handle.
+  const nextCardStop = (a) => {
+    const cards = [...(model.chief ? [model.chief] : []), ...(model.pinned ?? []), ...(model.visibleOut ?? model.out ?? []), ...(model.busyRows ?? [])];
+    const i = cards.findIndex((x) => x.address === a.address);
+    const neighbor = cards[i + 1] ?? cards[i - 1];
+    return neighbor ? `card-${neighbor.address}` : "settled-header";
+  };
   const pin = (a, ghost) => {
     if (ghost) return h_flex().size(16).flex_none().items_center().justify_center()
       .child(svg("mods/t3-inbox/icons/pin.svg").size(12).text_color(t.dim));
@@ -82,9 +90,11 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_click((_e, cx) => {
         cx.stop_propagation();
         if (justDropped()) return;
+        const kb = onStop(view) === id;
         view.hot = null;
         away(a, cx);
         unpinRow(a.address, cx);
+        if (kb) focusStop(view, `card-${a.address}`);
         cx.notify();
       });
     return tip(view, t, id, label, stop(view, t, id, el, radiusOf("tiny")), { delay });
@@ -301,8 +311,10 @@ export function inboxRowView(view, t, model, actions, drag) {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
+        const kb = onStop(view) === `woke-${a.address}`;
         view.hot = null; // It goes, before the pointer can report leaving it.
         wake(a, cx);
+        if (kb) focusStop(view, `card-${a.address}`);
         cx.notify();
       })
       .child(svg("mods/t3-inbox/icons/alarm-clock.svg").size(16).flex_none().text_color(t.blocked)).child("Woke"), 4), { delay });
@@ -334,9 +346,11 @@ export function inboxRowView(view, t, model, actions, drag) {
               .on_click((_e, cx) => {
                 cx.stop_propagation();
                 if (justDropped()) return;
+                const kb = onStop(view) === pinId;
                 view.hot = null; // The card is about to move from under the pointer.
                 away(a, cx);
                 pinAgent(a.address);
+                if (kb) focusStop(view, `unpin-${a.address}`);
                 cx.notify();
               }), radiusOf("tiny"))), { delay }))))
         // Last, the clock's glyph ends on the edge, as Settle's check does.
@@ -347,9 +361,11 @@ export function inboxRowView(view, t, model, actions, drag) {
         .when(offer, (el) => el.on_hover(glow(view, id)).role("button").accessibility_label(a.mod ? "Settle and close" : "Settle agent").when(!a.mod, (b) => b.on_mouse_down("left", sweepFrom("settle", a))).on_click((_e, cx) => {
           cx.stop_propagation();
           if (justDropped()) return;
+          const kb = onStop(view) === id;
           // A click is no sweep. Its release stops here, so the sidebar's mouse-up won't end the one the press began.
           view.sweep = null;
-          settle([a], cx);
+          const moved = settle([a], cx);
+          if (kb && !moved) focusStop(view, nextCardStop(a));
           cx.notify();
         }))
         .child(svg("mods/t3-inbox/icons/check.svg").size(14).flex_none().text_color(lit(id, t.muted)))
@@ -486,9 +502,11 @@ export function inboxRowView(view, t, model, actions, drag) {
           .on_click((_e, cx) => {
             cx.stop_propagation();
             if (justDropped()) return;
+            const kb = onStop(view) === actId;
             view.hot = null;
             if (settled) unsettle(a, cx);
             else settle([a], cx);
+            if (kb) focusStop(view, settled ? `settle-${a.address}` : `unsettle-${a.address}`);
             cx.notify();
           }))
         .child(svg(actIcon).size(14).flex_none().text_color(lit(actId, t.muted)))
@@ -534,9 +552,11 @@ export function inboxRowView(view, t, model, actions, drag) {
         .on_mouse_down("left", sweepFrom(napping ? "unsnooze" : "unsettle", a)).on_click((_e, cx) => {
         cx.stop_propagation();
         if (justDropped()) return;
+        const kb = onStop(view) === undoId;
         view.sweep = null;
         away(a, cx);
         if (napping) wake(a, cx); else unsettle(a, cx);
+        if (kb) focusStop(view, `card-${a.address}`);
         cx.notify();
       }))
       .child(svg(`mods/t3-inbox/icons/${napping ? "alarm-clock-off" : "undo"}.svg`).size(napping ? 12 : 14).mb(1).flex_none().text_color(lit(undoId, t.muted)))
@@ -563,8 +583,16 @@ export function inboxRowView(view, t, model, actions, drag) {
 
 
   return { card, slim, go: actions.go, hasSub: (id) => drawnSubs.has(id), flushRoster: (cx) => roster?.flush(cx),
-    /** The keys' part of a card: a Project folds and unfolds with them, and its Automation is under it. */
-    navCard: (a) => isProject(a) && foldable(a) ? { expanded: !isFolded(a), toggle: (open) => foldCard(a, !open) } : {},
-    navRows: (a, scrollIndex) => isProject(a) && isFolded(a) ? [] : bands.nav(a.address, subsOf(a).items, scrollIndex),
+    /** The keys' part of a card: a Project or a card with sub-agents folds with them, and its workers + Automation sit under it. */
+    navCard: (a) => (isProject(a) ? foldable(a) : subsOf(a).count > 0) ? { expanded: !isFolded(a), toggle: (open) => foldCard(a, !open) } : {},
+    navRows: (a, scrollIndex) => isProject(a) && isFolded(a) ? [] : [
+      ...subsOf(a).rows.map((s) => ({
+        id: `inbox-sub-${s.k.address}`,
+        parentId: `card-${a.address}`,
+        activate: (cx) => { leaveSidebar(view, cx); run("terminal.peek", { terminal: s.k.address }); },
+        scrollIndex,
+      })),
+      ...bands.nav(a.address, subsOf(a).items, scrollIndex),
+    ],
     flushCheckouts: checkouts.flush, flushPlannotator: (cx) => plannotator?.flush(cx) };
 }

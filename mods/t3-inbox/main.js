@@ -35,6 +35,10 @@ import { rememberNotice, forgetNotice, undoNotice } from "./notice.js";
 import { prunePins } from "./pins.js";
 import { writeLabel } from "./labels.js";
 
+// The list's cursor (sidebar-nav.js) holds the keyboard with no stop drawn, so Tab there would find nowhere to go.
+const TAB_DRAWN = 50;
+const NAV_TAB = [["tab", "t3_inbox_nav_tab"], ["shift-tab", "t3_inbox_nav_tab_back"]].map(([keystroke, action]) => ({ keystroke, action, context: "InboxNav" }));
+
 // A label write render keeps asking for waits this long (ms) after failing.
 const RETRY = 60000;
 
@@ -221,7 +225,7 @@ export default class Inbox extends View {
     this.inlineInput.on("blur", (_e, cx) => { this.inlineFocused = false; cx.notify(); });
     this.inlineInput.on("change", (_e, cx) => this.changeInline(cx));
     this.inlineInput.on("submit", (_e, cx) => this.submitInline(cx));
-    cx.bind_keys(SEARCH_KEYS);
+    cx.bind_keys([...SEARCH_KEYS, ...NAV_TAB]);
     // Takes the keyboard while a row is lifted, so Esc can put it back.
     this.keys = cx.focus_handle();
     // A check keeps no timers or command loop: one left running would never settle (herdr-app check).
@@ -291,6 +295,9 @@ export default class Inbox extends View {
             this.subKeys = false;
             this.customOpen = false;
             this.customError = null;
+            this.rangeFocused = false;
+            this.titleFocused = false;
+            this.searching = false;
           }
         }
         // pane.go onto this list (mod.json's "focusable"): the keyboard starts at Search.
@@ -425,6 +432,17 @@ export default class Inbox extends View {
     this.searchRoute = null;
     this.clearInline(cx);
     inboxActions(this, base).go(result.a);
+  }
+
+  // Tab in the list: from a stop, the next one. From the cursor, its row becomes the stop, and the walk goes on once that's drawn.
+  navTab(by, cx) {
+    const go = () => { if (by > 0) globalThis.window.focus_next(); else globalThis.window.focus_prev(); };
+    if (!this.navHandle.is_focused()) return go();
+    const self = /** @type {any} */ (this);
+    this.navKeyboard = false;
+    self.fs.last = null;
+    enter(this, cx, self.navId ?? this.navItems[0]?.id ?? "inbox-search");
+    cx.timer.after(TAB_DRAWN, go);
   }
 
   settleKey(cx) {
@@ -777,7 +795,9 @@ export default class Inbox extends View {
       if (model.chief) this.navItems = [{ id: `card-${model.chief.address}`, ...rows.navCard?.(model.chief), activate: (cx) => { leaveSidebar(this, cx); rows.go?.(model.chief); } }, ...this.navItems];
       this.navInView = inView;
       const navWrap = v_flex().id("inbox-nav-wrap").flex_1().min_h(0)
-        .track_focus(this.navHandle).tab_index(0)
+        .track_focus(this.navHandle).tab_stop(false).key_context("InboxNav")
+        .on_action(NAV_TAB[0].action, (_e, cx) => this.navTab(1, cx))
+        .on_action(NAV_TAB[1].action, (_e, cx) => this.navTab(-1, cx))
         .on_mouse_down("left", () => { this.navKeyboard = false; this.navHandle.focus(); })
         .on_key_down((e, cx) => {
           sidebarKeyDown(this, e, cx, {

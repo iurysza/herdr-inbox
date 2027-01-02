@@ -289,7 +289,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
         .on_click((_e, cx) => {
           const keyboard = onStop(view) === all;
           view.clearFilters(cx);
-          if (keyboard && !model.sharedFilter) focusStop(view, "inbox-scope");
+          if (keyboard) focusStop(view, model.sharedFilter ? "inbox-search" : "inbox-scope");
         }).child(actionLabel), 4)))));
   }
   // One native viewport: free space pushes the shelves down, but each shelf row is a direct scroll target.
@@ -337,8 +337,10 @@ export function inboxList(view, t, model, drag, draw, cx) {
         .text_color(lit("settled-more", t.dim)).hover((s) => s.bg(t.hover)).active((s) => s.bg(t.selected)).on_hover(glow(view, "settled-more"))
         .role("button").accessibility_label("Show more settled agents")
         .on_click((_e, cx) => {
+          const kb = onStop(view) === "settled-more", prevLimit = view.limit;
           view.hot = null; // It may go, before the pointer can report leaving it.
           view.limit += MORE;
+          if (kb && put.length <= view.limit) focusStop(view, put[prevLimit] ? `slim-${put[prevLimit].address}` : "settled-header");
           cx.notify();
         })
         .child(svg("mods/t3-inbox/icons/chevron-down.svg").size(16).flex_none())
