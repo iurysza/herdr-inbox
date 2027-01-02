@@ -44,7 +44,30 @@ const navLeft = (e, allowVim = true) => (allowVim && (e.key === "left" || (noMod
 
 export const SEARCH_KEYS = ["up", "down", "escape"].map((keystroke) => ({
   keystroke, action: `t3_inbox_search_${keystroke}`, context: "InboxSearch > Input",
-}));
+})).concat(
+  ["T3InboxFilter > Input", "T3InboxFilter"].flatMap((context) => [
+    { keystroke: "tab", action: "t3_inbox_filter_tab", context },
+    { keystroke: "shift-tab", action: "t3_inbox_filter_tab_back", context },
+  ]),
+  ["enter", "space"].map((keystroke) => ({ keystroke, action: "t3_inbox_filter_press", context: "T3InboxFilterButton" })),
+);
+
+const RANGE_STOPS = ["search", "from", "to", "cancel", "apply"];
+const rangeStep = (at, back) => RANGE_STOPS[(Math.max(RANGE_STOPS.indexOf(at), 0) + (back ? RANGE_STOPS.length - 1 : 1)) % RANGE_STOPS.length];
+const rangeStop = (view) => !view.customOpen ? null : ["cancel", "apply"].find((k) => view.rangeKeys?.[k]?.is_focused()) ?? (view.rangeFocused ? view.rangeAt : null);
+function focusRange(view, at) {
+  view.rangeAt = at;
+  view.rangeFocused = at === "from" || at === "to";
+  (at === "from" ? view.rangeFrom : at === "to" ? view.rangeTo : view.rangeKeys?.[at])?.focus();
+  if (view.rangeScrollIndex !== undefined) view.filterScroll?.scroll_to_item(view.rangeScrollIndex);
+}
+function filterTab(view, cx, back = false) {
+  if (!view.customOpen) return;
+  const to = rangeStep(rangeStop(view) ?? "search", back);
+  if (to === "search") { view.rangeFocused = false; (view.titleInput ?? view.filterFocus)?.focus(); }
+  else focusRange(view, to);
+  cx.notify();
+}
 
 export function matchesFilters(entry, filters, now, omit = null) {
   const { machine = [], scope = [], titleQuery = "", notSeen = false, updated = null, customRange = null, agentFilter = [] } = filters;
@@ -278,9 +301,10 @@ export function pickOrdering(view, value, cx) {
 
 // Its fields go with it: the keyboard in one returns to the panel, or the arrows would reach nothing.
 function closeRange(view) {
+  const held = rangeStop(view) || view.rangeFocused;
   view.customOpen = false;
   view.customError = null;
-  if (!view.rangeFocused) return;
+  if (!held) return;
   view.rangeFocused = false;
   view.filterFocus?.focus();
 }
@@ -296,6 +320,7 @@ export function pickUpdated(view, value, cx) {
       const toText = view.customRange?.toText ?? formatIsoDate(now);
       view.rangeFrom.set_value(fromText);
       view.rangeTo.set_value(toText);
+      focusRange(view, "from");
     }
     cx.notify();
     return;
@@ -527,7 +552,7 @@ export function inboxTop(view, t, model) {
       navItems.push(item);
       scrollIndices.set(idx, childIndex);
       const lit = view.scopeAt === idx;
-      const keyRing = lit && view.scopeKeys;
+      const keyRing = lit && view.scopeKeys && !rangeStop(view);
       const el = h_flex().id(`filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
         .when(lit && !keyRing, (r) => r.bg(t.selected))
         .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
@@ -600,20 +625,25 @@ export function inboxTop(view, t, model) {
           }));
         }
         if (view.customOpen) {
-          const dateField = (id, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.input).items_center()
-            .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
+          view.rangeScrollIndex = childIndex;
+          const onStop = rangeStop(view);
+          const dateField = (id, name, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6)
+            .when(onStop === name, (f) => f.border(2).border_color(t.accent).px(7)).when(onStop !== name, (f) => f.border_1().border_color(t.border))
+            .bg(t.input).items_center()
+            .on_mouse_down("left", (_e, cx) => { focusRange(view, name); cx.stop_propagation(); cx.notify(); })
             .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
+          const rangeButton = (name, el, act) => el.cursor_pointer().when(Boolean(view.rangeKeys?.[name]), (b) => b.track_focus(view.rangeKeys[name])).tab_index(0).key_context("T3InboxFilterButton")
+            .on_action("t3_inbox_filter_press", (_e, cx) => { cx.stop_propagation(); act(cx); }).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+            .relative().when(onStop === name, (b) => b.child(div().absolute().inset_0().rounded(radiusOf("xs")).border(2).border_color(t.accent)));
           addChild(v_flex().id("filter-custom-range").mx(8).my(4).p(8).gap(6).flex_none().rounded(6).border_1().border_color(t.border).bg(t.chrome)
             .child(h_flex().gap(6).items_center()
-              .child(dateField("filter-range-from", view.rangeFrom, "From date"))
+              .child(dateField("filter-range-from", "from", view.rangeFrom, "From date"))
               .child(div().text_size(12).text_color(t.dim).child("to"))
-              .child(dateField("filter-range-to", view.rangeTo, "To date")))
+              .child(dateField("filter-range-to", "to", view.rangeTo, "To date")))
             .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
             .child(h_flex().gap(6).justify_end()
-              .child(button(t, "filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
-                .on_click((_e, cx) => { cx.stop_propagation(); closeRange(view); cx.notify(); }))
-              .child(button(t, "filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
-                .on_click((_e, cx) => { cx.stop_propagation(); applyCustomRange(view, cx); }))));
+              .child(rangeButton("cancel", button(t, "filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }), (cx) => { closeRange(view); cx.notify(); }))
+              .child(rangeButton("apply", button(t, "filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }), (cx) => applyCustomRange(view, cx)))));
         }
       });
     }
@@ -752,6 +782,9 @@ export function inboxTop(view, t, model) {
     const mainPanel = v_flex().id("inbox-scope-panel").w(288).mt(4).rounded(8)
       .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
       .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
+      .key_context("T3InboxFilter")
+      .on_action("t3_inbox_filter_tab", (_e, cx) => { cx.stop_propagation(); filterTab(view, cx); })
+      .on_action("t3_inbox_filter_tab_back", (_e, cx) => { cx.stop_propagation(); filterTab(view, cx, true); })
       .on_key_down((e, cx) => {
         // Asked of the panel: an input tells of its focus late, and a key both answered would act twice.
         const inInput = !view.filterFocus?.is_focused();
@@ -771,7 +804,8 @@ export function inboxTop(view, t, model) {
           cx.notify();
           return;
         }
-        if (view.rangeFocused) return;
+        if (e.key === "tab" && noMod(e) && view.customOpen) { cx.stop_propagation(); filterTab(view, cx, Boolean(e.modifiers?.shift)); return; }
+        if (rangeStop(view)) return;
         const allowVim = !inInput;
         const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
         if (allowVim && noMod(e) && e.key === "/") {

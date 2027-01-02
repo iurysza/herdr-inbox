@@ -94,6 +94,8 @@ export default class Inbox extends View {
     this.searchScroll = ScrollHandle.new();
     this.filterScroll = ScrollHandle.new();
     this.filterFocus = cx.focus_handle();
+    this.rangeKeys = { cancel: cx.focus_handle(), apply: cx.focus_handle() };
+    this.rangeAt = null;
     this.knownAgents = [];
     this.knownAgentsAt = 0;
     this.knownAgentsLoading = false;
@@ -101,7 +103,7 @@ export default class Inbox extends View {
     // Only while the keyboard's really in it: one left open as the Inbox hid would hold the mode with the keyboard back in the terminal.
     /** @type {any} */ (this).fs.hold = () => (this.napMenu && this.napKeys.is_focused())
       || (this.plannotatorMenu && this.plannotatorKeys?.is_focused())
-      || (this.scopeOpen && (this.filterFocus?.is_focused() || this.searching || this.titleFocused || this.rangeFocused))
+      || (this.scopeOpen && (this.filterFocus?.is_focused() || this.searching || this.titleFocused || this.rangeFocused || this.rangeKeys?.cancel?.is_focused() || this.rangeKeys?.apply?.is_focused()))
       || this.inlineFocused;
     // Each agent's last state, when we saw it set going or come back (ms; 0: before we were watching), the turns
     // it had ended then, and for one that just stopped, when its run started.
@@ -205,16 +207,16 @@ export default class Inbox extends View {
     // An input can't be asked whether it has the keyboard.
     this.search.on("focus", () => { this.searching = true; });
     this.search.on("blur", () => { this.searching = false; });
-    const rangeField = () => {
+    const rangeField = (which) => {
       const input = InputState.new({ placeholder: "YYYY-MM-DD" });
-      input.on("focus", () => { this.rangeFocused = true; });
-      input.on("blur", () => { this.rangeFocused = false; });
+      input.on("focus", (_e, cx) => { this.rangeFocused = true; this.rangeAt = which; cx.notify(); });
+      input.on("blur", (_e, cx) => { this.rangeFocused = false; cx.notify(); });
       input.on("change", (_e, cx) => { if (this.customError) { this.customError = null; cx.notify(); } });
       input.on("submit", (_e, cx) => applyCustomRange(this, cx));
       return input;
     };
-    this.rangeFrom = rangeField();
-    this.rangeTo = rangeField();
+    this.rangeFrom = rangeField("from");
+    this.rangeTo = rangeField("to");
     this.refreshKnownAgents(cx);
     this.inline = { query: "", at: null };
     this.inlineFocused = false;

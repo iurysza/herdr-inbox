@@ -48,4 +48,31 @@ assert.equal(items.at(-1).kind, "clear", "Clear filters can be entered");
   kit.fire(kit.find(draw(), "inbox-scope-menu"), "on_open_change", false, cx);
   assert.deepEqual([v.customOpen, v.rangeFocused], [false, false], "closing the filter from a date");
 }
+// The standalone custom range by keys: picking it focuses From, Tab walks both dates and buttons with rings, and actions press them.
+{
+  let held = null;
+  const focusable = (name) => ({ focus() { held = name; }, is_focused: () => held === name });
+  const field = (name, value = "") => ({ ...focusable(name), value: () => value, set_value(v) { value = v; } });
+  const t = new Proxy({}, { get: (_t, k) => String(k) });
+  for (const [tabs, btnId, expectedUpdated] of [[3, "filter-range-apply", "custom"], [2, "filter-range-cancel", undefined]]) {
+    held = null;
+    const v = view({
+      fs: { modal: true, handles: new Map(), free: [], own: new Set() },
+      inline: { query: "", at: null },
+      scopeOpen: true, scopeAt: 0, scopeKeys: true,
+      titleInput: field("search"),
+      rangeFrom: field("from"), rangeTo: field("to"),
+      rangeKeys: { cancel: focusable("cancel"), apply: focusable("apply") },
+      filterFocus: focusable("panel"),
+    });
+    const draw = () => m.inboxTop(v, t, { ...model(), scope: [] });
+    m.activateFilterItem(v, { kind: "updated", value: "custom" }, cx);
+    assert.deepEqual([v.customOpen, held], [true, "from"], "opening Custom range focuses From");
+    assert.equal(kit.find(draw(), "filter-range-from").style.border_color, "accent");
+    for (let i = 0; i < tabs; i++) kit.fire(kit.find(draw(), "inbox-scope-panel"), "on_action:t3_inbox_filter_tab", {}, cx);
+    assert.equal(held, btnId.endsWith("apply") ? "apply" : "cancel", `Tab reaches ${btnId}`);
+    kit.fire(kit.find(draw(), btnId), "on_action:t3_inbox_filter_press", {}, cx);
+    assert.deepEqual([v.customOpen, v.updated, held], [false, expectedUpdated, "panel"], `${btnId} closes range and returns focus to panel`);
+  }
+}
 console.log("ok: the Inbox filter's keys");
