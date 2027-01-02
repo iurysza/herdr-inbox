@@ -3,7 +3,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, theme, settings, notify } from "herdr";
-import { closeSurface, panelState, toggleWide } from "./panel.js";
+import { closeSurface, panelState } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { blank, segmented } from "./parts.js";
 import { toggleSwitch } from "./settings-card.js";
@@ -243,7 +243,7 @@ export default class Routes extends View {
     const root = v_flex().id("t3-routes").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT.title)
       .on_size_change((size, cx) => { const w = size.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } });
     if (this.preview.isOpen()) {
-      return root.child(this.preview.render(this, t, { wide: panelState().wide, toggleWide: () => toggleWide(), openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
+      return root.child(this.preview.render(this, t, { openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
     }
     return root.track_focus(this.handle)
       .on_key_down((e, cx) => { if (this.key(e, cx)) cx.stop_propagation(); })
