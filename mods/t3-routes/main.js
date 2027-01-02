@@ -47,7 +47,7 @@ export default class Routes extends View {
     /** The card whose Kill is being confirmed, as it was when asked. @type {any} */ this.confirmKill = null;
     /** @type {null | { text: string, action: string | null, route: any, spaceName: string, n: number }} */ this.notice = null;
     this.width = 380;
-    this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, isShown: () => this.shown, onClose: (cx) => { this.handle.focus(); cx.notify(); } });
+    this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, isShown: () => this.shown, onClose: (cx, focus) => { if (focus) this.handle.focus(); cx.notify(); } });
 
     if (checking()) return;
     this.preview.bindKeys(cx);

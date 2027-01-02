@@ -51,5 +51,15 @@ const did = (name) => calls.filter((x) => x[0] === name);
   shown = true; h.resume(cx);
   assert.deepEqual(did("load"), [["load", "http://p/"]], "drawn once it's in front");
 
+  // Sent from Zen, say, while the keyboard was in a terminal: the view closes and leaves the keyboard there.
+  const end = async (had) => {
+    const d = make();
+    d.annotate(route, "http://a/", null, cx); await settle();
+    focused = had; state = '{"status":"done"}';
+    timers.shift()(cx); await settle();
+    return [d.isOpen(), ...closed];
+  };
+  assert.deepEqual([await end(false), await end(true)], [[false, false], [false, true]]);
+
   console.log("routes preview ok");
 })().catch((e) => { console.error(e); process.exit(1); });
