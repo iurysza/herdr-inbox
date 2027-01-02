@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { settings } from "herdr";
 import { alpha } from "./color.js";
+import { kbdStop } from "./kbd.js";
 import { ageText, pill } from "./crew-view.js";
 import { eventScopes } from "./room-model.js";
 import { tipped } from "./tipped.js";
@@ -12,7 +13,7 @@ const mono = () => /** @type {string} */ (settings().font_family);
 /** One edit: its summary, where, how much and by whom. A click opens the file in Context, whose Back returns here. */
 function eventRow(view, t, e) {
   const id = `t3-changelog-${e.id}`;
-  return v_flex().id(id).mx(8).px(10).py(8).gap(3).flex_none().min_w(0).rounded(8).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
+  return kbdStop(view, t, id, v_flex().id(id).mx(8).px(10).py(8).gap(3).flex_none().min_w(0).rounded(8).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "08")))
     .role("button").accessibility_label(`Preview ${e.path}`)
     .on_click((_e, cx) => view.openProjectPath(e.path, cx))
     .child(div().id(`${id}-summary`).min_w(0).text_size(13).line_height("18px").text_color(t.foreground).child(e.summary || `${e.action} ${e.path}`))
@@ -21,7 +22,7 @@ function eventRow(view, t, e) {
       .child(tipped(view, t, `${id}-path`, e.path, div().min_w(0).truncate().font_family(mono()).text_color(t.dim).child(e.path), { shrink: true }))
       .child(div().id(`${id}-delta`).flex_none().font_family(mono()).text_color(t.muted).child(`+${e.linesAdded}/-${e.linesRemoved}`)))
     .child(h_flex().min_w(0).child(tipped(view, t, `${id}-by`, e.ts, div().min_w(0).truncate().text_size(11).text_color(t.dim)
-      .child([e.actor, ageText(e.ts)].filter(Boolean).join(" · ")), { shrink: true })));
+      .child([e.actor, ageText(e.ts)].filter(Boolean).join(" · ")), { shrink: true }))), 8);
 }
 
 export function renderChangelogTab(view, t) {

@@ -8,7 +8,7 @@ import { closeSurface, surfaceBorn } from "./panel.js";
 import { uiSurface } from "./ui-surface.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
-import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, kbdBtn, kbdStop, moveStop, within } from "./kbd.js";
+import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, kbdBtn, kbdSegWrap, kbdStop, moveStop, within } from "./kbd.js";
 import { alpha } from "./color.js";
 import { glow, tip } from "./tip.js";
 import { markdownProse } from "./prose.js";
@@ -685,7 +685,13 @@ export default class Project extends View {
     this.crewForm = this.crewSchedule = null;
   }
 
-  closeCrewForm(cx) { this.dropCrewForms(); this.handle.focus(); cx.notify(); }
+  closeCrewForm(cx) {
+    const back = this.crewForm ? "t3-crew-new-open" : this.crewSchedule?.crew ? `t3-sched-role-${this.crewSchedule.crew.replace(/[^a-zA-Z0-9_-]+/g, "_")}-edit` : "";
+    this.dropCrewForms();
+    if (back && this.fs?.keyboard) focusStop(this, back);
+    else this.handle.focus();
+    cx.notify();
+  }
 
   openCrewForm(cx) {
     if (this.crewForm) return;
@@ -693,12 +699,18 @@ export default class Project extends View {
     this.stopFileEdit();
     this.dropCrewForms();
     const form = this.crewForm = { title: InputState.new({ placeholder: "Docs gardener" }), id: InputState.new({ placeholder: "docs-gardener" }), custom: InputState.new({ placeholder: "0 9 * * MON-FRI" }),
-      instructions: TextareaState.new({ placeholder: "What to check, how to decide, and when it is done", rows: 5 }), preset: "daily", writes: "none", saving: false, error: "" };
+      instructions: TextareaState.new({ placeholder: "What to check, how to decide, and when it is done", rows: 5 }), preset: "daily", writes: "none", saving: false, error: "", focused: "title" };
     // The ID follows the title until it's written by hand.
     let made = "";
     form.title.on("change", (_e, cx) => { if (form.id.value() === made) form.id.set_value(made = crewIdFrom(form.title.value())); cx.notify(); });
     form.id.on("change", (_e, cx) => cx.notify());
     form.custom.on("change", (_e, cx) => cx.notify());
+    for (const k of ["title", "id", "custom"]) form[k].on("submit", (_e, cx) => this.addCrewRole(cx));
+    for (const k of ["title", "id", "custom", "instructions"]) {
+      form[k].on("focus", (_e, cx) => { form.focused = k; armFocusMode(this, cx); cx.notify(); });
+      form[k].on("blur", (_e, cx) => { if (form.focused === k) form.focused = ""; cx.notify(); });
+    }
+    armFocusMode(this, cx);
     form.title.focus();
     cx.notify();
   }
@@ -740,8 +752,13 @@ export default class Project extends View {
     const { argv } = crewShowArgs(this.project?.slug, c.id), preset = presetOf(c.schedule);
     if (!argv || !this.canSchedule(c)) return;
     this.dropCrewForms();
-    const form = this.crewSchedule = { crew: c.id, custom: InputState.new({ value: preset === "custom" ? c.schedule : "", placeholder: "0 9 * * MON-FRI" }), preset, role: null, saving: false, error: "" };
+    const form = this.crewSchedule = { crew: c.id, custom: InputState.new({ value: preset === "custom" ? c.schedule : "", placeholder: "0 9 * * MON-FRI" }), preset, role: null, saving: false, error: "", focused: preset === "custom" ? "custom" : "" };
     form.custom.on("change", (_e, cx) => cx.notify());
+    form.custom.on("submit", (_e, cx) => this.saveCrewSchedule(cx));
+    form.custom.on("focus", (_e, cx) => { form.focused = "custom"; armFocusMode(this, cx); cx.notify(); });
+    form.custom.on("blur", (_e, cx) => { if (form.focused === "custom") form.focused = ""; cx.notify(); });
+    if (preset === "custom") { armFocusMode(this, cx); form.custom.focus(); }
+    else if (this.fs?.keyboard) focusStop(this, `t3-crew-sched-preset-${preset}`);
     cx.notify();
     cx.spawn(async (cx) => {
       const role = parseJson(await nexus(argv, null))?.role ?? null;
@@ -1232,7 +1249,13 @@ export default class Project extends View {
     });
   }
 
-  startPick(cx, key) { this.stopEdit(); this.saved = null; delete this.rowError[key]; this.picking = key; this.handle.focus(); cx.notify(); }
+  startPick(cx, key) {
+    this.stopEdit(); this.saved = null; delete this.rowError[key]; this.picking = key;
+    const k = CONFIG_KEYS.find((x) => x.key === key), choices = k && pickerChoices(k);
+    if (this.fs?.keyboard && choices?.length) focusStop(this, `t3-project-key-${key}-pick-${choices[0]}`);
+    else this.handle.focus();
+    cx.notify();
+  }
   toggleLink(cx, link) { this.run(cx, `link:${link.label}`, linkArgs(this.project.slug, link.label, link.load)); }
 
   startEdit(cx, key) {
@@ -1536,8 +1559,18 @@ export default class Project extends View {
           cx.notify();
           return;
         }
-        if (e.keystroke === "escape" && this.editing) { this.stopEdit(); cx.stop_propagation(); cx.notify(); return; }
-        if (e.keystroke === "escape" && this.picking) { this.picking = null; cx.stop_propagation(); cx.notify(); return; }
+        if (e.keystroke === "escape" && this.editing) {
+          const wasKey = this.editing.key;
+          this.stopEdit();
+          if (this.fs?.keyboard) focusStop(this, this.tab === "context" ? "t3-ctx-model-edit" : `t3-project-key-${wasKey}-value`);
+          cx.stop_propagation(); cx.notify(); return;
+        }
+        if (e.keystroke === "escape" && this.picking) {
+          const wasKey = this.picking;
+          this.picking = null;
+          if (this.fs?.keyboard) focusStop(this, `t3-project-key-${wasKey}-value`);
+          cx.stop_propagation(); cx.notify(); return;
+        }
         if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
         if (e.keystroke === "escape" && this.tab === "crew" && (this.crewForm || this.crewSchedule)) { this.closeCrewForm(cx); cx.stop_propagation(); return; }
         if (this.tab === "context" && this.ctxFinding && e.keystroke === "escape") { this.ctxSkillInput.set_value(""); this.browser.listFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
@@ -2152,8 +2185,8 @@ export default class Project extends View {
   group(t, id, title, count, body) {
     const open = this.open.has(id);
     return v_flex().id(`t3-project-group-${id}`).flex_none()
-      .child(sectionHead(t, `t3-project-group-${id}-head`, title, { arrow: `${MOD}/icons/chevron-${open ? "down" : "right"}.svg`,
-        toggle: (cx) => { if (open) this.open.delete(id); else this.open.add(id); cx.notify(); } }).when(count != null, (el) => el.child(tally(t, count))))
+      .child(kbdStop(this, t, `t3-project-group-${id}-head`, sectionHead(t, `t3-project-group-${id}-head`, title, { arrow: `${MOD}/icons/chevron-${open ? "down" : "right"}.svg`,
+        toggle: (cx) => { if (open) this.open.delete(id); else this.open.add(id); cx.notify(); } }).when(count != null, (el) => el.child(tally(t, count))), 6))
       .when(open, (el) => el.child(body));
   }
 
@@ -2162,8 +2195,9 @@ export default class Project extends View {
     return v_flex().id("t3-project-config").pb(12)
       .child(h_flex().px(12).py(4).items_center().justify_between().text_size(11).text_color(t.dim)
         .child("Project settings")
-        .child(div().cursor_pointer().hover((s) => s.text_color(t.foreground))
-          .on_click((_e, cx) => { this.setTab(this.lastMainTab); cx.notify(); }).child("Done")))
+        .child(kbdStop(this, t, "t3-project-config-done", div().id("t3-project-config-done").h(20).px(6).flex().items_center().rounded(4).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .role("button").accessibility_label("Done")
+          .on_click((_e, cx) => { this.setTab(this.lastMainTab); cx.notify(); }).child("Done"), 4)))
       .child(this.group(t, "context", "Context links", links.length, v_flex().id("t3-project-links")
         .children(links.length ? links.map((l, i) => this.linkRow(t, l, i)) : [div().id("t3-project-links-none").px(28).py(4).text_size(12).text_color(t.dim).child("No links")])))
       .child(this.group(t, "config", "nexus.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.filter((k) => !this.isChief() || !WORKER_KEYS.includes(k.key)).map((k) => this.keyRow(t, p, k)))))
@@ -2171,13 +2205,14 @@ export default class Project extends View {
   }
 
   linkRow(t, l, i) {
-    const key = `link:${l.label}`, busy = this.busy.has(key), err = this.rowError[key];
+    const key = `link:${l.label}`, busy = this.busy.has(key), err = this.rowError[key], disabled = busy || Boolean(l.url);
     return v_flex().id(`t3-project-link-${i}`).pl(28).pr(12).py(3).border_b(1).border_color(alpha(t.border, "80"))
       .child(h_flex().id(`t3-project-link-${i}-row`).gap(6).items_center().text_size(12)
         .child(tipped(this, t, `t3-project-link-${i}-label`, l.target, div().flex_1().min_w(0).truncate().text_color(l.exists ? t.foreground : t.dim).child(l.label), { grow: true }))
         .child(tipped(this, t, `t3-project-link-${i}-size`, formatTokensDetail(l.bytes), div().font_family(mono()).text_size(11).text_color(l.inlined ? SEG.inlineLinks : t.dim).child(formatTokens(l.bytes))))
-        .child(segmented(t, `t3-project-link-${i}-load`, { items: ["inline", "reference"].map((key) => ({ key, label: key })), value: l.load, size: "sm", disabled: busy || Boolean(l.url),
-          cellId: (load) => `t3-project-link-${i}-${load}`, pick: (load, cx) => { if (load !== l.load) this.toggleLink(cx, l); } })))
+        .child(segmented(t, `t3-project-link-${i}-load`, { items: ["inline", "reference"].map((key) => ({ key, label: key })), value: l.load, size: "sm", disabled,
+          cellId: (load) => `t3-project-link-${i}-${load}`, pick: (load, cx) => { if (load !== l.load) this.toggleLink(cx, l); },
+          wrap: kbdSegWrap(this, t, (load) => `t3-project-link-${i}-${load}`, { size: "sm", disabled }) })))
       .when(l.load === "inline" && !l.inlined, (el) => el.child(div().id(`t3-project-link-${i}-note`).text_size(10).text_color(WARN).child("Inline but not inlined: past the ~2.0k tok (8 KB) link cap or missing.")))
       .when(Boolean(err), (el) => el.child(div().id(`t3-project-link-${i}-err`).text_size(11).text_color(OVER).child(err)));
   }
@@ -2188,20 +2223,21 @@ export default class Project extends View {
     const saved = this.saved?.key === k.key ? this.saved.text : "";
     const strip = h_flex().id(`t3-project-key-${k.key}-picker`).flex_1().min_w(0).h(22).items_center().gap(4)
       .child(segmented(t, `t3-project-key-${k.key}-choices`, { items: (choices ?? []).map((c) => ({ key: c, label: c })), value: text, size: "sm", mono: true,
-        cellId: (c) => `t3-project-key-${k.key}-pick-${c}`, pick: (c, cx) => this.pick(cx, k.key, c),
-        wrap: (cell, c) => tipped(this, t, `t3-project-key-${k.key}-pick-${c.key}`, c.key === text ? "Current value" : `Set ${c.key}`, cell) }))
-      .child(tipped(this, t, `t3-project-key-${k.key}-pick-cancel`, "Cancel (Esc)", clearButton(t, `t3-project-key-${k.key}-pick-cancel`, `${MOD}/icons/x.svg`, "Cancel", (cx) => { this.picking = null; cx.notify(); })));
+        cellId: (c) => `t3-project-key-${k.key}-pick-${c}`, pick: (c, cx) => { this.pick(cx, k.key, c); if (this.fs?.keyboard) focusStop(this, `t3-project-key-${k.key}-value`); },
+        wrap: kbdSegWrap(this, t, (c) => `t3-project-key-${k.key}-pick-${c}`, { size: "sm", wrap: (cell, c) => tipped(this, t, `t3-project-key-${k.key}-pick-${c.key}`, c.key === text ? "Current value" : `Set ${c.key}`, cell) }) }))
+      .child(tipped(this, t, `t3-project-key-${k.key}-pick-cancel`, "Cancel (Esc)", kbdBtn(this, t, `t3-project-key-${k.key}-pick-cancel`, clearButton(t, `t3-project-key-${k.key}-pick-cancel`, `${MOD}/icons/x.svg`, "Cancel", (cx) => { this.picking = null; if (this.fs?.keyboard) focusStop(this, `t3-project-key-${k.key}-value`); cx.notify(); }), { size: "tiny" })));
+    const valEl = div().flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(4).text_size(12).font_family(mono())
+      .text_color(text ? t.foreground : t.dim).when(busy, (el) => el.opacity(0.5))
+      .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))).role("button").accessibility_label(`Edit ${k.label}: ${text || "empty"}`))
+      .on_click((_e, cx) => { if (busy) return; if (choices) this.startPick(cx, k.key); else this.startEdit(cx, k.key); })
+      .child(text || "—");
     return v_flex().id(`t3-project-key-${k.key}`).pl(28).pr(12).py(4).gap(2).border_b(1).border_color(alpha(t.border, "80"))
       .child(h_flex().id(`t3-project-key-${k.key}-row`).gap(8).items_center()
         .child(tipped(this, t, `t3-project-key-${k.key}-label`, k.key, div().w(110).flex_none().text_size(11).text_color(t.dim).child(k.label)))
         .child(editing
           ? div().flex_1().min_w(0).h(22).child(Input.new(this.editing.input).w_full().h_full().text_size(12).font_family(mono()))
           : picking ? strip
-          : tipped(this, t, `t3-project-key-${k.key}-value`, choices ? "Click to choose" : "Click to edit, Enter to save", div().flex_1().min_w(0).truncate().h(22).flex().items_center().px(4).rounded(4).text_size(12).font_family(mono())
-            .text_color(text ? t.foreground : t.dim).when(busy, (el) => el.opacity(0.5))
-            .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0d"))))
-            .on_click((_e, cx) => { if (busy) return; if (choices) this.startPick(cx, k.key); else this.startEdit(cx, k.key); })
-            .child(text || "—"), { grow: true })))
+          : tipped(this, t, `t3-project-key-${k.key}-value`, choices ? "Click to choose" : "Click to edit, Enter to save", busy ? valEl : kbdStop(this, t, `t3-project-key-${k.key}-value`, valEl, 4), { grow: true })))
       .when(editing, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim)
         .child(k.kind === "list" ? "Comma-separated. Empty clears. Enter saves, Esc cancels." : "Enter saves, Esc cancels.")))
       .when(picking, (el) => el.child(div().id(`t3-project-key-${k.key}-hint`).text_size(10).text_color(t.dim).child("Pick a value to save it. Esc or × cancels.")))
@@ -2226,8 +2262,8 @@ export default class Project extends View {
     const head = h_flex().id("t3-project-sheet-head").flex_none().h(36).px(8).gap(4).items_center().border_b(1).border_color(t.border)
       .child(this.icon(t, "t3-project-sheet-back", "chevron-left", "Back", (cx) => this.cancelFileEdit(cx)))
       .child(tipped(this, t, "t3-project-sheet-name", s.file.abs, div().flex_1().min_w(0).truncate().text_size(12).font_medium().child(s.file.name), { grow: true }))
-      .child(button(t, "t3-project-sheet-cancel", { text: "Cancel", act: (cx) => this.cancelFileEdit(cx) }))
-      .child(button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.saveFileEdit(cx) }));
+      .child(kbdBtn(this, t, "t3-project-sheet-cancel", button(t, "t3-project-sheet-cancel", { text: "Cancel", act: (cx) => this.cancelFileEdit(cx) })))
+      .child(kbdBtn(this, t, "t3-project-sheet-save", button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.saveFileEdit(cx) }), { disabled: !s.dirty || s.saving }));
     const body = s.loading
       ? this.empty(t, "Reading…", "", true)
       : s.editor
