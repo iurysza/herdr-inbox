@@ -93,7 +93,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   assert.deepEqual([page.routes.length, page.sel], [0, null], "no card of the other machine's stays");
   release(); world.hold = null;
   await settle();
-  assert.equal(page.routes.length, 0, "the other machine's late answer isn't this one's list");
+  assert.deepEqual(page.routes.map((r) => r.machine), [null], "the other machine's late answer isn't this one's list");
   assert.equal(await sentTo(theirs), "box/t1");
   world.execs.length = 0;
   page.undo(cx);
@@ -226,6 +226,22 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     end(); await settle();
     assert.deepEqual([page.routes[0].pid, page.loading], [2000, false]);
   }
+  // A space picked while the last one's list is still being read: its own is read at once, and the older answer is dropped.
+  {
+    let end;
+    Object.assign(world, { machine: null, space: "Web", pid: 1, hold: new Promise((r) => { end = r; }) });
+    page.loadedAt = 0; page.look(cx);
+    Object.assign(world, { space: "Api", pid: 2, hold: null }); world.execs.length = 0;
+    page.look(cx); await settle();
+    assert.deepEqual(world.execs.map((e) => e.args[e.args.indexOf("--space") + 1]), ["Api"]);
+    end(); await settle();
+    assert.equal(page.routes[0].pid, 2);
+  }
+  // The machine named in the head goes with its list.
+  page.meta = { machine: "here", dashboardUrl: "https://here/" };
+  Object.assign(world, { machine: "box", hold: new Promise(() => {}) }); page.look(cx);
+  assert.equal(page.meta.machine, null);
+  Object.assign(world, { machine: null, hold: null }); page.look(cx); await settle();
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");
 })().catch((e) => { console.error(e); process.exit(1); });
