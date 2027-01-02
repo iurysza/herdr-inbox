@@ -1737,7 +1737,7 @@ export default class Project extends View {
     // Wide: the groups stand side by side as the Board's columns, so the width carries structure instead of one long row.
     if (this.width >= SPLIT_WIDTH && groups.length > 1) {
       return withFooter(body.child(h_flex().id("t3-project-cards-columns").w_full().items_start()
-        .children(groups.map((g, i) => v_flex().id(`t3-project-cards-col-${g.key}`).flex_1().min_w(0)
+        .children(groups.map((g) => v_flex().id(`t3-project-cards-col-${g.key}`).flex_1().min_w(0)
           .child(groupNode(g))))));
     }
     return withFooter(body.children(groups.map(groupNode)));

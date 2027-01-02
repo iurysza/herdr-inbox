@@ -435,7 +435,6 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
 
 // ---- Pagination helpers (N+1 probe capped at nexus's MaxRoomLimit = 200) ----
 
-/** Limit to send to `nexus room show --limit` so N+1 detects whether another page exists without phantom Load More. */
 /** A Sessions list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
 export function agentRowMeta(a, lead, live) {
   const title = String(a?.title ?? "");
@@ -445,6 +444,7 @@ export function agentRowMeta(a, lead, live) {
   return [lead ? "Lead" : "", where, model].filter(Boolean).join(" · ");
 }
 
+/** Limit to send to `nexus room show --limit` so N+1 detects whether another page exists without phantom Load More. */
 export function pageQueryLimit(desired) {
   const n = Math.max(1, Math.floor(num(desired)));
   return n < MAX_ROOM_LIMIT ? n + 1 : MAX_ROOM_LIMIT;
@@ -604,8 +604,6 @@ export function crewWithAdded(room, tpl) {
   return { ...room, crew: has ? room.crew : [...room.crew, normalizeCrew(tpl, "")],
     crewTemplates: room.crewTemplates.map((x) => (x.id === tpl.id ? { ...x, installed: true } : x)) };
 }
-export const crewRunsOf = (agents, id) => arr(agents).filter((a) => id && a.crew === id)
-  .sort((a, b) => Number(!b.finishedAt) - Number(!a.finishedAt) || (ts(b.finishedAt) || ts(b.startedAt)) - (ts(a.finishedAt) || ts(a.startedAt)));
 /** The scopes the context edits touched, each with its count: the project's own first, then as they come. */
 export function eventScopes(events) {
   const counts = new Map();
