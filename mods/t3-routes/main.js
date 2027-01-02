@@ -364,13 +364,9 @@ export default class Routes extends View {
       .on_mouse_down("left", (_e, cx) => { this.qr = null; cx.notify(); })
       .child(v_flex().id("t3-routes-qr-card").max_w(Math.max(200, this.width - 24)).p(16).gap(12).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(v_flex().w(260).max_w_full().min_w(0).gap(1).items_center()
-          .child(div().max_w_full().truncate().text_size(TEXT.title).line_height("18px").font_medium().child(r?.title ?? ""))
-          .child(div().max_w_full().truncate().text_size(TEXT.label).line_height("16px").font_family(mono()).text_color(t.dim).child(bareUrl(url))))
+        .child(div().max_w_full().truncate().text_size(TEXT.title).line_height("18px").font_medium().child(r?.title ?? ""))
         .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).rounded(4).overflow_hidden().bg("#ffffff").children(cells)
           : div().text_size(TEXT.body).text_color(t.dim).child("This link is too long for a QR code."))
-        .child(h_flex().gap(6)
-          .child(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }))
-          .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } }))));
+        .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } })));
   }
 }
