@@ -4,6 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay, notify } from "herdr";
 import { button } from "./button.js";
+import { initProjectFocus, stopsEnd, focusRoot, focusStop, kbdBtn, kbdSegWrap, kbdStop } from "./kbd.js";
 import { alpha } from "./color.js";
 import { badge, chip, segmented } from "./parts.js";
 import { crewBadges } from "./crew-view.js";
@@ -82,6 +83,7 @@ export function openAgentInspector({ slug, taskId, tab = "overview", followUp = 
 export function initOverlay(view, cx) {
   const p = props() ?? {};
   view.handle = cx.focus_handle();
+  initProjectFocus(view, cx, { modal: true, pool: 128 });
   view.hot = null;
   view.overlayKind = p.overlayView;
   view.overlaySlug = p.slug || "";
@@ -123,6 +125,7 @@ export function initOverlay(view, cx) {
 }
 
 export function closeOverlayView(view) {
+  stopsEnd(view);
   releaseFollowUpInputs(view);
   overlayClosed(view.overlayId);
 }
@@ -403,11 +406,7 @@ function openFollowUpDrawer(view, agent, cx) {
   const taskInput = InputState.new({ placeholder: "Describe the follow-up…" });
   const cardTitleInput = InputState.new({ placeholder: "New Board task title…" });
   const modelInput = InputState.new({ placeholder: "Optional model (e.g. agy/gemini-4-neon)" });
-  taskInput.on("change", (_e, cx) => cx.notify());
-  taskInput.on("submit", (_e, cx) => submitFollowUp(view, agent, cx));
-  cardTitleInput.on("change", (_e, cx) => cx.notify());
-  modelInput.on("change", (_e, cx) => cx.notify());
-  view.insFollowUp = {
+  const f = view.insFollowUp = {
     cardMode: def.mode,
     cardId: def.cardId,
     cardTitle: def.cardTitle,
@@ -417,7 +416,17 @@ function openFollowUpDrawer(view, agent, cx) {
     busy: false,
     error: "",
     result: null,
+    focused: "task",
   };
+  const wire = (k, inp) => {
+    inp.on("change", (_e, cx) => cx.notify());
+    inp.on("submit", (_e, cx) => submitFollowUp(view, agent, cx));
+    inp.on("focus", (_e, cx) => { f.focused = k; cx.notify(); });
+    inp.on("blur", (_e, cx) => { if (f.focused === k) f.focused = ""; cx.notify(); });
+  };
+  wire("task", taskInput);
+  wire("cardTitle", cardTitleInput);
+  wire("model", modelInput);
   taskInput.focus();
   cx.notify();
 }
@@ -479,7 +488,7 @@ function pill(id, text, color, subtle = false) {
 
 function iconBtn(view, t, id, icon, label, act, opts = {}) {
   const disabled = Boolean(opts.disabled);
-  return tipped(view, t, id, opts.tooltip ?? label, button(t, id, {
+  return tipped(view, t, id, opts.tooltip ?? label, kbdBtn(view, t, id, button(t, id, {
     icon: `${MOD}/icons/${icon}.svg`,
     label,
     size: opts.size ?? "xs",
@@ -488,12 +497,12 @@ function iconBtn(view, t, id, icon, label, act, opts = {}) {
     disabled,
     hot: view.hot === id,
   }).on_mouse_down("left", stopDown)
-    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })));
+    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })), { size: opts.size ?? "xs", disabled }));
 }
 
 function textBtn(view, t, id, text, icon, act, opts = {}) {
   const disabled = Boolean(opts.disabled);
-  return tipped(view, t, id, opts.tooltip ?? "", button(t, id, {
+  return tipped(view, t, id, opts.tooltip ?? "", kbdBtn(view, t, id, button(t, id, {
     text,
     icon: icon ? `${MOD}/icons/${icon}.svg` : undefined,
     label: opts.label ?? text,
@@ -503,7 +512,7 @@ function textBtn(view, t, id, text, icon, act, opts = {}) {
     disabled,
     hot: view.hot === id,
   }).on_mouse_down("left", stopDown)
-    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })));
+    .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })), { size: opts.size ?? "xs", disabled }));
 }
 
 function renderInspector(view, cx) {
@@ -514,17 +523,17 @@ function renderInspector(view, cx) {
   const live = agent ? isAgentLive(agent, liveTerms) : false;
   const close = () => closeOverlay(view.overlayId);
 
-  const frame = v_flex().id("t3-project-inspector").size_full().rounded(8).overflow_hidden().border(1).border_color(t.border)
+  const frame = focusRoot(view, v_flex().id("t3-project-inspector").size_full().rounded(8).overflow_hidden().border(1).border_color(t.border)
     .bg(t.popover).shadow_2xl().text_color(t.foreground).text_size(13)
     .track_focus(view.handle)
     .on_key_down((e, cx) => {
       if (e.keystroke === "cmd-w") { close(); cx.stop_propagation(); return; }
       if (e.keystroke === "escape") {
-        if (view.insFollowUp) { releaseFollowUpInputs(view); view.handle.focus(); cx.notify(); }
+        if (view.insFollowUp) { releaseFollowUpInputs(view); focusStop(view, "t3-ins-followup"); cx.notify(); }
         else close();
         cx.stop_propagation();
       }
-    });
+    }));
 
   // Draggable header bar (do not stop_propagation on header itself; controls inside stop_propagation).
   const statusColor = STATUS_COLOR[agent?.status ?? "unknown"] ?? t.dim;
@@ -595,6 +604,7 @@ function renderInspector(view, cx) {
   ];
   const tabBar = div().flex_none().mx(12).my(8).on_mouse_down("left", stopDown).child(segmented(t, "t3-ins-tabs", {
     items: tabs.map(([key, label]) => ({ key, label })), value: view.insTab, cellId: (key) => `t3-ins-tab-${key}`, fill: true,
+    wrap: kbdSegWrap(view, t, (key) => `t3-ins-tab-${key}`),
     pick: (key, cx) => {
       view.insTab = key;
       if (key === "session" && view.insSession.taskId !== agent.taskId && agent.sessionId) loadInspectorSession(view, agent, cx);
@@ -622,11 +632,11 @@ function renderInspector(view, cx) {
 function renderFollowUpDrawer(view, t, agent) {
   const f = view.insFollowUp;
   const modePill = (mode, label) => {
-    const on = f.cardMode === mode;
-    return tipped(view, t, `t3-fu-mode-${mode}`, label, div().h(20).px(7).max_w_full().overflow_hidden().flex().items_center().rounded(4).text_size(11).font_medium().cursor_pointer()
+    const on = f.cardMode === mode, id = `t3-fu-mode-${mode}`;
+    return tipped(view, t, id, label, kbdStop(view, t, id, div().h(20).px(7).max_w_full().overflow_hidden().flex().items_center().rounded(4).text_size(11).font_medium().cursor_pointer()
       .text_color(on ? t.foreground : t.dim).bg(alpha(t.foreground, on ? "1a" : "08"))
       .role("button").accessibility_label(label)
-      .on_click((_e, cx) => { f.cardMode = mode; cx.notify(); }).child(div().min_w(0).truncate().child(label)));
+      .on_click((_e, cx) => { f.cardMode = mode; cx.notify(); }).child(div().min_w(0).truncate().child(label)), 4));
   };
   return v_flex().id("t3-ins-followup-drawer").flex_none().mx(12).mt(8).p(10).gap(8).rounded(8)
     .border(1).border_color(alpha(t.accent, "55")).bg(alpha(t.foreground, "06"))
@@ -634,7 +644,7 @@ function renderFollowUpDrawer(view, t, agent) {
     .child(v_flex().min_w(0).gap(1)
       .child(tipped(view, t, "t3-fu-title", `New follow-up from ${agent.title}`, div().min_w(0).truncate().text_size(12).font_medium().child(`New follow-up from ${agent.title}`), { shrink: true }))
       .child(div().min_w(0).truncate().text_size(10).font_family(mono()).text_color(t.dim).child("Fresh worker · lineage + accepted knowledge")))
-    .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
+    .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(f.focused === "task" ? t.accent : t.border).bg(t.input).items_center()
       .child(Input.new(f.taskInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
     .child(h_flex().items_center().gap(4).flex_wrap()
       .child(div().text_size(11).text_color(t.dim).pr(4).child("Task:"))
@@ -642,9 +652,9 @@ function renderFollowUpDrawer(view, t, agent) {
       .child(modePill("new", "New task title"))
       // A follow-up stays on its parent's card or names a new one, so "No task" only applies when the parent has none.
       .when(!f.cardId, (el) => el.child(modePill("none", "No task"))))
-    .when(f.cardMode === "new", (el) => el.child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
+    .when(f.cardMode === "new", (el) => el.child(h_flex().h(28).px(8).rounded(6).border(1).border_color(f.focused === "cardTitle" ? t.accent : t.border).bg(t.input).items_center()
       .child(Input.new(f.cardTitleInput).flex_1().h_full().text_size(12).text_color(t.foreground))))
-    .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
+    .child(h_flex().h(28).px(8).rounded(6).border(1).border_color(f.focused === "model" ? t.accent : t.border).bg(t.input).items_center()
       .child(Input.new(f.modelInput).flex_1().h_full().text_size(11).font_family(mono()).text_color(t.foreground)))
     .when(Boolean(f.error), (el) => el.child(div().id("t3-fu-err").text_size(11).text_color(OVER).child(f.error)))
     .when(Boolean(f.result), (el) => el.child(h_flex().id("t3-fu-ok").flex_wrap().items_center().gap(6).text_size(11).text_color(OK)
@@ -652,7 +662,7 @@ function renderFollowUpDrawer(view, t, agent) {
       .when(Boolean(f.result.terminal), (e) => e.child(textBtn(view, t, "t3-fu-peek", "Peek", "eye", () => run("terminal.peek", { terminal: f.result.terminal }))))
       .when(Boolean(f.result.taskId), (e) => e.child(textBtn(view, t, "t3-fu-inspect", "Inspect", "arrow-up-right", (cx) => switchInspectorTask(view, f.result.taskId, cx))))))
     .child(h_flex().items_center().justify_end().gap(6)
-      .child(textBtn(view, t, "t3-fu-cancel", "Cancel", null, (cx) => { releaseFollowUpInputs(view); cx.notify(); }, { variant: "ghost" }))
+      .child(textBtn(view, t, "t3-fu-cancel", "Cancel", null, (cx) => { releaseFollowUpInputs(view); focusStop(view, "t3-ins-followup"); cx.notify(); }, { variant: "ghost" }))
       .child(textBtn(view, t, "t3-fu-submit", f.busy ? "Spawning…" : "Spawn follow-up", f.busy ? "loader-circle" : "git-branch",
         (cx) => submitFollowUp(view, agent, cx), { variant: "primary", disabled: f.busy || !f.taskInput.value().trim() || (f.cardMode === "new" && !f.cardTitleInput.value().trim()) })));
 }
@@ -663,7 +673,7 @@ function metaRow(t, label, value, color = null) {
     .child(div().flex_1().min_w(0).truncate().font_family(mono()).text_size(11).text_color(color ?? t.foreground).child(value || "—"));
 }
 
-const linkChip = (view, t, id, text, tip, act, color = null) => tipped(view, t, id, tip, chip(t, id, text, act, { color }));
+const linkChip = (view, t, id, text, tip, act, color = null) => tipped(view, t, id, tip, kbdStop(view, t, id, chip(t, id, text, act, { color }), 4));
 
 function renderOverviewTab(view, t, agent, room, live, liveTerms) {
   const dur = formatDuration(agent.startedAt, agent.finishedAt);
@@ -742,7 +752,7 @@ function renderArtifactsTab(view, t, agent, _cx) {
     .children(agent.artifacts.map((rel, i) => h_flex().id(`t3-ins-art-${i}`).px(10).py(8).gap(8).items_center().rounded(6)
       .border(1).border_color(t.border).bg(t.background)
       .child(svg(`${MOD}/icons/file-text.svg`).size(14).flex_none().text_color(ART))
-      .child(v_flex().flex_1().min_w(0).gap(1).cursor_pointer()
+      .child(v_flex().flex_1().min_w(0).gap(1).cursor_pointer().role("button").accessibility_label(`Preview ${artifactDisplayName(rel)}`)
         .on_click(() => run(encodePanelLink("open", view.overlaySlug, rel)))
         .child(div().truncate().text_size(12).font_medium().child(artifactDisplayName(rel)))
         .child(div().truncate().text_size(10).font_family(mono()).text_color(t.dim).child(rel)))
