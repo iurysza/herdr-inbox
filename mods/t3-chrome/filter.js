@@ -18,7 +18,7 @@ import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
 import { modStatus, programOf, namer } from "./name.js";
 import { choiceLabel, machineOf, machineChoices } from "./machine.js";
-import { crewAgents, crewLabels, crewRuns, descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { crewAgents, crewLabels, crewRuns, descendants, notNews, ownStatus, subAgents, terminalByAddress, treeStatus } from "./tree.js";
 import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, orderingLabel } from "./view-order.js";
 import {
@@ -247,8 +247,8 @@ function sidebarKnownMachines(linked, ags, sp) {
   return machineChoices(linked, withSpaces);
 }
 
-function sidebarEntries(sp, ps, now) {
-  const runs = agents(), all = terminals(), pins = shared(KEY.pins) ?? [];
+function sidebarEntries(runs, all, sp, ps, now) {
+  const pins = shared(KEY.pins) ?? [];
   const homeSpace = shared(KEY.home);
   const pinSet = new Set(Array.isArray(pins) ? pins : []);
   const nested = new Set(runs.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
@@ -266,7 +266,7 @@ function sidebarEntries(sp, ps, now) {
   const spMachine = new Map(sp.map((s) => [s.id, s.machine ?? ""]));
   const tabChanged = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, c.changed_at || 0])));
   const under = subAgents(runs, all);
-  const nameOf = namer({ terminals: all, spaces: sp });
+  const nameOf = namer({ terminals: all, spaces: sp, agents: runs, panes: ps });
   return [...topRuns, ...modCards].map((a) => {
     const isMod = Boolean(/** @type {any} */ (a).mod);
     const kids = isMod ? [] : under(a.address);
@@ -342,14 +342,17 @@ function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machi
 
 export function sidebarFilterModel() {
   const now = Date.now();
-  const sp = spaces(), ps = panes(), ags = agents(), reportedMachines = machines();
-  const known = sidebarKnownMachines(reportedMachines, ags, sp);
-  const entries = sidebarEntries(sp, ps, now);
-  const filters = { ...effectiveListsFilter(readListsFilter(), known, sp), ...projectFacts(entries) };
-  return { now, sp, ps, known, reportedMachines, entries, filters };
+  const sp = spaces(), ps = panes(), runs = agents(), all = terminals(), reportedMachines = machines();
+  const known = sidebarKnownMachines(reportedMachines, runs, sp);
+  const entries = sidebarEntries(runs, all, sp, ps, now);
+  // Every agent, sub-agents too, as Agents and Inbox have it: entries are only the ones with a row.
+  const byAddress = terminalByAddress(all);
+  const facts = projectFacts(runs.map((a) => ({ space: a.space, ...projectLabels(byAddress.get(a.address)), ...crewLabels(byAddress.get(a.address)) })));
+  const filters = { ...effectiveListsFilter(readListsFilter(), known, sp), ...facts };
+  return { now, runs, all, sp, ps, known, reportedMachines, entries, filters };
 }
 
-function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, entries, filters }) {
+function sidebarFilterSections(view, { now, runs, all, sp, ps, known, reportedMachines, entries, filters }) {
   const count = (omit, pred) => entries.filter((e) => matchesAgentFilters(e, filters, now, omit) && pred(e)).length;
   const homeId = shared(KEY.home);
   const savedProjects = shared(KEY.projects) ?? [];
@@ -368,9 +371,9 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
-  quick.push(...crewFilterRows(crewRuns(agents(), terminals()), filters));
+  quick.push(...crewFilterRows(crewRuns(runs, all), filters));
   // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
-  if (filters.hideChief || terminals().some((k) => k.state === "live" && chiefLabels(k))) {
+  if (filters.hideChief || all.some((k) => k.state === "live" && chiefLabels(k))) {
     quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
   }
 

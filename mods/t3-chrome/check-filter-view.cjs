@@ -64,4 +64,16 @@ for (const pick of ["click", "enter"]) {
   assert.deepEqual([h.m.readListsFilter().updated, h.view.customOpen, h.view.rangeFocused], ["custom", false, false]);
   assert.equal(h.c.focused, h.view.titleInput);
 }
+// Counts read the agents as Agents does: a sub-agent's project counts for its space, and names are the cards'.
+{
+  const top = agent("top"), kid = agent("kid", { parent: "top", labels: { project: "x" } }), far = agent("far", { space: "s2", labels: { project: "x" } });
+  const h = open({ agents: [top, kid, far], spaces: [{ id: "s1", name: "web", tabs: [] }, { id: "s2", name: "api", tabs: [] }] });
+  const row = h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).find((x) => x.id === "s1");
+  assert.equal(row.rowCount, 2, "the far agent is of the project the sub-agent is in");
+}
+{
+  const both = ["a", "b"].map((x) => agent(x, { tab: "t", title: "Fix the login page" }));
+  const h = open({ agents: both, panes: [{ pane: "p-a", tab: "t", terminal: "a", branch: "main" }, { pane: "p-b", tab: "t", terminal: "b", branch: "login" }] });
+  assert.deepEqual(kit.plain(h.m.sidebarFilterModel().entries.map((e) => e.title)), ["Fix the login page · main", "Fix the login page · login"]);
+}
 console.log("ok: the brand bar's filter");
