@@ -26,7 +26,7 @@ function schedulePicker(view, t, id, form) {
 }
 
 const actions = (t, id, form, save, saving, act, cancel) => h_flex().gap(6).items_center()
-  .child(button(t, `${id}-save`, { text: form.saving ? saving : save, icon: form.saving ? `${MOD}/icons/loader-circle.svg` : undefined, size: "xs", variant: "primary", surface: "card", disabled: form.saving, act }))
+  .child(button(t, `${id}-save`, { text: form.saving ? saving : save, icon: form.saving ? `${MOD}/icons/loader-circle.svg` : undefined, size: "xs", variant: "primary", surface: "card", disabled: form.saving, act }).min_w(save.length > 6 ? 96 : 74))
   .child(button(t, `${id}-cancel`, { text: "Cancel", size: "xs", variant: "outline", surface: "card", disabled: form.saving, act: cancel }));
 const problem = (id, form) => div().id(`${id}-err`).text_size(12).text_color(TONE.bad).child(form.error);
 
@@ -39,7 +39,7 @@ export function newCrewForm(view, t, back) {
       .child(labelled(t, "ID", input(t, `${id}-id`, form.id, true)).when(!back, (el) => el.flex_1()).when(back, (el) => el.w_full())))
     .child(labelled(t, "Schedule", schedulePicker(view, t, id, form)))
     .child(labelled(t, "File changes", h_flex().child(segmented(t, `${id}-writes`, { items: [{ key: "none", label: "Read-only" }, { key: "branch", label: "Own branch" }], value: form.writes,
-      cellId: (key) => `${id}-writes-${key}`, pick: (key, cx) => { form.writes = key; cx.notify(); } })), form.writes === "branch" ? "It commits on a branch of its own and never pushes." : ""))
+      cellId: (key) => `${id}-writes-${key}`, pick: (key, cx) => { form.writes = key; cx.notify(); } })), form.writes === "branch" ? "It commits on a branch of its own and never pushes." : "Reads the project and writes only its report."))
     // Written into ROLE.md, which Herdr can do only on this computer.
     .when(!view.machine, (el) => el.child(labelled(t, "Instructions (optional)", div().id(`${id}-instructions`).h(120).w_full().px(8).py(6).rounded(6).border(1).border_color(t.input)
       .child(Textarea.new(form.instructions).size_full().text_size(12).text_color(t.foreground)))))
