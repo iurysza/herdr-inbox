@@ -4,6 +4,7 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { home, run, terminals } from "herdr";
 import { button } from "./button.js";
+import { kbdBtn } from "./kbd.js";
 import { alpha } from "./color.js";
 import { isTerminalLive } from "./room-model.js";
 import { chiefFace } from "./lists-filter.js";
@@ -33,7 +34,7 @@ export function renderChiefHead(view, t, chief) {
     .child(h_flex().h(24).gap(8).min_w(0).items_center().child(mark)
       .child(div().flex_1().min_w(0).truncate().text_size(TEXT.title).font_semibold().child(face.title))
       .child(h_flex().flex_none().gap(6).items_center().text_size(TEXT.body).text_color(t.muted).child(dot(color)).child(word))
-      .child(tipped(view, t, "t3-project-chief-refresh", "Refresh", button(t, "t3-project-chief-refresh", { icon: iconPath("refresh-cw"), label: "Refresh", act: (cx) => { view.load(cx, true); view.chiefState.refresh(cx); } }), { below: true })))
+      .child(tipped(view, t, "t3-project-chief-refresh", "Refresh", kbdBtn(view, t, "t3-project-chief-refresh", button(t, "t3-project-chief-refresh", { icon: iconPath("refresh-cw"), label: "Refresh", act: (cx) => { view.load(cx, true); view.chiefState.refresh(cx); } })), { below: true })))
     .child(h_flex().pl(24).gap_x(8).min_w(0).text_size(TEXT.label).line_height("16px").text_color(t.dim)
       .child(div().flex_none().child(chief.address))
       .when(Boolean(chief.machine), (el) => el.child(div().flex_none().child(chief.machine)))

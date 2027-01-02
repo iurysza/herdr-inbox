@@ -8,6 +8,7 @@ import { closeSurface, surfaceBorn } from "./panel.js";
 import { uiSurface } from "./ui-surface.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
+import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, kbdBtn, kbdStop } from "./kbd.js";
 import { alpha } from "./color.js";
 import { glow, tip } from "./tip.js";
 import { markdownProse } from "./prose.js";
@@ -99,6 +100,21 @@ export default class Project extends View {
     }
 
     this.handle = cx.focus_handle();
+    /** @type {any} */ this.fs = null;
+    initProjectFocus(this, cx, {
+      pool: 256,
+      hold: () => Boolean(
+        this.handle?.is_focused?.()
+        || this.browser?.listFocus?.is_focused?.()
+        || this.querying
+        || this.ctxFinding
+        || this.editing
+        || this.fileEdit
+        || this.crewForm
+        || this.crewSchedule
+        || this.agentFilterOpen
+      ),
+    });
     /** @type {{ slug: string, by: string } | null} */ this.at = null;
     /** The focused terminal when it is nexus's Chief (chief-view.js). @type {any} */ this.chief = null;
     this.project = null; this.problem = ""; this.loading = false;
@@ -263,14 +279,19 @@ export default class Project extends View {
     }
 
     if (checking()) return;
-    watchPanelFocus(this, "project", cx, () => (["context", "artifacts"].includes(this.tab) && this.browser.listFocus ? this.browser.listFocus : this.handle));
+    watchPanelFocus(this, "project", cx, () => {
+      armFocusMode(this, cx);
+      return ["context", "artifacts"].includes(this.tab) && this.browser.listFocus ? this.browser.listFocus : this.handle;
+    });
     cx.timer.every(LOOK, (cx) => { this.look(cx); if (!this.closed) this.schedule.tick(!this.hidden, cx); });
     const ui = uiSurface({ mod: "t3-project", read: () => this.uiRead(), born: () => `${surfaceBorn("project")}:${this.project?.slug ?? ""}` });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
         if (ui(c, cx)) continue;
-        if (c === "close") {
+        if (c === "focus") {
+          enter(this, cx, this.firstStopId());
+        } else if (c === "close") {
           if (closeProjectOverlays()) { /* overlay closed first */ }
           else if (this.fileEdit) this.cancelFileEdit(cx);
           else if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
@@ -292,6 +313,7 @@ export default class Project extends View {
       return;
     }
     this.closed = true;
+    stopsEnd(this);
     this.loadSeq++; this.listSeq++;
     this.stopEdit();
     this.stopFileEdit();
@@ -1481,11 +1503,17 @@ export default class Project extends View {
     });
   }
 
+  firstStopId() {
+    if (!this.project && this.isChief()) return "t3-project-chief-refresh";
+    const lead = this.project ? resolveLead(this.project, this.room, terminals()) : null;
+    return lead?.agent ? "t3-project-lead-strip" : "t3-project-budget-head";
+  }
+
   render(cx) {
     if (this.overlayKind) return renderOverlay(this, cx);
     const t = theme();
     const expanded = ["context", "artifacts"].includes(this.tab) && this.browser.isExpanded();
-    const root = v_flex().id("t3-project").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
+    const root = focusRoot(this, v_flex().id("t3-project").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .on_mouse_down("left", () => { if (!this.editing && !this.fileEdit && this.tab === "config") this.handle.focus(); })
       .on_size_change((size, cx) => {
@@ -1496,6 +1524,18 @@ export default class Project extends View {
         }
       })
       .on_key_down((e, cx) => {
+        if (e.key === "tab" && !this.fs?.handles?.size && !this.editing && !this.fileEdit) {
+          enter(this, cx, this.firstStopId());
+          cx.stop_propagation();
+          return;
+        }
+        if (e.keystroke === "escape" && this.agentFilterOpen) {
+          this.agentFilterOpen = false;
+          focusStop(this, "t3-agent-filter-btn");
+          cx.stop_propagation();
+          cx.notify();
+          return;
+        }
         if (e.keystroke === "escape" && this.editing) { this.stopEdit(); cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "escape" && this.picking) { this.picking = null; cx.stop_propagation(); cx.notify(); return; }
         if (e.keystroke === "cmd-s" && this.fileEdit) { this.saveFileEdit(cx); cx.stop_propagation(); return; }
@@ -1504,7 +1544,7 @@ export default class Project extends View {
         if (this.tab === "context" && (this.editing || this.ctxFinding)) return;
         // The file tree's keys, where it is drawn: elsewhere they would move a selection nobody sees.
         if (this.tab === "context" && (this.ctxTarget === "project" || this.browser.isPreviewOpen() || e.keystroke === "escape") && this.browser.key(e, cx)) cx.stop_propagation();
-      });
+      }));
     if (!this.at) return root.child(this.empty(t, "No project here", "Focus a terminal of a nexus project, or one in its folder or space."));
     const p = this.project;
     // Its Overview is another read than the project's, so it stands without it.
@@ -1531,10 +1571,10 @@ export default class Project extends View {
   }
 
   icon(t, id, icon, label, act, on = false, below = false) {
-    return tipped(this, t, id, label, button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id })
+    return tipped(this, t, id, label, kbdBtn(this, t, id, button(t, id, { icon: `${MOD}/icons/${icon}.svg`, label, on, hot: this.hot === id })
       .cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); }), { below });
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })), { below });
   }
 
   // One row shape for Tasks and Sessions: a floating rounded highlight and no rules between rows.
@@ -1545,15 +1585,15 @@ export default class Project extends View {
   }
 
   pill(t, id, label, count, on, act, dotColor = null) {
-    return h_flex().id(id).h(24).px(8).gap(4).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).font_medium()
+    return kbdStop(this, t, id, h_flex().id(id).h(24).px(8).gap(4).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).font_medium()
       .text_color(on ? t.foreground : t.dim)
       .when(on, (el) => el.bg(alpha(t.foreground, "12")))
       .when(!on, (el) => el.hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "08"))))
-      .role("tab").accessibility_label(count != null ? `${label} (${count})` : label)
+      .role("tab").aria_selected(on).accessibility_label(count != null ? `${label} (${count})` : label)
       .on_click((_e, cx) => { act(cx); cx.notify(); })
       .child(div().whitespace_nowrap().child(label))
       .when(count != null, (el) => el.child(tally(t, count)))
-      .when(Boolean(dotColor), (el) => el.child(dot(dotColor)));
+      .when(Boolean(dotColor), (el) => el.child(dot(dotColor))), 6);
   }
 
   searchField(t, id, input) {
@@ -1587,15 +1627,17 @@ export default class Project extends View {
     const pillHover = (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "12")));
     const quiet = (text) => div().text_size(10).font_family(mono()).text_color(t.dim).whitespace_nowrap().child(text);
 
-    const leadPill = tipped(this, t, "t3-project-lead-strip", lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel, statusPill("t3-project-lead-strip")
+    const leadPillEl = statusPill("t3-project-lead-strip")
       .when(Boolean(lead?.agent), (el) => pillHover(el)
         .role("button").accessibility_label(`Inspect ${who}: ${leadFullLabel}`)
         .on_click(() => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, machine: this.machine })))
       .child(dot(leadColor))
       .child(div().id("t3-project-lead-title").font_medium().text_color(lead ? t.muted : t.dim).whitespace_nowrap().child(lead ? who : `No ${who}`))
-      .when(Boolean(lead?.terminal), (el) => el.child(quiet(lead.terminal))), { below: true });
+      .when(Boolean(lead?.terminal), (el) => el.child(quiet(lead.terminal)));
+    const leadPill = tipped(this, t, "t3-project-lead-strip", lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel,
+      lead?.agent ? kbdStop(this, t, "t3-project-lead-strip", leadPillEl, 6) : leadPillEl, { below: true });
 
-    const budgetChip = tipped(this, t, "t3-project-budget-head", `Context budget: ${bTip} · click for breakdown`, pillHover(statusPill("t3-project-budget-head"))
+    const budgetChip = tipped(this, t, "t3-project-budget-head", `Context budget: ${bTip} · click for breakdown`, kbdStop(this, t, "t3-project-budget-head", pillHover(statusPill("t3-project-budget-head"))
       .when(this.budgetExpanded, (el) => el.bg(alpha(t.foreground, "14")))
       .role("button").accessibility_label("Toggle 7-part context budget breakdown")
       .on_click((_e, cx) => { this.budgetExpanded = !this.budgetExpanded; cx.notify(); })
@@ -1604,14 +1646,14 @@ export default class Project extends View {
         .when(free > 0, (el) => el.child(div().flex_1())))
       .child(div().id("t3-project-budget-readout").text_size(10).font_family(mono()).text_color(bColor).whitespace_nowrap()
         .child(bShort))
-      .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(dot(bLevel === "over" ? OVER : WARN))), { below: true });
+      .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(dot(bLevel === "over" ? OVER : WARN))), 6), { below: true });
 
     const due = (p.reminders ?? []).filter((r) => r.status !== "paused").length;
-    const reminderPill = due > 0 && tipped(this, t, "t3-project-reminders-pill", `${due} active reminder${due === 1 ? "" : "s"} · click to show`, pillHover(statusPill("t3-project-reminders-pill"))
+    const reminderPill = due > 0 && tipped(this, t, "t3-project-reminders-pill", `${due} active reminder${due === 1 ? "" : "s"} · click to show`, kbdStop(this, t, "t3-project-reminders-pill", pillHover(statusPill("t3-project-reminders-pill"))
       .role("button").accessibility_label(`Show ${due} active reminder${due === 1 ? "" : "s"}`)
       .on_click((_e, cx) => this.showReminders(cx))
       .child(svg(`${MOD}/icons/clock.svg`).size(12).flex_none().text_color(t.dim))
-      .child(quiet(String(due))), { below: true });
+      .child(quiet(String(due))), 6), { below: true });
 
     const budgetDrawer = this.budgetExpanded && v_flex().id("t3-project-budget").flex_none().mx(12).mb(8).px(12).py(10).gap(8).rounded(8)
       .bg(alpha(t.foreground, "08"))
@@ -1658,21 +1700,30 @@ export default class Project extends View {
   toggle(t) {
     // All five fit at 360.
     const tight = this.width < 420;
-    const tab = (id, label) => {
-      const on = this.tab === id;
-      return h_flex().id(`t3-project-tab-${id}`).relative().h(32).px(tight ? 6 : 8).flex_none().items_center().justify_center()
+    const list = this.tabs();
+    const tab = (id, label, idx) => {
+      const on = this.tab === id, tabId = `t3-project-tab-${id}`;
+      return kbdStop(this, t, tabId, h_flex().id(tabId).relative().h(32).px(tight ? 6 : 8).flex_none().items_center().justify_center()
         .cursor_pointer().text_size(12).font_medium()
         .text_color(on ? t.foreground : t.dim)
         .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
-        .role("tab").accessibility_label(label)
+        .role("tab").aria_selected(on).accessibility_label(label)
         .on_click((_e, cx) => { this.setTab(id, cx); cx.notify(); })
+        .on_key_down((e, cx) => {
+          if (e.key !== "left" && e.key !== "right") return;
+          const next = list[(idx + (e.key === "right" ? 1 : -1) + list.length) % list.length][0];
+          this.setTab(next, cx);
+          focusStop(this, `t3-project-tab-${next}`);
+          cx.stop_propagation();
+          cx.notify();
+        })
         .child(div().whitespace_nowrap().child(label))
-        .when(on, (el) => el.child(div().id(`t3-project-tab-${id}-bar`).absolute().bottom(0).left(tight ? 6 : 8).right(tight ? 6 : 8).h(1).bg(t.foreground)));
+        .when(on, (el) => el.child(div().id(`${tabId}-bar`).absolute().bottom(0).left(tight ? 6 : 8).right(tight ? 6 : 8).h(1).bg(t.foreground))), 6);
     };
 
     return h_flex().id("t3-project-toggle").flex_none().w_full().min_w(0).overflow_hidden().h(32).px(8).gap(tight ? 0 : 4).items_center()
       .border_b(1).border_color(alpha(t.border, "b0"))
-      .children(this.tabs().map(([id, label]) => tab(id, label)));
+      .children(list.map(([id, label], idx) => tab(id, label, idx)));
   }
 
   // ---- Tasks (the Board's open cards) ----
