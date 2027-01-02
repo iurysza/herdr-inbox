@@ -2,15 +2,15 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, theme, run, props, updates, layout, shared, setShared, spaces, window, settings, appHome, readTextFile, writeTextFile, notify, openOverlay, closeOverlay, nextCommand } from "herdr";
 import { tip, glow, undoLabel } from "./tip.js";
-import { stopsInit, stopsEnd, stop, focusRoot } from "./focus.js";
+import { stopsInit, stopsEnd, stop, focusRoot, focusStop, onStop } from "./focus.js";
 import { trigger, hang } from "./trigger.js";
 import { notePanelWidth } from "./titlebar.js";
 import { menuKeys, litProp, propsLit } from "./list.js";
 import { menuRow, menuHint, MENU_ROW } from "./menu-row.js";
 import { toggleLeft, sidebarParts } from "./sidebar.js";
 import { brand, BRAND_FIXED, BRAND_GAP } from "./brand.js";
-import { initSettings, settingsView } from "./settings.js";
-import { initShortcuts, shortcutsView } from "./shortcuts.js";
+import { initSettings, settingsView, settingsTab } from "./settings.js";
+import { initShortcuts, shortcutsView, shortcutsTab } from "./shortcuts.js";
 import { KEY, closedKey } from "./store.js";
 import { panelState, enterPanel, pickSurface, hidePanel, toggleWide, closeSurface, reviewRepo, layoutNode, REVIEW_STATUS } from "./panel.js";
 import { workFolder } from "./terminal-context.js";
@@ -95,7 +95,13 @@ export default class WorkspaceChrome extends View {
         const act = tabAction({ view: props()?.view, part: props()?.part, footer: props()?.footer, filterOpen: Boolean(this.filterOpen),
           centerOpen: Boolean(shared(FILTER_CENTER)), sidebarHidden: Boolean(sidebarParts(layout()).rail?.hidden) });
         if (act === "mode") filterTab(this, cx);
-        else if (act === "walk") { if (command === "filter-mode") globalThis.window.focus_next(); else globalThis.window.focus_prev(); }
+        else if (act === "walk") {
+          const by = command === "filter-mode" ? 1 : -1;
+          if (props()?.view === "settings") settingsTab(this, by, cx);
+          else if (props()?.view === "shortcuts") shortcutsTab(this, by, cx);
+          else if (by > 0) globalThis.window.focus_next();
+          else globalThis.window.focus_prev();
+        }
       }
     });
   }
@@ -185,11 +191,15 @@ export default class WorkspaceChrome extends View {
       };
       const summaryW = this.noticeSummaryW?.[summary], undoW = this.noticeUndoW?.[undoText];
       const showSummary = !(this.noticeW != null && summaryW > 0 && undoW > 0 && summaryW + 4 + undoW > this.noticeW + 0.5);
+      if (!undoLive && onStop(this) === "undo-notice-undo") focusStop(this, "clean-up");
       const undoButton = noticeActive && h_flex().id("undo-notice-undo").flex_none().h(24).items_center().whitespace_nowrap().font_medium().text_color(t.foreground)
         .on_size_change(noteW("noticeUndoW", undoText))
         .when(undoLive, (el) => el.hover((s) => s.underline()).on_hover(glow(this, "undo-notice-undo")).role("button")
           .accessibility_label(`Undo: ${undo.action} ${undo.count} agent${undo.count === 1 ? "" : "s"}`)
-          .on_click(() => run("t3-tabs.undo")))
+          .on_click(() => {
+            if (onStop(this) === "undo-notice-undo") focusStop(this, "clean-up");
+            run("t3-tabs.undo");
+          }))
         .child(undoText)
         .when(undoLive, (el) => stop(this, t, "undo-notice-undo", el, 4));
       // Match T3's SidebarThreadUndoNotice: the summary fits whole beside Undo or is omitted, never truncated to "…".

@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Select, Popup, Input, InputState, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, run, shared, setShared, appHome, readTextFile, exec, layout } from "herdr";
 import { SETTINGS, t3Settings } from "./layout-settings.js";
-import { stopsInit, stop, focusRoot, onStop } from "./focus.js";
+import { stopsInit, stop, focusRoot, focusStop, onStop } from "./focus.js";
 import { menuKeys, openLit } from "./list.js";
 import { menuRow } from "./menu-row.js";
 import { sidebarParts } from "./sidebar.js";
@@ -51,13 +51,37 @@ export function initSettings(view, cx) {
   view.pickAt = -1;
   view.pick = Object.fromEntries(ROWS.map((r) => [r.key, { focus: cx.focus_handle(), keys: cx.focus_handle() }]));
   // A text row saves as it's typed: the Chief's row renames while the dialog is open.
+  view.textFocused = null;
   view.texts = Object.fromEntries(ROWS.filter((r) => r.text).map((r) => {
     const input = InputState.new({ placeholder: r.text });
     input.set_value(String(t3Settings()[r.key] ?? ""));
     input.on("change", () => setShared(SETTINGS, { ...shared(SETTINGS), [r.key]: input.value().trim() }));
+    input.on("focus", (_e, cx) => { view.textFocused = r.key; cx.notify(); });
+    input.on("blur", (_e, cx) => { if (view.textFocused === r.key) { view.textFocused = null; cx.notify(); } });
     return [r.key, input];
   }));
   findHomeMods(view, cx);
+}
+
+// Keep Tab / Shift-Tab cycling inside Settings so focus never leaves the dialog and Esc keeps closing it.
+export function settingsTab(view, by, cx) {
+  const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
+  const rows = ROWS.filter((r) => r.section === section.id);
+  const order = [...SECTIONS.map((s) => ({ id: `st-s-${s.id}`, textKey: null })), ...rows.map((r) => ({ id: `st-${r.key}`, textKey: r.text ? r.key : null }))];
+  if (!order.length) return;
+  if (view.picking) { view.picking = null; view.pickAt = -1; }
+  const cur = onStop(view) ?? (view.textFocused ? `st-${view.textFocused}` : null);
+  const i = order.findIndex((x) => x.id === cur);
+  const next = i < 0 ? (by > 0 ? order[0] : order[order.length - 1]) : order[(i + by + order.length) % order.length];
+  if (next.textKey) {
+    view.fs.keyboard = false;
+    view.textFocused = next.textKey;
+    view.texts[next.textKey]?.focus();
+  } else {
+    view.textFocused = null;
+    focusStop(view, next.id);
+  }
+  cx.notify();
 }
 
 // The mods that can be Home: `"home": true` in their mod.json.
@@ -89,7 +113,8 @@ export function settingsView(view) {
       .child(r.text ? field(r) : menu(r));
   };
   const field = (r) => h_flex().w(220).h(32).px(11).flex_none().items_center().rounded(8).border_1().border_color(t.border).bg(t.raised)
-    .child(Input.new(view.texts[r.key]).id(`st-${r.key}`).flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label(r.title));
+    .child(Input.new(view.texts[r.key]).id(`st-${r.key}`).flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label(r.title))
+    .when(view.textFocused === r.key, (el) => el.relative().child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)));
   // The layout's menu, as the agents list's sort menu, on the kit's Select as the Snooze unit's: hung 4px under the button, as
   // wide; nothing lit until a key or the pointer gets there; ↑/↓, Home, End, typeahead, Enter or Space, Esc; the one in use ticked.
   const menu = (r) => {
@@ -138,12 +163,12 @@ export function settingsView(view) {
       return stop(view, t, id, h_flex().id(id).gap(10).px(10).py(7).items_center().rounded(6).cursor_pointer()
         .when(on, (el) => el.bg(t.raised)).when(!on, (el) => el.hover((st) => st.bg(t.hover)))
         .role("tab").aria_selected(on).accessibility_label(s.title)
-        .on_click((_e, cx) => { view.section = s.id; view.picking = null; view.pageScroll.scroll_to_item(0); cx.notify(); })
+        .on_click((_e, cx) => { view.section = s.id; view.picking = null; view.textFocused = null; view.pageScroll.scroll_to_item(0); cx.notify(); })
         .child(svg(s.icon).size(16).text_color(on ? t.accent : t.muted))
         .child(div().flex_1().text_size(14).text_color(on ? t.foreground : t.muted).child(s.title)), 6);
     }));
   const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
-  const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view);
+  const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view) ?? (view.textFocused ? `st-${view.textFocused}` : null);
   // Tab onto a row out of sight brings it in; the page's first child is its heading.
   if (at !== view.pageStop) {
     view.pageStop = at;
