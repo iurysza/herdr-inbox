@@ -2,6 +2,7 @@
 // what runs, needs the person or failed. The words are for the hover.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { settings } from "herdr";
 import { stop } from "./focus.js";
 import { tipMark } from "./tip.js";
 import { alpha } from "./color.js";
@@ -77,8 +78,9 @@ export function quietGlyph(t, state) {
 export function rollupMark(view, t, id, items, { meta, ghost = false, delay = 150 }) {
   const r = rollup(items);
   if (!r.active.length) return null;
+  const mono = settings()?.font_family ?? "JetBrains Mono";
   const el = h_flex().h(20).gap(5).flex_none().items_center().text_size(TEXT.label).text_color(meta)
-    .children(r.active.map((g) => h_flex().gap(3).flex_none().items_center().child(quietGlyph(t, g.state)).when(Boolean(g.count), (x) => x.child(div().flex_none().child(g.count)))));
+    .children(r.active.map((g) => h_flex().gap(3).flex_none().items_center().child(quietGlyph(t, g.state)).when(Boolean(g.count), (x) => x.child(div().flex_none().font_family(mono).child(g.count)))));
   return ghost ? el : tipMark(view, t, id, r.says, el.role("image").accessibility_label(r.says), { delay, hint: r.names });
 }
 
@@ -93,12 +95,14 @@ export const gutter = (child = null) => h_flex().size(16).flex_none().items_cent
  *   meta: string, ground: string, details?: () => any, hover?: (on: boolean, cx: any) => void, move?: (e: any) => void, open?: ((cx: any) => void) | null, also?: (el: any) => any }} o
  */
 export function quietRow(view, t, id, { state, name, label, time = null, icon = null, tray = [], over = false, on = false, ghost = false, gap = 8, meta, ground, details, hover, move, open, also = (el) => el }) {
-  const acting = over && tray.length > 0, fill = on ? t.selected : t.hover;
+  const acting = over && tray.length > 0, fill = on ? t.selected : t.hover, mono = settings()?.font_family ?? "JetBrains Mono";
   const line = h_flex().relative().h(ROW.sm).px(6).gap(gap).flex_none().items_center().rounded(RADIUS.sm).text_size(TEXT.title)
     .child(gutter(quietGlyph(t, state)))
     .when(Boolean(icon), (el) => el.child(icon))
     .child(div().flex_1().min_w(0).truncate().text_color(on || over ? t.foreground : t.muted).child(name))
-    .when(Boolean(time), (el) => el.child(h_flex().h(16).flex_none().items_center().whitespace_nowrap().text_size(TEXT.label).text_color(meta).opacity(acting ? 0 : 1).child(time)));
+    .when(Boolean(time), (el) => el.child(h_flex().h(16).flex_none().items_center().whitespace_nowrap().text_size(TEXT.label).text_color(meta)
+      .when(typeof time === "string", (x) => x.font_family(mono).min_w(24).justify_end())
+      .opacity(acting ? 0 : 1).child(time)));
   if (ghost) return line;
   return stop(view, t, id, also(line.id(id).role("button").accessibility_label(label)
     .when(on || over, (el) => el.bg(fill)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))

@@ -180,7 +180,9 @@ const { api, Mod: Chrome } = ctx;
   // Expiring notice while focused also recovers focus to clean-up.
   api.focusStop(footer, "undo-notice-undo");
   sharedMap.set("t3.notice", { action: "Settled", count: 1, live: false, shown: false, gen: 1, at: Date.now() });
+  timers.length = 0;
   footer.render(cx);
+  while (timers.length) timers.shift().fn();
   assert.equal(api.onStop(footer), "clean-up", "expiring Undo notice moves focus to clean-up");
 }
 

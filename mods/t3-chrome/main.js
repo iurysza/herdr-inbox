@@ -169,7 +169,9 @@ export default class WorkspaceChrome extends View {
       };
       const summaryW = this.noticeSummaryW?.[summary], undoW = this.noticeUndoW?.[undoText];
       const showSummary = !(this.noticeW != null && summaryW > 0 && undoW > 0 && summaryW + 4 + undoW > this.noticeW + 0.5);
-      if (!undoLive && onStop(this) === "undo-notice-undo") focusStop(this, "clean-up");
+      if (!undoLive && onStop(this) === "undo-notice-undo") cx.timer.after(0, () => { if (onStop(this) === "undo-notice-undo") focusStop(this, "clean-up"); });
+      // Hold opacity at 0 until the slot and text widths are measured so the notice fades in at its final layout without flashing.
+      const noticeReady = !noticeActive || (this.noticeW != null && summaryW > 0 && this.noticeUndoW?.[undoKeyed] > 0 && undoW > 0);
       const undoButton = noticeActive && h_flex().id("undo-notice-undo").flex_none().h(24).items_center().whitespace_nowrap().font_medium().text_color(t.foreground)
         .on_size_change(noteW("noticeUndoW", undoText))
         .when(undoLive, (el) => el.hover((s) => s.underline()).on_hover(glow(this, "undo-notice-undo")).role("button")
@@ -182,7 +184,7 @@ export default class WorkspaceChrome extends View {
         .when(undoLive, (el) => stop(this, t, "undo-notice-undo", el, 4));
       // Match T3's SidebarThreadUndoNotice: the summary fits whole beside Undo or is omitted, never truncated to "…".
       const notice = noticeActive && h_flex().id(`undo-notice-${undo.gen}`).flex_1().min_w(0).h(24).justify_end().gap(4).items_center()
-        .text_size(11).text_color(t.dim).opacity(undo.shown ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
+        .text_size(11).text_color(t.dim).opacity(undo.shown && noticeReady ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
         .when(showSummary, (el) => el.child(div().id("undo-notice-summary").flex_none().whitespace_nowrap().child(summary)))
         // As T3's InlineButton: medium, foreground, underlined on hover.
         // T3's names its key in the button (threadUndoLabel), so it has no tooltip.

@@ -85,9 +85,8 @@ export function inboxActions(view, model) {
   };
   const snooze = (a, at, cx) => {
     const seen = viewing(a), kb = Boolean(view.fs?.keyboard);
-    const cards = [...(chief ? [chief] : []), ...pinned, ...visibleOut, ...busyRows];
-    const ci = cards.findIndex((x) => x.address === a.address);
-    const neighbor = cards[ci + 1] ?? cards[ci - 1];
+    const ci = listed.findIndex((x) => x.address === a.address);
+    const neighbor = listed[ci + 1] ?? listed[ci - 1];
     const note = view.remember("Snoozed", 1, (cx) => { wake(a, cx); if (seen) bringBack(a); }, cx);
     view.setLabel("snoozed", a.address, String(at), cx, (cx) => note.drop(1, cx));
     // The card moves away without a pointer-leave event, for it or for the clock under the pointer.

@@ -286,13 +286,15 @@ export function customView(view) {
     })
     .child(v_flex().flex_none().p(24).pb(12)
       .child(div().text_size(20).line_height(1.375).font_semibold().text_color(t.foreground).child("Custom snooze")))
-    .child(v_flex().flex_none().px(24).pt(4).pb(24).gap(16)
+    .child(v_flex().flex_none().px(24).pt(4).pb(16).gap(16)
       // T3's segmented group: the track and 2 around its toggles.
       .child(h_flex().gap(2).p(2).rounded(8).bg(t.input)
         .child(choice("mode-date", view.mode === "date", "Date and time", () => { view.mode = "date"; view.time.focus(); }))
         .child(choice("mode-duration", view.mode === "duration", "Duration", () => { view.mode = "duration"; view.amount.focus(); })))
       .child(when)
-      .when(Boolean(view.error), (el) => el.child(div().id("custom-error").role("alert").line_height("20px").text_color(t.blocked).child(view.error))))
+      // Reserve the inline error line so validation feedback never shifts the dialog footer.
+      .child(div().id("custom-error").h(20).mt(-8).line_height("20px").text_size(12).text_color(t.blocked)
+        .when(Boolean(view.error), (el) => el.role("alert").child(view.error))))
     .child(h_flex().flex_none().px(24).py(16).gap(8).items_center().justify_end().border_t(1).border_color(t.border)
       .child(dialogButton("custom-cancel", "Cancel", false, done))
       .child(dialogButton("custom-submit", "Snooze", true, (_e, cx) => { submitCustom(view); cx.notify(); }))));

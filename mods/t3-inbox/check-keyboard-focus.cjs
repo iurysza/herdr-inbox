@@ -259,7 +259,7 @@ const { api } = ctx;
 
   const acts = api.inboxActions(view, {
     every: [a1, a2], viewing: () => false, term: new Map(), napUntil: () => 0, wake: noop,
-    state: () => "idle", settledAt: () => null, busy: () => false, chief: null, pinned: [], out: [a1, a2], visibleOut: [a1, a2], busyRows: [],
+    state: () => "idle", settledAt: () => null, busy: () => false, cards: [a1, a2],
   });
   acts.pick(a1, { hours: 1 }, cx);
   assert.equal(api.onStop(view), "card-t2", "snoozing a background card from keyboard moves focus to the next card");
