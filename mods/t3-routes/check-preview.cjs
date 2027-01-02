@@ -40,5 +40,9 @@ const did = (name) => calls.filter((x) => x[0] === name);
   a.annotate(route, "http://a/", null, cx); await settle();
   assert.deepEqual([a.open.error, a.loading], ["no plannotator", false], "nothing loads once it has failed");
 
+  const message = find(draw(a), "t3-routes-pv-msg");
+  message.handlers.on_key_down({ key: "escape" }, cx);
+  assert.deepEqual([message.style.track_focus, a.isOpen()], [a.focus, false], "Esc works with no page drawn");
+
   console.log("routes preview ok");
 })().catch((e) => { console.error(e); process.exit(1); });

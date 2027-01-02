@@ -142,6 +142,7 @@ export class RoutePreview extends BrowserView {
     if (err || op.starting) {
       return blank(t, "t3-routes-pv-msg", { icon: `${MOD}/icons/${err ? "globe" : "plannotator"}.svg`, color: err ? undefined : t.working,
         title: err ? annotating ? "Couldn't annotate this page" : "Couldn't show this page" : "Starting Plannotator…", hint: err })
+        .track_focus(this.focus).on_key_down((e, cx) => { if (e.key === "escape") { this.onEscape(cx); cx.stop_propagation(); } })
         .when(Boolean(err), (el) => el.child(h_flex().gap(6)
           .child(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) }))
           .child(button(t, "t3-routes-pv-out", { variant: "outline", surface: "card", text: "Open in Zen", act: () => o.openOut(shown) }))));
