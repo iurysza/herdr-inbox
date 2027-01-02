@@ -12,7 +12,7 @@ const load = (file, names) => {
   return context.m;
 };
 const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "counts", "shareUrl", "viewUrl", "listArgs",
-  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal", "canOpen"]);
+  "actionArgs", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal", "canOpen", "undoAction"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, ...msg) => assert.deepEqual(plain(a), plain(b), ...msg);
@@ -102,7 +102,10 @@ eq([cam, feed, ext, down].map(m.switchAction), ["stop", "expose", null, null]);
 eq(m.switchAction({ ...cam, canStop: false }), null);
 
 // Undo turns each reversible action round, with what the result told us.
-eq(m.UNDO.stop, "restore"); eq(m.UNDO.expose, "stop"); eq(m.UNDO.hide, "unhide"); eq(m.UNDO.pin, "unpin"); assert.equal(m.UNDO.kill, undefined);
+eq(["stop", "expose", "hide", "pin", "kill"].map((a) => m.undoAction(a, { ok: true })), ["restore", "stop", "unhide", "unpin", null]);
+eq(m.undoAction("stop", { ok: true, archived: true }), "restore");
+eq(m.undoAction("stop", { ok: true, slug: "temp-4317", archived: false, released: true }), null, "a temporary route leaves nothing to restore");
+eq(m.undoAction("expose", { ok: true, already: true }), null, "it was shared before the press");
 eq(m.actionArgs("restore", m.undoRoute("stop", { ...cam, slug: null }, { ok: true, slug: "74-camera" })), ["route", "restore", "--slug", "74-camera", "--json"]);
 eq(m.actionArgs("stop", m.undoRoute("expose", feed, { ok: true, port: 4317, slug: "75-feed" })), ["route", "stop", "--port", "4317", "--json"]);
 eq(m.doneLabel("stop", cam), "Stopped Camera Studio");

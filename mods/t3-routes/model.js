@@ -140,7 +140,15 @@ export const sameProcess = (asked, now) => Boolean(asked?.pid && now?.canKill)
   && ["machine", "key", "upstreamPort", "pid", "process"].every((k) => asked[k] === now[k]);
 
 // Each action's way back, for Undo: hide/unhide and pin/unpin turn round; stop comes back with restore.
-export const UNDO = { hide: "unhide", unhide: "hide", pin: "unpin", unpin: "pin", stop: "restore", expose: "stop" };
+const UNDO = { hide: "unhide", unhide: "hide", pin: "unpin", unpin: "pin", stop: "restore", expose: "stop" };
+
+/** The action that takes a finished one back, from what the gateway answered; null when nothing does: a temporary route is released
+ *  rather than archived, and an Expose that found it shared already changed nothing. */
+export function undoAction(action, doc) {
+  if (action === "stop" && doc?.archived === false) return null;
+  if (action === "expose" && doc?.already) return null;
+  return UNDO[action] ?? null;
+}
 
 /** What the Expose switch does to a card: stop an exposed one it may stop, expose a local one; null when it's locked. */
 export function switchAction(r) {
