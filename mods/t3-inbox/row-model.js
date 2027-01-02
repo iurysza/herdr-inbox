@@ -144,7 +144,7 @@ export function crewFace(k) {
 }
 
 const words = (s) => String(s ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const TRUNK = new Set(["main", "master", "trunk"]);
+export const TRUNK = new Set(["main", "master", "trunk"]);
 
 // What a card's lines say. A `proj` Lead (project=<slug>, project.role=lead) is a Project: the project's name leads, and a
 // title that only repeats it ("Thoughtbox Lead" in Thoughtbox RS) goes. Anything else is a Space card: space above, title below.
