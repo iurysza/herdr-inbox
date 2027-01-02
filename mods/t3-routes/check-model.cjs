@@ -12,7 +12,7 @@ const load = (file, names) => {
   return context.m;
 };
 const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "shareUrl", "viewUrl", "listArgs",
-  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal"]);
+  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "about", "feedbackTarget", "agentAt", "frontTerminal"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, ...msg) => assert.deepEqual(plain(a), plain(b), ...msg);
@@ -34,9 +34,9 @@ const doc = {
   ],
 };
 
-// Cards: bad and repeated rows drop; pinned first, then exposed, local, down, external, then by port.
+// Cards: bad and repeated rows drop; pinned first, then exposed, another tool's, local, down, each by port.
 const routes = m.normalizeRoutes(doc);
-eq(routes.map((r) => r.key), ["port:5600", "port:8855", "port:4317", "port:8384", "port:9998", "tailnet:61726"]);
+eq(routes.map((r) => r.key), ["port:5600", "port:8855", "tailnet:61726", "port:4317", "port:8384", "port:9998"]);
 eq(m.normalizeRoutes(doc.routes).length, 6, "a bare array reads the same");
 eq(m.normalizeRoutes({ ok: false }), []);
 eq(m.normalizeMeta(doc), { machine: "laptop-home-mac", dashboardUrl: doc.dashboardUrl, tailnetDns: doc.tailnetDns });
@@ -59,18 +59,13 @@ eq(m.filterRoutes(routes, "hidden").map((r) => r.port), [8384]);
 eq(m.filterRoutes(routes, "all", "8855").map((r) => r.title), ["Camera Studio"]);
 eq(m.filterRoutes(routes, "all", "feed pt").map((r) => r.port), [4317]);
 
-// Sections: each route once, in the first that takes it; an empty one isn't drawn.
-const grouped = (list) => m.sections(list).map((s) => [s.title, ...s.routes.map((r) => r.port)]);
-eq(grouped(m.filterRoutes(routes, "all")), [["Pinned", 5600], ["Exposed", 8855, 51336], ["Local", 4317], ["Down", 9998]]);
-eq(grouped([{ ...down, pinned: true }]), [["Pinned", 9998]], "pinned wins over its state");
-eq(grouped([]), []);
-
-// The line under a name says a state only where the section and the switch don't.
-eq(m.about(cam), { state: "", text: ":8855 · Content Studio" });
-eq(m.about(ext), { state: "Exposed by another tool", text: ":51336" });
-eq(m.about(down).state, "");
-eq(m.about({ ...down, pinned: true }).state, "Down");
-eq(m.about(m.normalizeRoute({ key: "k", localUrl: "http://x.test/" })), { state: "", text: "x.test" }, "never an empty line");
+// The line under a name says a state only where the switch doesn't, and a port only where the name doesn't.
+eq(m.about(cam), ":8855 · Content Studio");
+eq(m.about(ext), "Exposed by another tool · :51336");
+eq(m.about(down), "Down · :9998 · node");
+eq(m.about({ ...feed, title: "HTTP :4317" }), "Feed PT · Lead");
+eq(m.about({ ...feed, title: "Port 43170" }), ":4317 · Feed PT · Lead", "another number isn't its port");
+eq(m.about(m.normalizeRoute({ key: "k", localUrl: "http://x.test/" })), "x.test", "without a port or an owner, its link");
 
 // Links: share the Tailnet one, load the local one.
 eq(m.shareUrl(cam), cam.tailnetUrl);

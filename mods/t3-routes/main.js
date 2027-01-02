@@ -6,7 +6,7 @@ import { checking, spaces, panes, terminals, focused, nextCommand, exec, theme, 
 import { closeSurface, panelState, toggleWide } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { blank, segmented } from "./parts.js";
-import { TONE, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
+import { toggleSwitch } from "./settings-card.js";
 import { button, tint } from "./button.js";
 import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
@@ -16,7 +16,7 @@ import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview } from "./preview.js";
 import {
-  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
+  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, about, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
   undoRoute, doneLabel, parseJson, cliError, urlOpeners, bareUrl, spaceFolders, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
@@ -43,7 +43,7 @@ export default class Routes extends View {
     /** The row whose actions show. @type {string | null} */ this.open = null;
     /** Reads asked for, and when one last went well. */ this.reads = 0; this.readAt = 0;
     this.machine = null; this.spaceName = ""; this.folders = []; this.shown = false;
-    this.busy = new Set(); this.hot = null; this.copied = null; this.qr = null;
+    this.busy = new Set(); this.hot = null; /** The row under the pointer. @type {string | null} */ this.over = null; this.copied = null; this.qr = null;
     /** The card whose Kill is being confirmed, as it was when asked. @type {any} */ this.confirmKill = null;
     /** @type {null | { text: string, action: string | null, route: any, spaceName: string, n: number }} */ this.notice = null;
     this.width = 380;
@@ -193,9 +193,8 @@ export default class Routes extends View {
     return false;
   }
 
-  sections() { return sections(filterRoutes(this.routes, this.filter)); }
   /** The rows in the order they are drawn, which the arrows and herdr-ctl follow. */
-  visible() { return this.sections().flatMap((s) => s.routes); }
+  visible() { return filterRoutes(this.routes, this.filter); }
   // Folding a row also drops its Kill question, which would otherwise hold it open.
   unfold(r, on, cx) {
     this.sel = r.key; this.open = on ? r.key : this.open === r.key ? null : this.open;
@@ -272,13 +271,12 @@ export default class Routes extends View {
   }
 
   list(t) {
-    const groups = this.sections();
-    if (!groups.length) return this.empty(t);
+    const rows = this.visible();
+    if (!rows.length) return this.empty(t);
     // Keyed by what it shows, so each filter opens at its top.
     return div().id(`t3-routes-list-${this.filter}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(this.notice ? 64 : 28).gap(20)
-        .children(groups.map((s) => sectionWith(t, `t3-routes-${s.key}`, s.title, [readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim)],
-          ruled(t, `t3-routes-${s.key}-card`, s.routes.map((r) => this.row(t, r)))))));
+      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().px(4).pb(this.notice ? 64 : 28).gap(1)
+        .children(rows.map((r) => this.row(t, r))));
   }
 
   empty(t) {
@@ -299,23 +297,27 @@ export default class Routes extends View {
     return toggleSwitch(this, t, `t3-routes-sw-${idOf(r.key)}`, { on, label, name: r.title, locked: !action || busy, act: (cx) => this.flip(r, cx) });
   }
 
+  // Preview and Copy link keep their place but show only on the row pointed at, picked or open, so no name moves as they come.
   row(t, r) {
-    const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, { state, text } = about(r), sw = this.toggle(t, r);
-    return (edge) => edge(v_flex().id(`t3-routes-row-${id}`)).min_w(0)
-      .child(h_flex().min_h(50).pl(8).pr(12).py(5).gap(6).min_w(0).items_center()
-        .child(h_flex().id(`t3-routes-open-${id}`).flex_1().min_w(0).px(4).py(4).gap(10).items_center().rounded(6).cursor_pointer()
-          .when(sel, (el) => el.bg(tint(t, "chrome", true))).when(!sel, (el) => el.hover((st) => st.bg(tint(t, "chrome", false))))
-          .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`)
-          .on_click((_e, cx) => { this.handle.focus(); this.unfold(r, !open, cx); })
-          .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
-          .child(v_flex().flex_1().min_w(0).gap(1)
-            .child(tipped(this, t, `t3-routes-name-${id}`, isTextCut(this, `route-${id}`) ? r.title : "", div().min_w(0).line_height("18px").child(nameText(this, `route-${id}`, r.title, { size: TEXT.title, weight: "medium" })), { shrink: true }))
-            .child(h_flex().id(`t3-routes-about-${id}`).min_w(0).gap(4).text_size(TEXT.body).line_height("16px").text_color(t.dim)
-              .when(Boolean(state), (el) => el.child(div().flex_none().when(r.status === "down", (e) => e.text_color(TONE.bad)).child(state)))
-              .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))))
-        .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
-        .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` }))
-        .when(Boolean(sw), (el) => el.child(sw)))
+    const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, text = about(r), sw = this.toggle(t, r);
+    return v_flex().id(`t3-routes-row-${id}`).flex_none().min_w(0)
+      .child(h_flex().id(`t3-routes-open-${id}`).min_h(44).px(8).py(4).gap(8).min_w(0).items_center().rounded(6).cursor_pointer()
+        .when(sel, (el) => el.bg(tint(t, "chrome", true))).when(!sel, (el) => el.hover((st) => st.bg(tint(t, "chrome", false))))
+        .on_hover((on, cx) => { if (on) this.over = r.key; else if (this.over === r.key) this.over = null; cx.notify(); })
+        .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`)
+        .on_click((_e, cx) => { this.handle.focus(); this.unfold(r, !open, cx); })
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().min_w(0).gap(6).items_center()
+            .child(tipped(this, t, `t3-routes-name-${id}`, isTextCut(this, `route-${id}`) ? r.title : "", div().min_w(0).line_height("18px").when(r.status === "down", (el) => el.text_color(t.muted))
+              .child(nameText(this, `route-${id}`, r.title, { size: TEXT.title, weight: "medium" })), { shrink: true }))
+            .when(r.pinned, (el) => el.child(svg(iconPath("pin")).size(12).flex_none().text_color(t.dim))))
+          .when(Boolean(text), (el) => el.child(div().id(`t3-routes-about-${id}`).min_w(0).truncate().text_size(TEXT.body).line_height("16px").text_color(t.dim).child(text))))
+        // A press here isn't the row's, but the page still takes the keyboard, so ⌘Z undoes a switch just clicked.
+        .child(h_flex().id(`t3-routes-side-${id}`).flex_none().gap(8).items_center().on_mouse_down("left", (_e, cx) => { this.handle.focus(); cx.stop_propagation(); })
+          .child(h_flex().gap(4).items_center().opacity(sel || open || this.over === r.key ? 1 : 0)
+            .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
+            .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` })))
+          .when(Boolean(sw), (el) => el.child(sw))))
       .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
   }
 
@@ -324,7 +326,7 @@ export default class Routes extends View {
     const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
     const act = (name, text, icon, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
       button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }));
-    return v_flex().id(`t3-routes-more-${id}`).min_w(0).pl(34).pr(12).pb(12).gap(8)
+    return v_flex().id(`t3-routes-more-${id}`).min_w(0).px(8).pt(4).pb(12).gap(8)
       .child(h_flex().id(`t3-routes-link-${id}`).h(24).min_w(0).gap(6).items_center()
         .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).font_family(mono()).text_color(t.muted).child(bareUrl(url)), { grow: true }))
         .when(live, (el) => el.child(this.icon(t, `t3-routes-out-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(url))))

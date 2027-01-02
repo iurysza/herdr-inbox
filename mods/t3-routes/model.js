@@ -50,9 +50,9 @@ export function normalizeRoute(row, machine = null) {
   };
 }
 
-const RANK = { exposed: 0, local: 1, down: 2, external: 3 };
+const RANK = { exposed: 0, external: 1, local: 2, down: 3 };
 
-/** The document `{ ok, machine, routes: [] }`, or a bare array, as cards: pinned first, then live before down, then port. */
+/** The document `{ ok, machine, routes: [] }`, or a bare array, as cards: pinned first, then exposed, local and down, each by port. */
 export function normalizeRoutes(raw, machine = null) {
   const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.routes) ? raw.routes : [];
   const seen = new Map();
@@ -84,19 +84,11 @@ export function filterRoutes(routes, filter = "space", q = "") {
   });
 }
 
-/** @type {[string, string, (r: any) => boolean][]} */
-const SECTIONS = [["pinned", "Pinned", (r) => r.pinned], ["exposed", "Exposed", (r) => r.status === "exposed" || r.status === "external"],
-  ["local", "Local", (r) => r.status === "local"], ["down", "Down", () => true]];
-/** The list's sections as drawn, each card in the first that takes it, the empty ones left out. */
-export function sections(routes) {
-  const left = new Set(routes);
-  return SECTIONS.map(([key, title, takes]) => ({ key, title, routes: routes.filter((r) => left.has(r) && takes(r) && left.delete(r)) })).filter((s) => s.routes.length);
-}
-
-/** The line under a card's name: `state`, what neither its section nor its switch says, then its port and whose it is. */
+/** The line under a card's name: a state its switch can't say, its port unless the name has it, and whose it is. */
 export function about(r) {
-  const state = r.status === "external" ? "Exposed by another tool" : r.pinned && r.status === "down" ? "Down" : "";
-  return { state, text: [r.port ? `:${r.port}` : "", r.agent || r.process || ""].filter(Boolean).join(" · ") || (state ? "" : bareUrl(shareUrl(r))) };
+  const state = r.status === "external" ? "Exposed by another tool" : r.status === "down" ? "Down" : "";
+  const named = r.port && new RegExp(`\\b${r.port}\\b`).test(r.title);
+  return [state, r.port && !named ? `:${r.port}` : "", r.agent || r.process || ""].filter(Boolean).join(" · ") || (r.port ? "" : bareUrl(shareUrl(r)));
 }
 
 /** The link a card opens and shares: its Tailnet link when it has one, else the local one. */
