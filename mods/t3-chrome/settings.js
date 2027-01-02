@@ -37,11 +37,16 @@ const ROWS = [
 ];
 // Home as a shell, not a mod (homeMod null): an agent started there turns that space into an ordinary one (t3-tabs/navigation.js).
 const TERMINAL = [null, "Terminal"];
+const SETTINGS_KEYS = ["T3Settings > Input", "T3Settings"].flatMap((context) => [
+  { keystroke: "tab", action: "t3_settings_tab", context },
+  { keystroke: "shift-tab", action: "t3_settings_tab_back", context },
+]);
 
 export function initSettings(view, cx) {
   view.keys = cx.focus_handle();
   view.keys.focus();
   stopsInit(view, cx, "modal");
+  cx.bind_keys?.(SETTINGS_KEYS);
   view.homeMods = [];
   view.pageScroll = ScrollHandle.new();
   view.pageStop = null;
@@ -175,7 +180,10 @@ export function settingsView(view) {
     const i = rows.findIndex((r) => at === `st-${r.key}`);
     if (i >= 0) view.pageScroll.scroll_to_item(i + 1);
   }
-  return focusRoot(view, h_flex().id("settings").track_focus(view.keys).w_full().h(620).min_h(0).items_start()
+  return focusRoot(view, h_flex().id("settings").track_focus(view.keys).key_context("T3Settings")
+    .on_action("t3_settings_tab", (_e, cx) => settingsTab(view, 1, cx))
+    .on_action("t3_settings_tab_back", (_e, cx) => settingsTab(view, -1, cx))
+    .w_full().h(620).min_h(0).items_start()
     .on_key_down((e, cx) => {
       if (e.key !== "escape") return;
       done();

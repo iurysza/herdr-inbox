@@ -9,9 +9,14 @@ import { keycap } from "./palette.js";
 import { alpha } from "./color.js";
 
 const SHORTCUTS_H = 640, SHORTCUT_ROW = 36, SHORTCUT_HEAD = 40;
+const SHORTCUTS_KEYS = ["T3Shortcuts > Input", "T3Shortcuts"].flatMap((context) => [
+  { keystroke: "tab", action: "t3_shortcuts_tab", context },
+  { keystroke: "shift-tab", action: "t3_shortcuts_tab_back", context },
+]);
 
 export function initShortcuts(view, cx) {
   stopsInit(view, cx, "modal");
+  cx.bind_keys?.(SHORTCUTS_KEYS);
   view.shortcutScroll = ScrollHandle.new();
   view.shortcutQuery = "";
   view.shortcutSearch = InputState.new({ placeholder: "Filter shortcuts…" });
@@ -75,7 +80,10 @@ export function shortcutsView(view) {
     at.scroll_to_item(scrollStep(heights, at.offset().y / zoom, high, pages * high));
   };
   const STEPS = { down: 0.2, up: -0.2, pagedown: 0.9, pageup: -0.9 };
-  return focusRoot(view, v_flex().id("shortcuts").w_full().h(Math.max(200, Math.min(SHORTCUTS_H, room))).min_h(0).text_size(14).text_color(t.foreground)
+  return focusRoot(view, v_flex().id("shortcuts").key_context("T3Shortcuts")
+    .on_action("t3_shortcuts_tab", (_e, cx) => shortcutsTab(view, 1, cx))
+    .on_action("t3_shortcuts_tab_back", (_e, cx) => shortcutsTab(view, -1, cx))
+    .w_full().h(Math.max(200, Math.min(SHORTCUTS_H, room))).min_h(0).text_size(14).text_color(t.foreground)
     .on_key_down((e, cx) => {
       if (e.key === "escape") done();
       else if (STEPS[e.key] && heights.length) scroll(STEPS[e.key]);

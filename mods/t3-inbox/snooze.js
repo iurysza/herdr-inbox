@@ -39,6 +39,8 @@ const UNITS = [["minutes", "Minutes"], ["hours", "Hours"], ["days", "Days"]];
 // The Custom dialog: this copy's own inputs, made once in init. It opens on an hour from now, as T3's.
 export function initCustom(view, cx) {
   stopsInit(view, cx, "modal");
+  view.keys = cx.focus_handle();
+  view.keys.focus();
   const soon = new Date(Date.now() + 3600000), pad = (n) => String(n).padStart(2, "0");
   view.mode = "date";
   view.unit = "hours";
@@ -66,12 +68,13 @@ export function initCustom(view, cx) {
   view.amount = field("2", "2", "amountFocused");
   // A number field, as T3's: its steppers count by 1 and stop at 0.
   view.amount.set_min(0);
-  cx.bind_keys([
-    { keystroke: "tab", action: "t3_inbox_custom_tab", context: "InboxCustomSnooze" },
-    { keystroke: "shift-tab", action: "t3_inbox_custom_tab_back", context: "InboxCustomSnooze" },
-  ]);
+  cx.bind_keys?.(["InboxCustomSnooze > Input", "InboxCustomSnooze > NumberInput", "InboxCustomSnooze"].flatMap((context) => [
+    { keystroke: "tab", action: "t3_inbox_custom_tab", context },
+    { keystroke: "shift-tab", action: "t3_inbox_custom_tab_back", context },
+  ]));
   view.timeFocused = true;
   view.time.focus();
+  cx.timer.after(0, (cx) => { if (view.mode === "date" && !view.calendarOpen) { view.timeFocused = true; view.time.focus(); cx.notify(); } });
 }
 
 // Keep Tab / Shift-Tab cycling inside Custom snooze (and its calendar popover while open) so focus never escapes.
@@ -271,7 +274,7 @@ export function customView(view) {
           .when(view.amountFocused, (el) => el.relative().child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)))))
       .child(v_flex().flex_1().min_w(0).gap(8).child(label("Unit")).child(unit));
   // T3's dialog: its header, panel and footer, each with its own padding, in a frame drawn here for T3's 16px corners (Herdr's own is its size).
-  return focusRoot(view, v_flex().id("custom-snooze").w_full().rounded(16).border(1).border_color(t.border).bg(t.popover).shadow_xl().text_size(14)
+  return focusRoot(view, v_flex().id("custom-snooze").track_focus(view.keys).w_full().rounded(16).border(1).border_color(t.border).bg(t.popover).shadow_xl().text_size(14)
     .key_context("InboxCustomSnooze")
     .on_action("t3_inbox_custom_tab", (_e, cx) => customTab(view, 1, cx))
     .on_action("t3_inbox_custom_tab_back", (_e, cx) => customTab(view, -1, cx))
