@@ -86,8 +86,6 @@ export default class Picker extends View {
         .child(div().truncate().text_color(t.foreground).when(Boolean(item.here), (d) => d.font_medium()).child(item.label))
         .child(h_flex().min_w(0).gap(4).items_center().text_size(12).line_height("16px").text_color(t.dim)
           .child(programIcon(item.program, 12, t.muted) ?? svg("mods/t3-picker/icons/terminal.svg").size(12).flex_none().text_color(t.muted))
-          .child(div().flex_none().text_color(t.muted).child(item.program?.name ?? "Terminal"))
-          .child(div().flex_none().child("·"))
           // As T3 marks a remote thread: a server icon, then the name.
           .when(Boolean(s.machine), (el) => el
             .child(svg("mods/t3-picker/icons/server.svg").size(12).flex_none().text_color(t.muted))
@@ -125,7 +123,7 @@ export default class Picker extends View {
           draw: (i) => this.row(items[i], selection, ps, byAddress), wheeled: (keep) => { if (this.selection === selection) selection.pane = items[keep]?.p.pane ?? null; } })))
         .when(items.length === 0, (el) => el.child(div().py(40).text_center().text_color(t.dim).child("No matching terminals."))))
       // New work goes through New, which picks the space (and for a new space, the machine).
-      .child(paletteFooter(t, [["↑ ↓", "Navigate"], ["Enter", "Go"], [window()?.platform === "macos" ? "⌃D" : "Ctrl+D", "Close pane"], ["Esc", "Close"]],
+      .child(paletteFooter(t, [[window()?.platform === "macos" ? "⌃D" : "Ctrl+D", "Close pane"]],
         stop(this, t, "picker-new", footAction(t, "picker-new", "New tab in…")
           .on_click(() => { closeOverlay(props().overlay); run("mod.open", { name: "t3-new-menu" }); })
           .child(svg("mods/t3-picker/icons/square-pen.svg").size(14).text_color(t.muted))
