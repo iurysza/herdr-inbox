@@ -1851,6 +1851,39 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     for (const verb of ["resume", "spawn"]) assert.ok(env.execOpts.findLast(([, a]) => a.includes(verb))[2].timeout > 20000, `${verb}: nexus waits up to 20 s for the agent to start`);
   }
 
+  // ---- Editing: a file outside the tree opens in its editor, and unsaved text is never dropped by opening or saving another ----
+  {
+    const cx = makeCx(), disk = { "/h/.projects/ai/crew/janitor/ROLE.md": "Tidy.", "/h/.projects/ai/STATE.md": "Now." };
+    env.readFile = async (f) => disk[f] ?? "";
+    let saving = null;
+    env.writeFile = async (f, text) => { await saving; disk[f] = text; };
+    const p = new (loadMod(env))();
+    p.init({}, cx); p.look(cx); await cx.flush();
+    p.width = 1200; p.setTab("context", cx);
+    const role = p.crewDocNode("janitor", "ROLE.md"), state = "core:/h/.projects/ai/STATE.md", sheet = () => find(p.render(cx), "t3-project-sheet-name");
+    p.beginFileEdit(role, cx); await cx.flush();
+    assert.ok(strings(sheet()).includes("crew/janitor/ROLE.md"), "Edit shows the editor");
+    p.fileEdit.editor.set_value("Tidy more."); p.fileEdit.editor.emit("change", cx);
+    const edit = p.fileEdit;
+    env.notes.length = 0;
+    p.openContextFile(state, cx); p.openToolInfo("ask_user", cx); p.beginFileEdit(p.project && { ...role, id: "x" }, cx);
+    assert.ok(p.fileEdit === edit && strings(sheet()).includes("crew/janitor/ROLE.md"), "it stays in front with its text");
+    assert.equal(env.notes.length, 3, "and each says why");
+
+    // Escape while it saves, then another edit: the save that lands late leaves that one alone.
+    let land; saving = new Promise((done) => { land = done; });
+    p.saveFileEdit(cx); await cx.flush();
+    p.cancelFileEdit(cx);
+    p.openContextFile(state, cx); p.beginFileEdit(p.browser.previewNode(), cx); await cx.flush();
+    const next = p.fileEdit;
+    land(); await cx.flush();
+    assert.equal(disk["/h/.projects/ai/crew/janitor/ROLE.md"], "Tidy more.");
+    assert.ok(next && p.fileEdit === next && p.browser.state.preview.mode === "edit");
+    p.openToolInfo("ask_user", cx);
+    assert.equal(p.fileEdit, null, "one with nothing typed gives way");
+    env.readFile = env.writeFile = null;
+  }
+
   // ---- What a run made: any file in the project's folder previews, listed or not; a web page opens in the browser ----
   {
     const cx = makeCx(), p = new (loadMod(env))();

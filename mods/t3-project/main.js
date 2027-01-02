@@ -241,6 +241,12 @@ export default class Project extends View {
       // It leaves the keyboard on its list, which the tab gone back to doesn't draw.
       if (open && this.tab !== "context" && !this.fileEdit) this.handle.focus();
     };
+    // A preview that would take the place of unsaved text doesn't open; one over an untouched edit ends it.
+    const baseOpenPreview = this.browser.openPreview.bind(this.browser);
+    this.browser.openPreview = (nodeOrId, cx, opts) => {
+      if (this.keepsEdit(typeof nodeOrId === "string" ? nodeOrId : nodeOrId?.id)) { this.externalPreviewNode = this.fileEdit.node ?? null; cx?.notify(); return; }
+      baseOpenPreview(nodeOrId, cx, opts);
+    };
     const basePreviewNode = this.browser.previewNode.bind(this.browser);
     this.browser.previewNode = () => {
       const hit = basePreviewNode();
@@ -370,7 +376,7 @@ export default class Project extends View {
 
   /** Whose settings Context shows; what was open for the last one closes. */
   selectContextTarget(key, cx) {
-    if (this.fileEdit?.dirty) { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); return; }
+    if (this.fileEdit?.dirty) { this.sayUnsaved(); return; }
     this.previewReturnTab = null;
     if (this.browser.isPreviewOpen()) this.browser.closePreview(cx);
     this.stopEdit();
@@ -667,7 +673,7 @@ export default class Project extends View {
 
   openCrewForm(cx) {
     if (this.crewForm) return;
-    if (this.fileEdit?.dirty) { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); return; }
+    if (this.fileEdit?.dirty) { this.sayUnsaved(); return; }
     this.stopFileEdit();
     this.dropCrewForms();
     const form = this.crewForm = { title: InputState.new({ placeholder: "Docs gardener" }), id: InputState.new({ placeholder: "docs-gardener" }), custom: InputState.new({ placeholder: "0 9 * * MON-FRI" }),
@@ -1368,9 +1374,22 @@ export default class Project extends View {
     this.runLeadCommand(argv, `Started ${who}`, (parsed) => parsed.terminal ? `${who} running in ${parsed.terminal}.` : `${who} started with updated context.`, cx);
   }
 
+  /** Whether an edit of another file than `id` has unsaved text, and says so; one without ends. */
+  keepsEdit(id) {
+    if (!this.fileEdit || this.fileEdit.id === id) return false;
+    if (!this.fileEdit.dirty) { this.stopFileEdit(); return false; }
+    this.sayUnsaved();
+    return true;
+  }
+
+  sayUnsaved() { notify({ title: "Finish the open edit first", body: `${this.fileEdit.file.name} has unsaved changes.`, level: "warning" }); }
+
   beginFileEdit(node, cx) {
-    if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine) return;
+    if (!node?.editable || node.exists === false || node.kind !== "file" || this.machine || this.keepsEdit(node.id)) return;
+    if (this.fileEdit?.dirty) return;
     this.stopFileEdit();
+    // A crew role's files aren't in the tree previewNode looks in.
+    this.externalPreviewNode = node;
     const edit = { id: node.id, node, file: node.data ?? { name: node.name, abs: node.path }, original: null, editor: null, loading: true, dirty: false, saving: false, error: "" };
     this.fileEdit = edit;
     const keepSplit = this.tab === "context" && this.width >= CONTEXT_SPLIT_WIDTH && !this.browser.isExpanded();
@@ -1407,21 +1426,24 @@ export default class Project extends View {
   saveFileEdit(cx) {
     const s = this.fileEdit;
     if (!s?.editor || s.saving) return;
-    const text = s.editor.value();
+    const text = s.editor.value(), pSeq = this.projectSeq;
     s.saving = true; s.error = ""; cx.notify();
     cx.spawn(async (cx) => {
       try {
         await writeTextFile(s.file.abs, text, s.original);
+        if (this.closed || this.projectSeq !== pSeq) return;
         s.original = text; s.dirty = false; s.saving = false;
         if (isLeadContextDoc(s.file, this.project) || (this.isChief() && s.file.harnessFile)) {
           const prevDocs = this.leadContextDirty?.docs ?? [];
           const nextDocs = prevDocs.includes(s.file.name) ? prevDocs : [...prevDocs, s.file.name];
           this.syncLeadContextDirty(nextDocs);
         }
-        this.stopFileEdit();
-        this.browser.setPreviewText(text);
-        this.browser.setPreviewMode("preview", cx);
-        this.browser.focusList();
+        if (this.fileEdit === s) {
+          this.stopFileEdit();
+          this.browser.setPreviewText(text);
+          this.browser.setPreviewMode("preview", cx);
+          this.browser.focusList();
+        }
         this.readContextRole(cx);
         this.load(cx);
         this.syncSavedRole(s.file, text, cx);
