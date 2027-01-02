@@ -10,7 +10,7 @@ import { statusMark } from "./status-mark.js";
 import { projectMark } from "./project.js";
 import { programIcon } from "./program.js";
 import { step, scrollList } from "./list.js";
-import { stopsInit, stop, focusRoot } from "./focus.js";
+import { stopsInit, stop, focusRoot, focusStop, onStop } from "./focus.js";
 import { KEY, closedKey } from "./store.js";
 import { footAction, paletteFooter } from "./palette.js";
 
@@ -18,6 +18,10 @@ import { footAction, paletteFooter } from "./palette.js";
 const ROW = 48;
 // The list's share of T3's 420 once its border, search, top and bottom insets and footer are in; the popup hugs its content.
 const LIST_MAX = 420 - 2 - 48 - 8 - 8 - 41;
+
+// Tab goes between the search and the footer's button: past either, the window's own walk leaves for what's behind the popup,
+// where Esc no longer reaches it. Bound in the popup's context, as the Input's keymap answers Tab first.
+const KEYS = ["T3Picker > Input", "T3Picker"].flatMap((context) => ["tab", "shift-tab"].map((keystroke) => ({ keystroke, action: "t3_picker_tab", context })));
 
 export default class Picker extends View {
   init(_props, cx) {
@@ -28,7 +32,16 @@ export default class Picker extends View {
     this.input.on("change", (_e, cx) => { this.filter = this.input.value(); this.selection = null; cx.notify(); });
     this.input.on("submit", (_e, cx) => this.choose(this.selection, this.selection?.pane, cx));
     this.input.focus();
+    if (!globalThis.t3PickerKeys) { globalThis.t3PickerKeys = true; cx.bind_keys(KEYS); }
   }
+
+  tab(cx) {
+    if (onStop(this)) this.toSearch();
+    else focusStop(this, "picker-new");
+    cx.notify();
+  }
+
+  toSearch() { /** @type {any} */ (this).fs.keyboard = false; this.input.focus(); }
 
   // For the buttons that open this: see justClosed in focus.js.
   close() { setShared(closedKey("t3-picker"), Date.now()); }
@@ -106,11 +119,13 @@ export default class Picker extends View {
     const at = index();
     if (at < 0 && selection.pane !== undefined) selection.pane = null;
     return focusRoot(this, v_flex().id("picker").size_full().min_h(0).rounded(16).border(1).border_color(t.border).bg(t.popover).shadow_2xl().text_size(14).line_height("20px")
+      .key_context("T3Picker").on_action("t3_picker_tab", (_e, cx) => { cx.stop_propagation(); this.tab(cx); })
       .on_key_down((e, cx) => {
         if (e.key === "escape") return closeOverlay(props().overlay);
         if (this.selection !== selection) return;
         const to = step(e, index(), items.length);
-        if (to >= 0) selection.pane = items[to].p.pane;
+        // Enter follows the keyboard: on the button it would press that, not go to the row just lit.
+        if (to >= 0) { selection.pane = items[to].p.pane; if (onStop(this)) this.toSearch(); }
         else if (e.key === "d" && e.modifiers.control) this.choose(selection, selection.pane, cx, true);
         else return;
         cx.stop_propagation();
@@ -118,7 +133,7 @@ export default class Picker extends View {
       })
       .child(h_flex().h(36).my(6).flex_none().pl(18).pr(20).gap(7).items_center()
         .child(svg("mods/t3-picker/icons/search.svg").size(16).flex_none().text_color(t.dim))
-        .child(Input.new(this.input).flex_1().h_full().text_size(14).text_color(t.foreground)))
+        .child(Input.new(this.input).flex_1().h_full().text_size(14).text_color(t.foreground).accessibility_label("Search terminals")))
       // No heading: there is one kind of row, and the room goes to the list.
       .child(div().flex_none().mt(8).mb(8).px(8)
         .when(items.length > 0, (el) => el.child(scrollList(this, "picker-rows", { count: items.length, row: ROW, at, height: Math.min(items.length * ROW, LIST_MAX),
