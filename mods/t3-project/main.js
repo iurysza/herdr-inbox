@@ -8,7 +8,7 @@ import { closeSurface, surfaceBorn } from "./panel.js";
 import { uiSurface } from "./ui-surface.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { button } from "./button.js";
-import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, kbdBtn, kbdStop } from "./kbd.js";
+import { initProjectFocus, armFocusMode, stopsEnd, enter, focusRoot, focusStop, kbdBtn, kbdStop, moveStop, within } from "./kbd.js";
 import { alpha } from "./color.js";
 import { glow, tip } from "./tip.js";
 import { markdownProse } from "./prose.js";
@@ -153,8 +153,8 @@ export default class Project extends View {
     /** The crew role shown: its files as last read. @type {any} */ this.ctxRole = null; this.ctxRoleSeq = 0;
     this.ctxSkillInput = InputState.new({ placeholder: "Find a skill" });
     this.ctxSkillInput.on("change", (_e, cx) => cx.notify());
-    this.ctxSkillInput.on("focus", () => { this.ctxFinding = true; });
-    this.ctxSkillInput.on("blur", () => { this.ctxFinding = false; });
+    this.ctxSkillInput.on("focus", (_e, cx) => { this.ctxFinding = true; armFocusMode(this, cx); cx.notify(); });
+    this.ctxSkillInput.on("blur", (_e, cx) => { this.ctxFinding = false; cx.notify(); });
     this.ctxSaving = false;
     this.ctxError = "";
     this.ctxCompiling = false;
@@ -180,8 +180,8 @@ export default class Project extends View {
 
     this.agentQueryInput = InputState.new({ placeholder: "Search sessions, tasks, roles, models…" });
     this.agentQueryInput.on("change", (_e, cx) => cx.notify());
-    this.agentQueryInput.on("focus", () => { this.querying = true; });
-    this.agentQueryInput.on("blur", () => { this.querying = false; });
+    this.agentQueryInput.on("focus", (_e, cx) => { this.querying = true; armFocusMode(this, cx); cx.notify(); });
+    this.agentQueryInput.on("blur", (_e, cx) => { this.querying = false; cx.notify(); });
 
     this.browser = new FileBrowser({
       mod: MOD,
@@ -1596,10 +1596,10 @@ export default class Project extends View {
       .when(Boolean(dotColor), (el) => el.child(dot(dotColor))), 6);
   }
 
-  searchField(t, id, input) {
-    return field(t, id, { icon: `${MOD}/icons/search.svg` })
+  searchField(t, id, input, focused = false) {
+    return field(t, id, { icon: `${MOD}/icons/search.svg`, focused })
       .child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground))
-      .when(Boolean(input.value()), (el) => el.child(clearButton(t, `${id}-clear`, `${MOD}/icons/x.svg`, "Clear search", (cx) => { input.set_value(""); cx.notify(); })));
+      .when(Boolean(input.value()), (el) => el.child(kbdBtn(this, t, `${id}-clear`, clearButton(t, `${id}-clear`, `${MOD}/icons/x.svg`, "Clear search", (cx) => { input.set_value(""); cx.notify(); }), { size: "tiny" })));
   }
 
   groupHead(t, title, count, dotColor = null) {
@@ -1737,10 +1737,10 @@ export default class Project extends View {
       : null;
     const highlightedCard = this.highlightCard ? (b.cards.find((c) => c.id === this.highlightCard) || null) : null;
     const tint = highlightedCard ? t.accent : WARN;
-    const focusAction = (id, label, act) => div().id(id).h(20).px(6).flex().flex_none().items_center().rounded(4).cursor_pointer()
+    const focusAction = (id, label, act) => kbdStop(this, t, id, div().id(id).h(20).px(6).flex().flex_none().items_center().rounded(4).cursor_pointer()
       .text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "10")))
       .role("button").accessibility_label(label)
-      .on_click((_e, cx) => { act(cx); cx.notify(); }).child(label);
+      .on_click((_e, cx) => { act(cx); cx.notify(); }).child(label), 4);
     const body = v_flex().id("t3-project-cards").pt(6).pb(10)
       .when(Boolean(this.highlightCard), (el) => el.child(h_flex().id("t3-project-card-focus-bar").mx(8).mb(6).pl(10).pr(4).py(4).gap(4).items_center().rounded(8)
         .bg(alpha(tint, highlightedCard ? "18" : "14")).border(1).border_color(alpha(tint, highlightedCard ? "44" : "38")).text_size(11)
@@ -1768,7 +1768,7 @@ export default class Project extends View {
   }
 
   chip(t, id, text, tip, act, color = null, icon = null) {
-    return tipped(this, t, id, tip, chipOf(t, id, text, act, { color, icon: icon ? `${MOD}/icons/${icon}.svg` : undefined }));
+    return tipped(this, t, id, tip, kbdStop(this, t, id, chipOf(t, id, text, act, { color, icon: icon ? `${MOD}/icons/${icon}.svg` : undefined }), 4));
   }
 
   cardRow(t, p, c, now, liveTerms) {
@@ -1808,12 +1808,12 @@ export default class Project extends View {
             cx.notify();
           }, BLUE)))))
       .when(crewRuns.length > 0, (el) => el.child(v_flex().id(`${id}-crew`).pl(14).pt(2).gap(2)
-        .children(crewRuns.map((a) => h_flex().id(`${id}-crew-${a.taskId}`).h(24).px(4).gap(6).min_w(0).items_center().rounded(6).cursor_pointer()
+        .children(crewRuns.map((a) => kbdStop(this, t, `${id}-crew-${a.taskId}`, h_flex().id(`${id}-crew-${a.taskId}`).h(24).px(4).gap(6).min_w(0).items_center().rounded(6).cursor_pointer()
           .hover((s) => s.bg(alpha(t.foreground, "08"))).role("button").accessibility_label(`Inspect ${a.title}`)
           .on_click((_e, cx) => { cx.stop_propagation(); openAgentInspector({ slug: p.slug, taskId: a.taskId, machine: this.machine }); })
           .child(dot(STATUS_COLOR[a.status] ?? t.dim))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(a.title))
-          .child(crewBadges(this, t, `${id}-crew-${a.taskId}`, a))))));
+          .child(crewBadges(this, t, `${id}-crew-${a.taskId}`, a)), 6)))));
   }
 
   // ---- Sessions (nexus room's agents) ----
@@ -1824,15 +1824,16 @@ export default class Project extends View {
     this.reminderClock = this.tab === "agents" ? remindersClock(list, now) : Infinity;
     if (!list.length) return null;
     return v_flex().id("t3-project-reminders").flex_none().gap(2).mb(8)
-      .child(sectionHead(t, "t3-project-reminders-head", "Reminders", { px: 18, arrow: `${MOD}/icons/chevron-${open ? "down" : "right"}.svg`,
+      .child(kbdStop(this, t, "t3-project-reminders-head", sectionHead(t, "t3-project-reminders-head", "Reminders", { px: 18, arrow: `${MOD}/icons/chevron-${open ? "down" : "right"}.svg`,
         toggle: (cx) => { if (open) this.open.delete("reminders"); else this.open.add("reminders"); cx.notify(); } })
-        .accessibility_label(`${open ? "Hide" : "Show"} reminders`).child(tally(t, list.length)))
+        .accessibility_label(`${open ? "Hide" : "Show"} reminders`).child(tally(t, list.length)), 6))
       .when(open, (el) => el.children(list.map((r) => this.reminderRow(t, r, now))));
   }
 
   reminderRow(t, r, now) {
     const id = `t3-reminder-${r.id}`, key = `remind:${r.id}`, busy = this.busy.has(key), error = this.rowError[key];
     const armed = this.reminderArmed === r.id, paused = r.status === "paused", over = this.hoveredReminder === r.id;
+    const showActs = over || within(this, [id, `${id}-snooze`, `${id}-pause`, `${id}-resume`, `${id}-cancel`]);
     const when = reminderWhen(r, now), expiry = reminderExpiry(r, now);
     const glyph = r.kind === "routine" ? `${MOD}/icons/repeat.svg` : r.kind === "after" ? `${MOD}/icons/hourglass.svg` : `${MOD}/icons/clock.svg`;
     // A remote terminal's address carries its machine; nexus there names it alone, as another machine may its own.
@@ -1844,7 +1845,8 @@ export default class Project extends View {
       this.reminderArmed = r.id;
       cx.notify();
     }, armed);
-    return this.rowShell(t, id).gap(3)
+    return kbdStop(this, t, id, this.rowShell(t, id).gap(3)
+      .role("group").accessibility_label(`Reminder: ${r.message}`)
       .on_hover((on, cx) => {
         if (on) this.hoveredReminder = r.id;
         else if (this.hoveredReminder === r.id) { this.hoveredReminder = ""; this.reminderArmed = ""; }
@@ -1853,9 +1855,9 @@ export default class Project extends View {
       .child(h_flex().h(20).items_center().gap(8)
         .child(svg(glyph).size(12).flex_none().text_color(t.dim))
         .child(tipped(this, t, `${id}-message`, r.message, div().min_w(0).truncate().text_size(TEXT.title).text_color(paused ? t.dim : t.foreground).child(r.message), { grow: true }))
-        .when(!over, (el) => el.child(div().id(`${id}-when`).flex_none().whitespace_nowrap().text_size(TEXT.label).text_color(when === "due" ? t.accent : t.dim).child(when)))
-        .when(over && busy, (el) => el.child(svg(`${MOD}/icons/loader-circle.svg`).size(12).flex_none().text_color(t.dim)))
-        .when(over && !busy, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4)
+        .when(!showActs, (el) => el.child(div().id(`${id}-when`).flex_none().whitespace_nowrap().text_size(TEXT.label).text_color(when === "due" ? t.accent : t.dim).child(when)))
+        .when(showActs && busy, (el) => el.child(svg(`${MOD}/icons/loader-circle.svg`).size(12).flex_none().text_color(t.dim)))
+        .when(showActs && !busy, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4)
           .when(r.status === "active", (e) => e.child(act("snooze", "alarm-clock", "Snooze reminder 15m")))
           .child(paused ? act("resume", "play", "Resume reminder") : act("pause", "pause", "Pause reminder"))
           .child(cancel))))
@@ -1865,7 +1867,7 @@ export default class Project extends View {
           else notify({ title: "Terminal no longer live", body: r.terminal, level: "info" });
         }, r.alive ? null : WARN)))
         .when(Boolean(expiry), (el) => el.child(div().id(`${id}-expiry`).flex_1().min_w(0).truncate().child(expiry))))
-      .when(Boolean(error), (el) => el.child(div().id(`${id}-error`).pl(20).text_size(TEXT.label).text_color(OVER).child(error)));
+      .when(Boolean(error), (el) => el.child(div().id(`${id}-error`).pl(20).text_size(TEXT.label).text_color(OVER).child(error))), 8);
   }
 
   agentsTab(t, p, liveTerms) {
@@ -1878,26 +1880,38 @@ export default class Project extends View {
 
     const f = this.agentFilter;
     const activeFilters = (f.status !== "all" ? 1 : 0) + (f.role !== "all" ? 1 : 0);
-    const filterRow = (id, label, active, act) => h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer()
+    const filterIds = ["t3-af-all", "t3-af-active", ...(counts.blocked > 0 ? ["t3-af-blocked"] : []), ...(counts.failed > 0 ? ["t3-af-failed"] : []), "t3-af-done", "t3-ar-all", "t3-ar-lead", "t3-ar-worker", "t3-ar-crew", ...(activeFilters > 0 ? ["t3-af-reset"] : [])];
+    const filterRow = (id, label, active, act) => kbdStop(this, t, id, h_flex().id(id).h(28).px(8).gap(8).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(active ? t.foreground : t.muted)
       .when(active, (el) => el.bg(alpha(t.foreground, "0f")))
       .when(!active, (el) => el.hover((s) => s.bg(alpha(t.foreground, "08")).text_color(t.foreground)))
       .role("button").accessibility_label(label)
-      .on_click((_e, c) => { act(); this.agentFilterOpen = false; c.notify(); })
+      .on_click((_e, c) => { act(); this.agentFilterOpen = false; if (this.fs?.keyboard) focusStop(this, "t3-agent-filter-btn"); c.notify(); })
       .child(div().flex_1().truncate().child(label))
-      .when(active, (el) => el.child(svg(`${MOD}/icons/check.svg`).size(12).flex_none().text_color(t.accent)));
+      .when(active, (el) => el.child(svg(`${MOD}/icons/check.svg`).size(12).flex_none().text_color(t.accent))), 6);
     const statusRow = (key, label, count) => filterRow(`t3-af-${key}`, `${label} (${count})`, f.status === key, () => { f.status = key; });
     const roleRow = (key, label) => filterRow(`t3-ar-${key}`, label, f.role === key, () => { f.role = key; });
     const summary = [f.status !== "all" ? f.status : "", f.role === "lead" ? "Lead" : f.role === "worker" ? "Workers" : f.role === "crew" ? "Crew" : ""].filter(Boolean).join(" · ");
 
     const filterOn = activeFilters > 0 || this.agentFilterOpen;
-    const filterTrigger = button(t, "t3-agent-filter-btn", { icon: `${MOD}/icons/list-filter.svg`, text: summary || undefined, label: "Filter sessions by status or role", on: filterOn, size: "compact" })
-      .cursor_pointer().on_hover(glow(this, "t3-agent-filter-btn"));
+    const filterTrigger = kbdBtn(this, t, "t3-agent-filter-btn", button(t, "t3-agent-filter-btn", { icon: `${MOD}/icons/list-filter.svg`, text: summary || undefined, label: "Filter sessions by status or role", on: filterOn, size: "compact" })
+      .cursor_pointer().on_hover(glow(this, "t3-agent-filter-btn"))
+      .on_key_down((e, c) => {
+        if (e.keystroke !== "enter" && e.keystroke !== "space" && e.keystroke !== "down") return;
+        this.agentFilterOpen = !this.agentFilterOpen || e.keystroke === "down";
+        if (this.agentFilterOpen) focusStop(this, filterIds[0]);
+        c.stop_propagation();
+        c.notify();
+      }), { size: "compact" });
 
     const filterPopover = Popover.new("t3-agent-filter-popover").anchor("top_right").open(this.agentFilterOpen)
-      .on_open_change((open, c) => { this.agentFilterOpen = open; c.notify(); })
+      .on_open_change((open, c) => { this.agentFilterOpen = open; if (!open && this.fs?.keyboard) focusStop(this, "t3-agent-filter-btn"); c.notify(); })
       .trigger(filterTrigger)
       .content(v_flex().id("t3-agent-filter-menu").w(208).p(4).gap(2).rounded(8).border(1).border_color(t.border).bg(t.popover).shadow_xl()
+        .on_key_down((e, c) => {
+          if (e.keystroke === "escape") { this.agentFilterOpen = false; focusStop(this, "t3-agent-filter-btn"); c.stop_propagation(); c.notify(); return; }
+          if (e.key === "down" || e.key === "up") { moveStop(this, filterIds, e.key === "down" ? 1 : -1, c); c.stop_propagation(); }
+        })
         .child(div().px(8).pt(4).pb(2).text_size(10).font_medium().text_color(t.dim).child("Status"))
         .child(statusRow("all", "All", counts.total))
         .child(statusRow("active", "Active", counts.active))
@@ -1916,12 +1930,12 @@ export default class Project extends View {
 
     const searchAndFilters = v_flex().id("t3-agents-controls").flex_none().px(12).pt(10).pb(6).gap(8)
       .child(h_flex().items_center().gap(6)
-        .child(div().flex_1().min_w(0).child(this.searchField(t, "t3-agents-search", this.agentQueryInput)))
+        .child(div().flex_1().min_w(0).child(this.searchField(t, "t3-agents-search", this.agentQueryInput, Boolean(this.querying))))
         .child(tip(this, t, "t3-agent-filter-btn", "Filter by status or role", filterPopover, { off: this.agentFilterOpen }).flex_none()))
       .when(Boolean(f.cardId), (el) => el.child(h_flex().id("t3-agents-card-filter").px(2).items_center().gap(6).text_size(11).text_color(BLUE)
         .child(div().flex_1().min_w(0).truncate().child(`Filtered to task: ${f.cardId}`))
-        .child(div().flex_none().cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).role("button").accessibility_label("Clear task filter")
-          .on_click((_e, cx) => { f.cardId = ""; cx.notify(); }).child("Clear ×"))));
+        .child(kbdStop(this, t, "t3-agents-card-filter-clear", div().id("t3-agents-card-filter-clear").flex_none().px(4).rounded(4).cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).role("button").accessibility_label("Clear task filter")
+          .on_click((_e, cx) => { f.cardId = ""; cx.notify(); }).child("Clear ×"), 4))));
 
     const listBody = v_flex().id("t3-agents-list").pt(2).pb(12).gap(2)
       .when(Boolean(this.roomStaleError), (el) => el.child(div().id("t3-agents-stale").mx(8).mb(4).px(10).py(6).rounded(8).bg(alpha(WARN, "1a")).text_size(11).text_color(WARN)
@@ -1952,7 +1966,7 @@ export default class Project extends View {
         .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
         .child(div().font_medium().child(hasFilter ? "No sessions match" : "No sessions recorded"))
         .child(div().text_size(12).text_color(t.dim).child(hasFilter ? "Try clearing the search or status filters." : "Spawn a worker or start a Lead to see its session here."))
-        .when(hasFilter, (el) => el.child(button(t, "t3-agents-clear", {
+        .when(hasFilter, (el) => el.child(kbdBtn(this, t, "t3-agents-clear", button(t, "t3-agents-clear", {
           text: "Clear filters",
           size: "xs",
           variant: "outline",
@@ -1961,7 +1975,7 @@ export default class Project extends View {
             this.agentFilter = { status: "all", role: "all", cardId: "" };
             cx.notify();
           },
-        })));
+        }))));
       return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
         .child(searchAndFilters)
         .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(emptyNode)));
@@ -1978,13 +1992,13 @@ export default class Project extends View {
             .child(this.groupHead(t, g.title, g.agents.length, g.key === "active" ? BLUE : null))
             .children(g.agents.map((a) => this.agentRow(t, p, a, now, liveTerms, isSplit, picked?.taskId ?? "")))))
           .when(this.roomHasMore && f.status !== "active", (el) => el.child(h_flex().justify_center().pt(6)
-            .child(button(t, "t3-agents-more", {
+            .child(kbdBtn(this, t, "t3-agents-more", button(t, "t3-agents-more", {
               text: this.loadingMore ? "Loading…" : "Load more history",
               size: "xs",
               variant: "outline",
               disabled: this.loadingMore,
               act: (cx) => this.loadMoreAgents(cx),
-            })))),
+            }), { disabled: this.loadingMore })))),
       );
     if (!isSplit) return v_flex().id("t3-project-agents-body").flex_1().min_h(0).child(searchAndFilters).child(list);
     return h_flex().id("t3-project-agents-body").flex_1().min_h(0).w_full().overflow_hidden()
@@ -2049,8 +2063,8 @@ export default class Project extends View {
     const section = (label) => sectionLabel(t, label);
     const badge = (id, text, color) => tag(t, id, text, { color });
     const prose = (id, text) => markdownProse(id, text, { color: alpha(t.foreground, "d9") });
-    const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline", label = "") => tipped(this, t, id, label, button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
-      .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); }));
+    const act = (id, text, icon, fn, /** @type {"outline" | "primary"} */ variant = "outline", label = "") => tipped(this, t, id, label, kbdBtn(this, t, id, button(t, id, { text, icon: `${MOD}/icons/${icon}.svg`, label: text, size: "xs", surface: "card", variant, hot: this.hot === id })
+      .cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); fn(cx); })));
 
     return v_flex().id(`t3-agent-preview-${a.taskId}`).w_full().max_w(688).mx_auto().px(24).pt(20).pb(28).gap(16)
       .child(v_flex().gap(8)
@@ -2093,10 +2107,12 @@ export default class Project extends View {
 
     const selected = isSplit && pickedId === a.taskId;
     const hovered = this.hoveredAgentId === a.taskId;
+    const showActs = hovered || within(this, [id, `${id}-card`, `${id}-peek`, `${id}-ses`, `${id}-fu`]);
     const meta = agentRowMeta(a, lead, live);
     const reminders = live ? remindersByTerminal(p.reminders).get(a.terminal) ?? [] : [];
     const reminderText = reminders.length > 1 ? String(reminders.length) : reminders.length ? reminderWhen(reminders[0], now) : "";
-    return this.rowShell(t, id, selected).gap(3).cursor_pointer()
+    return kbdStop(this, t, id, this.rowShell(t, id, selected).gap(3).cursor_pointer()
+      .role("button").accessibility_label(isSplit ? `Select ${a.title}` : `Inspect ${a.title}`)
       .on_hover((over, cx) => {
         const next = over ? a.taskId : (this.hoveredAgentId === a.taskId ? "" : this.hoveredAgentId);
         if (next !== this.hoveredAgentId) { this.hoveredAgentId = next; cx.notify(); }
@@ -2110,10 +2126,10 @@ export default class Project extends View {
         .child(tipped(this, t, `${id}-title`, `${a.title} (${a.taskId})`, div().min_w(0).truncate().text_size(13).font_medium().child(a.title), { grow: true }))
         .when(reminders.length > 0, (el) => el.child(this.chip(t, `${id}-reminders`, reminderText,
           reminders.length > 1 ? `${reminders.length} reminders, next ${reminderWhen(reminders[0], now)}` : `Reminder: ${reminders[0]?.message}`, (cx) => this.showReminders(cx), null, "clock")))
-        .when(!hovered, (el) => el
+        .when(!showActs, (el) => el
           .child(div().flex_none().text_size(11).font_medium().text_color(col).child(a.status))
           .when(Boolean(age), (e) => e.child(div().flex_none().text_size(10).font_family(mono()).text_color(t.dim).child(age))))
-        .when(hovered, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4).opacity(1).transition("opacity", FADE)
+        .when(showActs, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4).opacity(1).transition("opacity", FADE)
           .when(Boolean(a.cardId), (e) => e.child(this.icon(t, `${id}-card`, "kanban", `Open task on Plannotator Board: ${a.cardTitle || a.cardId}`,
             (cx) => this.openPlannotator(cx, { card: a.cardId }))))
           .when(live, (e) => e.child(this.icon(t, `${id}-peek`, "eye", `Peek live terminal (${a.terminal})`, () => run("terminal.peek", { terminal: a.terminal }))))
@@ -2123,7 +2139,7 @@ export default class Project extends View {
             () => openAgentInspector({ slug: p.slug, taskId: a.taskId, followUp: true, machine: this.machine }))))))
       .when(Boolean(meta) || isCrewAgent(a), (el) => el.child(h_flex().pl(14).gap(6).min_w(0).items_center()
         .when(isCrewAgent(a), (e) => e.child(crewBadges(this, t, `${id}-crew`, a)))
-        .child(div().id(`${id}-meta`).flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(meta))));
+        .child(div().id(`${id}-meta`).flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(meta)))), 8);
   }
 
   // The reading surface beside a list rail: one raised panel, told apart by its background instead of a rule.
