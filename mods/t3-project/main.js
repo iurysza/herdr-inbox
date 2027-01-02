@@ -952,7 +952,7 @@ export default class Project extends View {
     const newChief = (chief?.address ?? null) !== (this.chief?.address ?? null);
     const chiefChanged = JSON.stringify(chief) !== JSON.stringify(this.chief);
     this.chief = chief;
-    if (!chief && Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
+    if (Date.now() - this.listAt > LIST && !this.listing) this.list(cx);
     const at = chief ? { slug: CHIEF_SLUG, by: "role" } : detectProject({ label, spaceName: sp.name, cwd, projects: this.projects, root: `${home()}/.projects` })
       ?? (label ? { slug: label, by: "label" } : null);
     // The same slug on another machine is another project.

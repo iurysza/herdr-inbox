@@ -251,5 +251,16 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   const elements = p.uiRead().elements.filter((e) => e.key.startsWith("schedule-"));
   assert.deepEqual(plain(elements.filter((e) => e.value).map((e) => e.key)), ["schedule-view:log", "schedule-scope:project", "schedule-kind:all"]);
   assert.deepEqual(notes, []);
+
+  // The Chief's page opened first: it still knows the other projects, which its All projects reads.
+  {
+    const c = makeCx(), was = { focused: env.herdr.focused, terminals: env.herdr.terminals };
+    env.herdr.terminals = () => [{ address: "t1", id: "t1", state: "live", labels: { project: "chief", "project.role": "chief" } }];
+    env.herdr.focused = () => ({ terminal: "t1", pane: "", cwd: DIR });
+    const q = new (loadMod(env))(); q.init({}, c); q.look(c); await c.flush();
+    assert.ok(q.isChief());
+    assert.deepEqual(plain(q.projects.map((x) => x.slug)), ["ai", "chief-bridge", "down"]);
+    Object.assign(env.herdr, was);
+  }
   console.log("ok: Crew says when agents run and why a run was skipped, runs only what is clicked in the right project, and shows agents' reminders and the log by scope and kind");
 })().catch((e) => { console.error(e); process.exit(1); });
