@@ -303,6 +303,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   };
 
   const Project = loadMod(env);
+  const mcpsOn = (tree) => walk(tree).filter((n) => /^t3-ctx-mcp-toggle-/.test(n.key ?? "") && n.style.role === "switch" && n.style.bg === "#8bc47a").length;
   const tabLabels = (bar) => walk(bar).filter((n) => n.style.role === "tab").map((n) => strings(n)[0]);
 
   // Herdr's own `.tooltip()` is one line however long: every label here goes through tipped.js.
@@ -487,7 +488,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   ins.init({}, icx);
   const insTree = ins.render(icx);
   assert.ok(find(insTree, "t3-ins-overview"), "Overview tab rendered");
-  assert.deepEqual(tabLabels(find(insTree, "t3-ins-tabs")), ["Overview", "Report", "Artifacts (0)", "Session"], "the inspector's tabs, in order");
+  assert.deepEqual(tabLabels(find(insTree, "t3-ins-tabs")), ["Overview", "Report", "Artifacts", "Session"], "the inspector's tabs, in order");
   assert.equal(find(insTree, "t3-ins-brief-body-md")?.kind, "markdown", "Inspector Brief renders through TextView.markdown");
   assert.ok(find(insTree, "t3-ins-resume"), "Resume action rendered");
   assert.equal(find(insTree, "t3-ins-peek"), null, "non-live terminal has no Peek live button");
@@ -559,6 +560,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   await ncx.flush();
   assert.equal(env.execs.length, execCountBefore, "no-session task does not read its session by itself");
   assert.ok(find(noSesIns.render(ncx), "t3-ins-session-none"), "shows honest No session attached state");
+  assert.equal(find(noSesIns.render(ncx), "t3-ins-resume"), null, "no Resume where there is nothing to resume");
 
   // A window kind this version dropped (a panel still on older code can ask for one) closes itself and draws nothing.
   env.currentProps = { overlayView: "consolidator", slug: "ai", machine: null, overlay: "ov_gone_1" };
@@ -802,7 +804,6 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const rlBtn = find(rlTree, "t3-ins-reload-lead");
     assert.ok(rlBtn, "live Lead shows Reload Lead button");
     assert.ok(strings(rlBtn).includes("Reload Lead"), "button is labelled Reload Lead");
-    assert.ok(svgs(rlBtn).some((s) => s.endsWith("/refresh-cw.svg")), "button uses refresh-cw icon");
 
     // Busy state + 45000ms timeout + error banner on failure
     let releaseReload;
@@ -945,10 +946,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Loaded by Pi"), "Harness context title includes harness name");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.9k tok"), "Lead harness context header displays total tokens");
     assert.match(labelOf(ctxPanel, "t3-ctx-sec-harness-right", ccx), /7\.2 KB/, "Harness context header tooltip includes exact KB");
-    assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md") && strings(find(cTree, "t3-ctx-hf-0")).includes("global"));
+    assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md"));
     assert.ok(strings(find(cTree, "t3-ctx-hf-1")).includes("SOUL.md") && strings(find(cTree, "t3-ctx-hf-skip-1")).includes("skipped"));
-    assert.ok(strings(find(cTree, "t3-ctx-hf-tok-1")).includes("0 tok"), "skipped harness file shows 0 tok");
-    assert.ok(strings(find(cTree, "t3-ctx-hf-2")).includes("agents2/AGENTS.md") && strings(find(cTree, "t3-ctx-hf-2")).includes("folder"));
+    assert.equal(find(cTree, "t3-ctx-hf-tok-1"), null, "a skipped file says so, not 0 tok");
+    assert.ok(strings(find(cTree, "t3-ctx-hf-2")).includes("agents2/AGENTS.md"));
     assert.equal(find(cTree, "t3-ctx-harness-worker-note"), null, "Lead does not show worker repo note");
 
     // Clicking a harness file opens read-only preview and survives refreshRoots
@@ -968,7 +969,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.1k tok"), "Worker defaults shows worker harness token total");
     assert.ok(find(cTree, "t3-ctx-hf-0"), "Worker defaults shows Global AGENTS.md");
     assert.equal(find(cTree, "t3-ctx-hf-2"), null, "Worker defaults omits Lead-only folder AGENTS.md");
-    assert.ok(strings(find(cTree, "t3-ctx-harness-worker-note")).includes("Plus AGENTS.md from the spawned worker repo/worktree."));
+    assert.ok(strings(find(cTree, "t3-ctx-harness-worker-note")).includes("Plus the AGENTS.md of the repo it works in."));
 
     // Missing harnessContext (older nexus) omits Harness context section cleanly
     const savedHC = ctxPanel.project.contextProfile.harnessContext;
@@ -1154,7 +1155,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "tool:plannotator*");
     const toolPvTree = find(ctxPanel.render(ccx), "t3-ctx-tool-pv");
     assert.ok(toolPvTree, "tool explainer card renders in preview pane");
-    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-pattern")).includes("plannotator*"));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-name")).includes("plannotator*"));
     assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-status")).includes("excluded"));
     assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-summary")).some((s) => s.includes("Plannotator Inbox")));
     assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-reason")).some((s) => s.includes("Lead owns the Inbox")));
@@ -1187,7 +1188,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
     // MCP servers section: right under Tool policy, split hit targets, Lead Apply/Revert, Worker toggles, live worker read-only, empty note, narrow preview
     cTree = ctxPanel.render(ccx);
-    assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("2 of 3"), "live worker MCP summary reflects mcp__cloudflare_docs__* exclusion");
+    assert.equal(mcpsOn(cTree), 2, "a live worker's switches reflect its mcp__cloudflare_docs__* exclusion");
     assert.equal(find(cTree, "t3-ctx-mcp-toggle-cloudflare-docs").handlers?.on_click, undefined, "live worker MCP pill is read-only");
     // Clicking live worker MCP server name still opens read-only explainer
     fire(find(cTree, "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
@@ -1198,7 +1199,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
     cTree = ctxPanel.render(ccx);
-    assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("0 of 3 · off"), "Worker defaults MCP header shows 0 of 3 · off");
+    assert.equal(mcpsOn(cTree), 0, "workers start with no server on");
     assert.equal(find(cTree, "t3-ctx-mcp-cloudflare-docs").handlers?.on_click, undefined, "outer MCP row does not toggle on click");
     const previewBeforeMcpPill = ctxPanel.browser.state.preview?.id;
     let mcpPillStopped = 0;
@@ -1210,7 +1211,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(mcpPillStopped >= 1, "MCP pill stops click propagation");
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "workerDefaults.mcpServers", "cloudflare-docs", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, previewBeforeMcpPill, "clicking MCP pill toggles WITHOUT opening/changing preview");
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("1 of 3"), "Worker MCP summary updates to 1 of 3");
+    assert.equal(mcpsOn(ctxPanel.render(ccx)), 1, "and one once it is turned on");
 
     // Clicking server name opens read-only MCP explainer WITHOUT calling nexus config set
     const execsBeforeMcpInspect = env.execs.length;
@@ -1219,7 +1220,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "mcp:cloudflare-docs");
     const mcpPvTree = find(ctxPanel.render(ccx), "t3-ctx-mcp-pv");
     assert.ok(mcpPvTree, "MCP explainer card renders in preview pane");
-    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-server")).includes("cloudflare-docs"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-name")).includes("cloudflare-docs"));
     assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-status")).includes("enabled"));
     assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-transport")).includes("http"));
     assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-endpoint")).includes("https://docs.mcp.cloudflare.com/mcp"));
@@ -1246,11 +1247,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
     // Lead MCP toggle triggers Apply changes + Revert banner (mcps), and Revert clears it cleanly
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("3 of 3"));
+    assert.equal(mcpsOn(ctxPanel.render(ccx)), 3);
     fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-toggle-notion"), "on_click", {}, ccx);
     await ccx.flush();
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeMcps", "notion", "--json"]]);
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("2 of 3"));
+    assert.equal(mcpsOn(ctxPanel.render(ccx)), 2);
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), "Lead MCP toggle shows Apply changes banner");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply-detail")).some((s) => s.includes("mcps")));
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-revert"), "Revert shown for Lead MCP change");
