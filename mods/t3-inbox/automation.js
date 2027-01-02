@@ -1,31 +1,21 @@
-// A card's Automation: its project's crew and reminders at work, in one band that folds. With none at work there is no band.
+// A card's Automation: its project's crew and reminders at work, as rows under a rule. With none at work there is neither.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Popup } from "gpui-base";
+import { v_flex, Popup } from "gpui-base";
 import { run } from "herdr";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { detailsAt, detailsCard, detailsFor, detailsLine } from "./details.js";
 import { stop, within } from "./focus.js";
-import { foldArrow } from "./motion.js";
 import { glow, tip } from "./tip.js";
 import { subAgentName } from "./name.js";
 import { crewFace } from "./row-model.js";
 import { crewItems, nextClock } from "./crew-roster.js";
 import { formatSchedule } from "./schedule.js";
 import { openReminder, pressCancel } from "./reminders.js";
-import { elapsed, gutter, quietGlyph, quietRow, rollupMark } from "./quiet.js";
+import { elapsed, quietGlyph, quietRow } from "./quiet.js";
 import { leaveSidebar } from "./sidebar-nav.js";
-import { RADIUS, ROW, TEXT } from "./tokens.js";
 
 const AUTOMATION_WORDS = { live: "Running", blocked: "Needs you" };
-const foldId = (address) => `automation-fold-${address}`;
-
-/** Which cards' Automation is folded, kept by card address; open by default. */
-function toggleAutomation(view, address, open) {
-  view.foldedAutomation = { ...(view.foldedAutomation ?? {}), [address]: true };
-  if (open) delete view.foldedAutomation[address];
-  localStorage.setItem("automation.folded", JSON.stringify(view.foldedAutomation));
-}
 
 /**
  * One draw's bands. `hasPane(address)`: a crew run's terminal has a pane to go to, else it opens as a peek. `drawn`: the ids of the rows drawn, for the view.
@@ -38,7 +28,7 @@ export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPa
   const crewItem = ({ role, run: job, state }) => {
     const face = crewFace(job.k), next = role?.scheduled ? nextClock(role.next, now) : "", since = state === "live" ? elapsed(sinceOf(job.k.address), now) : "";
     const words = [AUTOMATION_WORDS[state], since && `for ${since}`].filter(Boolean).join(" ");
-    return { kind: "crew", id: `crew-row-${job.k.address}`, state, error: role ? view.roster?.error(role.key) : "", busy: Boolean(role && view.roster?.busy(role.key)),
+    return { id: `crew-row-${job.k.address}`, state, error: role ? view.roster?.error(role.key) : "", busy: Boolean(role && view.roster?.busy(role.key)),
       name: [role?.title || face.role || subAgentName(job.k), face.target].filter(Boolean).join(" · "), time: since, on: job.k.address === shown,
       open: (cx) => { leaveSidebar(view, cx); if (hasPane(job.k.address)) go({ address: job.k.address }); else run("terminal.peek", { terminal: job.k.address }); },
       lines: () => [
@@ -55,7 +45,7 @@ export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPa
   const reminderItem = (r) => {
     const armed = view.reminderArmed === r.key;
     const send = (verb) => (cx) => { view.reminderArmed = null; view.reminders.act(cx, r, verb); };
-    return { kind: "reminder", id: `reminder-${r.key}`, state: "live", name: r.message, time: "", error: view.reminders?.error(r.key), busy: Boolean(view.reminders?.busy(r.key)),
+    return { id: `reminder-${r.key}`, state: "live", name: r.message, time: "", error: view.reminders?.error(r.key), busy: Boolean(view.reminders?.busy(r.key)),
       open: r.alive ? openReminder(view, r, ps, go) : null, wrap: true,
       left: () => { if (view.reminderArmed === r.key) view.reminderArmed = null; },
       lines: () => [
@@ -97,29 +87,10 @@ export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPa
     /** What a card's band holds, crew first; empty with nothing at work. */
     items: (roles, runs, reminders, hide) => [...crewItems(roles, runs, { hide }).map(crewItem), ...reminders.map(reminderItem)],
     band(address, items, { ground, meta, ghost = false }) {
-      const id = foldId(address), open = !view.foldedAutomation?.[address], hot = !ghost && (view.hot === id || within(view, [id])), ink = hot ? t.foreground : t.muted;
-      const mark = open ? null : rollupMark(view, t, `automation-says-${address}`, items, { meta, ghost, delay });
-      const head = h_flex().h(ROW.sm).px(6).gap(8).flex_none().items_center().rounded(RADIUS.sm).text_size(TEXT.body)
-        .child(gutter(svg("mods/t3-inbox/icons/zap.svg").size(13).flex_none().text_color(ink)))
-        .child(div().flex_1().min_w(0).truncate().text_color(ink).child("Automation"))
-        .when(Boolean(mark), (el) => el.child(mark))
-        .child(foldArrow("t3-inbox", ghost ? null : `${id}-arrow`, open, 12, hot ? t.foreground : t.dim));
-      const crew = items.filter((x) => x.kind === "crew"), reminders = items.filter((x) => x.kind === "reminder");
-      const rows = !open ? [] : [...crew.map((x) => row(x, { ground, meta, ghost })),
-        ...(crew.length && reminders.length ? [div().h(1).flex_none().ml(30).mr(6).my(3).bg(alpha(t.foreground, "14"))] : []), ...reminders.map((x) => row(x, { ground, meta, ghost }))];
       return v_flex().when(!ghost, (el) => el.id(`automation-${address}`)).mx(-8).p(2).border_t(1).border_color(alpha(t.foreground, "14"))
-        .child(ghost ? head : stop(view, t, id, head.id(id).role("button").accessibility_label(`${open ? "Hide" : "Show"} automation`).cursor_pointer()
-          .hover((st) => st.bg(t.hover)).on_hover(glow(view, id))
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); if (justDropped()) return; toggleAutomation(view, address, !open); cx.notify(); }), RADIUS.sm))
-        .children(rows);
+        .children(items.map((x) => row(x, { ground, meta, ghost })));
     },
-    /** What the sidebar's keys walk under a card: its Automation line, and each row while unfolded. */
-    nav(address, items, scrollIndex) {
-      if (!items.length) return [];
-      const id = foldId(address), expanded = !view.foldedAutomation?.[address];
-      return [{ id, parentId: `card-${address}`, expanded, toggle: (open) => toggleAutomation(view, address, open), scrollIndex },
-        ...(expanded ? items.map((x) => ({ id: x.id, parentId: id, activate: x.open ?? undefined, scrollIndex })) : [])];
-    },
+    /** What the sidebar's keys walk under a card. */
+    nav: (address, items, scrollIndex) => items.map((x) => ({ id: x.id, parentId: `card-${address}`, activate: x.open ?? undefined, scrollIndex })),
   };
 }

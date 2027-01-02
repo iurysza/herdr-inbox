@@ -281,9 +281,8 @@ export function inboxList(view, t, model, drag, draw, cx) {
     const all = "show-all-spaces";
     const actionLabel = onlySpaceOrMachine ? "Show all spaces" : "Clear filters";
     add(fly("m:empty", "marker", v_flex().px(8).py(24).gap(4).items_center().text_center().text_size(12).line_height("16px").text_color(t.dim)
-      .child(div().child(!every.length ? "Nothing here yet. Agents and panes that report a status show up here."
-        : !filtered ? "No matching cards."
-        : !onlySpaceOrMachine ? "Nothing matches the current filters."
+      .child(div().child(!every.length ? "No agents yet"
+        : !filtered || !onlySpaceOrMachine ? "No matching cards."
         : !scoped.length ? `Nothing on ${where} yet` : `Nothing in ${where} yet`))
       .when(filtered, (el) => el.child(stop(view, t, all, div().id(all).px(4).rounded(4).font_medium().text_color(t.foreground)
         .hover((s) => s.underline()).role("button").accessibility_label(actionLabel)

@@ -217,11 +217,8 @@ export function customView(view) {
       .child(v_flex().flex_1().min_w(0).gap(8).child(label("Unit")).child(unit));
   // T3's dialog: its header, panel and footer, each with its own padding, in a frame drawn here for T3's 16px corners (Herdr's own is its size).
   return focusRoot(view, v_flex().id("custom-snooze").w_full().rounded(16).border(1).border_color(t.border).bg(t.popover).shadow_xl().text_size(14)
-    .child(v_flex().flex_none().p(24).pb(12).gap(8)
-      .child(h_flex().items_center()
-        .child(div().flex_1().text_size(20).line_height(1.375).font_semibold().text_color(t.foreground).child("Custom snooze"))
-        .child(div().text_size(12).text_color(t.dim).child("Esc")))
-      .child(div().line_height("20px").text_color(t.muted).child("Choose when snoozed agents return to your inbox.")))
+    .child(v_flex().flex_none().p(24).pb(12)
+      .child(div().text_size(20).line_height(1.375).font_semibold().text_color(t.foreground).child("Custom snooze")))
     .child(v_flex().flex_none().px(24).pt(4).pb(24).gap(16)
       // T3's segmented group: the track and 2 around its toggles.
       .child(h_flex().gap(2).p(2).rounded(8).bg(t.input)

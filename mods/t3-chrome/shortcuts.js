@@ -41,8 +41,7 @@ export function shortcutsView(view) {
   const iconButton = (id, label, act, size) => stop(view, t, id, ghostButton(view, t, id, { icon: "mods/t3-chrome/icons/x.svg", label, act, size }), radiusOf(size));
   const caps = (combo) => h_flex().flex_none().gap(2).items_center().children(comboCaps(combo, mac).map((c) => keycap(t, c)));
   const head = (g) => h_flex().h(SHORTCUT_HEAD).flex_none().px(2).pb(8).gap(8).items_end().text_size(12)
-    .child(div().flex_none().font_medium().text_color(t.muted).child(g.title))
-    .when(Boolean(g.note), (el) => el.child(div().flex_1().min_w(0).truncate().text_right().text_color(t.dim).child(g.note)));
+    .child(div().flex_none().font_medium().text_color(t.muted).child(g.title));
   // Rows are the scroll area's own children, so a step can bring one into view; the first and last close their card.
   const row = (r, i, all) => h_flex().id(`shortcut-${r.id}`).h(SHORTCUT_ROW).flex_none().px(12).gap(12).items_center()
     .bg(alpha(t.foreground, "05")).border_color(t.border).border_l(1).border_r(1).border_b(1)

@@ -248,7 +248,7 @@ function foldFamilies(bindings) {
 }
 
 /**
- * The dialog's groups: { id, title, note?, rows: [{ id, label, where, combos, find }] }, aliases of one action on one row.
+ * The dialog's groups: { id, title, rows: [{ id, label, where, combos, find }] }, aliases of one action on one row.
  * `installed`: the mods whose own keys to add.
  */
 export function shortcutGroups(config, { layout = "herdr-inbox", installed = [] } = {}) {
@@ -264,7 +264,7 @@ export function shortcutGroups(config, { layout = "herdr-inbox", installed = [] 
   const finish = (title) => ({ id, label, where, combos, words }) => ({ id, label, where, combos, find: [label, where, title, ...words].join(" ").toLowerCase() });
   const bound = SHORTCUT_GROUPS.map(([id, title]) => ({ id, title, rows: [...rows.values()].filter((r) => r.group === id)
     .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label) || a.where.localeCompare(b.where)).map(finish(title)) }));
-  const own = BUILT_IN.filter((g) => installed.includes(g.mod)).map((g) => ({ id: g.id, title: g.title, note: "Built in, while it has the keyboard",
+  const own = BUILT_IN.filter((g) => installed.includes(g.mod)).map((g) => ({ id: g.id, title: g.title,
     rows: g.rows.map(([keys, label]) => finish(g.title)({ id: `${g.id}|${label}`, label, where: "", combos: keys.split(" ").map((k) => comboOf(k)), words: [] })) }));
   return [...bound, ...own].filter((g) => g.rows.length);
 }

@@ -1,4 +1,4 @@
-// A Project's card at rest, at work, folded and hovered: its header, its workers, its one Automation band, and what its crew's roster does.
+// A Project's card at rest, at work, folded and hovered: its header, its workers, its Automation rows, and what its crew's roster does.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -92,7 +92,7 @@ const acts = [], drawnView = { fs: { handles: new Map(), free: [], own: new Set(
   reminders: { forAddress: () => [], busy: () => false, error: () => "", act: (_cx, r, verb) => acts.push(`${r.id} ${verb}`) },
   plannotator: { frame: () => ({ forAddress: () => ({ threads: [], actionable: world.waiting ? [waits] : [], doneCount: 0, projectName: "demo", projectInboxUrl: "http://x/" }), cardFor: (a) => a === "w1" ? { id: "crd_1", url: "http://x/#board", title: "Fix it" } : null, flush: noop }) } };
 const view = drawnView;
-const scene = (o = {}) => { world = { kids: [], roles: [], reminders: [], waiting: false, branch: null, ...o }; Object.assign(view, { hot: null, hovered: null, plannotatorMenu: null, foldedAutomation: {}, foldedCards: {}, foldedSubs: {}, reminderArmed: null }); };
+const scene = (o = {}) => { world = { kids: [], roles: [], reminders: [], waiting: false, branch: null, ...o }; Object.assign(view, { hot: null, hovered: null, plannotatorMenu: null, foldedCards: {}, foldedSubs: {}, reminderArmed: null }); };
 const rowsFor = () => {
   const all = [{ ...lead, status: world.lead ?? "idle" }, solo, ...world.kids];
   const model = { nameOf: Object.assign((x) => x.space_name ?? x.address, { parts: (x) => ({ title: x.address }) }), chiefFace: null, now, ps: [], sp: [{ id: "s1", name: "Demo" }], all, every: [all[0], solo, ...world.kids.filter((k) => k.pane)], pins: [], chief: null, inView: world.inView ?? null,
@@ -210,11 +210,11 @@ const gutterOf = (row) => row.items[0].items.length;
 // Automation: there only while a crew run or a reminder is at work.
 {
   const rem = (id, o = {}) => ({ id, key: `rem::${id}`, on: "", kind: "routine", status: "running", next: 0, alive: true, address: "t1", watch: "", schedule: "every 1h", project: "demo", message: `say ${id}`, ...o });
-  const band = () => find(card(), "automation-t1"), head = () => find(band(), "automation-fold-t1"), line = (id) => find(band(), id);
+  const band = () => find(card(), "automation-t1"), line = (id) => find(band(), id);
   const rules = () => walk(find(card(), "card-t1")).filter((n) => n.style.border_t).length;
   const idle = roles(role("nightly"), role("broke", { failStreak: 3 }), role("held", { paused: true }), role("stale", { running: 1 }));
 
-  // Idle: no rule, no head, no rows, no chevron for it, nothing folded, nothing for the keys.
+  // Idle: no rule, no rows, no chevron for it, nothing folded, nothing for the keys.
   scene({ roles: idle, kids: [crew("c1", "nightly", "idle")] });
   assert.deepEqual([band(), rules(), find(card(), "card-fold-t1")], [null, 0, null]);
   assert.ok(!strings(card()).some((s) => /Automation|nightly|broke|held|stale/.test(s)));
@@ -228,12 +228,11 @@ const gutterOf = (row) => row.items[0].items.length;
   const rows = () => walk(band()).map((n) => n.key).filter((k) => /^(crew-row-\w+|reminder-rem::\w+)$/.test(k ?? ""));
   assert.deepEqual(rows(), ["crew-row-c1", "crew-row-c2", "reminder-rem::a"], "crew first");
   assert.equal(rules(), 1);
-  assert.equal(walk(band()).filter((n) => n.style.h === 1).length, 1, "a hairline between the two");
-  assert.deepEqual([printed(head()), icons(head()).filter((i) => !i.startsWith("chevron"))], [["Automation"], ["zap"]], "open, only the icon, the label and the chevron");
+  assert.ok(!printed(band()).includes("Automation"), "the rows say what they are, with no header or fold of their own");
   assert.deepEqual(rows().map((id) => printed(line(id))), [["nightly", "6m"], ["Reviewer", "6m"], ["say a"]]);
   assert.deepEqual(rows().map((id) => gutterOf(line(id))), [1, 1, 1]);
   assert.equal(find(card(), "card-workers-t1"), null, "crew is no worker");
-  assert.deepEqual(plain(rowsFor().navRows(lead, 3).map((x) => x.parentId)), ["card-t1", ...Array(3).fill("automation-fold-t1")]);
+  assert.deepEqual(plain(rowsFor().navRows(lead, 3).map((x) => x.parentId)), Array(3).fill("card-t1"));
 
   // The actions, over the time.
   const tray = (id) => { view.hovered = id; return Object.fromEntries(walk(find(card(), `${id}-tray`)).filter((n) => n.style.accessibility_label && n.handlers.on_click).map((n) => [n.style.accessibility_label, n])); };
@@ -250,10 +249,7 @@ const gutterOf = (row) => row.items[0].items.length;
   fire(line("crew-row-c1"), "on_click", {}, cx);
   assert.deepEqual(plain(ran.at(-1)), ["terminal.peek", { terminal: "c1" }], "one without peeks");
 
-  // Folded, the band and then the whole card.
-  fire(head(), "on_click", {}, cx);
-  assert.deepEqual(JSON.parse(stored["automation.folded"]), { t1: true });
-  assert.deepEqual([rows(), printed(head()), icons(head()).filter((i) => !i.startsWith("chevron"))], [[], ["Automation", "3"], ["zap", "running-arc"]]);
+  // They fold with the whole card.
   view.foldedCards = { t1: true };
   assert.deepEqual([icons(find(card(), "card-says-t1")), printed(find(card(), "card-says-t1"))], [["running-arc"], ["3"]]);
   world.kids = [{ ...c1, status: "blocked" }]; world.reminders = [];

@@ -8,31 +8,35 @@ import { stopsInit, stop, focusRoot, onStop } from "./focus.js";
 import { menuKeys, openLit } from "./list.js";
 import { menuRow } from "./menu-row.js";
 import { sidebarParts } from "./sidebar.js";
-import { keyOf } from "./tip.js";
 
 const SECTIONS = [
   { id: "home", title: "Home", icon: "mods/t3-chrome/icons/house.svg" },
   { id: "sidebar", title: "Sidebar", icon: "mods/t3-chrome/icons/panel-left.svg" },
 ];
+// Under the sections: what has a dialog of its own, which takes this one's place.
+const ELSEWHERE = [
+  { id: "shortcuts", title: "Keyboard shortcuts", icon: "mods/t3-chrome/icons/keyboard.svg", command: "t3-tabs.shortcuts" },
+  { id: "herdr", title: "Herdr settings", icon: "mods/t3-chrome/icons/sliders-horizontal.svg", command: "app.settings" },
+];
 // A row's value is t3.settings' `key`, unless it has `get` and `set`: what the sidebar shows is the layout's own stack, which
-// its key (`also`, named in the hint as keys.json binds it) switches too, so it's read from there each time and never copied into t3.settings.
+// its key switches too, so it's read from there each time and never copied into t3.settings.
 const ROWS = [
-  { section: "home", key: "afterAway", title: "After putting away", about: "Settling, snoozing or dragging away the agent in view.", options: () => [["home", "Home"], ["next", "Next card"]] },
-  { section: "home", key: "homeMod", title: "Home shows", about: "A terminal, or a mod that offers itself with \"home\": true in its mod.json.", options: (view) => view.homeMods },
-  { section: "sidebar", key: "sidebarShows", title: "Sidebar shows", about: "The Inbox, or the Spaces and Agents lists.", also: "t3-tabs.sidebar", options: () => [["inbox", "Inbox"], ["lists", "Lists"]],
+  { section: "home", key: "afterAway", title: "After putting away", about: "Where settling or snoozing the agent in view lands.", options: () => [["home", "Home"], ["next", "Next card"]] },
+  { section: "home", key: "homeMod", title: "Home shows", options: (view) => view.homeMods },
+  { section: "sidebar", key: "sidebarShows", title: "Sidebar shows", options: () => [["inbox", "Inbox"], ["lists", "Lists"]],
     get: () => sidebarParts(layout()).stack?.active ?? "lists", set: (child) => run("layout.select", { stack: "sidebar-lists", child }) },
-  { section: "sidebar", key: "groupIndent", title: "Group nesting", about: "Indent rows under group headers in Inbox and Agents.",
-    options: () => [[0, "Off"], [8, "Compact (8px)"], [14, "Default (14px)"], [22, "Wide (22px)"], [28, "Deep (28px)"]] },
-  { section: "sidebar", key: "compactGroups", title: "Compact grouped cards", about: "Hide repeated space or machine labels on Inbox cards inside matching groups.",
+  { section: "sidebar", key: "groupIndent", title: "Group nesting",
+    options: () => [[0, "Off"], [8, "Compact"], [14, "Default"], [22, "Wide"], [28, "Deep"]] },
+  { section: "sidebar", key: "compactGroups", title: "Compact grouped cards", about: "Leave out the space or machine the group already names.",
     options: () => [[true, "On"], [false, "Off"]] },
-  { section: "sidebar", key: "workerHarnessIcon", title: "Worker harness icon", about: "Show the agent program icon beside worker rows.",
+  { section: "sidebar", key: "workerHarnessIcon", title: "Program icon on workers",
     options: () => [[true, "On"], [false, "Off"]] },
-  { section: "sidebar", key: "filterPlacement", title: "Filter opens in", about: "A popup over the work area, or under the brand bar's filter button.",
+  { section: "sidebar", key: "filterPlacement", title: "Filter opens in",
     options: () => [["center", "Center"], ["sidebar", "Sidebar"]] },
-  { section: "sidebar", key: "workingPosition", title: "Working agents", about: "Show the Inbox Working section right below Pinned or at the bottom.",
-    options: () => [["top", "Top (below Pinned)"], ["bottom", "Bottom"]] },
-  { section: "sidebar", key: "chiefAlias", title: "Chief name", about: "What the Inbox's Chief row is called. Empty keeps the name nexus gives it.", text: "Chief" },
-  { section: "sidebar", key: "chiefIcon", title: "Chief badge", about: "The mark beside the Inbox's Chief row.",
+  { section: "sidebar", key: "workingPosition", title: "Working section",
+    options: () => [["top", "Top"], ["bottom", "Bottom"]] },
+  { section: "sidebar", key: "chiefAlias", title: "Chief name", about: "Empty keeps the name nexus gives it.", text: "Chief" },
+  { section: "sidebar", key: "chiefIcon", title: "Chief badge",
     options: () => [["shepherd", "Shepherd"], ["hal", "HAL"]] },
 ];
 // Home as a shell, not a mod (homeMod null): an agent started there turns that space into an ordinary one (t3-tabs/navigation.js).
@@ -80,14 +84,11 @@ export function settingsView(view) {
     if (key === "homeMod") run("t3-tabs.home-mod");
   };
   // Herdr's row: what it is on the left, the control on the right.
-  const row = (r) => {
-    const key = r.also && keyOf(r.also);
-    return h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
+  const row = (r) => h_flex().w_full().gap(16).py(12).items_center().border_b(1).border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().text_size(14).text_color(t.foreground).child(r.title))
-        .child(div().text_size(12).line_height("18px").text_color(t.dim).child(key ? `${r.about} ${key} switches it too.` : r.about)))
+        .when(Boolean(r.about), (el) => el.child(div().text_size(12).line_height("18px").text_color(t.dim).child(r.about))))
       .child(r.text ? field(r) : menu(r));
-  };
   const field = (r) => h_flex().w(220).h(32).px(11).flex_none().items_center().rounded(8).border_1().border_color(t.border).bg(t.raised)
     .child(Input.new(view.texts[r.key]).id(`st-${r.key}`).flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label(r.title));
   // The layout's menu, as the agents list's sort menu, on the kit's Select as the Snooze unit's: hung 4px under the button, as
@@ -130,7 +131,7 @@ export function settingsView(view) {
       .on_open_change((on, cx) => { show(on); cx.notify(); })
       .child(Popup.new(`${id}-popup`, trigger).w_full().when(open, (el) => el.content(list)));
   };
-  const nav = v_flex().flex_none().w(190).h_full().p(10).gap(2).border_r(1).border_color(t.border)
+  const nav = v_flex().flex_none().w(204).h_full().p(10).gap(2).border_r(1).border_color(t.border)
     .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Herdr Inbox"))
     // Herdr's nav: the section shown on the raised fill, its icon in the accent; another muted, lit hovered. A click shows it.
     .children(SECTIONS.map((s) => {
@@ -141,14 +142,20 @@ export function settingsView(view) {
         .on_click((_e, cx) => { view.section = s.id; view.picking = null; view.pageScroll.scroll_to_item(0); cx.notify(); })
         .child(svg(s.icon).size(16).text_color(on ? t.accent : t.muted))
         .child(div().flex_1().text_size(14).text_color(on ? t.foreground : t.muted).child(s.title)), 6);
-    }));
+    }))
+    .child(div().flex_1())
+    .children(ELSEWHERE.map((s) => stop(view, t, `st-e-${s.id}`, h_flex().id(`st-e-${s.id}`).gap(10).px(10).py(7).items_center().rounded(6).cursor_pointer()
+      .hover((st) => st.bg(t.hover)).role("button").accessibility_label(s.title)
+      .on_click(() => { done(); run(s.command); })
+      .child(svg(s.icon).size(16).flex_none().text_color(t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.muted).child(s.title)), 6)));
   const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
   const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view);
-  // Tab onto a row out of sight brings it in; the page's first child is its heading.
+  // Tab onto a row out of sight brings it in.
   if (at !== view.pageStop) {
     view.pageStop = at;
     const i = rows.findIndex((r) => at === `st-${r.key}`);
-    if (i >= 0) view.pageScroll.scroll_to_item(i + 1);
+    if (i >= 0) view.pageScroll.scroll_to_item(i);
   }
   return focusRoot(view, h_flex().id("settings").track_focus(view.keys).w_full().h(620).min_h(0).items_start()
     .on_key_down((e, cx) => {
@@ -158,6 +165,5 @@ export function settingsView(view) {
     })
     .child(nav)
     .child(div().id("settings-page").flex_1().min_w(0).h_full().px(28).py(22).overflow_y_scroll().track_scroll(view.pageScroll)
-      .child(div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child(section.title.toUpperCase()))
       .children(rows.map(row))));
 }
