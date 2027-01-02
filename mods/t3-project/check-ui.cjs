@@ -1917,6 +1917,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     known = [{ id: "prj_new", root: "/h/.projects/ai" }];
     assert.equal((await p.inboxLinks()).id, "prj_new");
 
+    const old = { ...run(1), startedAt: new Date().toISOString(), finishedAt: new Date().toISOString() };
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ version: 1, project: "ai", agents: [old] }), stderr: "" });
+    env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_1", tab: "overview", machine: "pc", overlay: "ov_now" };
+    const v = new Project(), vc = makeCx(); v.init({}, vc); env.currentProps = {}; await vc.flush();
+    assert.ok(strings(v.render(vc)).some((x) => x.startsWith("just now")) && !strings(v.render(vc)).some((x) => x.includes("now ago")));
     env.roomResponse = wasRoom; env.herdr.exec = wasExec; env.herdr.focused = wasFocused;
   }
 

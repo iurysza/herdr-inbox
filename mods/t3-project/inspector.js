@@ -6,10 +6,10 @@ import { exec, run, terminals, theme, settings, props, openOverlay, closeOverlay
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { badge, chip, segmented } from "./parts.js";
-import { crewBadges } from "./crew-view.js";
+import { ageText, crewBadges } from "./crew-view.js";
 import { markdownProse } from "./prose.js";
 import { tipped } from "./tipped.js";
-import { cliError, parseJson, relAge } from "./model.js";
+import { cliError, parseJson } from "./model.js";
 import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
   classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isCrewAgent, roleLabel, isAgentLive, resolveLead, leadOnTerminal,
@@ -691,8 +691,8 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
       .child(metaRow(t, "Terminal", agent.terminal ? `${agent.terminal} (${live ? "live" : "closed"})` : "none", live ? OK : t.dim))
       .child(metaRow(t, "Session", agent.sessionId || "none", agent.sessionId ? t.foreground : t.dim))
       .child(metaRow(t, "Resumable", agent.canResume ? "yes (explicit resume)" : "no", agent.canResume ? OK : t.dim))
-      .child(metaRow(t, "Started", agent.startedAt ? `${relAge(agent.startedAt)} ago (${agent.startedAt})` : "—"))
-      .child(metaRow(t, "Finished", agent.finishedAt ? `${relAge(agent.finishedAt)} ago${dur ? ` · ${dur}` : ""}` : (dur ? `running · ${dur}` : "—"))))
+      .child(metaRow(t, "Started", agent.startedAt ? `${ageText(agent.startedAt)} (${agent.startedAt})` : "—"))
+      .child(metaRow(t, "Finished", agent.finishedAt ? `${ageText(agent.finishedAt)}${dur ? ` · ${dur}` : ""}` : (dur ? `${agent.status} · ${dur}` : "—"))))
     .child(v_flex().gap(6)
       .child(div().text_size(11).font_medium().text_color(t.dim).child("Lineage & links"))
       .child(h_flex().flex_wrap().gap(6)
