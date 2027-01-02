@@ -426,13 +426,10 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
 // ---- Pagination helpers (N+1 probe capped at nexus's MaxRoomLimit = 200) ----
 
 /** Limit to send to `nexus room show --limit` so N+1 detects whether another page exists without phantom Load More. */
-/** A Sessions list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
-export function agentRowMeta(a, lead, live) {
-  const title = String(a?.title ?? "");
-  const term = String(a?.terminal ?? "");
-  const where = !term ? "" : title.includes(term) ? (live ? "live" : "") : `${term}${live ? " live" : ""}`;
-  const model = String(a?.model ?? "").split("/").at(-1);
-  return [lead ? "Lead" : "", where, model].filter(Boolean).join(" · ");
+/** What a Sessions row says beside its title: Lead and its terminal, each only when the title doesn't name it. */
+export function agentRowMeta(a, lead) {
+  const title = String(a?.title ?? ""), term = String(a?.terminal ?? "");
+  return [lead && !/\blead\b/i.test(title) ? "Lead" : "", term && !title.includes(term) ? term : ""].filter(Boolean).join(" · ");
 }
 
 export function pageQueryLimit(desired) {
@@ -890,13 +887,6 @@ export function normalizeReminder(raw) {
 export function normalizeReminders(list, slug) {
   const rank = (r) => r.status === "paused" ? 2 : r.next && r.status === "active" ? 0 : 1;
   return arr(list).filter((r) => slug === null || (Boolean(slug) && str(r?.project).trim() === slug)).map(normalizeReminder).filter(Boolean).sort((a, b) => rank(a) - rank(b) || a.next - b.next || (a.id < b.id ? -1 : 1));
-}
-
-/** Those still to come, by terminal, in the list's order. */
-export function remindersByTerminal(list) {
-  const by = new Map();
-  for (const r of arr(list)) if (r.terminal && r.status !== "paused") by.set(r.terminal, [...(by.get(r.terminal) ?? []), r]);
-  return by;
 }
 
 function reminderUntil(at, now) {

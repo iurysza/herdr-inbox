@@ -374,7 +374,6 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   // Task -> its sessions
   const cardTree = panel.render(cx);
   assert.deepEqual(plain(strings(find(cardTree, "t3-project-card-crd_01-agents"))), ["2 sessions"]);
-  assert.equal(labelOf(panel, "t3-project-card-crd_01-agents", cx), "Show this task's sessions");
   fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);
   assert.equal(panel.tab, "agents");
   assert.equal(panel.agentFilter.cardId, "crd_01");
@@ -382,7 +381,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.ok(find(agentsFilteredTree, "t3-agent-tsk_lead_1"));
   assert.ok(find(agentsFilteredTree, "t3-agent-tsk_w1"));
   assert.equal(find(agentsFilteredTree, "t3-agent-tsk_w2"), null, "other task's session filtered out");
-  assert.ok(strings(find(agentsFilteredTree, "t3-agents-card-filter")).includes("Filtered to task: crd_01"), "the filter names a task");
+  assert.ok(strings(find(agentsFilteredTree, "t3-agents-card-filter")).includes("Task: Control Room UI"), "the filter names the task, not its id");
   assert.equal(panel.uiRead().elements.find((e) => e.key === "query").label, "Search sessions");
   panel.agentQueryInput.set_value("nothing-has-this");
   assert.ok(strings(find(panel.render(cx), "t3-agents-empty")).includes("No sessions match"));
@@ -450,36 +449,27 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     panel.load(cx, true);
     await cx.flush();
 
-    // Row: no card id; the card is a kanban icon among the hover actions. No harness, consolidation, resumable, learnings or artifacts.
+    // Row: one line. Its status only when its group doesn't imply it; the rest is a press away.
     tree = panel.render(cx);
-    const row = find(tree, "t3-agent-tsk_lead_1");
-    const rowText = strings(row).join(" ");
-    for (const gone of ["pending consolidation", "resumable", "learning", "artifact", " pi"]) assert.ok(!rowText.includes(gone), `row omits "${gone}"`);
-    assert.ok(strings(find(row, "t3-agent-tsk_lead_1-meta")).includes("Lead · t28c live · gemini-4-neon"), "row subtitle is role, terminal, short model");
-    assert.equal(find(row, "t3-agent-tsk_lead_1-card"), null, "row at rest shows no card chip");
-    assert.ok(!rowText.includes("crd_01") && !rowText.includes("Control Room UI"), "row never prints the card id or title");
-    panel.hoveredAgentId = "tsk_lead_1";
-    const chip = find(panel.render(cx), "t3-agent-tsk_lead_1-card"), chipLabel = labelOf(panel, "t3-agent-tsk_lead_1-card", cx);
+    assert.deepEqual(plain(strings(find(tree, "t3-agent-tsk_lead_1"))).slice(0, 2), ["Lead shift #4", "t28c"], "title and terminal");
+    for (const [id, word] of [["tsk_lead_1", null], ["tsk_w2", null], ["tsk_w3", "failed"]]) assert.equal(find(tree, `t3-agent-${id}-state`) && strings(find(tree, `t3-agent-${id}-state`))[0], word, id);
+    assert.equal(find(tree, "t3-agent-tsk_lead_1-peek"), null, "no buttons at rest");
+    for (const id of ["tsk_lead_1", "tsk_w2"]) fire(find(panel.render(cx), `t3-agent-${id}`), "on_hover", true, cx);
+    assert.equal(find(panel.render(cx), "t3-agent-tsk_w2-peek"), null, "a closed session has no terminal to peek");
+    fire(find(panel.render(cx), "t3-agent-tsk_lead_1"), "on_hover", true, cx);
+    fire(find(panel.render(cx), "t3-agent-tsk_lead_1-peek"), "on_click", {}, cx);
+    assert.deepEqual(plain(env.runs.at(-1)), ["terminal.peek", { terminal: "t28c" }]);
     panel.hoveredAgentId = "";
-    assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "hovered row offers a kanban card icon");
-    assert.ok(!strings(chip).join("").includes("crd_01"), "card icon carries no id text");
-    assert.equal(chipLabel, "Open task on Plannotator Board: Control Room UI");
     const openedCards = [], realOpenP = panel.openPlannotator;
     panel.openPlannotator = (_c, where) => openedCards.push(where);
-    fire(chip, "on_click", {}, cx);
-    assert.deepEqual(plain(openedCards), [{ card: "crd_01" }], "card chip opens the card on the Plannotator Board");
-    assert.equal(panel.tab, "agents", "card chip no longer switches to the Tasks tab");
     panel.handlePanelLink({ action: "open-card", slug: "ai", target: "crd_02" }, cx);
     assert.deepEqual(plain(openedCards.at(-1)), { card: "crd_02" }, "inspector open-card link opens on the Board");
     panel.openPlannotator = realOpenP;
-    // Preview: a Card button beside the other actions, plus the resumable badge.
     panel.selectedAgentId = "tsk_lead_1";
     tree = panel.render(cx);
-    const apCard = find(tree, "t3-ap-card");
-    assert.ok(svgs(apCard).some((s) => s.endsWith("/kanban.svg")), "preview shows the Card button");
-    assert.ok(strings(apCard).includes("Task") && !strings(apCard).join("").includes("crd_01"), "Task button is labelled Task, not the id");
-    assert.equal(labelOf(panel, "t3-ap-card", cx), "Open task on Plannotator Board: Control Room UI");
-    assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
+    assert.ok(strings(find(tree, "t3-ap-card")).includes("Open task"));
+    assert.equal(labelOf(panel, "t3-ap-card", cx), "Control Room UI");
+    assert.deepEqual(strings(find(tree, "t3-ap-meta")).join("").split(" · ").slice(0, 3), ["Lead", "t28c", "agy/gemini-4-neon"]);
     assert.ok(!strings(tree).some((s) => s.includes("Shared seam v1 locked")), "no learnings in the preview");
     panel.selectedAgentId = "tsk_w2";
   }
@@ -621,8 +611,16 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   propPanel.look(pcx);
   await pcx.flush();
   const leadTree2 = propPanel.render(pcx);
-  fire(find(leadTree2, "t3-project-card-crd_01-board"), "on_click", {}, pcx);
-  assert.ok(stopped >= 1, "a row's nested icon button stops click propagation so it does not also trigger the row");
+  {
+    const went = [], real = propPanel.openPlannotator;
+    propPanel.openPlannotator = (_cx, where) => went.push(where);
+    fire(find(leadTree2, "t3-project-card-crd_01"), "on_click", {}, pcx);
+    assert.deepEqual(plain(went), [{ card: "crd_01" }], "a press on a task opens it on the Board");
+    stopped = 0;
+    fire(find(leadTree2, "t3-project-card-crd_01-w-0"), "on_click", {}, pcx);
+    assert.ok(stopped >= 1 && went.length === 1, "a chip in the row keeps its press");
+    propPanel.openPlannotator = real;
+  }
 
   // Scoped overlay link from another project refuses to mutate the active project
   propPanel.agentQueryInput.set_value("stale-query");
@@ -642,11 +640,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   let hl = propPanel.render(pcx);
   assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("Highlighted: Pilot inspect-session"), "open highlight names the card");
   assert.ok(find(hl, "t3-project-card-focus-board") && find(hl, "t3-project-card-focus-clear"), "open highlight offers Open on Board and Clear");
-  assert.equal(find(hl, "t3-project-card-crd_02").style.border_color, "#5e9eff66", "highlighted row carries the accent border");
-  assert.equal(find(hl, "t3-project-card-crd_01").style.border_color, undefined, "other rows stay plain");
+  assert.equal(find(hl, "t3-project-card-crd_02").style.bg, "#5e9eff18", "highlighted row is tinted");
+  assert.equal(find(hl, "t3-project-card-crd_01").style.bg, undefined, "other rows stay plain");
   propPanel.highlightCard = "crd_01MA4KKATEJNXYQQBEYX5JVRNT";
   hl = propPanel.render(pcx);
-  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed (not in open tasks)"), "closed highlight says it isn't open");
+  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed"), "closed highlight says it isn't open");
   fire(find(hl, "t3-project-card-focus-board"), "on_click", {}, pcx);
   assert.deepEqual(plain(opened), [{ card: "crd_01MA4KKATEJNXYQQBEYX5JVRNT" }], "Open on Board opens the closed card");
   fire(find(hl, "t3-project-card-focus-clear"), "on_click", {}, pcx);
@@ -721,7 +719,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     navPanel.setTab("cards");
     const cTree = navPanel.render(ncx);
     assert.ok(!strings(find(cTree, "t3-project-card-crd_01")).some((s) => s.includes("control-room.md")), "a card doesn't list its artifacts");
-    assert.ok(find(cTree, "t3-project-card-crd_02-you"), "You line rendered on in_review card");
+    assert.ok(strings(find(cTree, "t3-project-card-crd_02-line")).includes("Confirm byte cap"), "a task that asks says what it asks");
 
     // Wide Sessions preview puts Artifacts above Report and Brief
     navPanel.width = 960;
@@ -729,7 +727,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     navPanel.selectedAgentId = "tsk_lead_1";
     const apTree = find(navPanel.render(ncx), "t3-agent-preview-tsk_lead_1");
     const apText = strings(apTree);
-    const iArt = apText.indexOf("Artifacts (1)");
+    const iArt = apText.indexOf("Artifacts");
     const iRep = apText.indexOf("Report");
     const iBrf = apText.indexOf("Brief");
     assert.ok(iArt >= 0 && iRep > iArt && iBrf > iRep, "Artifacts appear above Report and Brief in agent preview");
@@ -1555,18 +1553,21 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       }
       Object.assign(p2, { room, leadContextDirty, width: 380 });
     }
-    const onCard = strings(find(tree, "t3-project-card-crd_01-crew"));
-    for (const word of ["reviewer-pilot-tags", "↳ lead", "pilot-tags", "approve"]) assert.ok(onCard.includes(word), `the card's crew run says ${word}`);
-    assert.equal(find(tree, "t3-project-card-crd_02-crew"), null, "a card with no crew has no crew rows");
+    assert.ok(!strings(find(tree, "t3-project-cards")).includes("reviewer-pilot-tags"), "a task counts its crew runs among its sessions");
 
     p2.setTab("agents", c2);
     fire(find(p2.render(c2), "t3-ar-crew"), "on_click", {}, c2);
     tree = p2.render(c2);
     assert.ok(find(tree, "t3-agent-tsk_c1") && !find(tree, "t3-agent-tsk_w1"), "the Crew role keeps crew alone");
     assert.ok(strings(find(tree, "t3-agent-filter-btn")).includes("Crew"));
-    assert.equal(strings(find(tree, "t3-agent-tsk_c1-crew-result")).join(""), "approve");
-    assert.equal(labelOf(p2, "t3-agent-tsk_c1-crew-result", c2), "Verdict: approved (no must-fix findings)");
-    assert.equal(labelOf(p2, "t3-agent-tsk_c1-crew-trigger", c2), "Triggered by Lead");
+    assert.equal(find(tree, "t3-agent-tsk_c1-state"), null, "an approval needs no mark");
+    {
+      const was = p2.room;
+      p2.room = { ...was, agents: was.agents.map((a) => (a.taskId === "tsk_c1" ? { ...a, verdict: "changes" } : a)) };
+      assert.deepEqual(plain(strings(find(p2.render(c2), "t3-agent-tsk_c1-state"))), ["changes"]);
+      assert.equal(labelOf(p2, "t3-agent-tsk_c1-state", c2), "Verdict: changes requested (has must-fix findings)");
+      p2.room = was;
+    }
 
     // The Changelog alone has the log of edits; a row opens its file in Context, whose Back returns here.
     for (const tab of ["context", "crew"]) for (const width of [380, 1100]) {
@@ -1658,7 +1659,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.herdr = base; env.liveTerminals = live;
   }
 
-  // ---- Reminders: a section in Sessions and a mark on their terminal's row; in Crew only under Reminders ----
+  // ---- Reminders: a section in Sessions; in Crew only under Reminders ----
   {
     const cx = makeCx(), at = (m) => new Date(Date.now() + m * 60000 - 1000).toISOString();
     const reminders = [
@@ -1687,13 +1688,12 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     tree = p.render(cx);
     const section = () => find(p.render(cx), "t3-project-reminders");
     assert.deepEqual(plain(strings(section()).filter((x) => reminders.some((y) => y.message === x))), ["Check CI", "Then merge", "Sweep"], "unfolded, in order");
-    assert.ok(strings(section()).includes("in 14m") && strings(section()).includes("waiting on t28c") && strings(section()).includes("expires in 6h"));
-    const row = walk(tree).find((n) => /^t3-agent-.*-reminders$/.test(n.key ?? ""));
-    assert.ok(row && strings(row).includes("in 14m"), "its terminal's row says when the next is due");
+    assert.ok(strings(section()).includes("in 14m") && strings(section()).includes("waiting on t28c"));
+    assert.match(labelOf(p, "t3-reminder-rem--ai--a-message", cx), /expires in 6h/);
     env.runs.length = 0;
-    fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", { }, cx);
+    fire(find(section(), "t3-reminder-rem--ai--a"), "on_click", { }, cx);
     assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "t29a" }]]);
-    fire(find(section(), "t3-reminder-rem--ai--b-terminal"), "on_click", {}, cx);
+    fire(find(section(), "t3-reminder-rem--ai--b"), "on_click", {}, cx);
     assert.equal(env.runs.length, 1, "a closed terminal isn't focused");
     const press = async (id, act) => { fire(find(section(), `t3-reminder-${id}`), "on_hover", true, cx); fire(find(section(), `t3-reminder-${id}-${act}`), "on_click", {}, cx); await cx.flush(); };
     await press("rem--ai--a", "snooze"); await press("rem--ai--a", "pause"); await press("rem--ai--c", "resume");
@@ -1731,7 +1731,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     release(); await cx.flush();
     assert.deepEqual(plain(p.project.reminders.map((x) => x.message)), ["On the box"], "the late answer is dropped");
     env.runs.length = 0; on.length = 0;
-    fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", {}, cx);
+    fire(find(section(), "t3-reminder-rem--ai--a"), "on_click", {}, cx);
     assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "box/t29a" }]], "not this computer's terminal of the same id");
     await press("rem--ai--a", "pause");
     assert.deepEqual(plain(on.find(([a]) => a[0] === "remind")), [["remind", "pause"], "box"]);
