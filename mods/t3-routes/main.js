@@ -133,15 +133,16 @@ export default class Routes extends View {
       else if (res.code !== 0 || doc?.ok === false) {
         notify({ title: `Couldn't ${action} ${r.title}`, body: cliError(res), level: "error" });
       } else {
-        const back = undo ? UNDO[action] ?? null : null;
-        this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, spaceName, cx);
+        const back = UNDO[action] ?? null;
+        // An Undo's own result is the row back where it was.
+        if (undo) this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, spaceName, cx);
       }
       this.load(cx);
     });
   }
 
   // Only while that very process is still the one being asked about: a button drawn before it was dropped does nothing.
-  killConfirmed(r, cx) { if (sameProcess(this.confirmKill, r)) this.run("kill", this.confirmKill, cx, { undo: false }); }
+  killConfirmed(r, cx) { if (sameProcess(this.confirmKill, r)) this.run("kill", this.confirmKill, cx); }
 
   // The Undo notice: one at a time, gone after UNDO_MS or once used. It keeps the space it was done in, as a pin is that space's.
   say(text, action, route, spaceName, cx) {
