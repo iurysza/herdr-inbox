@@ -1,6 +1,6 @@
-# Herdr Inbox
+# Nexus UI
 
-![Herdr Inbox](./assets/banner.png)
+![Nexus UI](./assets/banner.png)
 
 [English](README.md) · 中文
 
@@ -13,7 +13,7 @@
 - **安静的 Home 与 Clean up**：收起当前 agent 后回到 Home 而不是抢走焦点；`cmd-shift-r` 一键清理已 Settle 的 agent、空闲 shell 与残留程序。
 - **右侧可折叠面板**：在同一标签栏中切换只读 **Files**（支持预览 space 外的绝对路径）、**Artifacts**（`cmd-2`）和可选的 **Review**（`cmd-shift-g`）。
 
-![Herdr T3 工作区](./preview.png)
+![Nexus UI 工作区](./preview.png)
 
 > It's so nice to have 14 threads running and zero visible. Why let working threads get in the way of things that need your attention?
 >
@@ -23,14 +23,14 @@
 
 需要 Herdr App 0.1.16 或更新版本。
 
-让你的 Herdr agent 安装 `https://github.com/iurysza/herdr-inbox`，或克隆后运行更新脚本：
+让你的 Herdr agent 安装 `https://github.com/iurysza/nexus-ui`，或克隆后运行更新脚本：
 
 ```sh
-git clone --depth 1 https://github.com/iurysza/herdr-inbox
-herdr-inbox/scripts/update.sh
+git clone --depth 1 https://github.com/iurysza/nexus-ui
+nexus-ui/scripts/update.sh
 ```
 
-脚本会先校验配置和必需 mod 入口，再把 `layouts/herdr-inbox.json`、`layouts/herdr-inbox.svg` 和 `mods/t3-*` 复制进 `~/.config/herdr-app/`，并合并 `keys.json`，保留你的主题、置顶、已收起状态和已安装的扩展（`mentions`、`pulls-review`、`t3-theme-export`）。
+脚本会先校验配置和必需 mod 入口，再把 `layouts/nexus.json`、`layouts/nexus.svg` 和 `mods/nexus-*` 复制进 `~/.config/herdr-app/`，并合并 `keys.json`，保留你的主题、置顶、已收起状态和已安装的扩展（`nexus-artifacts`、`nexus-chats`、`pulls-review`、`nexus-theme-export`）。
 
 本仓库是 [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) 的个人分支。如果只需要独立的 Inbox 侧栏，见 [herdr-t3-inbox](https://github.com/JinJieBeWater/herdr-t3-inbox)。
 
@@ -52,7 +52,7 @@ flowchart LR
     Filter["品牌栏 Filter (cmd-k)<br/>Grouping、Ordering、分面筛选"] -.->|"共享状态"| Active
 ```
 
-两个侧栏读取同一份实时的 Herdr space、标签和 agent。`t3-tabs`、`t3-pane`、`t3-inbox` 与 `t3-agents` 共用同一套命名和状态标记；所有可撤销操作（**Settle**、**Snooze**、**Unpin**）立即生效并支持 `cmd-shift-z` 撤销。
+两个侧栏读取同一份实时的 Herdr space、标签和 agent。`nexus-tabs`、`nexus-pane`、`nexus-inbox` 与 `nexus-agents` 共用同一套命名和状态标记；所有可撤销操作（**Settle**、**Snooze**、**Unpin**）立即生效并支持 `cmd-shift-z` 撤销。
 
 ## 快捷键
 
@@ -84,10 +84,10 @@ flowchart LR
 ## 更新
 
 ```sh
-git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/scripts/update.sh
+git clone --depth 1 https://github.com/iurysza/nexus-ui && nexus-ui/scripts/update.sh
 ```
 
-`scripts/update.sh` 会在修改前校验 JSON 与必需的 mod 入口，保留置顶、已收起状态、主题、聚焦边框与已安装扩展（`mentions`、`pulls-review`、`t3-theme-export`），并移除已卸载扩展的布局块。详见[更新](docs/user/guide.zh-CN.md#更新)。
+`scripts/update.sh` 会在修改前校验 JSON 与必需的 mod 入口，保留置顶、已收起状态、主题、聚焦边框与已安装扩展（`nexus-artifacts`、`nexus-chats`、`pulls-review`、`nexus-theme-export`），并移除已卸载扩展的布局块。详见[更新](docs/user/guide.zh-CN.md#更新)。
 
 ## 文档
 
@@ -102,9 +102,9 @@ git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/script
 
 布局本身不发送遥测（可选 Review 扩展使用其配置的分析服务）。各 mod 调用的本机与远程命令：
 
-- **Herdr Core（`hc`）**：`hc label` 读写 `settled`、`snoozed` 与 `herdr.seen`（`t3-inbox`、`t3-tabs`、`t3-agents`）；`hc get` 在关闭或清理前检查前台进程和空闲 shell（`t3-tabs`）；`hc machine ls --json` 及用户确认后的重连命令（`t3-spaces`）。
-- **只读 Git**：`git status`、`git rev-parse`、`git worktree list`、`git check-ignore` 与 `git ls-files --no-optional-locks`，用于分支／工作树上下文、仓库图标、Files 文件树及 Review 可用性判断（`t3-spaces`、`t3-inbox`、`t3-files`、`t3-menu`、`t3-chrome`、`t3-tabs`、`t3-actions`）。
-- **系统与编辑器**：`open -Ra`／`open` 检测并打开编辑器（`t3-actions`、`t3-files`）；`sh`／`find`／`base64` 列目录及传输远程图标／图片并缓存于 `cache/`；缩放变化时更新 macOS `traffic_lights` 与 `sidebar.min`（`t3-chrome`）。
+- **Herdr Core（`hc`）**：`hc label` 读写 `settled`、`snoozed` 与 `herdr.seen`（`nexus-inbox`、`nexus-tabs`、`nexus-agents`）；`hc get` 在关闭或清理前检查前台进程和空闲 shell（`nexus-tabs`）；`hc machine ls --json` 及用户确认后的重连命令（`nexus-spaces`）。
+- **只读 Git**：`git status`、`git rev-parse`、`git worktree list`、`git check-ignore` 与 `git ls-files --no-optional-locks`，用于分支／工作树上下文、仓库图标、Files 文件树及 Review 可用性判断（`nexus-spaces`、`nexus-inbox`、`nexus-files`、`nexus-menu`、`nexus-chrome`、`nexus-tabs`、`nexus-actions`）。
+- **系统与编辑器**：`open -Ra`／`open` 检测并打开编辑器（`nexus-actions`、`nexus-files`）；`sh`／`find`／`base64` 列目录及传输远程图标／图片并缓存于 `cache/`；缩放变化时更新 macOS `traffic_lights` 与 `sidebar.min`（`nexus-chrome`）。
 
 ## 开发
 
@@ -114,7 +114,7 @@ git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/script
 scripts/check.sh
 ```
 
-共享模块位于 `shared/`，由 `scripts/sync.sh` 复制到各 mod。主 mod 在 `mods/t3-*`，可选扩展在 `extras/mods/`，布局定义在 `layouts/`。贡献规范与隔离演示窗口用法见 [AGENTS.md](./AGENTS.md) 与 [ai-artifacts/architecture.md](./ai-artifacts/architecture.md)。
+共享模块位于 `shared/`，由 `scripts/sync.sh` 复制到各 mod。主 mod 在 `mods/nexus-*`，可选扩展在 `extras/mods/`，布局定义在 `layouts/`。贡献规范与隔离演示窗口用法见 [AGENTS.md](./AGENTS.md) 与 [ai-artifacts/architecture.md](./ai-artifacts/architecture.md)。
 
 ## 致谢与许可证
 

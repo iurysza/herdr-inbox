@@ -163,8 +163,8 @@ reject_preflight "$bad_src_home" nexus-tabs 'missing nexus-tabs entry in the cop
 # Run with a legacy toggle block instead: it keeps its own props, independently of the count bar.
 legacy=$(printf '%s\n' "$review" | jq -c '.content.props.toggle = true')
 export_block='{"id":"theme-export","type":"block","size":{"px":0},"content":{"mod":"nexus-theme-export"}}'
-mkdir "$app/mods/nexus-theme-export" "$app/mods/mentions"
-touch "$app/mods/mentions/main.js"
+mkdir "$app/mods/nexus-theme-export" "$app/mods/nexus-artifacts"
+touch "$app/mods/nexus-artifacts/main.js"
 jq --argjson legacy "$legacy" --argjson export "$export_block" '
     (.. | objects | select(.id? == "my-review")) = $legacy
   | (.. | objects | select(.id? == "work") | .children) += [$export]
@@ -179,9 +179,9 @@ is "$pages" "$layout" files,project,routes,panel-empty,mentions,review
 is "$unique" "$layout" true
 
 # Uninstall the extras while the layout still names them, including the Review bar in the tab row.
-rm -rf "$app/mods/pulls-review" "$app/mods/review" "$app/mods/nexus-theme-export" "$app/mods/mentions"
+rm -rf "$app/mods/pulls-review" "$app/mods/review" "$app/mods/nexus-theme-export" "$app/mods/nexus-artifacts"
 update >/dev/null
-is '[.. | objects | .mod? | strings | select(. == "pulls-review" or . == "review" or . == "nexus-theme-export" or . == "mentions")]' "$layout" '[]'
+is '[.. | objects | .mod? | strings | select(. == "pulls-review" or . == "review" or . == "nexus-theme-export" or . == "nexus-artifacts")]' "$layout" '[]'
 is "$pages" "$layout" files,project,routes,panel-empty
 is '(.. | objects | select(.id? == "panel-body") | .active)' "$layout" panel-empty
 ok test ! -e "$app/mods/pulls-review"
@@ -189,12 +189,12 @@ ok test ! -e "$app/mods/review"
 
 # Chats handles its own links ahead of nexus-inbox's catch for HTML files and local URLs.
 is '.link_handlers' "$layout" '["nexus-inbox"]'
-mkdir "$app/mods/chats" && touch "$app/mods/chats/main.js"
+mkdir "$app/mods/nexus-chats" && touch "$app/mods/nexus-chats/main.js"
 update >/dev/null
-is '.link_handlers' "$layout" '["chats","nexus-inbox"]'
+is '.link_handlers' "$layout" '["nexus-chats","nexus-inbox"]'
 update >/dev/null
-is '.link_handlers' "$layout" '["chats","nexus-inbox"]'
-rm -rf "$app/mods/chats"
+is '.link_handlers' "$layout" '["nexus-chats","nexus-inbox"]'
+rm -rf "$app/mods/nexus-chats"
 update >/dev/null
 is '.link_handlers' "$layout" '["nexus-inbox"]'
 ok test ! -e "$app/mods/nexus-theme-export"

@@ -1,10 +1,10 @@
 ---
-description: Defines the canonical domain language for Herdr Inbox's triage workflow, sidebars and right-panel surfaces.
+description: Defines the canonical domain language for Nexus UI's triage workflow, sidebars and right-panel surfaces.
 ---
 
-# Herdr Inbox context
+# Nexus UI context
 
-Herdr Inbox separates active attention from background execution across multiple coding agents. These terms carry one consistent meaning across the [architecture map](./architecture.md), `shared/` modules and tests.
+Nexus UI separates active attention from background execution across multiple coding agents. These terms carry one consistent meaning across the [architecture map](./architecture.md), `shared/` modules and tests.
 
 ## Model
 
@@ -20,11 +20,11 @@ flowchart LR
 ## Language
 
 **Inbox**:
-The attention-ordered sidebar view (`mods/t3-inbox`) that groups agents into Pinned, active cards, Working, Snoozed and Settled shelves.
+The attention-ordered sidebar view (`mods/nexus-inbox`) that groups agents into Pinned, active cards, Working, Snoozed and Settled shelves.
 _Avoid_: feed, notifications tab
 
 **Lists**:
-The structural sidebar view (`mods/t3-spaces` and `mods/t3-agents`) that shows spaces, linked worktrees and agents by machine and project.
+The structural sidebar view (`mods/nexus-spaces` and `mods/nexus-agents`) that shows spaces, linked worktrees and agents by machine and project.
 _Avoid_: tree view, explorer
 
 **Settle**:
@@ -36,15 +36,15 @@ The timed deferral action (`snoozed=<ms>` label on `hc`) that hides an agent car
 _Avoid_: mute, hide
 
 **Working shelf**:
-The Inbox section that holds agents currently running a turn. Users can place it at the top below Pinned or at the bottom through Herdr Inbox settings.
+The Inbox section that holds agents currently running a turn. Users can place it at the top below Pinned or at the bottom through Nexus UI settings.
 _Avoid_: running list, active queue
 
 **Panel surface**:
-A tab inside the collapsible right panel (`panel-body` stack in `layouts/herdr-t3.json`), such as Files (`t3-files`), Review (`review`), Mentions (`mentions`) or Chats (`chats`). Each space remembers its own open surfaces and active tab.
+A tab inside the collapsible right panel (`panel-body` stack in `layouts/nexus.json`), such as Files (`nexus-files`), Project (`nexus-project`), Ports (`nexus-ports`), Review (`review`), Artifacts (`nexus-artifacts`, slot `mentions`) or Chats (`nexus-chats`, slot `chats`). Each space remembers its own open surfaces and active tab.
 _Avoid_: drawer, inspector widget
 
 **Companion mod**:
-An independently distributed Herdr App mod (`herdr-mentions`, `herdr-chats`, `herdr-pilot`) that integrates with Herdr Inbox through `panel-body`, shared keys (`t3.panelFocus`, `t3.panels`, `chats.jump`, `chats.seen`) or `t3-files.open`, without being required for Herdr Inbox to run.
+An independently distributed Herdr App mod (`nexus-artifacts`, `nexus-chats`, `nexus-pilot`) that integrates with Nexus UI through `panel-body`, shared keys (`nexus.panelFocus`, `nexus.panels`, `chats.jump`, `chats.seen`) or `nexus-files.open`, without being required for Nexus UI to run.
 _Avoid_: built-in extra, hard dependency
 
 **Shared module**:

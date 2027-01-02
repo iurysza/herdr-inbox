@@ -121,7 +121,7 @@ eq(m.frontTerminal(null, [{ address: "t1" }]), null);
 // CLI errors in one line; the missing verb names the fix.
 eq(m.parseJson({ stdout: "nope" }), null);
 eq(m.cliError({ code: 1, stdout: '{"ok":false,"error":"port 4317 is not listening"}' }), "port 4317 is not listening");
-eq(m.cliError({ code: 1, stderr: "Unknown command: routes\nUsage: ..." }), "This local-web-gateway has no routes command yet. Apply agents2 to update it.");
+eq(m.cliError({ code: 1, stderr: "Unknown command: routes\nUsage: ..." }), "This local-web-gateway has no routes command yet. Apply agent-workspace to update it.");
 eq(m.cliError({ code: -1, stderr: "Error: spawn local-web-gateway ENOENT" }), "local-web-gateway isn't installed.");
 eq(m.cliError({ code: 3, stderr: "" }), "local-web-gateway exited with 3.");
 eq(m.urlOpeners("https://x"), [["open", ["-b", "app.zen-browser.zen", "https://x"]], ["open", ["https://x"]]]);

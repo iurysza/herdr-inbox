@@ -62,47 +62,47 @@ Insert refuses paths containing control characters; use Copy path instead.
   - **After putting away**: Home (the default), or Next card: settling, snoozing, dragging or sweeping away the agent in view opens the next card, and Home once none is left. Closing an agent's tab still goes to Home.
   - **Home shows**: Default, the page with its three buttons; Terminal, a shell in your home folder; or a mod of your own. A mod is offered once its `mod.json` in `~/.config/herdr-app/mods` says `"home": true`. Home swaps at once. Start an agent in Home's terminal and that space becomes an ordinary one, named for its folder, right where you are; the next time you go Home you get a new Home.
   - **Sidebar shows** (on the Sidebar page): Inbox or Lists, the same switch as `cmd-shift-l`.
-- **Keyboard shortcuts**: the keyboard button in the sidebar's footer lists every key you have, read from your `keys.json` as it opens, with the single keys of the sidebar, Artifacts, Chats and Ports after them. Type to filter by name or by key, such as `cmd enter`. It has no key of its own; bind `t3-tabs.shortcuts` to give it one.
-- **Focus ring** (off by default): in `~/.config/herdr-app/layouts/herdr-inbox.json`, set the pane's `focus.color` from `"background"` to `"accent"` (or any theme color) to ring the focused pane. It applies on save.
+- **Keyboard shortcuts**: the keyboard button in the sidebar's footer lists every key you have, read from your `keys.json` as it opens, with the single keys of the sidebar, Artifacts, Chats and Ports after them. Type to filter by name or by key, such as `cmd enter`. It has no key of its own; bind `nexus-tabs.shortcuts` to give it one.
+- **Focus ring** (off by default): in `~/.config/herdr-app/layouts/nexus.json`, set the pane's `focus.color` from `"background"` to `"accent"` (or any theme color) to ring the focused pane. It applies on save.
 - **Snooze**: hover a card (working ones too, not one that needs you), click the clock and pick a time. It waits on the Snoozed shelf and wakes where it was, marked `Woke` until you look at it with Inbox selected, or click that. It shows meanwhile while it needs you; a failed turn, new work you give it in view (in Lists too), a pin or Settle ends the snooze. `Undo` takes it back for 5 seconds; on the shelf, hover a row for the crossed-out alarm clock (press and move across rows to wake the run), or drag it out.
 - **Chief**: focus the `nexus` Chief and **Nexus** opens its page. **Overview** lists what needs you, what is in progress, every project and what is coming up. Click a row to go to its Lead, or to its Inbox thread when the Lead isn't running; **Wake** starts a stopped Lead. **Close request** can't be undone, so it takes a second press. A failed job or an uncertain delivery is under **Needs you**. The small line under **Coming up** names what `nexus` doesn't look at, so check those yourself. A **Why first** line gives the stated reason to start with that item; the order of the list stays the same. Changes in **Context** apply when the Chief next starts, as its chat is never reloaded for you.
 - **Reminders**: what an agent asked `nexus` to remind it of later waits in **Nexus**, at the top of **Sessions**. Hover it there to snooze it 15 minutes, pause or resume it, or cancel it. Cancel can't be undone, so it takes a second press. Its project's card in Inbox shows it under **Automation** only while it runs. One set outside a project shows only in `nexus remind list`.
 
 ## Keys
 
-The layout's bindings live in the `layout:herdr-inbox` section of `keys.json` and are merged on install. The table includes the supplied alternatives, such as `ctrl-alt-r` for Clean up. On Linux and Windows, you can also bind Herdr's native keys to the commands below in your own `keys.json` to use the layout's close confirmations and space numbering.
+The layout's bindings live in the `layout:nexus` section of `keys.json` and are merged on install. The table includes the supplied alternatives, such as `ctrl-alt-r` for Clean up. On Linux and Windows, you can also bind Herdr's native keys to the commands below in your own `keys.json` to use the layout's close confirmations and space numbering.
 
 | Key | Command | Does |
 | --- | --- | --- |
-| `cmd-shift-b` | `t3-tabs.details` | Toggle Details |
-| `cmd-b` | `t3-tabs.toggle-sidebar` | Hides or shows the sidebar, as its buttons do. In this layout it replaces Herdr's `layout.toggle:sidebar` |
-| `cmd-shift-l` | `t3-tabs.sidebar` | Switches the sidebar between Lists and Inbox; nothing while it is hidden. In this layout it replaces Herdr's `layout.switch` |
-| `cmd-shift-s` | `t3-tabs.settle` | Settles the agent in view and goes to Home, or brings it back if it's settled. With Inbox selected, shown or hidden; in Lists it does nothing. A busy agent stays, a pinned one loses its pin |
-| `cmd-shift-z` | `t3-tabs.undo` | Undo, while the Undo notice offers it |
-| `cmd-shift-h` | `t3-tabs.home` | Goes to Home |
-| `cmd-shift-,` | `t3-tabs.settings` | Opens the layout's settings |
-| `cmd-alt-b` | `t3-tabs.panel` | Shows the space panel on the page last shown, or hides it |
-| `cmd-enter` | `t3-tabs.panel-wide` | Expands the space panel over the work area, opening it first if it's hidden; again, restores its width and leaves it open. With no tab in the panel to show, a hidden one stays hidden |
-| `cmd-shift-g` | `t3-tabs.review` | Opens the panel on Review, or closes it if it's already showing Review. Only with the Review extra |
-| `cmd-shift-e` | `t3-tabs.files` | Opens the panel on Files, or closes it if it's already showing Files |
-| `cmd-shift-j` | `t3-tabs.project` | Opens the panel on Project, or closes it if it's already showing Project |
-| `cmd-shift-o` | `t3-tabs.routes` | Opens the panel on Ports, or closes it if it's already showing Ports |
-| `alt-t` | `t3-tabs.surface-menu` | Opens + 's menu at the window's top right, with the panel shown or hidden: `1` Nexus, `2` Artifacts, `3` Chats, `4` Ports, then `F` Files and `R` Review. The letters `P`, `M`, `C` and `O` pick too |
-| `alt-1` … `alt-4` | `t3-tabs.surface:<page>` | Opens the panel on Artifacts (`1`), Nexus (`2`), Chats (`3`) or Ports (`4`) and puts the keyboard there. These aren't the menu's numbers, where Nexus is `1` and Artifacts `2`. Unlike the toggles, it never closes the panel |
-| `alt-tab` | `t3-tabs.focus-chat` | Hides both sidebars and Details and puts the keyboard on the terminal. Pressed again with both still hidden, brings back the ones it hid |
-| `ctrl-tab` / `ctrl-shift-tab` in Files, Review or Artifacts | `t3-tabs.panel-next` / `t3-tabs.panel-prev` | The next or previous panel tab, going around; it takes the keyboard so the next press goes on from there |
-| `cmd-w`, `ctrl-alt-shift-x` in Files or Review | `t3-files.close`, `review.close` | Close the active panel tab, not the terminal |
-| `cmd-t` in Files or Review | `t3-chrome.surface-menu` | Open + under it; `1`-`4` add Nexus, Artifacts, Chats, Ports; F / R add Files / Review |
-| `cmd-t`, `ctrl-alt-c` with terminal focus | `t3-tabs.new` | New terminal tab |
-| `ctrl-1…9`, `ctrl-alt-shift-1…9` | `t3-tabs.space:<n>` | Your nth space, not counting Home |
-| `cmd-alt-]` / `cmd-alt-[`, `ctrl-alt-shift-]` / `ctrl-alt-shift-[` | `t3-tabs.space-next` / `t3-tabs.space-prev` | The next or previous space, going around Home |
-| `cmd-1…9`, `ctrl-alt-1…9` | `t3-tabs.tab:<n>` | The nth tab the bar shows |
-| `cmd-shift-]` / `cmd-shift-[`, `ctrl-tab` / `ctrl-shift-tab`, `ctrl-alt-]` / `ctrl-alt-[` | `t3-tabs.tab-next` / `t3-tabs.tab-prev` | The next or previous tab the bar shows |
-| `cmd-p` | `mod.open:t3-picker` | Go to any pane by its name or program, or back |
-| `cmd-shift-r` / `ctrl-alt-r` | `t3-tabs.cleanup` | Clean up: close idle terminals, stop programs left behind |
-| `cmd-]` / `cmd-[`, `ctrl-shift-]` / `ctrl-shift-[` | `t3-tabs.next` / `t3-tabs.prev` | The next or previous visible top-level agent in the selected sidebar's order, stopping at either end, shown or hidden. Both Inbox and Lists walk only the currently visible rows (respecting active filters and unfolded sections; a folded shelf or group only includes its row in view) |
-| `cmd-w`, `ctrl-alt-shift-x` | `t3-tabs.close-tab` | Closes the tab, asking first if a program is running in it |
-| `cmd-shift-w`, `ctrl-alt-x` | `t3-tabs.close-pane` | Closes the pane, asking first if a program is running in it |
+| `cmd-shift-b` | `nexus-tabs.details` | Toggle Details |
+| `cmd-b` | `nexus-tabs.toggle-sidebar` | Hides or shows the sidebar, as its buttons do. In this layout it replaces Herdr's `layout.toggle:sidebar` |
+| `cmd-shift-l` | `nexus-tabs.sidebar` | Switches the sidebar between Lists and Inbox; nothing while it is hidden. In this layout it replaces Herdr's `layout.switch` |
+| `cmd-shift-s` | `nexus-tabs.settle` | Settles the agent in view and goes to Home, or brings it back if it's settled. With Inbox selected, shown or hidden; in Lists it does nothing. A busy agent stays, a pinned one loses its pin |
+| `cmd-shift-z` | `nexus-tabs.undo` | Undo, while the Undo notice offers it |
+| `cmd-shift-h` | `nexus-tabs.home` | Goes to Home |
+| `cmd-shift-,` | `nexus-tabs.settings` | Opens the layout's settings |
+| `cmd-alt-b` | `nexus-tabs.panel` | Shows the space panel on the page last shown, or hides it |
+| `cmd-enter` | `nexus-tabs.panel-wide` | Expands the space panel over the work area, opening it first if it's hidden; again, restores its width and leaves it open. With no tab in the panel to show, a hidden one stays hidden |
+| `cmd-shift-g` | `nexus-tabs.review` | Opens the panel on Review, or closes it if it's already showing Review. Only with the Review extra |
+| `cmd-shift-e` | `nexus-tabs.files` | Opens the panel on Files, or closes it if it's already showing Files |
+| `cmd-shift-j` | `nexus-tabs.project` | Opens the panel on Project, or closes it if it's already showing Project |
+| `cmd-shift-o` | `nexus-tabs.routes` | Opens the panel on Ports, or closes it if it's already showing Ports |
+| `alt-t` | `nexus-tabs.surface-menu` | Opens + 's menu at the window's top right, with the panel shown or hidden: `1` Nexus, `2` Artifacts, `3` Chats, `4` Ports, then `F` Files and `R` Review. The letters `P`, `M`, `C` and `O` pick too |
+| `alt-1` … `alt-4` | `nexus-tabs.surface:<page>` | Opens the panel on Artifacts (`1`), Nexus (`2`), Chats (`3`) or Ports (`4`) and puts the keyboard there. These aren't the menu's numbers, where Nexus is `1` and Artifacts `2`. Unlike the toggles, it never closes the panel |
+| `alt-tab` | `nexus-tabs.focus-chat` | Hides both sidebars and Details and puts the keyboard on the terminal. Pressed again with both still hidden, brings back the ones it hid |
+| `ctrl-tab` / `ctrl-shift-tab` in Files, Review or Artifacts | `nexus-tabs.panel-next` / `nexus-tabs.panel-prev` | The next or previous panel tab, going around; it takes the keyboard so the next press goes on from there |
+| `cmd-w`, `ctrl-alt-shift-x` in Files or Review | `nexus-files.close`, `review.close` | Close the active panel tab, not the terminal |
+| `cmd-t` in Files or Review | `nexus-chrome.surface-menu` | Open + under it; `1`-`4` add Nexus, Artifacts, Chats, Ports; F / R add Files / Review |
+| `cmd-t`, `ctrl-alt-c` with terminal focus | `nexus-tabs.new` | New terminal tab |
+| `ctrl-1…9`, `ctrl-alt-shift-1…9` | `nexus-tabs.space:<n>` | Your nth space, not counting Home |
+| `cmd-alt-]` / `cmd-alt-[`, `ctrl-alt-shift-]` / `ctrl-alt-shift-[` | `nexus-tabs.space-next` / `nexus-tabs.space-prev` | The next or previous space, going around Home |
+| `cmd-1…9`, `ctrl-alt-1…9` | `nexus-tabs.tab:<n>` | The nth tab the bar shows |
+| `cmd-shift-]` / `cmd-shift-[`, `ctrl-tab` / `ctrl-shift-tab`, `ctrl-alt-]` / `ctrl-alt-[` | `nexus-tabs.tab-next` / `nexus-tabs.tab-prev` | The next or previous tab the bar shows |
+| `cmd-p` | `mod.open:nexus-picker` | Go to any pane by its name or program, or back |
+| `cmd-shift-r` / `ctrl-alt-r` | `nexus-tabs.cleanup` | Clean up: close idle terminals, stop programs left behind |
+| `cmd-]` / `cmd-[`, `ctrl-shift-]` / `ctrl-shift-[` | `nexus-tabs.next` / `nexus-tabs.prev` | The next or previous visible top-level agent in the selected sidebar's order, stopping at either end, shown or hidden. Both Inbox and Lists walk only the currently visible rows (respecting active filters and unfolded sections; a folded shelf or group only includes its row in view) |
+| `cmd-w`, `ctrl-alt-shift-x` | `nexus-tabs.close-tab` | Closes the tab, asking first if a program is running in it |
+| `cmd-shift-w`, `ctrl-alt-x` | `nexus-tabs.close-pane` | Closes the pane, asking first if a program is running in it |
 
 With a dialog or popup open (Go to, New, a menu, Settings, the command palette, the Actions editor and the like), these close-tab and close-pane keys close it instead, as in Herdr's own layout (the `mod:…` sections of `keys.json`).
 
@@ -116,19 +116,19 @@ By keyboard: move onto a sidebar list with Herdr's `pane.go` and Tab walks every
 
 The updater checks that the layout and key bindings each contain one JSON object and that each required mod has an entry file. If you save either configuration during the copy, it reports the conflict and keeps your edit. Finish saving, then rerun the updater. Its message tells you which files were already updated.
 
-Only one update runs per app home. If an interrupted update leaves `.herdr-inbox-update.lock`, wait for its updater and `rsync` processes to exit, remove the empty lock directory with `rmdir`, then retry.
+Only one update runs per app home. If an interrupted update leaves `.nexus-update.lock`, wait for its updater and `rsync` processes to exit, remove the empty lock directory with `rmdir`, then retry.
 
-Herdr doesn't update mods or layouts from others, and adding this again would install a renamed second copy (`t3-inbox-2`), since an install never overwrites. Update by overwriting instead:
+Herdr doesn't update mods or layouts from others, and adding this again would install a renamed second copy (`nexus-inbox-2`), since an install never overwrites. Update by overwriting instead:
 
 ```sh
-git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/scripts/update.sh
+git clone --depth 1 https://github.com/iurysza/nexus-ui && nexus-ui/scripts/update.sh
 ```
 
-Or tell your Herdr agent: "Update Herdr Inbox: clone github.com/iurysza/herdr-inbox, run its `scripts/update.sh`, then run `herdr-app check` on each `mods/t3-*`." Mods reload by themselves on save; no restart. It needs `jq` and `rsync`, and stops before changing anything if one is missing or your `keys.json` or layout isn't valid JSON.
+Or tell your Herdr agent: "Update Nexus UI: clone github.com/iurysza/nexus-ui, run its `scripts/update.sh`, then run `herdr-app check` on each `mods/nexus-*`." Mods reload by themselves on save; no restart. It needs `jq` and `rsync`, and stops before changing anything if one is missing or your `keys.json` or layout isn't valid JSON.
 
-- It overwrites `mods/t3-*` and `layouts/herdr-inbox.*`, deleting files that are gone, and the Review and theme-export extras and the extra themes you've installed. Extras you haven't are left out.
-- It merges `keys.json`: the repo's keys go into your `layout:herdr-inbox` section and the popups' `mod:…` sections, replacing the same key, and it prints each one it replaced so a remap can go back. Your other keys and sections stay. It also prints keys of yours that aren't in the repo: an old one (`"cmd-shift-a": "t3-tabs.view"`, say) can be deleted.
-- To keep a remap of one of the repo's keys, put it in `keys.local.json` next to `keys.json`, in the same sections (`{"layout:herdr-inbox": {"cmd-1": "t3-tabs.toggle-sidebar"}}`). The update puts those bindings on last, every time.
+- It overwrites `mods/nexus-*` and `layouts/nexus.*`, deleting files that are gone, and the Review and theme-export extras and the extra themes you've installed. Extras you haven't are left out.
+- It merges `keys.json`: the repo's keys go into your `layout:nexus` section and the popups' `mod:…` sections, replacing the same key, and it prints each one it replaced so a remap can go back. Your other keys and sections stay. It also prints keys of yours that aren't in the repo: an old one (`"cmd-shift-a": "nexus-tabs.view"`, say) can be deleted.
+- To keep a remap of one of the repo's keys, put it in `keys.local.json` next to `keys.json`, in the same sections (`{"layout:nexus": {"cmd-1": "nexus-tabs.toggle-sidebar"}}`). The update puts those bindings on last, every time.
 - Kept: pins, folds, sort, the agents' machine filter, the layout's settings, the Settled shelf, settled agents, projects remembered by New, and your actions. From the installed layout: the theme, the sidebar you were on, the focus ring color, the panel's Review slot and the settings of any Review bar or theme-export block whose extra is still installed. Uninstalling an extra removes its blocks on the next update.
 - Lost: your other edits to the overwritten files; make those again. Going on to the next card after a Settle is a setting now, not an edit.
 - If the first install renamed something because of a clash, the script doesn't know: it installs the original names, so point the layout back at your copy or delete it.

@@ -1,4 +1,4 @@
-# Herdr T3
+# Nexus UI
 
 A layout for Herdr App: many agents running at once, with only the ones that need the person in view.
 

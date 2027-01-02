@@ -521,7 +521,7 @@ export default class Project extends View {
   openHarnessFile(item, kind, cx) {
     let node = harnessFileNode(item, kind);
     if (!node) return;
-    // The Chief's own AGENTS.md can be edited here; what agents2 generates is changed at its source.
+    // The Chief's own AGENTS.md can be edited here; what agent-workspace generates is changed at its source.
     const own = [this.project?.dir, ...(this.project?.folders ?? [])].some((d) => d && node.path.startsWith(`${d.replace(/\/+$/, "")}/`));
     if (this.isChief() && own && /\.md$/i.test(node.path) && !isGeneratedPath(node.path, home())) node = { ...node, editable: true, icon: "file-text" };
     this.externalPreviewNode = node;

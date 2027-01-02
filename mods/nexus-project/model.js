@@ -143,7 +143,7 @@ export function overBudgetText(b) {
   return `Over ${formatTokens(b.limit)} (${kb(b.limit)} KB): nexus truncates the agent's context.${top}`;
 }
 
-// What agents2 or another tool generates: shown, never written from here (the person's global rule).
+// What agent-workspace or another tool generates: shown, never written from here (the person's global rule).
 const GENERATED = [".agents/", ".pi/agent/", ".codex/", ".claude/", ".config/opencode/", ".gemini/config/"];
 const generated = (path, home) => Boolean(home) && GENERATED.some((g) => path.startsWith(`${home.replace(/\/+$/, "")}/${g}`));
 

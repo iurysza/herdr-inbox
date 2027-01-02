@@ -180,7 +180,7 @@ export function cliError(res) {
   const doc = parseJson(res);
   if (doc && doc.ok === false && str(doc.error)) return str(doc.error);
   const err = String(res?.stderr ?? "").trim().split("\n").filter(Boolean).pop();
-  if (/unknown command: routes/i.test(String(res?.stderr ?? "") + String(res?.stdout ?? ""))) return "This local-web-gateway has no routes command yet. Apply agents2 to update it.";
+  if (/unknown command: routes/i.test(String(res?.stderr ?? "") + String(res?.stdout ?? ""))) return "This local-web-gateway has no routes command yet. Apply agent-workspace to update it.";
   if (/ENOENT|not found/i.test(err ?? "")) return "local-web-gateway isn't installed.";
   return err || `local-web-gateway exited with ${res?.code ?? "an error"}.`;
 }

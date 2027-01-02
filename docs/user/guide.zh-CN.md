@@ -62,47 +62,47 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
   - **After putting away**：Home（默认），或 Next card：Settle、Snooze、拖走或划走当前查看的 agent 后打开下一张卡片，没有下一张就回 Home。关闭 agent 的标签仍回 Home。
   - **Home shows**：Default 是三个按钮的页面；Terminal 是主目录下的 shell；也可以选你自己的 mod。`~/.config/herdr-app/mods` 里 `mod.json` 写了 `"home": true` 的 mod 才会出现在选项里。选了立即替换。在 Home 的终端里起 agent，这个 space 会原地变成普通 space，按目录命名，画面不动；下次回 Home 会新建一个 Home。
   - **Sidebar shows**（在 Sidebar 页）：Inbox 或 Lists，和 `cmd-shift-l` 是同一个开关。
-- **Keyboard shortcuts**：侧栏底部的键盘按钮列出你现有的全部快捷键，打开时从你的 `keys.json` 读取，后面附上侧栏、Artifacts、Chats 和 Ports 里的单键。输入即可按名称或按键筛选，例如 `cmd enter`。它默认没有快捷键，可以自己绑定 `t3-tabs.shortcuts`。
-- **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/herdr-inbox.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
+- **Keyboard shortcuts**：侧栏底部的键盘按钮列出你现有的全部快捷键，打开时从你的 `keys.json` 读取，后面附上侧栏、Artifacts、Chats 和 Ports 里的单键。输入即可按名称或按键筛选，例如 `cmd enter`。它默认没有快捷键，可以自己绑定 `nexus-tabs.shortcuts`。
+- **聚焦边框**（默认关闭）：把 `~/.config/herdr-app/layouts/nexus.json` 里窗格的 `focus.color` 从 `"background"` 改成 `"accent"`（或其他主题色），聚焦的窗格就会有边框。保存即生效。
 - **Snooze**：鼠标移到卡片上（工作中的也可以，需要你的不行），点时钟选时间。它进 Snoozed 收纳区等待，到点回到原位并标 `Woke`，直到你在选中 Inbox 时看过它，或点一下这个标记。其间需要你时它会出现；这一轮失败、你在查看时给了新工作（Lists 里也算）、置顶或 Settle 都会结束 Snooze。5 秒内可以点 `Undo` 撤回；在收纳区里，悬停一行出现划掉的闹钟（按住划过多行可以一次叫醒整段），也可以把它拖出来。
 - **Chief**：聚焦 `nexus` 的 Chief，**Nexus** 会打开它的页面。**Overview** 列出需要你处理的、进行中的、所有项目和即将到来的事项。点击一行可前往它的负责人；负责人未运行时打开它的 Inbox 讨论；**Wake** 启动已停止的负责人。**Close request** 不能撤回，所以要按两次。失败的作业和不确定是否送达的请求在 **Needs you** 中。**Coming up** 下方的小字写明 `nexus` 不查看哪些来源，这些需要你自己查看。**Why first** 一行写明建议先处理该项的理由，列表顺序不变。**Context** 中的更改在 Chief 下次启动时生效，页面不会替你重新加载它的对话。
 - **Reminders**：agent 让 `nexus` 稍后提醒它的事，在 **Nexus** 的 **Sessions** 顶部列出，悬停可推迟 15 分钟、暂停或恢复、取消。取消不能撤回，所以要按两次。Inbox 中所属项目的卡片只在它运行时，在 **Automation** 里显示它。不属于任何项目的提醒只在 `nexus remind list` 中显示。
 
 ## 快捷键
 
-布局的快捷键写在 `keys.json` 的 `layout:herdr-inbox` 里，安装时会合并进去。下表也列出随布局提供的替代键，例如 Clean up 的 `ctrl-alt-r`。在 Linux 和 Windows 上，也可以在自己的 `keys.json` 里把 Herdr 原生快捷键绑定到下面的命令，使用布局的关闭确认和 space 编号规则。
+布局的快捷键写在 `keys.json` 的 `layout:nexus` 里，安装时会合并进去。下表也列出随布局提供的替代键，例如 Clean up 的 `ctrl-alt-r`。在 Linux 和 Windows 上，也可以在自己的 `keys.json` 里把 Herdr 原生快捷键绑定到下面的命令，使用布局的关闭确认和 space 编号规则。
 
 | 快捷键 | 命令 | 作用 |
 | --- | --- | --- |
-| `cmd-shift-b` | `t3-tabs.details` | 切换详情 |
-| `cmd-b` | `t3-tabs.toggle-sidebar` | 隐藏或显示侧栏，和侧栏按钮一样。在本布局里它取代 Herdr 的 `layout.toggle:sidebar` |
-| `cmd-shift-l` | `t3-tabs.sidebar` | 在 Lists 和 Inbox 之间切换侧栏；侧栏隐藏时不起作用。在本布局里它取代 Herdr 的 `layout.switch` |
-| `cmd-shift-s` | `t3-tabs.settle` | Settle 当前查看的 agent 并回到 Home，已 Settle 的则取回。选中 Inbox 时能用，显示或隐藏都一样；Lists 里不起作用。忙着的不动，置顶的会取消置顶 |
-| `cmd-shift-z` | `t3-tabs.undo` | Undo，提示可撤销时有效 |
-| `cmd-shift-h` | `t3-tabs.home` | 回到 Home |
-| `cmd-shift-,` | `t3-tabs.settings` | 打开布局的设置 |
-| `cmd-alt-b` | `t3-tabs.panel` | 打开 space 面板并停在上次的页面，或关闭它 |
-| `cmd-enter` | `t3-tabs.panel-wide` | 放大 space 面板占满工作区，面板隐藏时先打开；再按一次恢复原宽，面板仍开着。面板里没有标签时，隐藏的面板保持隐藏 |
-| `cmd-shift-g` | `t3-tabs.review` | 打开面板并切到 Review；已在显示 Review 就关闭面板。需装 Review 扩展 |
-| `cmd-shift-e` | `t3-tabs.files` | 打开面板并切到 Files；已在显示 Files 就关闭面板 |
-| `cmd-shift-j` | `t3-tabs.project` | 打开面板并切到 Project；已在显示 Project 就关闭面板 |
-| `cmd-shift-o` | `t3-tabs.routes` | 打开面板并切到 Ports；已在显示 Ports 就关闭面板 |
-| `alt-t` | `t3-tabs.surface-menu` | 在窗口右上角打开 + 菜单，面板显示或隐藏都可用：`1` Nexus、`2` Artifacts、`3` Chats、`4` Ports，然后是 `F` Files 和 `R` Review。字母 `P`、`M`、`C`、`O` 也能选 |
-| `alt-1` … `alt-4` | `t3-tabs.surface:<page>` | 打开面板并切到 Artifacts（`1`）、Nexus（`2`）、Chats（`3`）或 Ports（`4`），键盘移到该页。数字与菜单不同：菜单里 `1` 是 Nexus，`2` 是 Artifacts。与切换键不同，它不会关闭面板 |
-| `alt-tab` | `t3-tabs.focus-chat` | 收起两侧侧栏和 Details，键盘回到终端；两侧仍收起时再按一次，恢复它收起的那些 |
-| Files、Review 或 Artifacts 里 `ctrl-tab` / `ctrl-shift-tab` | `t3-tabs.panel-next` / `t3-tabs.panel-prev` | 下一个或上一个面板标签，首尾相接；切过去的页面拿到键盘，下一次按键接着切 |
-| Files 或 Review 里 `cmd-w`、`ctrl-alt-shift-x` | `t3-files.close`、`review.close` | 关闭活动面板标签，不关终端 |
-| Files 或 Review 里 `cmd-t` | `t3-chrome.surface-menu` | 在 + 下打开菜单，`1`-`4` 添加 Nexus、Artifacts、Chats、Ports，F／R 添加 Files／Review |
-| 终端焦点内 `cmd-t`、`ctrl-alt-c` | `t3-tabs.new` | 新建终端标签 |
-| `ctrl-1…9`、`ctrl-alt-shift-1…9` | `t3-tabs.space:<n>` | 第 n 个 space，不算 Home |
-| `cmd-alt-]` / `cmd-alt-[`、`ctrl-alt-shift-]` / `ctrl-alt-shift-[` | `t3-tabs.space-next` / `t3-tabs.space-prev` | 下一个或上一个 space，跳过 Home |
-| `cmd-1…9`、`ctrl-alt-1…9` | `t3-tabs.tab:<n>` | 标签栏显示的第 n 个标签 |
-| `cmd-shift-]` / `cmd-shift-[`、`ctrl-tab` / `ctrl-shift-tab`、`ctrl-alt-]` / `ctrl-alt-[` | `t3-tabs.tab-next` / `t3-tabs.tab-prev` | 标签栏显示的下一个或上一个标签 |
-| `cmd-p` | `mod.open:t3-picker` | 按名字或程序跳到任一窗格，或回到上一处 |
-| `cmd-shift-r`／`ctrl-alt-r` | `t3-tabs.cleanup` | Clean up：关掉闲置终端，停掉被落下的程序 |
-| `cmd-]` / `cmd-[`、`ctrl-shift-]` / `ctrl-shift-[` | `t3-tabs.next` / `t3-tabs.prev` | 下一个或上一个可见的顶层 agent，按选中侧栏的顺序走，到两端停住，显示或隐藏都一样。Inbox 和 Lists 都只走当前可见的行（遵守筛选和展开的分组／收纳区，折叠项里只算当前查看的那一行） |
-| `cmd-w`、`ctrl-alt-shift-x` | `t3-tabs.close-tab` | 关闭标签，里面有程序在运行时先确认 |
-| `cmd-shift-w`、`ctrl-alt-x` | `t3-tabs.close-pane` | 关闭窗格，里面有程序在运行时先确认 |
+| `cmd-shift-b` | `nexus-tabs.details` | 切换详情 |
+| `cmd-b` | `nexus-tabs.toggle-sidebar` | 隐藏或显示侧栏，和侧栏按钮一样。在本布局里它取代 Herdr 的 `layout.toggle:sidebar` |
+| `cmd-shift-l` | `nexus-tabs.sidebar` | 在 Lists 和 Inbox 之间切换侧栏；侧栏隐藏时不起作用。在本布局里它取代 Herdr 的 `layout.switch` |
+| `cmd-shift-s` | `nexus-tabs.settle` | Settle 当前查看的 agent 并回到 Home，已 Settle 的则取回。选中 Inbox 时能用，显示或隐藏都一样；Lists 里不起作用。忙着的不动，置顶的会取消置顶 |
+| `cmd-shift-z` | `nexus-tabs.undo` | Undo，提示可撤销时有效 |
+| `cmd-shift-h` | `nexus-tabs.home` | 回到 Home |
+| `cmd-shift-,` | `nexus-tabs.settings` | 打开布局的设置 |
+| `cmd-alt-b` | `nexus-tabs.panel` | 打开 space 面板并停在上次的页面，或关闭它 |
+| `cmd-enter` | `nexus-tabs.panel-wide` | 放大 space 面板占满工作区，面板隐藏时先打开；再按一次恢复原宽，面板仍开着。面板里没有标签时，隐藏的面板保持隐藏 |
+| `cmd-shift-g` | `nexus-tabs.review` | 打开面板并切到 Review；已在显示 Review 就关闭面板。需装 Review 扩展 |
+| `cmd-shift-e` | `nexus-tabs.files` | 打开面板并切到 Files；已在显示 Files 就关闭面板 |
+| `cmd-shift-j` | `nexus-tabs.project` | 打开面板并切到 Project；已在显示 Project 就关闭面板 |
+| `cmd-shift-o` | `nexus-tabs.routes` | 打开面板并切到 Ports；已在显示 Ports 就关闭面板 |
+| `alt-t` | `nexus-tabs.surface-menu` | 在窗口右上角打开 + 菜单，面板显示或隐藏都可用：`1` Nexus、`2` Artifacts、`3` Chats、`4` Ports，然后是 `F` Files 和 `R` Review。字母 `P`、`M`、`C`、`O` 也能选 |
+| `alt-1` … `alt-4` | `nexus-tabs.surface:<page>` | 打开面板并切到 Artifacts（`1`）、Nexus（`2`）、Chats（`3`）或 Ports（`4`），键盘移到该页。数字与菜单不同：菜单里 `1` 是 Nexus，`2` 是 Artifacts。与切换键不同，它不会关闭面板 |
+| `alt-tab` | `nexus-tabs.focus-chat` | 收起两侧侧栏和 Details，键盘回到终端；两侧仍收起时再按一次，恢复它收起的那些 |
+| Files、Review 或 Artifacts 里 `ctrl-tab` / `ctrl-shift-tab` | `nexus-tabs.panel-next` / `nexus-tabs.panel-prev` | 下一个或上一个面板标签，首尾相接；切过去的页面拿到键盘，下一次按键接着切 |
+| Files 或 Review 里 `cmd-w`、`ctrl-alt-shift-x` | `nexus-files.close`、`review.close` | 关闭活动面板标签，不关终端 |
+| Files 或 Review 里 `cmd-t` | `nexus-chrome.surface-menu` | 在 + 下打开菜单，`1`-`4` 添加 Nexus、Artifacts、Chats、Ports，F／R 添加 Files／Review |
+| 终端焦点内 `cmd-t`、`ctrl-alt-c` | `nexus-tabs.new` | 新建终端标签 |
+| `ctrl-1…9`、`ctrl-alt-shift-1…9` | `nexus-tabs.space:<n>` | 第 n 个 space，不算 Home |
+| `cmd-alt-]` / `cmd-alt-[`、`ctrl-alt-shift-]` / `ctrl-alt-shift-[` | `nexus-tabs.space-next` / `nexus-tabs.space-prev` | 下一个或上一个 space，跳过 Home |
+| `cmd-1…9`、`ctrl-alt-1…9` | `nexus-tabs.tab:<n>` | 标签栏显示的第 n 个标签 |
+| `cmd-shift-]` / `cmd-shift-[`、`ctrl-tab` / `ctrl-shift-tab`、`ctrl-alt-]` / `ctrl-alt-[` | `nexus-tabs.tab-next` / `nexus-tabs.tab-prev` | 标签栏显示的下一个或上一个标签 |
+| `cmd-p` | `mod.open:nexus-picker` | 按名字或程序跳到任一窗格，或回到上一处 |
+| `cmd-shift-r`／`ctrl-alt-r` | `nexus-tabs.cleanup` | Clean up：关掉闲置终端，停掉被落下的程序 |
+| `cmd-]` / `cmd-[`、`ctrl-shift-]` / `ctrl-shift-[` | `nexus-tabs.next` / `nexus-tabs.prev` | 下一个或上一个可见的顶层 agent，按选中侧栏的顺序走，到两端停住，显示或隐藏都一样。Inbox 和 Lists 都只走当前可见的行（遵守筛选和展开的分组／收纳区，折叠项里只算当前查看的那一行） |
+| `cmd-w`、`ctrl-alt-shift-x` | `nexus-tabs.close-tab` | 关闭标签，里面有程序在运行时先确认 |
+| `cmd-shift-w`、`ctrl-alt-x` | `nexus-tabs.close-pane` | 关闭窗格，里面有程序在运行时先确认 |
 
 有对话框或弹窗开着时（Go to、New、菜单、Settings、命令面板、Actions 编辑器等），这几个关闭标签和窗格的键改为关掉它，和 Herdr 自带布局一样（`keys.json` 里的 `mod:…` 分区）。
 
@@ -116,19 +116,19 @@ Insert 拒绝包含控制字符的路径；可改用 Copy path。
 
 更新器会检查布局和快捷键配置各自包含一个 JSON 对象，并检查必需 mod 的入口文件。如果复制期间保存了布局或快捷键，更新器会保留你的修改，提示冲突和已经更新的内容。保存完毕后重新运行即可。
 
-同一 Herdr 目录每次只运行一个更新。如果中断后留下 `.herdr-inbox-update.lock`，先确认该次更新和 `rsync` 进程都已结束，用 `rmdir` 移除空锁目录，再重试。
+同一 Herdr 目录每次只运行一个更新。如果中断后留下 `.nexus-update.lock`，先确认该次更新和 `rsync` 进程都已结束，用 `rmdir` 移除空锁目录，再重试。
 
-Herdr 不会更新别人做的 mod 和布局。再添加一次也不行：安装从不覆盖已有文件，只会装出一份改了名的副本（如 `t3-inbox-2`）。更新要靠覆盖：
+Herdr 不会更新别人做的 mod 和布局。再添加一次也不行：安装从不覆盖已有文件，只会装出一份改了名的副本（如 `nexus-inbox-2`）。更新要靠覆盖：
 
 ```sh
-git clone --depth 1 https://github.com/iurysza/herdr-inbox && herdr-inbox/scripts/update.sh
+git clone --depth 1 https://github.com/iurysza/nexus-ui && nexus-ui/scripts/update.sh
 ```
 
-也可以对你的 Herdr agent 说：「更新 Herdr Inbox：clone github.com/iurysza/herdr-inbox，运行里面的 `scripts/update.sh`，然后对每个 `mods/t3-*` 跑 `herdr-app check`。」mod 保存后自动重载，不用重启。脚本需要 `jq` 和 `rsync`；缺少其中之一，或者你的 `keys.json`、布局不是有效的 JSON 时，它会在改动任何文件前停下。
+也可以对你的 Herdr agent 说：「更新 Nexus UI：clone github.com/iurysza/nexus-ui，运行里面的 `scripts/update.sh`，然后对每个 `mods/nexus-*` 跑 `herdr-app check`。」mod 保存后自动重载，不用重启。脚本需要 `jq` 和 `rsync`；缺少其中之一，或者你的 `keys.json`、布局不是有效的 JSON 时，它会在改动任何文件前停下。
 
-- 覆盖：`mods/t3-*` 和 `layouts/herdr-inbox.*`（并删掉已移除的文件），以及你已安装的 Review、主题导出扩展和附带主题。没安装的扩展不会被装上。
-- 合并 `keys.json`：仓库的按键写进你的 `layout:herdr-inbox` 分区和弹窗的 `mod:…` 分区，相同的键被替换，并逐条打印被替换的，方便你改回去；其他按键和分区不动。你的分区里有、仓库没有的键也会打印出来：旧键（比如 `"cmd-shift-a": "t3-tabs.view"`）可以删掉。
-- 想保留对仓库某个按键的改动，把它写进 `keys.json` 旁边的 `keys.local.json`，分区相同（`{"layout:herdr-inbox": {"cmd-1": "t3-tabs.toggle-sidebar"}}`）。每次更新都会在最后写入这些绑定。
+- 覆盖：`mods/nexus-*` 和 `layouts/nexus.*`（并删掉已移除的文件），以及你已安装的 Review、主题导出扩展和附带主题。没安装的扩展不会被装上。
+- 合并 `keys.json`：仓库的按键写进你的 `layout:nexus` 分区和弹窗的 `mod:…` 分区，相同的键被替换，并逐条打印被替换的，方便你改回去；其他按键和分区不动。你的分区里有、仓库没有的键也会打印出来：旧键（比如 `"cmd-shift-a": "nexus-tabs.view"`）可以删掉。
+- 想保留对仓库某个按键的改动，把它写进 `keys.json` 旁边的 `keys.local.json`，分区相同（`{"layout:nexus": {"cmd-1": "nexus-tabs.toggle-sidebar"}}`）。每次更新都会在最后写入这些绑定。
 - 会保留的内容包括置顶、折叠、排序、Agents 的机器筛选、布局的设置、Settled 收纳区和已 Settle 的 agent、New 记住的项目，以及你的动作。已安装布局里的主题、当前侧栏、聚焦边框颜色、面板的 Review 位，以及仍已安装的 Review 栏和主题导出块配置也会保留。扩展卸载后，下次更新会移除它的布局块。
 - 会丢掉：你对被覆盖文件的其他修改，需要重新改。Settle 后跳到下一张卡片现在是一项设置，不用再改文件。
 - 如果首次安装时因为重名改过名字，脚本并不知道：它会装上原来的名字，你可以让布局改回指向自己那份，或者删掉那份。

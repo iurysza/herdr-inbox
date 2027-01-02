@@ -201,7 +201,7 @@
     "cmd-shift-w": "overlay.close",
     "ctrl-alt-x": "overlay.close"
   },
-  "mod:mentions": {
+  "mod:nexus-artifacts": {
     "cmd-t": "nexus-chrome.surface-menu",
     "cmd-w": "nexus-tabs.panel-close-surface",
     "ctrl-alt-shift-x": "nexus-tabs.panel-close-surface",
@@ -212,7 +212,7 @@
     "ctrl-alt-h": "nexus-tabs.panel-resize:40",
     "ctrl-alt-l": "nexus-tabs.panel-resize:-40"
   },
-  "mod:chats": {
+  "mod:nexus-chats": {
     "cmd-t": "nexus-chrome.surface-menu",
     "cmd-w": "nexus-tabs.panel-close-surface",
     "ctrl-alt-shift-x": "nexus-tabs.panel-close-surface",

@@ -22,8 +22,8 @@ const config = {
   "layout:nexus": { "cmd-b": "nexus-tabs.toggle-sidebar", "cmd-1": "nexus-tabs.toggle-sidebar", "cmd-2": "nexus-tabs.mentions", "alt-1": "nexus-tabs.surface:mentions", "cmd-p": "mod.open:nexus-picker",
     "cmd-enter": "nexus-tabs.panel-wide", "cmd-4": "nexus-tabs.tab:4", "cmd-5": "nexus-tabs.tab:5", "cmd-6": "nexus-tabs.tab:6", "cmd-9": "nexus-tabs.tab:9", "cmd-t": "nexus-tabs.new", "cmd-shift-a": "nexus-tabs.view" },
   "layout:other": { "cmd-9": "app.quit" },
-  "mod:chats": { "cmd-w": "nexus-tabs.panel-close-surface", "ctrl-alt-h": "nexus-tabs.panel-resize:40" },
-  "mod:mentions": { "cmd-w": "nexus-tabs.panel-close-surface" },
+  "mod:nexus-chats": { "cmd-w": "nexus-tabs.panel-close-surface", "ctrl-alt-h": "nexus-tabs.panel-resize:40" },
+  "mod:nexus-artifacts": { "cmd-w": "nexus-tabs.panel-close-surface" },
   "mod:nexus-menu": { "cmd-w": "overlay.close" }, "mod:help": { "cmd-w": "overlay.close" },
 };
 const groups = m.shortcutGroups(config);
@@ -59,7 +59,7 @@ assert.deepEqual(plain(rowsOf(m.shortcutGroups({ global: { "cmd-x": null, "cmd-y
 assert.deepEqual(plain(m.configOfKeys([{ section: "global", keys: "cmd-q", action: "app.quit" }])), { global: { "cmd-q": "app.quit" } });
 
 // A mod's own keys show only with the mod installed.
-assert.deepEqual(plain(m.shortcutGroups({}, { installed: ["mentions"] }).map((g) => g.title)), ["In Artifacts"]);
+assert.deepEqual(plain(m.shortcutGroups({}, { installed: ["nexus-artifacts"] }).map((g) => g.title)), ["In Artifacts"]);
 
 const found = (q) => plain(rowsOf(m.filterShortcuts(groups, q)).map((r) => r[1]));
 assert.equal(m.filterShortcuts(groups, "  "), groups);
@@ -83,7 +83,7 @@ async function dialog(file, zoom = 1, scrolled = []) {
     Input: { new: () => element("input") }, InputState: { new: () => ({ on: (e, f) => { on[e] = f; }, focus() {}, value: () => c.typed, set_value(v) { c.typed = v; } }) },
     ScrollHandle: { new: () => ({ scroll_to_item: (i) => scrolled.push(i), offset: () => ({ y: 0 }), viewport_size: () => ({ height: 400 }) }) },
     theme: () => ({ foreground: "#ffffff", accent: "#0000ff", border: "#222222" }), props: () => ({ overlay: "ov" }), closeOverlay: (id) => closed.push(id), shared: () => undefined, setShared() {},
-    appHome: () => "/app", readTextFile: async (p) => p === "/app/keys.json" ? file : p.includes("/chats/") ? "{}" : null, keys: () => [{ section: "global", keys: "cmd-q", action: "app.quit" }],
+    appHome: () => "/app", readTextFile: async (p) => p === "/app/keys.json" ? file : p.includes("/nexus-chats/") ? "{}" : null, keys: () => [{ section: "global", keys: "cmd-q", action: "app.quit" }],
     window: () => ({ platform: "macos" }), settings: () => ({ zoom }), viewport_size: () => ({ height: 900, width: 1400 }), typed: "" });
   vm.runInContext(kit.bundle(read, "shortcuts.js") + "\nglobalThis.api = { initShortcuts, shortcutsView };", c);
   c.window = Object.assign(() => ({ platform: "macos" }), { viewport_size: () => ({ height: 900, width: 1400 }) });

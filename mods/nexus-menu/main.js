@@ -227,7 +227,7 @@ function menuIcon(command, label, args) {
 function shortcut(name, args, bound = keys()) {
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
-  // A layout's own keys too: Settle's is the herdr-inbox layout's.
+  // A layout's own keys too: Settle's is the nexus layout's.
   const k = bound.find((b) => (b.section === "global" || b.section?.startsWith("layout:")) && (b.action === name || b.action === `${name}:${value}`));
   return k ? keyLabel(k.keys) : "";
 }

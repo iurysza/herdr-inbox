@@ -119,7 +119,7 @@ const fullRoomRaw = {
       taskId: "tsk_lead_1",
       cardId: "crd_01",
       threadUrl: "http://127.0.0.1:61726/#project=prj_ai&thread=msg_1",
-      sourceUrl: "https://github.com/iurysza/herdr-inbox",
+      sourceUrl: "https://github.com/iurysza/nexus-ui",
       createdAt: "2026-12-17T12:00:00Z",
       sourceIds: ["tsk_lead_1", "crd_01"],
     },

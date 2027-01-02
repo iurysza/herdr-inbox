@@ -1,13 +1,13 @@
 # Ports
 
-The Ports page (`t3-routes`; its page, mod and command ids stay `routes`): the web servers this Mac serves, from `local-web-gateway`. Tabs and their lifecycle are in [space-panel](space-panel.md); shared sizes in [t3-tokens](../t3-tokens.md).
+The Ports page (`nexus-ports`; its page and command ids stay `routes`): the web servers this Mac serves, from `local-web-gateway`. Tabs and their lifecycle are in [space-panel](space-panel.md); shared sizes in [t3-tokens](../t3-tokens.md).
 
 ## The `local-web-gateway` seam
 
 - `model.js` is the only place that knows the CLI's verbs and JSON fields; `main.js` runs what it builds and renders what it normalises. A field change is a `model.js` change and a `check-model.cjs` case.
 - Read: `local-web-gateway routes --json [--space NAME --space-folders P1,P2]`, on space change, Refresh, after an action, and every 5 s only while the page is in front (ADR 0003). A remote space runs it on that machine. Each call times out at 15 s; the last good list stays on screen.
 - Writes: `route expose|stop|restore|hide|unhide|pin|unpin|kill … --json`, built by `actionArgs`, which returns null for a card that can't take the action. Undo is the `UNDO` pair, aimed with what the answer reported (`undoRoute`: a new slug or port). Undo of a pin or unpin goes to the space it was done in (`notice.spaceName`). Kill has no Undo and asks on the card first, about one process (`sameProcess`: card, machine, port, pid and name): any change of those drops the question, and a button drawn for it does nothing. Two processes under one key can't be told apart, so that card has no Kill. The gateway asks the process to quit and waits briefly, so `ok` alone isn't an end: only `killed: true` for that pid says Killed. `killed: false` says it's still running, and any other answer, or none, that it couldn't be confirmed (`killProblem`). Each reads the list again; nothing is retried, and another Kill is asked anew.
-- An installed gateway without the `routes` verb answers `Unknown command`: `cliError` turns that into "Apply agents2". Rows without a key or a link drop; a repeated key keeps its first row.
+- An installed gateway without the `routes` verb answers `Unknown command`: `cliError` turns that into "Apply agent-workspace". Rows without a key or a link drop; a repeated key keeps its first row.
 
 ## List
 
@@ -24,7 +24,7 @@ A route's agent shows by its alias, else its space; a raw hc address (`t29q`) ne
 ## Preview and Annotate
 
 - Both replace the whole page, never a drawer in the list; `← Ports`, Esc or the panel's close goes back. The panel's wide toggle sits in the bar.
-- `shared/browser-view.js` is the live page; `preview.js` adds the bar and Annotate. The page is drawn by Mentions' `browserd.mjs`, vendored byte-identical, using Mentions' daemon folder (`data/mentions-browser`, engine 9), so one Chromium serves both. Frames are files; two stay stacked so a new one never flashes.
+- `shared/browser-view.js` is the live page; `preview.js` adds the bar and Annotate. The page is drawn by Nexus Artifacts' `browserd.mjs`, vendored byte-identical, using the shared daemon folder (`data/mentions-browser`, engine 9), so one Chromium serves both. Frames are files; two stay stacked so a new one never flashes.
 - Annotate runs `fb/plannotator-session.mjs` detached (`plannotator --browser none annotate <url>`), loads its loopback URL in the same view, and polls its state every 600 ms; on Send it runs `hc send <agent>` and says whether the notes went. Closing stops the session.
 - Hidden, the view stops drawing (`pause`); shown again, it asks for a fresh frame.
 - A remote space's local link isn't this Mac's, so Preview loads its Tailnet link.

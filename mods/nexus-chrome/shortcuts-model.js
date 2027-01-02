@@ -73,10 +73,10 @@ const SHORTCUT_NAMES = {
   "pane.close": ["panes", "Close pane"],
 
   "app.palette": ["tools", "Command palette"],
-  "open:pilot": ["tools", "Pilot"],
-  "pilot.back": ["tools", "Back"],
-  "pilot.tab-next": ["tools", "Next Pilot tab"],
-  "pilot.tab-prev": ["tools", "Previous Pilot tab"],
+  "open:nexus-pilot": ["tools", "Pilot"],
+  "nexus-pilot.back": ["tools", "Back"],
+  "nexus-pilot.tab-next": ["tools", "Next Pilot tab"],
+  "nexus-pilot.tab-prev": ["tools", "Previous Pilot tab"],
   "open:herdr-nvim": ["tools", "Neovim", "nvim editor"],
   "herdr-nvim.pick": ["tools", "Pick a file for Neovim", "nvim open"],
   "herdr-nvim.reveal": ["tools", "Reveal file in Neovim's tree", "nvim"],
@@ -130,15 +130,15 @@ const AIMS = ["left", "down", "up", "right"];
 
 // Commands this layout no longer has: a keys.json that still binds one presses into nothing.
 const GONE = new Set(["nexus-tabs.view"]);
-const PANEL_MODS = new Set(["mentions", "chats", "nexus-project", "nexus-ports", "nexus-files", "review"]);
+const PANEL_MODS = new Set(["nexus-artifacts", "nexus-chats", "nexus-project", "nexus-ports", "nexus-files", "review"]);
 const SIDEBAR_MODS = new Set(["nexus-inbox", "nexus-agents", "nexus-spaces"]);
 
 // Keys the mods answer themselves, so keys.json has none of them. Each is read off the mod's own key handler; `mod` must be installed.
 export const BUILT_IN = [
   { id: "sidebar-keys", title: "In the sidebar", mod: "nexus-inbox", rows: [["j k", "Move down or up"], ["h l", "Fold or unfold"], ["g shift-g", "First or last"], ["enter", "Open"], ["/", "Search"], ["escape", "Back to the terminal"]] },
-  { id: "artifacts-keys", title: "In Artifacts", mod: "mentions", rows: [["i", "Switch between For me and All"], ["v", "Next view: cards, list, calendar"], ["c", "Calendar"], ["/", "Search"], ["j k", "Move down or up"],
+  { id: "artifacts-keys", title: "In Artifacts", mod: "nexus-artifacts", rows: [["i", "Switch between For me and All"], ["v", "Next view: cards, list, calendar"], ["c", "Calendar"], ["/", "Search"], ["j k", "Move down or up"],
     ["enter", "Open preview"], ["[ ]", "Previous or next preview"], ["a", "Annotate"], ["e", "Open in Neovim"], ["o", "Open in the default app"], ["y", "Copy path or link"], ["p", "Pin or unpin"], ["x", "Remove"]] },
-  { id: "chats-keys", title: "In Chats", mod: "chats", rows: [["j k", "Move down or up"], ["enter", "Open chat"], ["f", "Next filter"], ["s", "Switch scope"], ["i", "Inspect chat"], ["cmd-enter", "Go to its terminal"], ["escape", "Back"]] },
+  { id: "chats-keys", title: "In Chats", mod: "nexus-chats", rows: [["j k", "Move down or up"], ["enter", "Open chat"], ["f", "Next filter"], ["s", "Switch scope"], ["i", "Inspect chat"], ["cmd-enter", "Go to its terminal"], ["escape", "Back"]] },
   { id: "ports-keys", title: "In Ports", mod: "nexus-ports", rows: [["j k", "Move down or up"], ["right left", "Show or hide link and actions"], ["enter", "Open preview"], ["1 2 3", "This space, All or Hidden"], ["a", "Annotate"], ["o", "Open in the browser"], ["y", "Copy link"], ["q", "QR code"],
     ["e", "Expose or stop sharing"], ["h", "Hide or show"], ["p", "Pin or unpin"], ["x", "Kill the process"], ["r", "Refresh"]] },
 ];
