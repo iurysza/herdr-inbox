@@ -185,6 +185,8 @@ export default class WorkspaceChrome extends View {
       };
       const summaryW = this.noticeSummaryW?.[summary], undoW = this.noticeUndoW?.[undoText];
       const showSummary = !(this.noticeW != null && summaryW > 0 && undoW > 0 && summaryW + 4 + undoW > this.noticeW + 0.5);
+      // Hold opacity at 0 until the slot and text widths are measured so the notice fades in at its final layout without flashing.
+      const noticeReady = !noticeActive || (this.noticeW != null && summaryW > 0 && this.noticeUndoW?.[undoKeyed] > 0 && undoW > 0);
       const undoButton = noticeActive && h_flex().id("undo-notice-undo").flex_none().h(24).items_center().whitespace_nowrap().font_medium().text_color(t.foreground)
         .on_size_change(noteW("noticeUndoW", undoText))
         .when(undoLive, (el) => el.hover((s) => s.underline()).on_hover(glow(this, "undo-notice-undo")).role("button")
@@ -194,7 +196,7 @@ export default class WorkspaceChrome extends View {
         .when(undoLive, (el) => stop(this, t, "undo-notice-undo", el, 4));
       // Match T3's SidebarThreadUndoNotice: the summary fits whole beside Undo or is omitted, never truncated to "…".
       const notice = noticeActive && h_flex().id(`undo-notice-${undo.gen}`).flex_1().min_w(0).h(24).justify_end().gap(4).items_center()
-        .text_size(11).text_color(t.dim).opacity(undo.shown ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
+        .text_size(11).text_color(t.dim).opacity(undo.shown && noticeReady ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
         .when(showSummary, (el) => el.child(div().id("undo-notice-summary").flex_none().whitespace_nowrap().child(summary)))
         // As T3's InlineButton: medium, foreground, underlined on hover.
         // T3's names its key in the button (threadUndoLabel), so it has no tooltip.
@@ -229,7 +231,8 @@ export default class WorkspaceChrome extends View {
     const { trigger: filterTrigger, filterW } = sidebarFilterTrigger(this, t, { inbox, cx });
     // One look always, as T3's (brand.js): a click goes Home. The name gets what's left past the inset, the right padding, the toggle,
     // BRAND_GAP, the rest of the button, the filter button and the mode switch; short of room it gives way whole, never the tile or the buttons.
-    const named = !this.brandW || this.brandW - left - 8 - 28 - BRAND_GAP - BRAND_FIXED - filterW - 28 >= (this.brandNameW || 0);
+    const railW = this.brandW ?? sidebarParts(root).rail?.size?.px;
+    const named = !railW || railW - left - 8 - 28 - BRAND_GAP - BRAND_FIXED - filterW - 28 >= (this.brandNameW || 40);
     return focusRoot(this, h_flex().id("brand").size_full().bg(t.chrome).pl(left).pr(8).items_center()
       .on_size_change((size, cx) => { const bw = size.width / zoom; if (this.brandW !== bw) { this.brandW = bw; cx.notify(); } })
       // T3's 28px title bar button.

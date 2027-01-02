@@ -27,5 +27,5 @@ export function brand(view, t, { named, zoom }) {
     .on_click(() => run("t3-tabs.home"))
     .child(image("frame/welcome/herdr.png").size(16).flex_none().rounded(4))
     .when(named, (el) => el.child(div().id("home-name").flex_none().child("Herdr")
-      .on_size_change((size, cx) => { view.brandNameW = size.width / zoom; cx.notify(); }))));
+      .on_size_change((size, cx) => { const w = size.width / zoom; if (view.brandNameW !== w) { view.brandNameW = w; cx.notify(); } }))));
 }
