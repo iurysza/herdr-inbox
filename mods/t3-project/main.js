@@ -23,7 +23,7 @@ import {
   emptyRoom, crewId, classifyRoomError, normalizeRoom, normalizeResolveResult, normalizeReloadLeadResult, roomArgs, roomResolveArgs, leadReloadArgs,
   pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, resolveLead, isLeadAgent, isTerminalLive, isAgentLive, filterAgents, groupAgents, agentCounts,
   agentsForCard, safeHttpUrl, parsePanelLink, matchCardWorkerAgent,
-  findProjectFile, projectRelPath, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewIsScheduled, crewBuiltIn, roleJsonSchedules,
+  findProjectFile, projectRelPath, projectOn, roomOn, formatDuration, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewEnableArgs, crewDisableArgs, crewAddArgs, crewWithAdded, crewScheduleOn, crewIsScheduled, crewBuiltIn, roleJsonSchedules,
   normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs,
 } from "./room-model.js";
 import {
@@ -1077,7 +1077,7 @@ export default class Project extends View {
         const p = normalizeShow(rawShow, home());
         const budget = p.budget ?? await this.estimate(p);
         if (stale()) return;
-        nextProject = { ...p, budget, reminders: normalizeReminders(rawShow.reminders, slug) };
+        nextProject = projectOn(machine, { ...p, budget, reminders: normalizeReminders(rawShow.reminders, slug) });
       }
 
       this.loading = false;
@@ -1112,7 +1112,7 @@ export default class Project extends View {
           this.roomStaleError = "";
         }
       } else {
-        const norm = normalizeRoom(rawRoom, slug);
+        const norm = roomOn(machine, normalizeRoom(rawRoom, slug));
         if (!norm.available) {
           if (this.roomLoaded && this.room.available) this.roomStaleError = norm.error;
           else this.room = norm;
@@ -1153,7 +1153,7 @@ export default class Project extends View {
         cx.notify();
         return;
       }
-      const norm = normalizeRoom(raw, slug);
+      const norm = roomOn(machine, normalizeRoom(raw, slug));
       if (!norm.available) {
         this.roomStaleError = norm.error;
         cx.notify();
@@ -1785,8 +1785,6 @@ export default class Project extends View {
     const armed = this.reminderArmed === r.id, paused = r.status === "paused", over = this.hoveredReminder === r.id;
     const when = reminderWhen(r, now), expiry = reminderExpiry(r, now);
     const glyph = r.kind === "routine" ? `${MOD}/icons/repeat.svg` : r.kind === "after" ? `${MOD}/icons/hourglass.svg` : `${MOD}/icons/clock.svg`;
-    // A remote terminal's address carries its machine; nexus there names it alone, as another machine may its own.
-    const address = this.machine && !r.terminal.includes("/") ? `${this.machine}/${r.terminal}` : r.terminal;
     const act = (verb, icon, label) => this.icon(t, `${id}-${verb}`, icon, label, (cx) => this.remindAction(verb, r.id, cx));
     // A cancelled reminder can't come back, so it takes a second press.
     const cancel = this.icon(t, `${id}-cancel`, "x", armed ? "Press again to cancel" : "Cancel reminder", (cx) => {
@@ -1811,7 +1809,7 @@ export default class Project extends View {
           .child(cancel))))
       .child(h_flex().pl(20).gap(6).min_w(0).items_center().text_size(TEXT.label).text_color(t.dim)
         .when(Boolean(r.terminal), (el) => el.child(this.chip(t, `${id}-terminal`, r.terminal, r.alive ? `Focus ${r.terminal}` : `${r.terminal} is closed`, () => {
-          if (r.alive) run("agent.focus", { terminal: address });
+          if (r.alive) run("agent.focus", { terminal: r.terminal });
           else notify({ title: "Terminal no longer live", body: r.terminal, level: "info" });
         }, r.alive ? null : WARN)))
         .when(Boolean(expiry), (el) => el.child(div().id(`${id}-expiry`).flex_1().min_w(0).truncate().child(expiry))))

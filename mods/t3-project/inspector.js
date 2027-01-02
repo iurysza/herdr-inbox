@@ -14,7 +14,7 @@ import {
   emptyRoom, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult,
   classifySessionError, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, isLeadAgent, isCrewAgent, roleLabel, isAgentLive, resolveLead, leadOnTerminal,
   childAgents, formatDuration, artifactDisplayName, defaultFollowUpCard,
-  encodePanelLink, resolveDelegator,
+  encodePanelLink, resolveDelegator, roomOn, terminalOn,
 } from "./room-model.js";
 
 const MOD = "mods/t3-project";
@@ -200,7 +200,7 @@ function refreshInspectorTask(view, cx) {
       cx.notify();
       return;
     }
-    const norm = normalizeRoom(raw, view.overlaySlug);
+    const norm = roomOn(view.overlayMachine, normalizeRoom(raw, view.overlaySlug));
     if (!norm.available) {
       view.insError = norm.error;
       cx.notify();
@@ -279,7 +279,7 @@ function runExplicitResume(view, agent, cx) {
       cx.notify();
       return;
     }
-    view.insResume = { busy: false, error: "", terminal: parsed.terminal };
+    view.insResume = { busy: false, error: "", terminal: terminalOn(view.overlayMachine, parsed.terminal) };
     notify({ title: `Resumed ${agent.title}`, body: parsed.terminal ? `Opened visible terminal ${parsed.terminal}.` : "Opened visible session terminal.", level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
@@ -339,7 +339,7 @@ function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
       cx.notify();
       return;
     }
-    const norm = normalizeRoom(raw, view.overlaySlug);
+    const norm = roomOn(view.overlayMachine, normalizeRoom(raw, view.overlaySlug));
     if (!norm.available) {
       view.insError = norm.error;
       cx.notify();
@@ -399,7 +399,7 @@ function runReloadLead(view, agent, cx) {
     if (parsed.taskId && parsed.taskId !== targetId) {
       switchInspectorTask(view, parsed.taskId, cx, view.insTab);
     } else {
-      refreshInspectorLiveLead(view, cx, parsed.terminal);
+      refreshInspectorLiveLead(view, cx, terminalOn(view.overlayMachine, parsed.terminal));
     }
   });
 }
@@ -466,7 +466,7 @@ function submitFollowUp(view, agent, cx) {
       cx.notify();
       return;
     }
-    f.result = { terminal: parsed.terminal, taskId: parsed.taskId, cardId: parsed.cardId };
+    f.result = { terminal: terminalOn(view.overlayMachine, parsed.terminal), taskId: parsed.taskId, cardId: parsed.cardId };
     notify({ title: "Follow-up spawned", body: parsed.terminal ? `Started ${parsed.terminal} from ${agent.taskId}.` : `Spawned follow-up from ${agent.taskId}.`, level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
@@ -676,7 +676,7 @@ function renderOverviewTab(view, t, agent, room, live, liveTerms) {
   const dur = formatDuration(agent.startedAt, agent.finishedAt);
   const children = childAgents(room.agents, agent.taskId);
   const parentAgent = agent.parentTaskId ? room.agents.find((a) => a.taskId === agent.parentTaskId) : null;
-  const delegator = resolveDelegator(agent, room.agents, liveTerms);
+  const delegator = resolveDelegator(agent, room.agents, liveTerms, view.overlayMachine);
 
   return v_flex().id("t3-ins-overview").gap(10)
     .child(v_flex().p(10).gap(2).rounded(8).border(1).border_color(t.border).bg(alpha(t.foreground, "04"))

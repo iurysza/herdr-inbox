@@ -62,6 +62,16 @@ export const isCrewAgent = (agent) => str(agent?.role).trim().toLowerCase() === 
 /** What an agent is called in a row. */
 export const roleLabel = (agent) => (isLeadAgent(agent) ? "Lead" : isCrewAgent(agent) ? "Crew" : str(agent?.role));
 
+/** A terminal nexus named on `machine` (null: this computer) as Herdr lists it here, `machine/tN`: its bare id may be another terminal's. */
+export const terminalOn = (machine, terminal) => (machine && terminal && !terminal.includes("/") ? `${machine}/${terminal}` : terminal);
+/** `room` with its runs' terminals as terminalOn names them. */
+export const roomOn = (machine, room) => (machine ? { ...room, agents: room.agents.map((a) => ({ ...a, terminal: terminalOn(machine, a.terminal) })) } : room);
+/** nexus show's project, its Lead, cards and reminders the same way. */
+export const projectOn = (machine, p) => (machine ? { ...p, lead: p.lead && { ...p.lead, terminal: terminalOn(machine, p.lead.terminal) },
+  board: { ...p.board, cards: p.board.cards.map((c) => ({ ...c, workers: c.workers.map((w) => ({ ...w, terminal: terminalOn(machine, w.terminal) })) })) },
+  reminders: remindersOn(machine, p.reminders) } : p);
+export const remindersOn = (machine, list) => arr(list).map((r) => ({ ...r, terminal: terminalOn(machine, r.terminal) }));
+
 /** True when a terminal address currently exists in Herdr's live terminals list. */
 export function isTerminalLive(terminalAddr, liveTerms = []) {
   const addr = str(terminalAddr).trim();
@@ -805,13 +815,13 @@ export function parsePanelLink(cmd) {
  * Resolve `agent.delegatedBy` cleanly whether `nexus` stored a `taskId`, a `<machine>/<terminal>` / `<terminal>` address,
  * or a plain label, avoiding broken `--task <terminal>` inspector jumps.
  */
-export function resolveDelegator(agent, agents = [], liveTerms = []) {
+export function resolveDelegator(agent, agents = [], liveTerms = [], machine = null) {
   const raw = str(agent?.delegatedBy).trim();
   if (!raw || raw === str(agent?.parentTaskId).trim()) return null;
   const list = arr(agents);
   const byTask = list.find((a) => a.taskId === raw);
   if (byTask) return { kind: "task", taskId: byTask.taskId, label: byTask.title || byTask.taskId };
-  const bare = raw.includes("/") ? raw.split("/").filter(Boolean).at(-1) ?? raw : raw;
+  const bare = terminalOn(machine, raw.split("/").filter(Boolean).at(-1) ?? raw);
   const byTerm = list
     .filter((a) => a.terminal && (a.terminal === raw || a.terminal === bare))
     .sort((a, b) => Number(isLeadAgent(b)) - Number(isLeadAgent(a)) || Number(isActiveAgent(b, liveTerms)) - Number(isActiveAgent(a, liveTerms)) || (ts(b.startedAt) - ts(a.startedAt)))[0];

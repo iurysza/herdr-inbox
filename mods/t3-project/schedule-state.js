@@ -2,7 +2,7 @@
 // reminder and Clockwork's tasks. This project's crew and reminders are the room's, which main.js keeps.
 import { exec } from "herdr";
 import { cliError, parseJson } from "./model.js";
-import { normalizeCrewList, normalizeReminders } from "./room-model.js";
+import { normalizeCrewList, normalizeReminders, remindersOn } from "./room-model.js";
 import { REMINDERS_ARGS, TASKS_ARGS, logArgs, normalizeLog, normalizeTasks } from "./schedule-model.js";
 
 // All projects runs nexus once for each, so it is read less often.
@@ -78,7 +78,7 @@ export class ScheduleState {
     this.reading = true;
     cx.spawn(async (cx) => {
       await Promise.all(this.view === "log" ? [log(this.kind)]
-        : this.view === "reminders" ? (all ? [take("reminders", "nexus", REMINDERS_ARGS, (raw) => (Array.isArray(raw?.reminders) ? normalizeReminders(raw.reminders, null) : null), (v) => { this.reminders = v; })] : [])
+        : this.view === "reminders" ? (all ? [take("reminders", "nexus", REMINDERS_ARGS, (raw) => (Array.isArray(raw?.reminders) ? normalizeReminders(raw.reminders, null) : null), (v) => { this.reminders = remindersOn(on, v); })] : [])
           : [log("crew"), ...(all ? [log("task"), crews(), take("tasks", "clockwork", TASKS_ARGS, normalizeTasks, (v) => { this.tasks = v; })] : [])]);
       if (gone()) return;
       this.reading = false; this.readAt = Date.now();
