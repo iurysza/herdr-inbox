@@ -194,22 +194,52 @@ const { api } = ctx;
   }
   assert.deepEqual(visited, ["custom-cancel", "custom-submit", "mode-date", "mode-duration", "custom-date-button", "custom-time"], "Tab wraps cleanly inside Custom snooze Date mode");
 
-  // Duration mode cycles through Duration input (with focus ring) and Unit select.
+  // Duration mode cycles through Duration input (with focus ring on its wrapper, not NumberInput) and Unit select.
   view.mode = "duration";
   view.timeFocused = false;
   view.amountFocused = true;
   tree = api.customView(view);
-  assert.ok(walk(tree).some((n) => n.style?.border === 2 && n.style?.border_color === t.accent), "Duration NumberInput draws a 2px accent focus ring");
+  const numInput = walk(tree).find((n) => n.kind === "number-input");
+  assert.ok(numInput, "Duration NumberInput is rendered");
+  assert.equal(numInput.style.relative, undefined, "NumberInput itself does not attach .relative()");
+  assert.equal(walk(numInput).some((n) => n.style?.border === 2 && n.style?.border_color === t.accent), false, "focus ring is not attached directly as a child of NumberInput");
+  const numWrap = walk(tree).find((n) => n.kind === "div" && n.style?.relative && n.items?.includes(numInput));
+  assert.ok(numWrap, "NumberInput is wrapped in a relative div container");
+  assert.ok(numWrap.items.some((n) => n.style?.border === 2 && n.style?.border_color === t.accent), "wrapper container draws the 2px accent focus ring");
   api.customTab(view, 1, cx);
   assert.equal(api.onStop(view), "custom-unit-button", "Tab advances from Duration to Unit");
 
-  // Calendar opening initializes dayAt to current date; closing restores focus to custom-date-button.
+  // Calendar opening initializes dayAt to current date; Tab to month buttons hides day ring (no double ring); closing restores focus.
   view.mode = "date";
   view.amountFocused = false;
   tree = api.customView(view);
   const pop = find(tree, "custom-date");
   fire(pop, "on_open_change", true, cx);
   assert.ok(view.dayAt, "opening calendar initializes dayAt for visible keyboard highlight");
+  view.dayKeys.focus();
+  const countRings = (el) => walk(el).filter((n) => n.style?.border === 2 && n.style?.border_color === t.accent).length;
+  const dayId = `day-${view.dayAt.getFullYear()}-${view.dayAt.getMonth() + 1}-${view.dayAt.getDate()}`;
+  tree = api.customView(view);
+  assert.equal(countRings(find(tree, dayId)), 1, "focused day cell draws the 2px accent ring");
+  assert.equal(countRings(tree), 1, "only one focus ring is drawn while on the day grid");
+
+  api.customTab(view, 1, cx);
+  assert.equal(api.onStop(view), "month-back", "Tab moves from day grid to month-back");
+  tree = api.customView(view);
+  assert.equal(countRings(find(tree, dayId)), 0, "day cell does not draw a ring while month-back is focused");
+  assert.equal(countRings(tree), 1, "no double focus ring when month-back is focused");
+
+  api.customTab(view, 1, cx);
+  assert.equal(api.onStop(view), "month-on", "Tab moves from month-back to month-on");
+  tree = api.customView(view);
+  assert.equal(countRings(find(tree, dayId)), 0, "day cell does not draw a ring while month-on is focused");
+  assert.equal(countRings(tree), 1, "no double focus ring when month-on is focused");
+
+  api.customTab(view, 1, cx);
+  assert.equal(api.onStop(view), null, "Tab wraps from month-on back to the day grid");
+  tree = api.customView(view);
+  assert.equal(countRings(find(tree, dayId)), 1, "day cell ring returns when focus returns to the day grid");
+
   fire(pop, "on_open_change", false, cx);
   assert.equal(api.onStop(view), "custom-date-button", "closing calendar restores focus to Date button");
 }

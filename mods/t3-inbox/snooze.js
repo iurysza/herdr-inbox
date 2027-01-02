@@ -147,7 +147,7 @@ function calendar(view, t) {
       .when(!past, (el) => el.when(!on, (b) => b.hover((s) => s.bg(t.hover))).role("button").accessibility_label(`${MONTHS[d.getMonth()]} ${d.getDate()}`)
         .on_click((_e, cx) => { pick(d); cx.notify(); }))
       .child(String(d.getDate()))
-      .when(Boolean(view.dayAt) && same(d, view.dayAt), (el) => el.relative().child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)));
+      .when(Boolean(view.dayAt) && !onStop(view) && same(d, view.dayAt), (el) => el.relative().child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)));
   };
   const weeks = Array.from({ length: 6 }, (_, w) => h_flex().children(Array.from({ length: 7 }, (_, i) => day(new Date(y, m, 1 - lead + w * 7 + i)))));
   // One stop for the month's days, as T3's: the panel holds the keyboard and the arrows walk them, the month following.
@@ -268,10 +268,11 @@ export function customView(view) {
     : h_flex().gap(12)
       // As T3's NumberField: − and + either side of the amount, in the frame the other fields have.
       .child(v_flex().flex_1().min_w(0).gap(8).child(label("Snooze for"))
-        .child(NumberInput.new(view.amount).h(32).rounded(8).border(1).border_color(t.border).bg(t.input).text_size(14).text_color(t.foreground).accessibility_label("Duration")
-          .decrement_button(stepper("minus", "Decrease duration", "l"))
-          .increment_button(stepper("plus", "Increase duration", "r"))
-          .when(view.amountFocused, (el) => el.relative().child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)))))
+        .child(div().relative().w_full()
+          .child(NumberInput.new(view.amount).h(32).rounded(8).border(1).border_color(t.border).bg(t.input).text_size(14).text_color(t.foreground).accessibility_label("Duration")
+            .decrement_button(stepper("minus", "Decrease duration", "l"))
+            .increment_button(stepper("plus", "Increase duration", "r")))
+          .when(view.amountFocused, (el) => el.child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)))))
       .child(v_flex().flex_1().min_w(0).gap(8).child(label("Unit")).child(unit));
   // T3's dialog: its header, panel and footer, each with its own padding, in a frame drawn here for T3's 16px corners (Herdr's own is its size).
   return focusRoot(view, v_flex().id("custom-snooze").track_focus(view.keys).w_full().rounded(16).border(1).border_color(t.border).bg(t.popover).shadow_xl().text_size(14)

@@ -26,6 +26,7 @@ const makeHandle = () => {
 };
 const sharedMap = new Map();
 const ran = [];
+const timers = [];
 let currentProps = {};
 const cx = {
   focus_handle: makeHandle,
@@ -33,7 +34,10 @@ const cx = {
   stop_propagation: noop,
   bind_keys: noop,
   spawn: noop,
-  timer: { after: () => ({ cancel: noop }), every: () => ({ cancel: noop }) },
+  timer: {
+    after: (ms, fn) => { const t = { ms, fn, cancel: noop }; timers.push(t); return t; },
+    every: () => ({ cancel: noop }),
+  },
 };
 const inputState = (opts = {}) => {
   let val = opts.value ?? "";
@@ -118,16 +122,31 @@ const { api, Mod: Chrome } = ctx;
   assert.equal(api.onStop(view), "st-chiefIcon", "Tab advances from Chief name to Chief badge");
 }
 
-// 2. Keyboard shortcuts traps Tab / Shift-Tab inside the dialog.
+// 2. Keyboard shortcuts traps Tab / Shift-Tab inside the dialog and focuses the search input after mount.
 {
   currentProps = { view: "shortcuts", overlay: "ov-2" };
+  timers.length = 0;
   const view = {};
   api.initShortcuts(view, cx);
-  api.shortcutsView(view);
-  assert.equal(view.shortcutTyping, true, "opens focused in search input");
+  assert.ok(view.keys, "initShortcuts creates a focus handle for #shortcuts");
+  assert.equal(view.shortcutTyping, true, "opens with shortcutTyping active");
+  const tree = api.shortcutsView(view);
+  const root = find(tree, "shortcuts");
+  assert.ok(root, "#shortcuts root is rendered");
+  assert.equal(root.style.track_focus, view.keys, "#shortcuts tracks view.keys focus handle");
+  assert.ok(walk(tree).some((n) => n.style?.border === 2 && n.style?.border_color === t.accent), "Filter shortcuts draws a 2px accent ring on open");
+  assert.equal(timers.length, 1, "schedules post-mount timer to focus search input");
+  // Simulate GPUI dropping pre-mount InputState.focus(), then running the post-mount timer.
+  focusedHandle = null;
+  timers[0].fn(cx);
+  assert.equal(focusedHandle, view.shortcutSearch, "post-mount timer focuses shortcutSearch when still typing");
 
   api.shortcutsTab(view, 1, cx);
   assert.equal(api.onStop(view), "shortcuts-close", "Tab wraps from search to Close when query is empty");
+
+  // If the timer fires after the user already tabbed away, it must not steal focus back.
+  timers[0].fn(cx);
+  assert.equal(api.onStop(view), "shortcuts-close", "post-mount timer does not steal focus when shortcutTyping is false");
 
   api.shortcutsTab(view, 1, cx);
   assert.equal(view.shortcutTyping, true, "Tab returns from Close to search");

@@ -16,6 +16,8 @@ const SHORTCUTS_KEYS = ["T3Shortcuts > Input", "T3Shortcuts"].flatMap((context) 
 
 export function initShortcuts(view, cx) {
   stopsInit(view, cx, "modal");
+  view.keys = cx.focus_handle();
+  view.keys.focus();
   cx.bind_keys?.(SHORTCUTS_KEYS);
   view.shortcutScroll = ScrollHandle.new();
   view.shortcutQuery = "";
@@ -23,7 +25,9 @@ export function initShortcuts(view, cx) {
   view.shortcutSearch.on("change", (_e, cx) => { view.shortcutQuery = view.shortcutSearch.value(); view.shortcutScroll.scroll_to_item(0); cx.notify(); });
   view.shortcutSearch.on("focus", (_e, cx) => { view.shortcutTyping = true; cx.notify(); });
   view.shortcutSearch.on("blur", (_e, cx) => { view.shortcutTyping = false; cx.notify(); });
+  view.shortcutTyping = true;
   view.shortcutSearch.focus();
+  cx.timer?.after(0, (cx) => { if (view.shortcutTyping) { view.shortcutSearch.focus(); cx.notify(); } });
   const layout = shared("layout") ?? "herdr-inbox";
   // Herdr's own reading of the bindings for the first frame, and for good when the file is missing or broken.
   view.shortcuts = shortcutGroups(configOfKeys(keys()), { layout });
@@ -80,7 +84,7 @@ export function shortcutsView(view) {
     at.scroll_to_item(scrollStep(heights, at.offset().y / zoom, high, pages * high));
   };
   const STEPS = { down: 0.2, up: -0.2, pagedown: 0.9, pageup: -0.9 };
-  return focusRoot(view, v_flex().id("shortcuts").key_context("T3Shortcuts")
+  return focusRoot(view, v_flex().id("shortcuts").track_focus(view.keys).key_context("T3Shortcuts")
     .on_action("t3_shortcuts_tab", (_e, cx) => shortcutsTab(view, 1, cx))
     .on_action("t3_shortcuts_tab_back", (_e, cx) => shortcutsTab(view, -1, cx))
     .w_full().h(Math.max(200, Math.min(SHORTCUTS_H, room))).min_h(0).text_size(14).text_color(t.foreground)
