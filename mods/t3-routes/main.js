@@ -321,26 +321,26 @@ export default class Routes extends View {
       .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
   }
 
-  // Under an open row: its link with what opens it elsewhere, then what can be done to it, or the Kill question in its place.
+  // Under an open row: its link, then what can be done to it, or the Kill question in its place.
   unfolded(t, r, id, url) {
     const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
-    const act = (name, text, icon, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
-      button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }));
-    return v_flex().id(`t3-routes-more-${id}`).min_w(0).px(8).pt(4).pb(12).gap(8)
-      .child(h_flex().id(`t3-routes-link-${id}`).h(24).min_w(0).gap(6).items_center()
-        .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).font_family(mono()).text_color(t.muted).child(bareUrl(url)), { grow: true }))
-        .when(live, (el) => el.child(this.icon(t, `t3-routes-out-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(url))))
-        .when(Boolean(r.tailnetUrl), (el) => el.child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }))))
+    const act = (name, text, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
+      button(t, `t3-routes-${name}-${id}`, { text, label: `${text}: ${r.title}`, surface: "card", hot: this.hot === `t3-routes-${name}-${id}`, disabled, act: press }));
+    return v_flex().id(`t3-routes-more-${id}`).min_w(0).px(8).pt(2).pb(8).gap(4)
+      .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).line_height("16px").font_family(mono()).text_color(t.muted).child(bareUrl(url)), { shrink: true }))
       .child(sameProcess(this.confirmKill, r)
-        ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(6).items_center()
-          .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
+        ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(4).items_center()
+          .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}?`))
           .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", surface: "card", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
           .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", surface: "card", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
-        : h_flex().id(`t3-routes-acts-${id}`).min_w(0).gap(6).flex_wrap().items_center()
-          .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "message-square-text", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
-          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "pin-off", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
-          .child(r.hidden ? act("hide", "Show", "eye", "Take it out of Hidden (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "eye-off", "Move it to Hidden (h)", (cx) => this.run("hide", r, cx)))
-          .when(r.canKill, (el) => el.child(act("killb", "Kill", "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
+        // Pulled back by a button's own padding, so the first word stands under the link.
+        : h_flex().id(`t3-routes-acts-${id}`).min_w(0).ml(-8).flex_wrap().items_center()
+          .when(live, (el) => el.child(act("out", "Open", "Open in Zen (o)", () => this.openOut(url), false)))
+          .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
+          .when(Boolean(r.tailnetUrl), (el) => el.child(act("qr", "QR code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }, false)))
+          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
+          .child(r.hidden ? act("hide", "Show", "Show (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "Hide (h)", (cx) => this.run("hide", r, cx)))
+          .when(r.canKill, (el) => el.child(act("killb", "Kill", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
   }
 
   noticeBar(t) {
