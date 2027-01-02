@@ -86,6 +86,8 @@ export default class Picker extends View {
         .child(div().truncate().text_color(t.foreground).when(Boolean(item.here), (d) => d.font_medium()).child(item.label))
         .child(h_flex().min_w(0).gap(4).items_center().text_size(12).line_height("16px").text_color(t.dim)
           .child(programIcon(item.program, 12, t.muted) ?? svg("mods/t3-picker/icons/terminal.svg").size(12).flex_none().text_color(t.muted))
+          // Its icon names a program; one without an icon is named in words.
+          .when(Boolean(item.program?.name && !item.program.icon), (el) => el.child(div().flex_none().text_color(t.muted).child(`${item.program.name} ·`)))
           // As T3 marks a remote thread: a server icon, then the name.
           .when(Boolean(s.machine), (el) => el
             .child(svg("mods/t3-picker/icons/server.svg").size(12).flex_none().text_color(t.muted))
