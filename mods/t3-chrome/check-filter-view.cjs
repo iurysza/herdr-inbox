@@ -4,14 +4,14 @@ const kit = require("./check-kit.js");
 const element = kit.elements(), { find, strings } = kit;
 const src = kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"), "filter.js");
 
-const cx = { notify() {}, stop_propagation() {}, bind_keys() {}, spawn() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after: () => ({ cancel() {} }) } };
+const cx = { notify() {}, stop_propagation() {}, bind_keys() {}, spawn() {}, focus_handle: () => { const h = { focus() { cx.held = h; }, is_focused: () => cx.held === h }; return h; }, timer: { after: () => ({ cancel() {} }) } };
 function open({ active = "inbox", agents = [], terminals = agents, panes = [], spaces = [], shared = {}, form = "center" } = {}) {
   const reads = {}, read = (name, list) => () => { reads[name] = (reads[name] ?? 0) + 1; return list; };
   const c = vm.createContext({
     div: () => element(), h_flex: () => element(), v_flex: () => element(), svg: (s) => element("svg", s), image: (s) => element("image", s),
     Popup: { new: (_id, child) => element("popup").child(child) }, Popover: { new: (id) => element("popover").id(id) }, Input: { new: () => element("input") }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     InputState: { new: () => { const on = {}; let value = ""; return { on(e, f) { on[e] = f; }, fire: (e) => on[e]({}, cx), value: () => value, set_value(v) { value = v; }, type(v) { value = v; on.change({}, cx); },
-      focus() { c.focused = this; }, set_selected_range() {} }; } },
+      focus() { c.focused = cx.held = this; }, set_selected_range() {} }; } },
     agents: read("agents", agents), terminals: read("terminals", terminals), panes: () => panes, spaces: () => spaces, machines: () => [], checking: () => true,
     settings: () => ({ zoom: 1 }), props: () => ({}), run() {}, closeOverlay() {}, window: () => ({}), keys: () => [],
     layout: () => ({ id: "sidebar", children: [{ id: "sidebar-lists", active, children: [] }] }),
@@ -64,13 +64,13 @@ for (const pick of ["click", "enter"]) {
   assert.deepEqual([h.m.readListsFilter().updated, h.view.customOpen, h.view.rangeFocused], ["custom", false, false]);
   assert.equal(h.c.focused, h.view.titleInput);
 }
-// So do Tab and closing the filter: a field taken away may never say it lost the keyboard, and the arrows would stay dead.
+// So do switching to Projects and closing the filter: a field taken away may never say it lost the keyboard, and the arrows would stay dead.
 {
   const h = open({ agents: [agent("a")], spaces: [{ id: "s1", name: "web", tabs: [] }] });
   const inDate = () => { h.view.customOpen = true; h.view.rangeTo.fire("focus"); assert.equal(h.view.rangeFocused, true); };
   inDate();
-  h.press("tab");
-  assert.deepEqual([h.view.customOpen, h.view.rangeFocused], [false, false], "Tab in a date");
+  h.m.setFilterMode(h.view, "projects", cx);
+  assert.deepEqual([h.view.customOpen, h.view.rangeFocused], [false, false], "Projects, from a date");
   assert.equal(h.c.focused, h.view.projectSearch);
   h.press("down");
   assert.equal(h.view.filterAt, 0, "the arrows walk Projects");
@@ -103,5 +103,61 @@ for (const pick of ["click", "enter"]) {
   for (const k of Object.keys(h.reads)) delete h.reads[k];
   assert.ok(h.m.sidebarFilterTrigger(h.view, h.t, { cx }).filterW > 0);
   assert.equal(h.reads.terminals, undefined, "no terminal is read");
+}
+// The row the arrows are on wears the layout's focus ring, and says so to assistive tech as the keyboard stays in the search box.
+{
+  const h = open({ agents: [agent("a")] });
+  const ring = (id) => { const s = find(h.draw(), id).style; return [s.border_color, "aria_active_descendant" in s]; };
+  h.press("down");
+  assert.deepEqual(ring("sidebar-filter-grouping"), ["accent", true]);
+  assert.deepEqual(ring("sidebar-filter-ordering"), [undefined, false]);
+}
+// One Enter, one filter: the panel hears the key before the search box submits, even when the box hasn't said it has the keyboard.
+{
+  const h = open({ agents: [agent("lead", { labels: { "project.role": "lead", project: "x" } })] });
+  h.view.titleInput.focus();
+  h.view.filterAt = h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).findIndex((x) => x.id === "leads-only"); h.view.filterKeys = true;
+  assert.equal(h.view.titleFocused, false);
+  h.press("enter");
+  assert.equal(h.m.readListsFilter().leadsOnly, false, "the search box has it: the panel leaves it");
+  h.view.titleInput.fire("submit");
+  assert.equal(h.m.readListsFilter().leadsOnly, true);
+  h.view.filterFocus.focus(); h.view.filterHandledSubmitAt = 0;
+  h.press("enter");
+  assert.equal(h.m.readListsFilter().leadsOnly, false, "the panel has it: it acts");
+}
+// The custom range by keys alone: Enter on its row goes into it, Tab reaches every control, ringed, and both buttons press.
+for (const [stops, name, updated] of [[3, "apply", "custom"], [2, "cancel", null]]) {
+  const h = open({ agents: [agent("a")] });
+  h.view.filterAt = h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).findIndex((x) => x.id === "updated-custom"); h.view.filterKeys = true;
+  h.view.titleInput.fire("submit");
+  assert.ok(h.view.customOpen && cx.held === h.view.rangeFrom, "the keyboard is in From");
+  const fromStyle = find(h.draw(), "sidebar-filter-range-from").style;
+  assert.deepEqual([fromStyle.border, fromStyle.border_color, fromStyle.px], [2, "accent", 7], "focused date field wears 2px accent ring");
+  assert.notEqual(find(h.draw(), "sidebar-filter-updated-custom").style.border_color, "accent", "one ring at a time");
+  for (let i = 0; i < stops; i++) { h.view.filterPressAt = {}; h.press("tab"); }
+  assert.equal(h.view.customOpen, true, "Tab doesn't switch the mode under the form");
+  const b = find(h.draw(), `sidebar-filter-range-${name}`);
+  assert.ok(cx.held === h.view.rangeKeys[name] && kit.walk(b).some((n) => n.style?.border_color === "accent"), `${name}, ringed`);
+  kit.fire(b, "on_action:t3_filter_press", {}, cx);
+  assert.deepEqual([h.m.readListsFilter().updated ?? null, h.view.customOpen], [updated, false]);
+  assert.equal(cx.held, h.view.titleInput, "and the search box has the keyboard again");
+}
+// Clicking To focuses it with the 2px ring, and custom range focus suppresses rings on Grouping, Sorting, and Clear filters.
+{
+  const h = open({ agents: [agent("a", { status: "done" })] });
+  const items = () => h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel());
+  h.m.activateSidebarFilterItem(h.view, items().find((x) => x.id === "not-seen"), cx);
+  h.view.filterAt = items().findIndex((x) => x.id === "updated-custom"); h.view.filterKeys = true;
+  h.view.titleInput.fire("submit");
+  kit.fire(find(h.draw(), "sidebar-filter-range-to"), "on_mouse_down:left", {}, cx);
+  const toStyle = find(h.draw(), "sidebar-filter-range-to").style;
+  assert.equal(cx.held, h.view.rangeTo, "clicking To focuses it");
+  assert.deepEqual([toStyle.border, toStyle.border_color, toStyle.px], [2, "accent", 7], "clicked date field wears 2px accent ring");
+  const ring = (id) => { const s = find(h.draw(), id).style; return [s.border_color, "aria_active_descendant" in s]; };
+  h.view.filterAt = 0; h.view.filterKeys = true;
+  assert.deepEqual(ring("sidebar-filter-grouping"), [undefined, false], "no ring on Grouping while range has focus");
+  h.view.filterAt = items().length - 1; h.view.filterKeys = true;
+  assert.deepEqual(ring("sidebar-filter-clear"), [undefined, false], "no ring on Clear filters while range has focus");
 }
 console.log("ok: the brand bar's filter");

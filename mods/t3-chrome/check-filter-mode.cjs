@@ -1,7 +1,7 @@
 // filter-mode.js: Tab's two modes, what each lists, and which copy of t3-chrome answers Tab.
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 const src = fs.readFileSync(`${__dirname}/filter-mode.js`, "utf8").replace(/^export /gm, "");
-const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS, SUB_CLICK_GUARD, pointInBox, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick });");
+const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS, rangeStep, SUB_CLICK_GUARD, pointInBox, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick });");
 
 assert.equal(m.otherMode("all"), "projects");
 assert.equal(m.otherMode("projects"), "all");
@@ -49,9 +49,14 @@ assert.equal(m.typedChar(key("tab", "\t")), null);
 
 // Tab, Escape, Cmd+K (close) and Cmd+Shift+Backspace (clear) are bound in the filter's context, inside its inputs too.
 for (const ctx of ["T3Filter > Input", "T3Filter"]) {
-  for (const [k, act] of [["tab", "t3_filter_mode"], ["shift-tab", "t3_filter_mode"], ["escape", "t3_filter_escape"], ["cmd-k", "t3_filter_close"], ["cmd-shift-backspace", "t3_filter_clear"]])
+  for (const [k, act] of [["tab", "t3_filter_mode"], ["shift-tab", "t3_filter_mode_back"], ["escape", "t3_filter_escape"], ["cmd-k", "t3_filter_close"], ["cmd-shift-backspace", "t3_filter_clear"]])
     assert.ok(m.FILTER_KEYS.some((b) => b.context === ctx && b.keystroke === k && b.action === act), `${k} -> ${act} bound in ${ctx}`);
 }
+for (const k of ["enter", "space"]) assert.ok(m.FILTER_KEYS.some((b) => b.context === "T3FilterButton" && b.keystroke === k), `${k} presses a button before the Popover takes it`);
+// Tab with the custom range open: the search, both dates, both buttons, and round.
+const walk = (back) => { const seen = []; let s = "search"; do { s = m.rangeStep(s, back); seen.push(s); } while (s !== "search"); return seen; };
+assert.deepEqual(walk(false), ["from", "to", "cancel", "apply", "search"]);
+assert.deepEqual(walk(true), ["apply", "cancel", "to", "from", "search"]);
 // Center-mode Grouping/Sorting submenu isolates hover, move, and click from project rows behind it.
 const subBox = { x: 300, y: 80, width: 204, height: 104 };
 const inside = { x: 360, y: 120 }, outside = { x: 360, y: 260 };

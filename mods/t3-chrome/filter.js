@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay, layout } from "herdr";
 import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
-import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
+import { FILTER_KEYS, escapeAction, typedChar, otherMode, rangeStep, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
@@ -69,19 +69,35 @@ function once(view, key) {
   seen[key] = now;
   return true;
 }
-export function filterTab(view, cx) { if (once(view, "tab")) switchFilterMode(view, cx); }
-function filterClear(view, cx) {
+export function filterTab(view, cx, back = false) {
+  if (!once(view, "tab")) return;
+  if (!view.customOpen) return switchFilterMode(view, cx);
+  const to = rangeStep(rangeStop(view) ?? "search", back);
+  if (to === "search") { view.rangeFocused = false; focusSearch(view); } else focusRange(view, to);
+  cx.notify();
+}
+export function filterClear(view, cx) {
   if (!once(view, "clear")) return;
   const dirty = hasActiveListsFilters(readListsFilter()) || Boolean(view.titleInput?.value?.()) || Boolean(view.projectSearch?.value?.());
   if (dirty) clearAllSidebarFilters(view, cx);
   focusSearch(view);
 }
 const closeSub = (view) => { view.subMenu = null; view.subAt = -1; view.subKeys = false; view.subOver = false; if (view.subState) subOpened(view.subState, null); };
+// Where the keyboard is in the custom range: a field, a button, or null. An input can't be asked; its events keep rangeFocused.
+const rangeStop = (view) => !view.customOpen ? null : ["cancel", "apply"].find((k) => view.rangeKeys[k].is_focused()) ?? (view.rangeFocused ? view.rangeAt : null);
+function focusRange(view, at) {
+  view.rangeAt = at;
+  view.rangeFocused = at === "from" || at === "to";
+  (at === "from" ? view.rangeFrom : at === "to" ? view.rangeTo : view.rangeKeys[at]).focus();
+  const [scroll, index] = view.rangeScroll ?? [];
+  scroll?.scroll_to_item(index);
+}
 // The range's fields go with it: the keyboard in one returns to the search box, or the arrows would reach nothing.
 function closeRange(view) {
+  const held = rangeStop(view) || view.rangeFocused;
   view.customOpen = false;
   view.customError = null;
-  if (!view.rangeFocused) return;
+  if (!held) return;
   view.rangeFocused = false;
   focusSearch(view);
 }
@@ -127,6 +143,8 @@ export function initSidebarFilter(view, cx) {
   view.filterScroll = ScrollHandle.new();
   view.projectScroll = ScrollHandle.new();
   view.filterFocus = cx.focus_handle();
+  view.rangeKeys = { cancel: cx.focus_handle(), apply: cx.focus_handle() };
+  view.rangeAt = null;
   if (!globalThis.t3FilterKeys) { globalThis.t3FilterKeys = true; cx.bind_keys(FILTER_KEYS); }
   view.filterOpen = false;
   view.filterToggleSeen = shared("t3.filterToggle") ?? 0;
@@ -148,7 +166,7 @@ export function initSidebarFilter(view, cx) {
   view.knownAgents = [];
   view.knownAgentsAt = 0;
   view.knownAgentsLoading = false;
-  if (view.fs) view.fs.hold = () => Boolean(view.filterOpen && (view.filterFocus?.is_focused() || view.titleFocused || view.projectSearching || view.rangeFocused));
+  if (view.fs) view.fs.hold = () => Boolean(view.filterOpen && (view.filterFocus?.is_focused() || view.titleFocused || view.projectSearching || view.rangeFocused || rangeStop(view)));
   view.titleInput = InputState.new({ placeholder: "Search title, branch, space..." });
   view.titleInput.on("focus", (_e, cx) => { view.titleFocused = true; cx.notify(); });
   view.titleInput.on("blur", (_e, cx) => { view.titleFocused = false; cx.notify(); });
@@ -195,16 +213,17 @@ export function initSidebarFilter(view, cx) {
     const item = view.filterAt >= 0 ? items[view.filterAt] : items.find((x) => x.kind === "project");
     if (item) activateSidebarFilterItem(view, item, cx);
   });
-  const rangeField = () => {
+  const rangeField = (at) => {
     const input = InputState.new({ placeholder: "YYYY-MM-DD" });
-    input.on("focus", () => { view.rangeFocused = true; });
-    input.on("blur", () => { view.rangeFocused = false; });
+    input.on("focus", (_e, cx) => { view.rangeFocused = true; view.rangeAt = at; cx.notify(); });
+    // From one field to the other, this may come after the other's focus.
+    input.on("blur", (_e, cx) => { if (view.rangeAt === at) view.rangeFocused = false; cx.notify(); });
     input.on("change", (_e, cx) => { if (view.customError) { view.customError = null; cx.notify(); } });
     input.on("submit", (_e, cx) => applySidebarCustomRange(view, cx));
     return input;
   };
-  view.rangeFrom = rangeField();
-  view.rangeTo = rangeField();
+  view.rangeFrom = rangeField("from");
+  view.rangeTo = rangeField("to");
   refreshSidebarKnownAgents(view, cx);
 }
 
@@ -419,7 +438,7 @@ function sidebarFilterSections(view, { now, runs, all, sp, ps, known, reportedMa
   return { quick, updated, agentRows, machineRows, projects, showProjects };
 }
 
-function sidebarFilterItems(view, model) {
+export function sidebarFilterItems(view, model) {
   const rows = filterNavOrder(filterMode(), sidebarFilterSections(view, model));
   return hasActiveListsFilters(model.filters) ? [...rows, CLEAR] : rows;
 }
@@ -435,7 +454,7 @@ export function sidebarFilterElements(view) {
   ].map((el) => ({ ...el, busy })) };
 }
 
-function pickSidebarGrouping(view, value, cx, current) {
+export function pickSidebarGrouping(view, value, cx, current) {
   const next = current === value ? "none" : value;
   writeListsFilter({ grouping: next });
   if (next === "space") setShared("agents.sort", "grouped");
@@ -468,7 +487,7 @@ function applySidebarCustomRange(view, cx) {
   cx.notify();
 }
 
-function clearAllSidebarFilters(view, cx) {
+export function clearAllSidebarFilters(view, cx) {
   view.filterAt = -1;
   view.titleInput?.set_value("");
   view.projectSearch?.set_value("");
@@ -528,6 +547,12 @@ function applyFilterItem(view, item, cx) {
         const now = Date.now();
         view.rangeFrom.set_value(cur.customRange?.fromText ?? formatIsoDate(now - 7 * FILTER_DAY));
         view.rangeTo.set_value(cur.customRange?.toText ?? formatIsoDate(now));
+        // Opened by keys, they go into it, and it's scrolled to once drawn: its row is often the last one showing.
+        if (view.filterKeys) {
+          view.rangeScroll = null;
+          focusRange(view, "from");
+          cx.timer?.after(50, (cx) => { const at = rangeStop(view); if (at) { focusRange(view, at); cx.notify(); } });
+        }
       }
       cx.notify();
       return;
@@ -729,10 +754,10 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     navItems.push(item);
     const open = view.subMenu === kind;
     const lit = view.filterAt === idx || open;
-    const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys;
+    const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys && !rangeStop(view);
     return h_flex().id(`sidebar-filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
       .when(lit && !keyRing, (r) => r.bg(t.selected))
-      .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+      .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
       .on_hover((over, cx) => {
         if (over) {
           if (view.filterAt !== idx || view.filterKeys) {
@@ -749,7 +774,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
         (view.subRows ??= {})[kind] = e.bounds;
         hoverRow(subState, kind, e, cx, openSub);
       })
-      .role("button").accessibility_label(`${label}: ${valueLabel}`)
+      .role("button").accessibility_label(`${label}: ${valueLabel}`).when(keyRing, (r) => r.aria_active_descendant())
       .on_click((_e, cx) => {
         cx.stop_propagation();
         openSub(kind, view.subRows?.[kind], cx);
@@ -770,10 +795,10 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     scrollIndices.set(idx, at());
     const hoverBlocked = submenuBlocksHover({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver });
     const lit = view.filterAt === idx && !hoverBlocked;
-    const keyRing = lit && view.filterKeys;
+    const keyRing = lit && view.filterKeys && !rangeStop(view);
     const el = h_flex().id(`sidebar-filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
       .when(lit && !keyRing, (r) => r.bg(t.selected))
-      .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+      .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
       .on_hover((over, cx) => {
         if (over) {
           if (submenuBlocksHover({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver })) return;
@@ -793,7 +818,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
         if (view.subMenu) hoverRow(subState, null, e, cx, openSub);
       })
       .on_mouse_down("left", (e) => { if (e?.position) view.lastPointer = e.position; })
-      .role("button").accessibility_label(label)
+      .role("button").accessibility_label(label).aria_selected(checked).when(keyRing, (r) => r.aria_active_descendant())
       .on_click((_e, cx) => {
         if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: view.lastPointer, subBox: subState.sub })) return;
         cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; view.subOver = false; activateSidebarFilterItem(view, item, cx);
@@ -851,20 +876,26 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
       }));
     }
     if (view.customOpen) {
-      const dateField = (id, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.input).items_center()
-        .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
+      const onStop = rangeStop(view);
+      view.rangeScroll = at();
+      const dateField = (id, name, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6)
+        .when(onStop === name, (f) => f.border(2).border_color(t.accent).px(7)).when(onStop !== name, (f) => f.border_1().border_color(t.border))
+        .bg(t.input).items_center()
+        .on_mouse_down("left", (_e, cx) => { focusRange(view, name); cx.stop_propagation(); cx.notify(); })
         .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
+      // Enter and Space are bound here: under the button the Popover has them, and would only close.
+      const rangeButton = (name, el, act) => el.cursor_pointer().track_focus(view.rangeKeys[name]).tab_index(0).key_context("T3FilterButton")
+        .on_action("t3_filter_press", (_e, cx) => { cx.stop_propagation(); act(cx); }).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+        .relative().when(onStop === name, (b) => b.child(div().absolute().inset_0().rounded(radiusOf("xs")).border(2).border_color(t.accent)));
       addChild(v_flex().id("sidebar-filter-custom-range").px(12).py(4).gap(6).flex_none()
         .child(h_flex().gap(6).items_center()
-          .child(dateField("sidebar-filter-range-from", view.rangeFrom, "From date"))
+          .child(dateField("sidebar-filter-range-from", "from", view.rangeFrom, "From date"))
           .child(div().text_size(12).text_color(t.dim).child("to"))
-          .child(dateField("sidebar-filter-range-to", view.rangeTo, "To date")))
+          .child(dateField("sidebar-filter-range-to", "to", view.rangeTo, "To date")))
         .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
         .child(h_flex().gap(6).justify_end()
-          .child(button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
-            .on_click((_e, cx) => { cx.stop_propagation(); closeRange(view); cx.notify(); }))
-          .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
-            .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
+          .child(rangeButton("cancel", button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }), (cx) => { closeRange(view); cx.notify(); }))
+          .child(rangeButton("apply", button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }), (cx) => applySidebarCustomRange(view, cx)))));
     }
   }
 
@@ -925,8 +956,10 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   const clearIdx = active ? navItems.length : -1;
   if (active) navItems.push(CLEAR);
   const clearLit = active && view.filterAt === clearIdx;
+  const clearKeyRing = clearLit && view.filterKeys && !view.subKeys && !rangeStop(view);
   const clearButton = () => tip(view, t, "sidebar-filter-clear", `Clear filters (${keyLabel("cmd-shift-backspace")})`,
-    button(t, "sidebar-filter-clear", { size: "xs", text: "Clear filters", surface: "card", on: clearLit, hot: view.hot === "sidebar-filter-clear" })
+    button(t, "sidebar-filter-clear", { size: "xs", text: "Clear filters", surface: "card", on: clearLit && !rangeStop(view), hot: view.hot === "sidebar-filter-clear" })
+      .when(clearKeyRing, (el) => el.border(2).border_color(t.accent).aria_active_descendant())
       .on_hover(glow(view, "sidebar-filter-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); clearAllSidebarFilters(view, cx); focusSearch(view); }), { below: true });
   const modeRow = h_flex().id("sidebar-filter-modes").flex_none().mx(4).pb(6).gap(4).items_center()
@@ -974,12 +1007,12 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
         const keyRing = lit && view.subKeys;
         return h_flex().id(`sidebar-filter-${menuKind}-${opt.id}`).h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
           .when(lit && !keyRing, (r) => r.bg(t.selected))
-          .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+          .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
           .on_hover((over, cx) => {
             if (over) { view.subOver = true; subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
             else if (view.subAt === si && !view.subKeys) { view.subAt = -1; cx.notify(); }
           })
-          .role("button").accessibility_label(opt.label)
+          .role("button").accessibility_label(opt.label).aria_selected(checked).when(keyRing, (r) => r.aria_active_descendant())
           .on_click((_e, cx) => {
             cx.stop_propagation();
             view.subClickAt = Date.now();
@@ -1010,15 +1043,17 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
     .key_context("T3Filter")
     .on_action("t3_filter_mode", (_e, cx) => { cx.stop_propagation(); filterTab(view, cx); })
+    .on_action("t3_filter_mode_back", (_e, cx) => { cx.stop_propagation(); filterTab(view, cx, true); })
     .on_action("t3_filter_escape", (_e, cx) => { cx.stop_propagation(); filterEscape(view, cx, close); })
     .on_action("t3_filter_close", (_e, cx) => { cx.stop_propagation(); if (once(view, "close")) { close(); cx.notify(); } })
     .on_action("t3_filter_clear", (_e, cx) => { cx.stop_propagation(); filterClear(view, cx); })
-    .on_mouse_up("left", () => { if (view.filterOpen && !view.rangeFocused && !view.titleFocused && !view.projectSearching) focusSearch(view); })
+    .on_mouse_up("left", () => { if (view.filterOpen && !rangeStop(view) && !view.titleFocused && !view.projectSearching) focusSearch(view); })
     .on_key_down((e, cx) => {
-      const inInput = Boolean(view.titleFocused || view.projectSearching || view.rangeFocused);
+      // Asked of the panel: an input tells of its focus late, and a key both answered would act twice.
+      const inInput = !view.filterFocus?.is_focused();
       if (e.key === "escape") { cx.stop_propagation(); filterEscape(view, cx, close); return; }
-      if (e.key === "tab" && !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt) { cx.stop_propagation(); filterTab(view, cx); return; }
-      if (view.rangeFocused) return;
+      if (e.key === "tab" && !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt) { cx.stop_propagation(); filterTab(view, cx, Boolean(e.modifiers?.shift)); return; }
+      if (rangeStop(view)) return;
       // Bare letters type into the search box; rows walk by arrows and ctrl-j/k/n/p.
       const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
       if (!inInput && typeIntoSearch(view, e, cx)) { cx.stop_propagation(); return; }
@@ -1075,6 +1110,6 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
   if (center) return mainPanel;
   return h_flex().id("sidebar-filter-wrap").items_start()
-    .on_mouse_up("left", () => { if (view.filterOpen && !view.rangeFocused && !view.titleFocused && !view.projectSearching) focusSearch(view); })
+    .on_mouse_up("left", () => { if (view.filterOpen && !rangeStop(view) && !view.titleFocused && !view.projectSearching) focusSearch(view); })
     .child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
 }
