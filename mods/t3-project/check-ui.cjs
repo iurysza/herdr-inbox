@@ -1910,6 +1910,9 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     focus = "t29a"; p.look(cx); await cx.flush();
     env.liveTerminals = env.liveTerminals.slice(0, -1);
 
+    p.openProjectPath("project.json", cx);
+    assert.equal(p.browser.previewNode()?.path, "/h/.projects/ai/nexus.json", "an edit logged under the manifest's old name");
+
     env.roomResponse = wasRoom; env.herdr.exec = wasExec; env.herdr.focused = wasFocused;
   }
 

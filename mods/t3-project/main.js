@@ -510,7 +510,10 @@ export default class Project extends View {
   }
 
   // A file of the project by its path there: a crew's ROLE.md or MEMORY.md, or what a context event names.
-  openProjectPath(rel, cx, { node = projectFileNode(this.project?.dir, rel) } = {}) {
+  openProjectPath(path, cx, { node = null } = {}) {
+    // Edits logged before nexus 2 name the manifest as it was called then.
+    const rel = path === "project.json" ? "nexus.json" : path;
+    node ??= projectFileNode(this.project?.dir, rel);
     this.previewFromHere();
     const listed = this.project?.files?.core?.find((f) => f.rel === rel || f.name === rel);
     if (listed) return this.openContextFile(`core:${listed.abs || listed.name}`, cx);
