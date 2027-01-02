@@ -502,7 +502,8 @@ function textBtn(view, t, id, text, icon, act, opts = {}) {
     variant: opts.variant ?? "outline",
     disabled,
     hot: view.hot === id,
-  }).on_mouse_down("left", stopDown)
+  }).when(Boolean(opts.minW), (el) => el.min_w(opts.minW))
+    .on_mouse_down("left", stopDown)
     .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })));
 }
 
@@ -575,16 +576,16 @@ function renderInspector(view, cx) {
         view.insReload?.busy ? "Reloading…" : "Reload Lead",
         view.insReload?.busy ? "loader-circle" : "refresh-cw",
         (cx) => runReloadLead(view, agent, cx),
-        { disabled: Boolean(view.insReload?.busy), tooltip: "Reload Lead with a fresh session and environment" }).min_w(98)))
+        { disabled: Boolean(view.insReload?.busy), tooltip: "Reload Lead with a fresh session and environment", minW: 98 })))
       .child(textBtn(view, t, "t3-ins-resume", view.insResume.busy ? "Resuming…" : "Resume", view.insResume.busy ? "loader-circle" : "play",
-        (cx) => runExplicitResume(view, agent, cx), { disabled: !agent.canResume || view.insResume.busy, tooltip: resumeTip }).min_w(84))
+        (cx) => runExplicitResume(view, agent, cx), { disabled: !agent.canResume || view.insResume.busy, tooltip: resumeTip, minW: 84 }))
       .when(!chief, (el) => el.child(textBtn(view, t, "t3-ins-followup", view.insFollowUp ? "Hide follow-up" : "Follow-up", "git-branch",
         (cx) => { if (view.insFollowUp) { releaseFollowUpInputs(view); cx.notify(); } else openFollowUpDrawer(view, agent, cx); },
-        { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}` }).min_w(104)))
+        { variant: view.insFollowUp ? "primary" : "outline", tooltip: `Spawn a fresh follow-up from ${agent.taskId}`, minW: 104 })))
       .when(!live && agent.status === "blocked", (el) => el.child(textBtn(view, t, "t3-ins-resolve",
         view.insResolve?.busy ? "Resolving…" : "Resolve", view.insResolve?.busy ? "loader-circle" : "circle-check",
         (cx) => runResolveTask(view, agent, cx),
-        { disabled: Boolean(view.insResolve?.busy), tooltip: `Mark ${agent.taskId} resolved (done)` }).min_w(82))))
+        { disabled: Boolean(view.insResolve?.busy), tooltip: `Mark ${agent.taskId} resolved (done)`, minW: 82 }))))
     .when(Boolean(view.insReload?.error), (el) => el.child(div().id("t3-ins-reload-err").text_size(11).text_color(OVER).child(view.insReload.error)))
     .when(Boolean(view.insResolve?.error), (el) => el.child(div().id("t3-ins-resolve-err").text_size(11).text_color(OVER).child(view.insResolve.error)))
     .when(Boolean(view.insResume.error), (el) => el.child(div().id("t3-ins-resume-err").text_size(11).text_color(OVER).child(view.insResume.error)))
@@ -661,7 +662,7 @@ function renderFollowUpDrawer(view, t, agent) {
     .child(h_flex().items_center().justify_end().gap(6)
       .child(textBtn(view, t, "t3-fu-cancel", "Cancel", null, (cx) => { releaseFollowUpInputs(view); cx.notify(); }, { variant: "ghost" }))
       .child(textBtn(view, t, "t3-fu-submit", f.busy ? "Spawning…" : "Spawn follow-up", f.busy ? "loader-circle" : "git-branch",
-        (cx) => submitFollowUp(view, agent, cx), { variant: "primary", disabled: f.busy || !f.taskInput.value().trim() || (f.cardMode === "new" && !f.cardTitleInput.value().trim()) }).min_w(122)));
+        (cx) => submitFollowUp(view, agent, cx), { variant: "primary", disabled: f.busy || !f.taskInput.value().trim() || (f.cardMode === "new" && !f.cardTitleInput.value().trim()), minW: 122 })));
 }
 
 function metaRow(t, label, value, color = null) {
@@ -733,7 +734,7 @@ function renderReportTab(view, t, agent, _cx) {
         cx.write_to_clipboard(agent.report);
         view.insCopied = "report";
         cx.notify();
-      }).min_w(68)))
+      }, { minW: 68 })))
     .child(div().id("t3-ins-report-body").p(10).rounded(8).border(1).border_color(t.border).bg(t.background)
       .child(markdownProse("t3-ins-report-md", agent.report, { size: 12, lineHeight: "18px" })));
 }
