@@ -255,6 +255,11 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   page.key({ keystroke: "q" }, cx);
   assert.equal(page.qr, null, "no link, no sheet");
   world.row = {};
+  Object.assign(world, { machine: "box", row: { tailnetUrl: null, status: "local" } }); await look("box", null);
+  page.sel = page.open = "port:1"; world.execs.length = 0;
+  for (const keystroke of ["enter", "a", "o"]) page.key({ keystroke }, cx);
+  await settle();
+  assert.deepEqual([page.preview.isOpen(), world.execs, draw()["t3-routes-preview-port-1"]], [false, [], undefined], "nothing opens this computer's port for it");
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");
 })().catch((e) => { console.error(e); process.exit(1); });

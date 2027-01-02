@@ -12,7 +12,7 @@ const load = (file, names) => {
   return context.m;
 };
 const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "counts", "shareUrl", "viewUrl", "listArgs",
-  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal"]);
+  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "sections", "about", "feedbackTarget", "agentAt", "frontTerminal", "canOpen"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, ...msg) => assert.deepEqual(plain(a), plain(b), ...msg);
@@ -142,4 +142,7 @@ const big = q.qrMatrix("https://laptop-home-mac.taila5dafe.ts.net:8855/" + "a".r
 eq(big.length, 17 + 4 * q.qrVersion("https://laptop-home-mac.taila5dafe.ts.net:8855/" + "a".repeat(200)));
 eq(q.qrRuns([[true, true, false, true]]), [[[true, 2], [false, 1], [true, 1]]]);
 eq(q.qrRuns(q.qrMatrix(url)).every((row) => row.reduce((a, [, n]) => a + n, 0) === 33), true);
+// What opens here: a live server this Mac can reach. Another machine's 127.0.0.1 would be this Mac's own port.
+eq(m.viewUrl({ ...cam, machine: "box" }), cam.tailnetUrl);
+eq([feed, { ...feed, machine: "box" }, { ...cam, machine: "box" }, down].map(m.canOpen), [true, false, true, false]);
 console.log("routes model ok");

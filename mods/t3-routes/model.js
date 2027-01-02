@@ -107,8 +107,10 @@ export const counts = (routes) => ({
 
 /** The link a card opens and shares: its Tailnet link when it has one, else the local one. */
 export const shareUrl = (r) => r?.tailnetUrl || r?.localUrl || "";
-/** The link Preview and Annotate load: the local one is faster and needs no Tailnet. */
-export const viewUrl = (r) => r?.localUrl || r?.tailnetUrl || "";
+/** The link Preview and Annotate load: the local one is faster and needs no Tailnet, but another machine's isn't this Mac's. */
+export const viewUrl = (r) => (r?.machine ? "" : r?.localUrl) || r?.tailnetUrl || "";
+/** Whether a card's page can be opened here: it's up, and has a link this Mac reaches. */
+export const canOpen = (r) => Boolean(r) && r.status !== "down" && Boolean(viewUrl(r));
 
 /** `local-web-gateway routes` for the space: its name and folders decide which routes are "in" it. */
 export function listArgs({ spaceName = "", folders = [] } = {}) {

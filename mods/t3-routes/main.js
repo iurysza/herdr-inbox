@@ -16,7 +16,7 @@ import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview } from "./preview.js";
 import {
-  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
+  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, counts, shareUrl, viewUrl, canOpen, listArgs, actionArgs, UNDO, switchAction,
   undoRoute, doneLabel, parseJson, cliError, urlOpeners, bareUrl, spaceFolders, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
@@ -176,13 +176,12 @@ export default class Routes extends View {
     cx.notify();
   }
 
-  // Preview and Annotate replace the whole page; a remote space's local link isn't this Mac's, so it loads the Tailnet one.
-  urlFor(r) { return r.machine ? shareUrl(r) : viewUrl(r); }
-  openPreview(r, cx) { if (!r || r.status === "down") return; this.sel = r.key; this.qr = null; this.preview.preview(r, this.urlFor(r), cx); this.browserFocus.focus(); }
+  // Preview and Annotate replace the whole page.
+  openPreview(r, cx) { if (!canOpen(r)) return; this.sel = r.key; this.qr = null; this.preview.preview(r, viewUrl(r), cx); this.browserFocus.focus(); }
   openAnnotate(r, cx) {
-    if (!r?.canAnnotate || r.status === "down") return;
+    if (!r?.canAnnotate || !canOpen(r)) return;
     this.sel = r.key; this.qr = null;
-    this.preview.annotate(r, this.urlFor(r), feedbackTarget(r, this.front()), cx);
+    this.preview.annotate(r, viewUrl(r), feedbackTarget(r, this.front()), cx);
     this.browserFocus.focus();
   }
 
@@ -229,7 +228,7 @@ export default class Routes extends View {
     if (k === "enter" || k === "space") this.openPreview(r, cx);
     else if (k === "right" || k === "left") this.unfold(r, k === "right", cx);
     else if (k === "a") this.openAnnotate(r, cx);
-    else if (k === "o") this.openOut(shareUrl(r));
+    else if (k === "o") { if (canOpen(r)) this.openOut(shareUrl(r)); }
     else if (k === "y") this.copy(shareUrl(r), cx);
     else if (k === "q") this.openQr(r, cx);
     else if (k === "e") this.flip(r, cx);
@@ -324,7 +323,7 @@ export default class Routes extends View {
             .child(h_flex().id(`t3-routes-about-${id}`).min_w(0).gap(4).text_size(TEXT.body).line_height("16px").text_color(t.dim)
               .when(Boolean(state), (el) => el.child(div().flex_none().when(r.status === "down", (e) => e.text_color(TONE.bad)).child(state)))
               .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))))
-        .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
+        .when(canOpen(r), (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
         .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` }))
         .when(Boolean(sw), (el) => el.child(sw)))
       .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
@@ -332,7 +331,7 @@ export default class Routes extends View {
 
   // Under an open row: its link with what opens it elsewhere, then what can be done to it, or the Kill question in its place.
   unfolded(t, r, id, url) {
-    const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
+    const busy = this.busy.has(busyKey(r)), live = canOpen(r);
     const act = (name, text, icon, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
       button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }));
     return v_flex().id(`t3-routes-more-${id}`).min_w(0).pl(34).pr(12).pb(12).gap(8)
