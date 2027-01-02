@@ -1490,7 +1490,8 @@ export default class Project extends View {
       const local = typeof cfg?.url === "string" ? cfg.url.replace(/\/+$/, "") : "", tail = typeof cfg?.tailscale?.url === "string" ? cfg.tailscale.url.replace(/\/+$/, "") : "";
       this.inbox.base = (machine ? tail || local : local || tail) || null;
     }
-    if (!this.inbox.ids) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: NEXUS_WAIT }).catch(() => null));
+    // Asked again when it isn't among those known: it may have been added since.
+    if (!plannotatorProjectId(this.inbox.ids, projectPath)) this.inbox.ids = parseJson(await exec("plannotator", ["inbox", "projects", "--json"], { on: machine, timeout: NEXUS_WAIT }).catch(() => null));
     return { base: this.inbox.base, id: plannotatorProjectId(this.inbox.ids, projectPath) };
   }
 

@@ -1913,6 +1913,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     p.openProjectPath("project.json", cx);
     assert.equal(p.browser.previewNode()?.path, "/h/.projects/ai/nexus.json", "an edit logged under the manifest's old name");
 
+    assert.equal((await p.inboxLinks()).id, "");
+    known = [{ id: "prj_new", root: "/h/.projects/ai" }];
+    assert.equal((await p.inboxLinks()).id, "prj_new");
+
     env.roomResponse = wasRoom; env.herdr.exec = wasExec; env.herdr.focused = wasFocused;
   }
 
