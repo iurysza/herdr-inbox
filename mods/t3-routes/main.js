@@ -45,6 +45,8 @@ export default class Routes extends View {
     this.closed = false;
     this.keyFocus = false;
     this.focusAt = null;
+    this.qrFocus = "copy";
+    this.killFocus = "cancel";
     /** @type {any[]} */ this.routes = [];
     this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
@@ -201,7 +203,8 @@ export default class Routes extends View {
     this.browserFocus.focus();
   }
 
-  openQr(r, cx) { if (r?.tailnetUrl) { this.qr = r.key; cx.notify(); } }
+  openQr(r, cx) { if (r?.tailnetUrl) { this.qr = r.key; this.qrFocus = "copy"; cx.notify(); } }
+  askKill(r, cx) { this.confirmKill = r; this.killFocus = "cancel"; this.reveal(r.key); cx.notify(); }
 
   /** Esc's and the panel's close: the QR sheet, a pending kill, the full-tab view, in that order; false when there's nothing. */
   back(cx) {
@@ -261,6 +264,8 @@ export default class Routes extends View {
 
   stepFocus(dir, cx) {
     this.keyFocus = true;
+    if (this.qr) { this.qrFocus = this.qrFocus === "copy" ? "close" : "copy"; cx.notify(); return; }
+    if (this.confirmKill) { this.killFocus = this.killFocus === "cancel" ? "kill" : "cancel"; cx.notify(); return; }
     const list = this.stops();
     if (!list.length) return;
     const cur = this.activeStop(), i = list.indexOf(cur);
@@ -287,7 +292,22 @@ export default class Routes extends View {
   key(e, cx) {
     const k = e.keystroke, list = this.visible(), r = this.selected();
     if (k === "escape") return this.back(cx);
-    if (this.qr) return false;
+    if (this.qr) {
+      const qrRoute = this.routes.find((x) => x.key === this.qr), url = qrRoute?.tailnetUrl ?? "";
+      if (k === "left" || k === "right") { this.keyFocus = true; this.qrFocus = this.qrFocus === "copy" ? "close" : "copy"; cx.notify(); }
+      else if (k === "y") this.copy(url, cx);
+      else if (k === "enter" || k === "space") { this.keyFocus = true; if (this.qrFocus === "copy") this.copy(url, cx); else { this.qr = null; cx.notify(); } }
+      return true;
+    }
+    if (this.confirmKill) {
+      if (k === "left" || k === "right") { this.keyFocus = true; this.killFocus = this.killFocus === "cancel" ? "kill" : "cancel"; cx.notify(); return true; }
+      if (k === "enter" || k === "space") {
+        this.keyFocus = true;
+        if (this.killFocus === "kill") this.killConfirmed(this.confirmKill, cx);
+        else { this.confirmKill = null; cx.notify(); }
+        return true;
+      }
+    }
     if (k === "down" || k === "j" || k === "up" || k === "k" || k === "home" || k === "end") {
       this.keyFocus = true; this.focusAt = null;
       if (!list.length) { cx.notify(); return true; }
@@ -320,7 +340,7 @@ export default class Routes extends View {
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
-    else if (k === "x" && r.canKill && !this.busy.has(busyKey(r))) { this.keyFocus = true; this.confirmKill = r; this.reveal(r.key); cx.notify(); }
+    else if (k === "x" && r.canKill && !this.busy.has(busyKey(r))) { this.keyFocus = true; this.askKill(r, cx); }
     else return false;
     return true;
   }
@@ -446,13 +466,13 @@ export default class Routes extends View {
       .child(sameProcess(this.confirmKill, r)
         ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(6).items_center()
           .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
-          .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", surface: "card", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
-          .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", surface: "card", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
+          .child(ring(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", surface: "card", text: "Cancel", act: (cx) => { this.confirmKill = null; this.handle.focus(); cx.notify(); } }), Boolean(this.keyFocus && this.handle?.is_focused() && !this.qr && this.killFocus === "cancel"), t, 8))
+          .child(ring(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", surface: "card", text: "Kill", act: (cx) => { this.killConfirmed(r, cx); this.handle.focus(); } }), Boolean(this.keyFocus && this.handle?.is_focused() && !this.qr && this.killFocus === "kill"), t, 8))
         : h_flex().id(`t3-routes-acts-${id}`).min_w(0).gap(6).flex_wrap().items_center()
           .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "message-square-text", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
           .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "pin-off", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
           .child(r.hidden ? act("hide", "Show", "eye", "Take it out of Hidden (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "eye-off", "Move it to Hidden (h)", (cx) => this.run("hide", r, cx)))
-          .when(r.canKill, (el) => el.child(act("killb", "Kill", "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
+          .when(r.canKill, (el) => el.child(act("killb", "Kill", "power", "Kill the process (x)", (cx) => this.askKill(r, cx)))));
   }
 
   noticeBar(t) {
@@ -475,17 +495,18 @@ export default class Routes extends View {
       if (dark) cells.push(div().absolute().left(px * (x + 2)).top(px * (y + 2)).w(px * len).h(px).bg("#000000"));
       return x + len;
     }, 0));
+    const qrKey = Boolean(this.keyFocus && this.handle?.is_focused());
     return v_flex().id("t3-routes-qr").absolute().top(0).left(0).right(0).bottom(0).items_center().justify_center().bg(alpha(t.background, "e6"))
-      .on_mouse_down("left", (_e, cx) => { this.qr = null; cx.notify(); })
+      .on_mouse_down("left", (_e, cx) => { this.qr = null; this.keyFocus = false; this.handle.focus(); cx.notify(); })
       .child(v_flex().id("t3-routes-qr-card").max_w(Math.max(200, this.width - 24)).p(16).gap(12).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_down("left", (_e, cx) => { if (this.keyFocus) { this.keyFocus = false; cx.notify(); } cx.stop_propagation(); })
         .child(v_flex().w(260).max_w_full().min_w(0).gap(1).items_center()
           .child(div().max_w_full().truncate().text_size(TEXT.title).line_height("18px").font_medium().child(r?.title ?? ""))
           .child(div().max_w_full().truncate().text_size(TEXT.label).line_height("16px").font_family(mono()).text_color(t.dim).child(bareUrl(url))))
         .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).rounded(4).overflow_hidden().bg("#ffffff").children(cells)
           : div().text_size(TEXT.body).text_color(t.dim).child("This link is too long for a QR code."))
         .child(h_flex().gap(6)
-          .child(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }))
-          .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } }))));
+          .child(ring(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }), qrKey && this.qrFocus === "copy", t, 8))
+          .child(ring(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; this.handle.focus(); cx.notify(); } }), qrKey && this.qrFocus === "close", t, 8))));
   }
 }

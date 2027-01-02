@@ -153,6 +153,41 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   assert.equal(page.filter, "all", "Enter on Show all ports switches to All");
   page.routes = saved;
 
+  // QR sheet traps Tab between Copy link and Close, activates them with Enter, and blocks background keys.
+  page.sel = "port:3000"; page.keyFocus = true; page.copied = null;
+  fire(page.render(cx), "on_key_down", { keystroke: "q" }, cx);
+  assert.equal(page.qr, "port:3000");
+  assert.ok(hasRing(page.render(cx), "t3-routes-qr-copy"), "QR opens ringed on Copy link");
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  assert.equal(page.copied, "https://mac.ts.net:3000/", "Enter on Copy link copies Tailnet URL");
+  fire(page.render(cx), "on_key_down", { keystroke: "down" }, cx);
+  assert.equal(page.sel, "port:3000", "arrows don't move selection behind QR sheet");
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "Tab moves to Close");
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-qr-copy"), "Tab wraps back to Copy link");
+  fire(page.render(cx), "on_key_down", { keystroke: "right" }, cx);
+  assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "Right moves to Close");
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  assert.equal(page.qr, null, "Enter on Close closes QR sheet");
+  assert.ok(hasRing(page.render(cx), "t3-routes-open-port-3000"), "closing QR returns ring to the list row");
+
+  // Kill confirmation defaults to Cancel, cycles Cancel/Kill on Tab/arrows, and Enter never opens Preview.
+  page.preview.open = null; ran.length = 0;
+  fire(page.render(cx), "on_key_down", { keystroke: "x" }, cx);
+  assert.ok(page.confirmKill, "x opens Kill confirmation");
+  assert.ok(hasRing(page.render(cx), "t3-routes-kill-no-port-3000"), "Kill confirmation defaults to Cancel");
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  assert.equal(page.confirmKill, null, "Enter on Cancel dismisses confirmation");
+  assert.equal(page.preview.open, null, "Enter during Kill confirmation does not open Preview");
+  fire(page.render(cx), "on_key_down", { keystroke: "x" }, cx);
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-kill-yes-port-3000"), "Tab moves to Kill button");
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  await settle();
+  assert.equal(page.preview.open, null, "Enter on Kill does not open Preview");
+  assert.ok(ran.some((a) => a[0] === "local-web-gateway" && a[2] === "kill"), "Enter on Kill runs route kill");
+
   page.close();
   assert.equal(released, true, "close releases ScrollHandle");
   console.log("routes keyboard ok");
