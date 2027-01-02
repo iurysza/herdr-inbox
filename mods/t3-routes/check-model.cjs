@@ -12,7 +12,7 @@ const load = (file, names) => {
   return context.m;
 };
 const m = load("model.js", ["agentName", "normalizeRoute", "normalizeRoutes", "normalizeMeta", "filterRoutes", "shareUrl", "viewUrl", "listArgs",
-  "actionArgs", "UNDO", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "about", "feedbackTarget", "agentAt", "frontTerminal"]);
+  "actionArgs", "switchAction", "undoRoute", "doneLabel", "parseJson", "cliError", "urlOpeners", "bareUrl", "spaceFolders", "about", "feedbackTarget", "agentAt", "frontTerminal", "canOpen", "undoAction"]);
 const q = load("qr.js", ["qrVersion", "qrMatrix", "qrRuns"]);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const eq = (a, b, ...msg) => assert.deepEqual(plain(a), plain(b), ...msg);
@@ -39,7 +39,7 @@ const routes = m.normalizeRoutes(doc);
 eq(routes.map((r) => r.key), ["port:5600", "port:8855", "tailnet:61726", "port:4317", "port:8384", "port:9998"]);
 eq(m.normalizeRoutes(doc.routes).length, 6, "a bare array reads the same");
 eq(m.normalizeRoutes({ ok: false }), []);
-eq(m.normalizeMeta(doc), { machine: "laptop-home-mac", dashboardUrl: doc.dashboardUrl, tailnetDns: doc.tailnetDns });
+eq(m.normalizeMeta(doc), { machine: "laptop-home-mac", dashboardUrl: doc.dashboardUrl });
 const cam = routes.find((r) => r.port === 8855), feed = routes.find((r) => r.port === 4317), ext = routes.find((r) => r.status === "external");
 const down = routes.find((r) => r.status === "down"), sync = routes.find((r) => r.hidden);
 eq(ext.port, 51336, "an external mapping's port is its upstream");
@@ -96,7 +96,10 @@ eq([cam, feed, ext, down].map(m.switchAction), ["stop", "expose", null, null]);
 eq(m.switchAction({ ...cam, canStop: false }), null);
 
 // Undo turns each reversible action round, with what the result told us.
-eq(m.UNDO.stop, "restore"); eq(m.UNDO.expose, "stop"); eq(m.UNDO.hide, "unhide"); eq(m.UNDO.pin, "unpin"); assert.equal(m.UNDO.kill, undefined);
+eq(["stop", "expose", "hide", "pin", "kill"].map((a) => m.undoAction(a, { ok: true })), ["restore", "stop", "unhide", "unpin", null]);
+eq(m.undoAction("stop", { ok: true, archived: true }), "restore");
+eq(m.undoAction("stop", { ok: true, slug: "temp-4317", archived: false, released: true }), null, "a temporary route leaves nothing to restore");
+eq(m.undoAction("expose", { ok: true, already: true }), null, "it was shared before the press");
 eq(m.actionArgs("restore", m.undoRoute("stop", { ...cam, slug: null }, { ok: true, slug: "74-camera" })), ["route", "restore", "--slug", "74-camera", "--json"]);
 eq(m.actionArgs("stop", m.undoRoute("expose", feed, { ok: true, port: 4317, slug: "75-feed" })), ["route", "stop", "--port", "4317", "--json"]);
 eq(m.doneLabel("stop", cam), "Stopped Camera Studio");
@@ -136,4 +139,7 @@ const big = q.qrMatrix("https://laptop-home-mac.taila5dafe.ts.net:8855/" + "a".r
 eq(big.length, 17 + 4 * q.qrVersion("https://laptop-home-mac.taila5dafe.ts.net:8855/" + "a".repeat(200)));
 eq(q.qrRuns([[true, true, false, true]]), [[[true, 2], [false, 1], [true, 1]]]);
 eq(q.qrRuns(q.qrMatrix(url)).every((row) => row.reduce((a, [, n]) => a + n, 0) === 33), true);
+// What opens here: a live server this Mac can reach. Another machine's 127.0.0.1 would be this Mac's own port.
+eq(m.viewUrl({ ...cam, machine: "box" }), cam.tailnetUrl);
+eq([feed, { ...feed, machine: "box" }, { ...cam, machine: "box" }, down].map(m.canOpen), [true, false, true, false]);
 console.log("routes model ok");

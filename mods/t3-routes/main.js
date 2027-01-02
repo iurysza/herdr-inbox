@@ -16,7 +16,7 @@ import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview } from "./preview.js";
 import {
-  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, about, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
+  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, about, shareUrl, viewUrl, canOpen, listArgs, actionArgs, undoAction, switchAction,
   undoRoute, doneLabel, parseJson, cliError, urlOpeners, bareUrl, spaceFolders, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
@@ -38,7 +38,7 @@ export default class Routes extends View {
     this.browserFocus = cx.focus_handle();
     this.closed = false;
     /** @type {any[]} */ this.routes = [];
-    this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
+    this.meta = normalizeMeta(null);
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
     /** The row whose actions show. @type {string | null} */ this.open = null;
     /** Reads asked for, and when one last went well. */ this.reads = 0; this.readAt = 0;
@@ -47,7 +47,7 @@ export default class Routes extends View {
     /** The card whose Kill is being confirmed, as it was when asked. @type {any} */ this.confirmKill = null;
     /** @type {null | { text: string, action: string | null, route: any, spaceName: string, n: number }} */ this.notice = null;
     this.width = 380;
-    this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, onClose: (cx) => { this.handle.focus(); cx.notify(); } });
+    this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, isShown: () => this.shown, onClose: (cx, focus) => { if (focus) this.handle.focus(); cx.notify(); } });
 
     if (checking()) return;
     this.preview.bindKeys(cx);
@@ -86,10 +86,10 @@ export default class Routes extends View {
     const machine = sp?.machine ?? null, folders = sp ? spaceFolders(sp, panes()) : [], spaceName = sp?.name ?? "";
     const changed = machine !== this.machine || spaceName !== this.spaceName || folders.join(",") !== this.folders.join(",");
     // Another machine's cards share these keys (`port:4317`): none stays to be pressed as this one's.
-    if (machine !== this.machine) { this.routes = []; this.sel = this.open = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
+    if (machine !== this.machine) { this.routes = []; this.meta = normalizeMeta(null); this.sel = this.open = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
     this.machine = machine; this.spaceName = spaceName; this.folders = folders;
     if (!sp && this.filter === "space" && !this.loadedOnce) this.filter = "all";
-    if ((changed || Date.now() - this.loadedAt > FRESH) && !this.loading && ![...this.busy].some((k) => k.startsWith(busyKey({ machine, key: "" })))) this.load(cx, changed);
+    if ((changed || (!this.loading && Date.now() - this.loadedAt > FRESH)) && ![...this.busy].some((k) => k.startsWith(busyKey({ machine, key: "" })))) this.load(cx, changed);
   }
 
   // Read at the press, so the notes go to the terminal in front then.
@@ -133,7 +133,7 @@ export default class Routes extends View {
       else if (res.code !== 0 || doc?.ok === false) {
         notify({ title: `Couldn't ${action} ${r.title}`, body: cliError(res), level: "error" });
       } else {
-        const back = UNDO[action] ?? null;
+        const back = undo ? undoAction(action, doc) : null;
         // An Undo's own result is the row back where it was.
         if (undo) this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, spaceName, cx);
       }
@@ -177,15 +177,16 @@ export default class Routes extends View {
     cx.notify();
   }
 
-  // Preview and Annotate replace the whole page; a remote space's local link isn't this Mac's, so it loads the Tailnet one.
-  urlFor(r) { return r.machine ? shareUrl(r) : viewUrl(r); }
-  openPreview(r, cx) { if (!r || r.status === "down") return; this.sel = r.key; this.qr = null; this.preview.preview(r, this.urlFor(r), cx); this.browserFocus.focus(); }
+  // Preview and Annotate replace the whole page.
+  openPreview(r, cx) { if (!canOpen(r)) return; this.sel = r.key; this.qr = null; this.preview.preview(r, viewUrl(r), cx); this.browserFocus.focus(); }
   openAnnotate(r, cx) {
-    if (!r?.canAnnotate || r.status === "down") return;
+    if (!r?.canAnnotate || !canOpen(r)) return;
     this.sel = r.key; this.qr = null;
-    this.preview.annotate(r, this.urlFor(r), feedbackTarget(r, this.front()), cx);
+    this.preview.annotate(r, viewUrl(r), feedbackTarget(r, this.front()), cx);
     this.browserFocus.focus();
   }
+
+  openQr(r, cx) { if (r?.tailnetUrl) { this.qr = r.key; cx.notify(); } }
 
   /** Esc's and the panel's close: the QR sheet, a pending kill, the full-tab view, in that order; false when there's nothing. */
   back(cx) {
@@ -205,7 +206,8 @@ export default class Routes extends View {
   }
   isOpen(r) { return this.open === r.key || sameProcess(this.confirmKill, r); }
 
-  selected() { return this.routes.find((r) => r.key === this.sel) ?? null; }
+  /** The picked row while it is listed, so no key reaches one out of sight. */
+  selected() { return this.visible().find((r) => r.key === this.sel) ?? null; }
 
   key(e, cx) {
     const k = e.keystroke, list = this.visible(), r = this.selected();
@@ -226,9 +228,9 @@ export default class Routes extends View {
     if (k === "enter" || k === "space") this.openPreview(r, cx);
     else if (k === "right" || k === "left") this.unfold(r, k === "right", cx);
     else if (k === "a") this.openAnnotate(r, cx);
-    else if (k === "o") this.openOut(shareUrl(r));
+    else if (k === "o") { if (canOpen(r)) this.openOut(shareUrl(r)); }
     else if (k === "y") this.copy(shareUrl(r), cx);
-    else if (k === "q") { if (r.tailnetUrl) { this.qr = r.key; cx.notify(); } }
+    else if (k === "q") this.openQr(r, cx);
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
@@ -315,7 +317,7 @@ export default class Routes extends View {
         // A press here isn't the row's, but the page still takes the keyboard, so ⌘Z undoes a switch just clicked.
         .child(h_flex().id(`t3-routes-side-${id}`).flex_none().gap(8).items_center().on_mouse_down("left", (_e, cx) => { this.handle.focus(); cx.stop_propagation(); })
           .child(h_flex().gap(4).items_center().opacity(sel || open || this.over === r.key ? 1 : 0)
-            .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
+            .when(canOpen(r), (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
             .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` })))
           .when(Boolean(sw), (el) => el.child(sw))))
       .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
@@ -323,7 +325,7 @@ export default class Routes extends View {
 
   // Under an open row: its link, then what can be done to it, or the Kill question in its place.
   unfolded(t, r, id, url) {
-    const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
+    const busy = this.busy.has(busyKey(r)), live = canOpen(r);
     const act = (name, text, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
       button(t, `t3-routes-${name}-${id}`, { text, label: `${text}: ${r.title}`, surface: "card", hot: this.hot === `t3-routes-${name}-${id}`, disabled, act: press }));
     return v_flex().id(`t3-routes-more-${id}`).min_w(0).px(8).pt(2).pb(8).gap(4)
@@ -354,7 +356,8 @@ export default class Routes extends View {
   // The QR sheet: dark modules on white whatever the theme, as a camera reads it, two modules of quiet zone round it.
   qrSheet(t) {
     const r = this.routes.find((x) => x.key === this.qr), url = r?.tailnetUrl ?? "";
-    const m = url ? qrMatrix(url) : null;
+    if (this.qrCode?.url !== url) this.qrCode = { url, matrix: qrMatrix(url) };
+    const m = this.qrCode.matrix;
     const side = m ? m.length + 4 : 0, px = side ? Math.max(2, Math.floor(Math.min(this.width - 80, 260) / side)) : 0;
     // Dark runs placed at absolute offsets on one white square: widths rounded one by one would add up along a row and clip it.
     const cells = [];

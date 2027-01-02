@@ -93,7 +93,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   assert.deepEqual([page.routes.length, page.sel], [0, null], "no card of the other machine's stays");
   release(); world.hold = null;
   await settle();
-  assert.equal(page.routes.length, 0, "the other machine's late answer isn't this one's list");
+  assert.deepEqual(page.routes.map((r) => r.machine), [null], "the other machine's late answer isn't this one's list");
   assert.equal(await sentTo(theirs), "box/t1");
   world.execs.length = 0;
   page.undo(cx);
@@ -235,6 +235,44 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     end(); await settle();
     assert.deepEqual([page.routes[0].pid, page.loading], [2000, false]);
   }
+  // A space picked while the last one's list is still being read: its own is read at once, and the older answer is dropped.
+  {
+    let end;
+    Object.assign(world, { machine: null, space: "Web", pid: 1, hold: new Promise((r) => { end = r; }) });
+    page.loadedAt = 0; page.look(cx);
+    Object.assign(world, { space: "Api", pid: 2, hold: null }); world.execs.length = 0;
+    page.look(cx); await settle();
+    assert.deepEqual(world.execs.map((e) => e.args[e.args.indexOf("--space") + 1]), ["Api"]);
+    end(); await settle();
+    assert.equal(page.routes[0].pid, 2);
+  }
+  // The machine named in the head goes with its list.
+  page.meta = { machine: "here", dashboardUrl: "https://here/" };
+  {
+    let end;
+    Object.assign(world, { machine: "box", hold: new Promise((r) => { end = r; }) }); page.look(cx);
+    assert.equal(page.meta.machine, null);
+    Object.assign(world, { machine: null, hold: null }); page.look(cx); await settle();
+    end(); await settle();
+  }
+  // A picked row that the filter leaves out takes no key.
+  page.filter = "hidden"; page.sel = "port:1"; page.confirmKill = null; world.execs.length = 0;
+  page.key({ keystroke: "e" }, cx); page.key({ keystroke: "x" }, cx); await settle();
+  assert.deepEqual([ran(), page.confirmKill], [[], null]);
+  page.filter = "all";
+  // The QR sheet is for a Tailnet link: no key opens it without one, and it goes when its link does.
+  page.sel = "port:1"; page.key({ keystroke: "q" }, cx);
+  assert.equal(page.qr, "port:1");
+  world.row = { tailnetUrl: null, status: "local" }; page.load(cx); await settle();
+  assert.equal(page.qr, null, "its link went");
+  page.key({ keystroke: "q" }, cx);
+  assert.equal(page.qr, null, "no link, no sheet");
+  world.row = {};
+  Object.assign(world, { machine: "box", row: { tailnetUrl: null, status: "local" } }); await look("box", null);
+  page.sel = page.open = "port:1"; world.execs.length = 0;
+  for (const keystroke of ["enter", "a", "o"]) page.key({ keystroke }, cx);
+  await settle();
+  assert.deepEqual([page.preview.isOpen(), world.execs, draw()["t3-routes-preview-port-1"]], [false, [], undefined], "nothing opens this computer's port for it");
   await Promise.all(jobs.slice(1));
   console.log("routes targets ok");
 })().catch((e) => { console.error(e); process.exit(1); });

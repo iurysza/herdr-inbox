@@ -15,14 +15,13 @@ const POLL_MS = 600;
 const sessionScript = () => `${appHome()}/${MOD}/fb/plannotator-session.mjs`;
 
 export class RoutePreview extends BrowserView {
-  /** @param {{ focus: any, onClose: (cx: any) => void, isClosed: () => boolean }} host */
+  /** @param {{ focus: any, onClose: (cx: any, focus: boolean) => void, isClosed: () => boolean, isShown: () => boolean }} host */
   constructor(host) {
     super({ focus: host.focus, isClosed: host.isClosed, keyContext: "RoutesBrowser", keyActions: "routes-browser" });
     this.host = host;
     /** @type {null | { route: any, mode: "preview" | "annotate", url: string, target?: { address: string, name: string } | null, session?: any, error?: string, starting?: boolean }} */
     this.open = null;
     this.seq = 0;
-    this.copied = false;
   }
 
   isOpen() { return Boolean(this.open); }
@@ -50,19 +49,21 @@ export class RoutePreview extends BrowserView {
         if (data?.stateFile || data?.pid) stopPlannotatorSession({ scriptPath: sessionScript(), stateFile: data.stateFile, pid: data.pid });
         return;
       }
-      if (!data?.ok || !data.url) { this.open = { ...this.open, starting: false, error: data?.error || "Plannotator didn't start." }; cx.notify(); return; }
+      if (!data?.ok || !data.url) { this.loading = false; this.open = { ...this.open, starting: false, error: data?.error || "Plannotator didn't start." }; cx.notify(); return; }
       this.open = { ...this.open, starting: false, session: { url: data.url, stateFile: data.stateFile, pid: data.pid, done: false } };
-      this.load(data.url, cx);
+      // Out of sight, the page waits for resume().
+      if (this.host.isShown()) this.load(data.url, cx); else this.loading = false;
       this.poll(seq, cx);
     });
   }
 
-  close(cx) {
+  /** `focus`: the list takes the keyboard back. */
+  close(cx, focus = true) {
     ++this.seq;
     this.stopSession();
     this.pause();
     this.open = null;
-    this.host.onClose(cx);
+    this.host.onClose(cx, focus);
   }
 
   stopSession() {
@@ -79,7 +80,7 @@ export class RoutePreview extends BrowserView {
 
   reload(cx) {
     if (this.open?.error && this.open.mode === "annotate") { const { route, url, target } = this.open; this.annotate(route, url, target, cx); return; }
-    if (this.sock) this.send({ t: "reload" }); else this.resume(cx);
+    if (this.sock && !this.error) this.send({ t: "reload" }); else this.resume(cx);
   }
 
   // How a Plannotator session ends: done (notes sent, or not) closes the view and says so; an error stays, with Retry.
@@ -99,7 +100,7 @@ export class RoutePreview extends BrowserView {
           if (st.shouldSend && st.sent) notify({ title: "Notes sent", body: `${this.open.route.title} → ${name}`, level: "success" });
           else if (st.shouldSend && !st.terminal) notify({ title: "Notes not sent", body: "No agent to send them to: copy them from Plannotator next time, or assign the route.", level: "warning" });
           else if (st.shouldSend) notify({ title: "Couldn't send the notes", body: st.sendError || "hc send failed", level: "error" });
-          this.close(cx);
+          this.close(cx, this.focus.is_focused());
           return;
         }
         if (st?.status === "error") {
@@ -140,6 +141,7 @@ export class RoutePreview extends BrowserView {
     if (err || op.starting) {
       return blank(t, "t3-routes-pv-msg", { icon: `${MOD}/icons/${err ? "globe" : "plannotator"}.svg`, color: err ? undefined : t.working,
         title: err ? annotating ? "Couldn't annotate this page" : "Couldn't show this page" : "Starting Plannotator…", hint: err })
+        .track_focus(this.focus).on_key_down((e, cx) => { if (e.key === "escape") { this.onEscape(cx); cx.stop_propagation(); } })
         .when(Boolean(err), (el) => el.child(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) })));
     }
     return this.area(t, "t3-routes-pv-view");

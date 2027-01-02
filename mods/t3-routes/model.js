@@ -2,7 +2,7 @@
 // action, and the openers. No herdr import, so check-model.cjs runs it in plain Node.
 
 export const GATEWAY = "local-web-gateway";
-export const STATUSES = ["exposed", "local", "down", "external"];
+const STATUSES = ["exposed", "local", "down", "external"];
 export const FILTERS = [["space", "This space"], ["all", "All"], ["hidden", "Hidden"]];
 
 const str = (v) => typeof v === "string" ? v.trim() : "";
@@ -39,11 +39,10 @@ export function normalizeRoute(row, machine = null) {
     key, machine, status, port: p, upstreamPort: port(row.upstreamPort) ?? p,
     title: str(row.title) || (p ? `Port ${p}` : key),
     localUrl: local || null, tailnetUrl: tailnet || null,
-    owner: str(row.owner) || "local", slug: str(row.slug) || null,
+    slug: str(row.slug) || null,
     pid: Number.isInteger(row.pid) && row.pid > 1 ? row.pid : null, process: str(row.process) || null,
-    cwd: str(row.cwd) || null, branch: str(row.git?.branch) || null, dirty: Boolean(row.git?.dirty),
     agentAddress: agentAt(row.agentAddress, machine), agent: agentName(row),
-    inSpace: Boolean(row.inSpace), spaceName: str(row.spaceName) || null,
+    inSpace: Boolean(row.inSpace),
     hidden: Boolean(row.hidden), pinned: Boolean(row.pinned),
     canExpose: Boolean(row.canExpose), canStop: Boolean(row.canStop), canKill: Boolean(row.canKill),
     canAnnotate: Boolean(row.canAnnotate) && Boolean(local || tailnet),
@@ -70,7 +69,7 @@ export function normalizeRoutes(raw, machine = null) {
 
 /** Header facts from the same document. */
 export function normalizeMeta(raw) {
-  return { machine: str(raw?.machine) || null, dashboardUrl: str(raw?.dashboardUrl) || null, tailnetDns: str(raw?.tailnetDns) || null };
+  return { machine: str(raw?.machine) || null, dashboardUrl: str(raw?.dashboardUrl) || null };
 }
 
 /** The cards a filter keeps: `space` the space's and pinned, `all` every one not hidden, `hidden` only hidden; `q` across title, port, agent and link. */
@@ -93,8 +92,10 @@ export function about(r) {
 
 /** The link a card opens and shares: its Tailnet link when it has one, else the local one. */
 export const shareUrl = (r) => r?.tailnetUrl || r?.localUrl || "";
-/** The link Preview and Annotate load: the local one is faster and needs no Tailnet. */
-export const viewUrl = (r) => r?.localUrl || r?.tailnetUrl || "";
+/** The link Preview and Annotate load: the local one is faster and needs no Tailnet, but another machine's isn't this Mac's. */
+export const viewUrl = (r) => (r?.machine ? "" : r?.localUrl) || r?.tailnetUrl || "";
+/** Whether a card's page can be opened here: it's up, and has a link this Mac reaches. */
+export const canOpen = (r) => Boolean(r) && r.status !== "down" && Boolean(viewUrl(r));
 
 /** `local-web-gateway routes` for the space: its name and folders decide which routes are "in" it. */
 export function listArgs({ spaceName = "", folders = [] } = {}) {
@@ -106,10 +107,10 @@ export function listArgs({ spaceName = "", folders = [] } = {}) {
 }
 
 /** argv for a card action, or null when the card can't take it. */
-export function actionArgs(action, r, { spaceName = "", title = "" } = {}) {
+export function actionArgs(action, r, { spaceName = "" } = {}) {
   if (!r) return null;
   switch (action) {
-    case "expose": return r.port ? ["route", "expose", "--port", String(r.upstreamPort ?? r.port), "--name", str(title) || r.title, "--json"] : null;
+    case "expose": return r.port ? ["route", "expose", "--port", String(r.upstreamPort ?? r.port), "--name", r.title, "--json"] : null;
     case "stop": return r.canStop && r.port ? ["route", "stop", "--port", String(r.port), "--json"] : null;
     case "restore": return r.slug ? ["route", "restore", "--slug", r.slug, "--json"] : null;
     case "kill": return r.canKill && r.pid ? ["route", "kill", "--port", String(r.upstreamPort ?? r.port), "--pid", String(r.pid), "--json"] : null;
@@ -124,7 +125,15 @@ export const sameProcess = (asked, now) => Boolean(asked?.pid && now?.canKill)
   && ["machine", "key", "upstreamPort", "pid", "process"].every((k) => asked[k] === now[k]);
 
 // Each action's way back, for Undo: hide/unhide and pin/unpin turn round; stop comes back with restore.
-export const UNDO = { hide: "unhide", unhide: "hide", pin: "unpin", unpin: "pin", stop: "restore", expose: "stop" };
+const UNDO = { hide: "unhide", unhide: "hide", pin: "unpin", unpin: "pin", stop: "restore", expose: "stop" };
+
+/** The action that takes a finished one back, from what the gateway answered; null when nothing does: a temporary route is released
+ *  rather than archived, and an Expose that found it shared already changed nothing. */
+export function undoAction(action, doc) {
+  if (action === "stop" && doc?.archived === false) return null;
+  if (action === "expose" && doc?.already) return null;
+  return UNDO[action] ?? null;
+}
 
 /** What the Expose switch does to a card: stop an exposed one it may stop, expose a local one; null when it's locked. */
 export function switchAction(r) {
@@ -171,7 +180,7 @@ export function cliError(res) {
   const doc = parseJson(res);
   if (doc && doc.ok === false && str(doc.error)) return str(doc.error);
   const err = String(res?.stderr ?? "").trim().split("\n").filter(Boolean).pop();
-  if (/Unknown command: routes|unknown command: routes/i.test(String(res?.stderr ?? "") + String(res?.stdout ?? ""))) return "This local-web-gateway has no routes command yet. Apply agents2 to update it.";
+  if (/unknown command: routes/i.test(String(res?.stderr ?? "") + String(res?.stdout ?? ""))) return "This local-web-gateway has no routes command yet. Apply agents2 to update it.";
   if (/ENOENT|not found/i.test(err ?? "")) return "local-web-gateway isn't installed.";
   return err || `local-web-gateway exited with ${res?.code ?? "an error"}.`;
 }
@@ -193,15 +202,6 @@ export function killProblem(r, res) {
 /** Openers tried in turn for a link: Zen, then the default browser. */
 /** @returns {[string, string[]][]} */
 export const urlOpeners = (url) => [["open", ["-b", "app.zen-browser.zen", url]], ["open", [url]]];
-
-/** "3m", "2h", "5d" since `ms`. */
-export function ago(ms, now = Date.now()) {
-  const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
 
 /** A link without its scheme and trailing slash, as cards print it. */
 export const bareUrl = (url) => str(url).replace(/^https?:\/\//, "").replace(/\/$/, "");
