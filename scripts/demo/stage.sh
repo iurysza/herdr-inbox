@@ -52,7 +52,7 @@ up() {
   demo hc server status --json >/dev/null
   mine || { echo "the demo core is your own: stopping" >&2; exit 1; }
   app
-  demo herdr-app do layout.switch '{"name":"herdr-inbox"}' >/dev/null
+  demo herdr-app do layout.switch '{"name":"nexus"}' >/dev/null
   echo "up: $D"
   grep -q opencode-go "$H/.pi/agent/auth.json" 2>/dev/null || echo "now copy your OpenCode Go key in: sh $0 key"
 }
@@ -102,30 +102,30 @@ SWIFT
   [ $full -ge 3 ] || { echo "the demo window is $w wide, not full width: widen it before a shot" >&2; exit 1; }
 }
 
-# The layout, plus the stagehand and t3-theme-export (for pi-herdr-theme) in 0px blocks under `work`, outside the
+# The layout, plus the stagehand and nexus-theme-export (for pi-herdr-theme) in 0px blocks under `work`, outside the
 # `work-view` stack (Herdr unloads mods in the branch not shown, so the stagehand stays up at Home too), and the Review extra's page in the
 # space panel, as update.sh adds it; `layout review` adds the Review bar, as its README says.
 layout() {
-  jq --arg r "${1-}" '(.. | objects | select(.id? == "work") | .children) += [{ "id": "stage", "type": "block", "size": { "px": 0 }, "content": { "mod": "demo-stage" } }, { "id": "theme-export", "type": "block", "size": { "px": 0 }, "content": { "mod": "t3-theme-export" } }]
+  jq --arg r "${1-}" '(.. | objects | select(.id? == "work") | .children) += [{ "id": "stage", "type": "block", "size": { "px": 0 }, "content": { "mod": "demo-stage" } }, { "id": "theme-export", "type": "block", "size": { "px": 0 }, "content": { "mod": "nexus-theme-export" } }]
     | (.. | objects | select(.id? == "panel-body") | .children) += [{ "id": "review", "type": "block", "content": { "mod": "review" } }]
     | if $r == "review" then (.. | objects | select(.id? == "tabs-row") | .children) |= ((map(.id) | index("tabs-end")) as $i | .[0:$i] + [{ "id": "review-bar", "type": "block", "size": { "px": 0 }, "window_drag": true, "content": { "mod": "pulls-review", "props": { "block": "review-bar", "toggle": false } } }] + .[$i:]) else . end' \
-    "$src/layouts/herdr-inbox.json" > "$A/layouts/herdr-inbox.json"
+    "$src/layouts/nexus.json" > "$A/layouts/nexus.json"
 }
 
 install_app() {
   gen="--exclude gpui-kit.d.ts --exclude jsconfig.json"
-  for d in "$src"/mods/t3-*/ "$src"/extras/mods/*/ "$src"/scripts/demo/mods/*/; do rsync -a $gen "$d" "$A/mods/$(basename "$d")/"; done
+  for d in "$src"/mods/nexus-*/ "$src"/extras/mods/*/ "$src"/scripts/demo/mods/*/; do rsync -a $gen "$d" "$A/mods/$(basename "$d")/"; done
   cp "$src/shared/store.js" "$A/mods/demo-stage/"
   layout
-  cp "$src/layouts/herdr-inbox.svg" "$A/layouts/"; cp "$src"/extras/themes/*.json "$A/themes/"; cp "$src/keys.json" "$A/"
+  cp "$src/layouts/nexus.svg" "$A/layouts/"; cp "$src"/extras/themes/*.json "$A/themes/"; cp "$src/keys.json" "$A/"
   cat > "$A/settings.json" <<EOF
 { "appearance": "dark", "theme": { "light": "catppuccin-latte", "dark": "catppuccin-mocha" }, "font": "Geist Mono", "font_size": 12, "ui_font": "Geist", "zoom": 1.1,
   "minimum_contrast": 3, "sounds": { "enabled": false } }
 EOF
   cat > "$A/shared.json" <<'EOF'
 {
-  "frame.welcomed": "finished", "layout": "herdr-inbox",
-  "t3-actions.actions": { "last": "test", "list": [
+  "frame.welcomed": "finished", "layout": "nexus",
+  "nexus-actions.actions": { "last": "test", "list": [
     { "id": "test", "name": "Test", "command": "npm test", "icon": "test", "place": "down" },
     { "id": "retro", "name": "Retro", "command": "pi \"/skill:retro Look over this space's agent sessions: what slowed them down, and what would help next time? Your three strongest findings, a few lines each.\"", "icon": "configure", "place": "tab" },
     { "id": "dev", "name": "Dev server", "command": "npm run dev", "icon": "play", "place": "tab" },
@@ -161,7 +161,7 @@ reopen() {
   ! ours || kill "$(cat "$D/app.pid")"; sleep 2
   [ -z "${1-}" ] || $1
   app
-  demo herdr-app do layout.switch '{"name":"herdr-inbox"}' >/dev/null
+  demo herdr-app do layout.switch '{"name":"nexus"}' >/dev/null
 }
 # `open_tab <repo> <tab name> <argv…>`: a tab in that repo's space, made with it the first time; its terminal in $t.
 # The Inbox titles a card by its tab's name.

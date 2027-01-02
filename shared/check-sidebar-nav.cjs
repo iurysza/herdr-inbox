@@ -54,7 +54,7 @@ const code = fs.readFileSync(`${__dirname}/sidebar-nav.js`, "utf8")
 
 const ctx = vm.createContext({
   Date: { now: () => now },
-  KEY: { focus: "t3.focus", sidebarFocus: "t3.sidebarFocus" },
+  KEY: { focus: "nexus.focus", sidebarFocus: "nexus.sidebarFocus" },
   checking: () => false,
   focused: () => currentFocused,
   run: (cmd, args) => ran.push([cmd, args ? { ...args } : args]),
@@ -68,7 +68,7 @@ vm.runInContext(code, ctx);
 const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus, sidebarKeyDown } = ctx;
 
 // 1. Passive visibility flips (window blur/refocus, screenshot overlays, Option+Tab restore) NEVER steal focus;
-//    explicit requestSidebarFocus (cmd-1 / cmd-b via t3-tabs.toggle-sidebar) lands focus and retries if not yet painted.
+//    explicit requestSidebarFocus (cmd-1 / cmd-b via nexus-tabs.toggle-sidebar) lands focus and retries if not yet painted.
 {
   let vis = true;
   const view = { fs: { me: "inbox", keyboard: false, last: null } };
@@ -134,13 +134,13 @@ const { initSidebarNav, requestSidebarFocus, stopSidebarFocus, syncSidebarFocus,
   const view = { fs: { me: "inbox", keyboard: false, last: null } };
   initSidebarNav(view, cx, { visible: () => vis, mode: "inbox", targetId: () => "card-a1" });
   runTick();
-  sharedState["t3.filterToggle"] = now;
+  sharedState["nexus.filterToggle"] = now;
   now += 10;
   requestSidebarFocus("inbox");
   vis = true;
   runTick();
   assert.equal(view.navHandle.focuses, 0, "does not steal focus from filter popover");
-  sharedState["t3.filterToggle"] = 0;
+  sharedState["nexus.filterToggle"] = 0;
   stopSidebarFocus(view);
 }
 

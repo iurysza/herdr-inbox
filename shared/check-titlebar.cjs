@@ -31,7 +31,7 @@ assert.deepEqual(plain(detailsAnchor(viewport, 1, true)), { x: 1600 - 12 - 601 -
 notePanelWidth(750);
 assert.deepEqual(plain(detailsAnchor(viewport, 1.25, true)), { x: 1600 - 15 - 750 - 35, y: 7.5, width: 35, height: 35 });
 assert.deepEqual(plain(detailsAnchor(viewport, 1.25, false)), { x: 1600 - 55 - 35, y: 7.5, width: 35, height: 35 });
-// Herdr's own layout (t3-actions alone): nothing says where the button is, so the popup takes its default place.
+// Herdr's own layout (nexus-actions alone): nothing says where the button is, so the popup takes its default place.
 ours = false;
 assert.equal(detailsAnchor(viewport, 1, false), null);
 console.log("titlebar ok");

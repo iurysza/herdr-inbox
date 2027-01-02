@@ -4,9 +4,9 @@
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
-layout="$app/layouts/herdr-inbox.json"
-# The layout was called herdr-t3: its file, keys section and state carry over to the new name.
-legacy="$app/layouts/herdr-t3.json"
+layout="$app/layouts/nexus.json"
+# The layout was called herdr-inbox: its file, keys section and state carry over to the new name.
+legacy="$app/layouts/herdr-inbox.json"
 keys="$app/keys.json"
 
 # The checks run from the repo: they aren't sent, and -s lets --delete take an older update's copies.
@@ -23,7 +23,7 @@ for tool in jq rsync; do command -v "$tool" >/dev/null || { echo "update needs $
 [ -d "$app" ] || { echo "no Herdr App home at $app" >&2; exit 1; }
 
 # Hold the lock from the first installed-file read to the last write.
-lock="$app/.herdr-inbox-update.lock"
+lock="$app/.nexus-update.lock"
 if ! mkdir "$lock" 2>/dev/null; then
   if [ -d "$lock" ]; then
     printf '%s\n' "Herdr T3 update already active or interrupted: $lock" \
@@ -46,7 +46,7 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-staging=$(mktemp -d "${TMPDIR:-/tmp}/herdr-inbox-update.XXXXXX")
+staging=$(mktemp -d "${TMPDIR:-/tmp}/nexus-update.XXXXXX")
 printf '%s\n' '{}' > "$staging/empty.json"
 
 require_object() {
@@ -77,7 +77,7 @@ if [ ! -f "$layout_input" ]; then
   [ -f "$layout_input" ] || layout_input="$staging/empty.json"
 fi
 [ -f "$keys_input" ] || keys_input="$staging/empty.json"
-jq 'if has("layout:herdr-t3") then .["layout:herdr-inbox"] = (.["layout:herdr-t3"] + (.["layout:herdr-inbox"] // {})) | del(.["layout:herdr-t3"]) else . end' \
+jq 'if has("layout:herdr-inbox") then .["layout:nexus"] = (.["layout:herdr-inbox"] + (.["layout:nexus"] // {})) | del(.["layout:herdr-inbox"]) else . end' \
   "$keys_input" > "$staging/keys.in" 2>/dev/null || cp "$keys_input" "$staging/keys.in"
 keys_input="$staging/keys.in"
 require_object "$src/keys.json" "$src/keys.json"
@@ -108,7 +108,7 @@ key_changes=$(jq -r --slurpfile new "$src/keys.json" --slurpfile final "$staging
 # Stop on a competing save even though the updater lock excludes other updater processes.
 # $4 compares the snapshot with the file now: byte for byte unless given.
 same_bytes() { cmp -s "$1" "$2"; }
-# t3-chrome writes two fields of the installed layout itself, fitted to the brand row: the macOS window buttons' height and the
+# nexus-chrome writes two fields of the installed layout itself, fitted to the brand row: the macOS window buttons' height and the
 # sidebar's minimum (docs/internals/storage.md). Its new copy loads while this runs and writes them, which is no save of the
 # person's: the replacement takes the repo's values and it fits them again. A save is a difference in anything else.
 same_layout() {
@@ -143,16 +143,16 @@ theme_export=false
 mentions_extra=false
 chats_extra=false
 if [ -d "$app/mods/pulls-review" ]; then review_extra=true; fi
-if [ -d "$app/mods/t3-theme-export" ]; then theme_export=true; fi
+if [ -d "$app/mods/nexus-theme-export" ]; then theme_export=true; fi
 if [ -f "$app/mods/mentions/main.js" ]; then mentions_extra=true; fi
 if [ -f "$app/mods/chats/main.js" ]; then chats_extra=true; fi
-require_object "$src/layouts/herdr-inbox.json" "$src/layouts/herdr-inbox.json"
+require_object "$src/layouts/nexus.json" "$src/layouts/nexus.json"
 jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --argjson theme_export "$theme_export" --argjson mentions_extra "$mentions_extra" --argjson chats_extra "$chats_extra" '
     $old[0] as $old
   | [$old | .. | objects | .focus? | objects | .color][0] as $c
   | ([$old | .. | objects | select((.id | strings) and .active) | {(.id): .active}] | add // {}) as $active
   | ([$old | .. | objects | select(.content?.mod? == "pulls-review")][0]) as $review
-  | ([$old | .. | objects | select(.content?.mod? == "t3-theme-export")][0]) as $export
+  | ([$old | .. | objects | select(.content?.mod? == "nexus-theme-export")][0]) as $export
   | ([$old | .. | objects | select(.content?.mod? == "mentions")][0]) as $mentions
   | ([$old | .. | objects | select(.content?.mod? == "chats")][0]) as $chats
   | (if $old.theme then .theme = $old.theme else . end)
@@ -164,7 +164,7 @@ jq -e --slurpfile old "$layout_input" --argjson review_extra "$review_extra" --a
   | (if $review_extra then (.. | objects | select(.id? == "panel-body") | .children) |= (. + [{ id: "review", type: "block", content: { mod: "review" } }]) else . end)
   | (.. | objects | select((.id | strings) and .type == "stack")) |= (
       $active[.id] as $choice | if $choice and any(.children[]?; .id == $choice) then .active = $choice else . end
-    )' "$src/layouts/herdr-inbox.json" > "$staging/layout.new"
+    )' "$src/layouts/nexus.json" > "$staging/layout.new"
 
 # Herdr App can fall back to its own layout if a mod named in this one is missing.
 used_mods=$(jq -r '
@@ -175,11 +175,11 @@ missing=$(printf '%s\n' "$used_mods" | while IFS= read -r m; do
   dir="$app/mods/$m"
   # A copied mod's main.js must come from the source, since rsync deletes stale installed files.
   case "$m" in
-    (t3-*) [ ! -d "$src/mods/$m" ] || dir="$src/mods/$m" ;;
+    (nexus-*) [ ! -d "$src/mods/$m" ] || dir="$src/mods/$m" ;;
   esac
   case "$m" in
     (review|pulls-review) [ "$review_extra" = false ] || dir="$src/extras/mods/$m" ;;
-    (t3-theme-export) [ "$theme_export" = false ] || dir="$src/extras/mods/$m" ;;
+    (nexus-theme-export) [ "$theme_export" = false ] || dir="$src/extras/mods/$m" ;;
     (asciicn-wallpaper) [ ! -d "$dir" ] || dir="$src/extras/mods/$m" ;;
   esac
   [ -f "$dir/main.js" ] || printf '%s\n' "$dir/main.js"
@@ -192,17 +192,17 @@ fi
 mkdir -p "$app/mods" "$app/layouts"
 # Stage on the destination filesystems before copying any mod, so a failure here leaves the install as it was.
 # Check both originals before publishing either replacement.
-layout_tmp=$(mktemp "$app/layouts/.herdr-inbox-update.XXXXXX")
-keys_tmp=$(mktemp "$app/.herdr-inbox-keys.XXXXXX")
+layout_tmp=$(mktemp "$app/layouts/.nexus-update.XXXXXX")
+keys_tmp=$(mktemp "$app/.nexus-keys.XXXXXX")
 prepare_replacement "$staging/layout.new" "$staging/layout.old" "$layout_tmp"
 prepare_replacement "$staging/keys.new" "$staging/keys.old" "$keys_tmp"
-# One mod at a time: other t3-* folders in the app (yours, a test's) are left alone.
-for d in "$src"/mods/t3-*/; do copy_mod "$d" "$app/mods/$(basename "$d")/"; done
+# One mod at a time: other nexus-* folders in the app (yours, a test's) are left alone.
+for d in "$src"/mods/nexus-*/; do copy_mod "$d" "$app/mods/$(basename "$d")/"; done
 # The Review extra (pulls-review and review): config.json is the person's own, so it is never shipped or deleted.
 if [ "$review_extra" = true ]; then
   for m in pulls-review review; do copy_mod --exclude config.json "$src/extras/mods/$m/" "$app/mods/$m/"; done
 fi
-[ "$theme_export" = false ] || copy_mod "$src/extras/mods/t3-theme-export/" "$app/mods/t3-theme-export/"
+[ "$theme_export" = false ] || copy_mod "$src/extras/mods/nexus-theme-export/" "$app/mods/nexus-theme-export/"
 [ ! -d "$app/mods/asciicn-wallpaper" ] || copy_mod "$src/extras/mods/asciicn-wallpaper/" "$app/mods/asciicn-wallpaper/"
 for t in "$src"/extras/themes/*.json; do [ ! -f "$app/themes/$(basename "$t")" ] || cp "$t" "$app/themes/"; done
 
@@ -215,13 +215,13 @@ layout_tmp=
 check_unchanged "$keys" "$staging/keys.old" 'The layout JSON was also updated. Keys were not replaced.'
 mv "$keys_tmp" "$keys"
 keys_tmp=
-cp "$src/layouts/herdr-inbox.svg" "$app/layouts/"
+cp "$src/layouts/nexus.svg" "$app/layouts/"
 if [ -f "$legacy" ]; then
   mv "$legacy" "$legacy.bak"
-  rm -f "$app/layouts/herdr-t3.svg"
-  old_state="$app/layouts/.state/herdr-t3.json"
-  [ ! -f "$old_state" ] || [ -e "$app/layouts/.state/herdr-inbox.json" ] || mv "$old_state" "$app/layouts/.state/herdr-inbox.json"
-  printf '%s\n' "The layout is now called herdr-inbox; your herdr-t3 layout is kept as $legacy.bak." \
-    'Pick herdr-inbox in the layout picker.'
+  rm -f "$app/layouts/herdr-inbox.svg"
+  old_state="$app/layouts/.state/herdr-inbox.json"
+  [ ! -f "$old_state" ] || [ -e "$app/layouts/.state/nexus.json" ] || mv "$old_state" "$app/layouts/.state/nexus.json"
+  printf '%s\n' "The layout is now called nexus; your herdr-inbox layout is kept as $legacy.bak." \
+    'Pick nexus in the layout picker.'
 fi
 if [ -n "$key_changes" ]; then printf '%s\n' "$key_changes"; fi

@@ -1,4 +1,4 @@
-// One Undo notice per run across t3-inbox and t3-tabs (in globalThis.t3Notice); shared(KEY.notice) carries display metadata only.
+// One Undo notice per run across nexus-inbox and nexus-tabs (in globalThis.t3Notice); shared(KEY.notice) carries display metadata only.
 import { shared, setShared } from "herdr";
 import { KEY } from "./store.js";
 

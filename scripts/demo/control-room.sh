@@ -1,12 +1,12 @@
 #!/bin/sh
-# Isolated native Herdr preview for the Project Control Room (`t3-project`) using the local checkout,
+# Isolated native Herdr preview for the Project Control Room (`nexus-project`) using the local checkout,
 # a disposable app profile + core session under $DEMO, and a 100% synthetic project fixture ("beacon-app").
 # Zero network clones, zero live Herdr/config/keys mutations, zero private data, and no focus stealing.
 #
 #   control-room.sh up              create disposable profile, synthetic project, core & Herdr window
 #                                   (PLUGINS="<mod folder> …" also adds those as panel pages, e.g. mentions and chats)
 #   control-room.sh app             reopen the window over the same profile & core
-#   control-room.sh sync            rsync local mods/t3-project and mods/t3-routes into the running disposable preview
+#   control-room.sh sync            rsync local mods/nexus-project and mods/nexus-ports into the running disposable preview
 #   control-room.sh do <cmd...>     run herdr-app / hc / nexus inside the disposable environment
 #   control-room.sh width <px>      resize the right-hand panel (`panel`) to <px> (e.g. 360, 420, 540)
 #   control-room.sh full            give the panel the whole work area, or its width back
@@ -632,19 +632,19 @@ NODE
 
 install_app() {
   gen="--exclude gpui-kit.d.ts --exclude jsconfig.json"
-  for d in "$src"/mods/t3-*/ "$src"/extras/mods/*/ "$src"/scripts/demo/mods/*/; do
+  for d in "$src"/mods/nexus-*/ "$src"/extras/mods/*/ "$src"/scripts/demo/mods/*/; do
     rsync -a $gen "$d" "$A/mods/$(basename "$d")/"
   done
   cp "$src/shared/store.js" "$A/mods/demo-stage/"
   jq '(.. | objects | select(.id? == "work") | .children) += [{ "id": "stage", "type": "block", "size": { "px": 0 }, "content": { "mod": "demo-stage" } }]' \
-    "$src/layouts/herdr-inbox.json" > "$A/layouts/herdr-inbox.json"
+    "$src/layouts/nexus.json" > "$A/layouts/nexus.json"
   for d in ${PLUGINS-}; do
     name=$(basename "$d")
     rsync -a $gen "$d/" "$A/mods/$name/"
     jq --arg m "$name" '(.. | objects | select(.id? == "panel-body") | .children) += [{ id: $m, type: "block", content: { mod: $m } }]' \
-      "$A/layouts/herdr-inbox.json" > "$A/layout.next" && mv "$A/layout.next" "$A/layouts/herdr-inbox.json"
+      "$A/layouts/nexus.json" > "$A/layout.next" && mv "$A/layout.next" "$A/layouts/nexus.json"
   done
-  cp "$src/layouts/herdr-inbox.svg" "$A/layouts/"
+  cp "$src/layouts/nexus.svg" "$A/layouts/"
   cp "$src"/extras/themes/*.json "$A/themes/"
   cp "$src/keys.json" "$A/"
 
@@ -653,7 +653,7 @@ install_app() {
   "minimum_contrast": 3, "sounds": { "enabled": false }, "updates": "off" }
 EOF
   cat > "$A/shared.json" <<'EOF'
-{ "frame.welcomed": "finished", "layout": "herdr-inbox" }
+{ "frame.welcomed": "finished", "layout": "nexus" }
 EOF
 }
 
@@ -746,7 +746,7 @@ EOF
   mine || { echo "ERROR: isolated hc core matched live core; aborting" >&2; exit 1; }
 
   launch_app
-  demo herdr-app do layout.switch '{"name":"herdr-inbox"}' >/dev/null
+  demo herdr-app do layout.switch '{"name":"nexus"}' >/dev/null
 
   # Create synthetic Beacon Mobile space + live Lead, running worker, and blocked worker tabs.
   repo="$H/code/beacon-app"
@@ -785,7 +785,7 @@ EOF
 
   # Open the right-hand space panel directly on the Project Control Room surface.
   demo herdr-app do pane.focus "$(jq -nc --arg t "$lead_t" '{terminal:$t}')" >/dev/null
-  demo herdr-app do t3-tabs.project '{}' >/dev/null || {
+  demo herdr-app do nexus-tabs.project '{}' >/dev/null || {
     demo herdr-app do layout.select '{"stack":"panel-body","child":"project"}' >/dev/null
     demo herdr-app do layout.show '{"id":"panel"}' >/dev/null
   }
@@ -803,7 +803,7 @@ window() {
 
 sync_mod() {
   [ -f "$mark" ] || { echo "$D wasn't made by $0 up" >&2; exit 1; }
-  for m in t3-project t3-routes; do
+  for m in nexus-project nexus-ports; do
     rsync -a --exclude gpui-kit.d.ts --exclude jsconfig.json "$src/mods/$m/" "$A/mods/$m/"
     echo "synced mods/$m -> $A/mods/$m"
   done
@@ -834,7 +834,7 @@ case ${1-} in
     shift
     demo herdr-app do layout.resize "$(jq -nc --argjson px "$1" '{id:"panel", px:$px}')" >/dev/null
     ;;
-  full) demo herdr-app do t3-tabs.panel-wide '{}' >/dev/null ;;
+  full) demo herdr-app do nexus-tabs.panel-wide '{}' >/dev/null ;;
   window) shift; window "$@" ;;
   mode)
     shift

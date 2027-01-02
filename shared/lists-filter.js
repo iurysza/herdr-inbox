@@ -1,4 +1,4 @@
-// Shared Lists filter state (t3.listsFilter) and matching rules for Spaces and Agents.
+// Shared Lists filter state (nexus.listsFilter) and matching rules for Spaces and Agents.
 import { shared, setShared } from "herdr";
 import { KEY } from "./store.js";
 import { normalizeGrouping, normalizeOrdering } from "./view-order.js";
@@ -138,7 +138,7 @@ export function chiefLabels(term) {
   return { title: title || "Chief" };
 }
 
-// What the Chief's row says and wears (t3.settings chiefAlias, chiefIcon): the alias, else its title; an unknown badge is Shepherd's.
+// What the Chief's row says and wears (nexus.settings chiefAlias, chiefIcon): the alias, else its title; an unknown badge is Shepherd's.
 export const CHIEF_ICONS = ["shepherd", "hal"];
 export function chiefFace(labelTitle, { chiefAlias = "", chiefIcon = "shepherd" } = {}) {
   const alias = typeof chiefAlias === "string" ? chiefAlias.trim() : "";

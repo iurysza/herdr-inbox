@@ -47,14 +47,14 @@ done
 # jsconfig.json implies. --noUnusedLocals: an import or local nobody reads fails, so dead code doesn't pile up between rounds.
 ts="--noUnusedLocals --noEmit --allowJs --checkJs --target ES2022 --module ES2022 --moduleResolution bundler --lib ES2022 --strict
   --strictNullChecks false --noImplicitAny false --useUnknownInCatchVariables false --skipLibCheck"
-for d in mods/t3-*/ extras/mods/*/; do
+for d in mods/nexus-*/ extras/mods/*/; do
   out=$(herdr-app check "$d" 2>&1) || { echo "FAIL herdr-app check $d"; echo "$out" | tail -20; fail=1; }
   # gpui-kit.d.ts is the API `herdr-app check` just wrote.
   out=$(bunx -p typescript tsc $ts "$d"*.js "$d"gpui-kit.d.ts types/*.d.ts 2>&1) || { echo "FAIL tsc $d"; echo "$out" | tail -20; fail=1; }
 done
 
 # A wrong icon path draws nothing and raises nothing. Paths built at runtime aren't caught here.
-for p in $(grep -rhoE --include='*.js' --exclude=gpui-kit.d.ts 'mods/(t3-[a-z-]+|review|pulls-review)/[a-z0-9/-]+\.svg' shared mods extras/mods | sort -u); do
+for p in $(grep -rhoE --include='*.js' --exclude=gpui-kit.d.ts 'mods/(nexus-[a-z-]+|review|pulls-review)/[a-z0-9/-]+\.svg' shared mods extras/mods | sort -u); do
   [ -f "$p" ] || [ -f "extras/$p" ] || { echo "FAIL no such icon: $p"; fail=1; }
 done
 
@@ -85,7 +85,7 @@ for f in $(grep -rlE --include='*.js' --exclude=gpui-kit.d.ts 'accent_foreground
   case $f in extras/mods/review/controls.js) ;; *) echo "FAIL $f uses accent_foreground: a button takes shared/button.js's colors"; fail=1 ;; esac
 done
 
-# Herdr closes an open dialog or popup on a key bound to tab.close or pane.close; ours are bound to t3-tabs, so each mod that
+# Herdr closes an open dialog or popup on a key bound to tab.close or pane.close; ours are bound to nexus-tabs, so each mod that
 # opens as one needs its own `mod:` section, or cmd-w closes the tab behind it. `mod: MOD` is the file's own folder. A mod
 # whose own close (`<mod>.close`) closes its popups first, as Files', may bind that instead.
 for f in $(grep -rlE --include='*.js' --exclude=gpui-kit.d.ts 'openOverlay|mod\.open' mods extras/mods); do

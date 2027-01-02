@@ -476,7 +476,7 @@ function load() {
     env.setExec(async () => ({ code: 0, stdout: "" }));
     const view = { hot: null, plannotatorMenu: null, plannotatorAt: -1, plannotatorKeys: env.cx.focus_handle() };
     env.api.stopsInit(view, env.cx);
-    const draw = (address, info, mod = "mods/t3-inbox") => env.api.plannotatorButton(view, env.theme, { mod, address, info, now: 10_000 });
+    const draw = (address, info, mod = "mods/nexus-inbox") => env.api.plannotatorButton(view, env.theme, { mod, address, info, now: 10_000 });
 
     assert.equal(draw("t0", null), null);
 
@@ -499,12 +499,12 @@ function load() {
     const q = { id: "msg_a", subject: "Icon direction v3", openCount: 1, needsAttention: true, unread: false, archived: false, lastAt: 9000, url: "https://work.ts.net:57348/#project=prj_TB&thread=msg_a" };
     const u = { id: "msg_b", subject: "Audio feedback", openCount: 0, needsAttention: false, unread: true, archived: false, lastAt: 0, url: "https://work.ts.net:57348/#project=prj_TB&thread=msg_b" };
     const busy = { threads: [q, u, done], actionable: [q, u], doneCount: 8, hasOpen: true, openCount: 1, projectId: "prj_TB", projectName: "Thoughtbox", projectInboxUrl: "https://work.ts.net:57348/#project=prj_TB" };
-    const closedEl = draw("work/t2", busy, "mods/t3-agents");
+    const closedEl = draw("work/t2", busy, "mods/nexus-agents");
     assert.ok(find(closedEl, "plannotator-work/t2-dot"), "attention dot with actionable threads");
     assert.equal(find(closedEl, "plannotator-panel-work/t2"), null, "picker closed before click");
 
     fire(find(closedEl, "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
-    const panel = find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-panel-work/t2");
+    const panel = find(draw("work/t2", busy, "mods/nexus-agents"), "plannotator-panel-work/t2");
     assert.ok(panel, "1+ actionable opens the popover");
     const text = strings(panel);
     assert.ok(text.includes("Icon direction v3") && text.includes("1 open"));
@@ -515,21 +515,21 @@ function load() {
     assert.ok(footer, "footer portal row");
     assert.equal(footer.style.accessibility_label, "Open Thoughtbox Inbox (8 done)");
     assert.ok(text.includes("Open Thoughtbox Inbox") && text.includes("(8 done)"));
-    assert.ok(walk(panel).some((n) => n.source === "mods/t3-agents/icons/arrow-up-right.svg"), "external arrow on the footer");
+    assert.ok(walk(panel).some((n) => n.source === "mods/nexus-agents/icons/arrow-up-right.svg"), "external arrow on the footer");
 
     fire(find(panel, "plannotator-pick-0-work/t2"), "on_click", {}, env.cx);
     assert.equal(view.plannotatorMenu, null, "picking closes the popover");
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", q.url]], "a row opens its thread");
 
-    fire(find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
-    const panel2 = find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-panel-work/t2");
+    fire(find(draw("work/t2", busy, "mods/nexus-agents"), "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
+    const panel2 = find(draw("work/t2", busy, "mods/nexus-agents"), "plannotator-panel-work/t2");
     fire(find(panel2, "plannotator-inbox-work/t2"), "on_click", {}, env.cx);
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "https://work.ts.net:57348/#project=prj_TB"]], "the footer opens the project Inbox");
 
     // Enter on the footer, reached by keys, opens the Inbox too.
-    fire(find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
+    fire(find(draw("work/t2", busy, "mods/nexus-agents"), "plannotator-menu-work/t2"), "on_open_change", true, env.cx);
     view.plannotatorAt = 2;
-    fire(find(draw("work/t2", busy, "mods/t3-agents"), "plannotator-panel-work/t2"), "on_action:t3_plannotator_pick", {}, env.cx);
+    fire(find(draw("work/t2", busy, "mods/nexus-agents"), "plannotator-panel-work/t2"), "on_action:nexus_plannotator_pick", {}, env.cx);
     assert.deepEqual(plain(env.execCalls.pop().slice(0, 2)), ["open", ["-b", "app.zen-browser.zen", "https://work.ts.net:57348/#project=prj_TB"]]);
   }
 
@@ -565,7 +565,7 @@ function load() {
     env.api.stopsInit(view, env.cx);
     const q = { id: "msg_a", subject: "Icon direction", openCount: 1, needsAttention: true, unread: false, archived: false, lastAt: 9000, url: "http://localhost:61726/#thread=msg_a" };
     const quiet = { threads: [], actionable: [], doneCount: 0, projectName: "thoughtbox", projectInboxUrl: "http://localhost:61726/#project=prj_TB" }, waits = { ...quiet, threads: [q], actionable: [q] };
-    const draw = (info, o = {}) => env.api.plannotatorButton(view, t, { mod: "mods/t3-inbox", address: "t1", info, now: 10_000, tint: true, ...o });
+    const draw = (info, o = {}) => env.api.plannotatorButton(view, t, { mod: "mods/nexus-inbox", address: "t1", info, now: 10_000, tint: true, ...o });
     const ink = (info) => find(draw(info), "plannotator-t1").style.text_color;
     assert.deepEqual([ink(quiet), ink(waits)], [t.dim, t.accent], "gray when clear, blue while threads wait");
     assert.equal(find(draw(waits), "plannotator-t1-dot"), null, "its color says it, so no dot");
@@ -599,9 +599,9 @@ function load() {
     env.setExec(async () => ({ code: 0, stdout: "" }));
     const view = { hot: null };
     env.api.stopsInit(view, env.cx);
-    assert.equal(api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t0", card: null }), null, "no card, nothing drawn");
+    assert.equal(api.boardCardButton(view, env.theme, { mod: "mods/nexus-inbox", address: "t0", card: null }), null, "no card, nothing drawn");
     const card = { id: "crd_X1", url: "http://localhost:61726/#board&card=crd_X1" };
-    const el = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card });
+    const el = api.boardCardButton(view, env.theme, { mod: "mods/nexus-inbox", address: "t1", card });
     const btn = find(el, "board-card-t1");
     assert.ok(btn, "card mark drawn");
     assert.equal(btn.style.accessibility_label, "Open card on the board", "the label says what a click does");
@@ -613,9 +613,9 @@ function load() {
     assert.deepEqual(plain(api.boardCardLabel({ ...card, title: "Wave 2", column: "", you: " " })), { label: "Wave 2" }, "no column, no hint; a blank you adds nothing");
     const said = (column) => api.boardCardLabel({ ...card, title: "Wave 2", column }).hint;
     assert.deepEqual(["backlog", "todo", "in_progress", "in_review", "done", "dropped", "on_hold-now"].map(said), ["Backlog", "To do", "In progress", "In review", "Done", "Dropped", "On hold now"], "never a raw column id");
-    const named = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t2", card: { ...card, title: "Wave 2", column: "todo" } });
+    const named = api.boardCardButton(view, env.theme, { mod: "mods/nexus-inbox", address: "t2", card: { ...card, title: "Wave 2", column: "todo" } });
     assert.equal(find(named, "board-card-t2").style.accessibility_label, "Open card on the board", "the button's label still says what a click does");
-    const ghostEl = api.boardCardButton(view, env.theme, { mod: "mods/t3-inbox", address: "t1", card, ghost: true });
+    const ghostEl = api.boardCardButton(view, env.theme, { mod: "mods/nexus-inbox", address: "t1", card, ghost: true });
     assert.equal(find(ghostEl, "board-card-t1"), null, "the lifted copy has no ids");
   }
 

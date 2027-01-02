@@ -33,12 +33,12 @@ check_actions() {
   }
 
   play || return 1
-  command=$(jq -r '."t3-actions.actions".list[] | select(.id == "retro") | .command' "$scratch/actions/app/shared.json") || return 1
+  command=$(jq -r '."nexus-actions.actions".list[] | select(.id == "retro") | .command' "$scratch/actions/app/shared.json") || return 1
   jq -e --arg command "$command" '(.name == "Retro") and (.place == "tab") and (.argv == ["sh", "-c", $command])' \
     "$scratch/actions/open.json" >/dev/null || return 1
   rm "$scratch/actions/scene-began" "$scratch/actions/open.json"
   store=$scratch/actions/app/shared.json
-  jq '."t3-actions" = ."t3-actions.actions" | del(."t3-actions.actions".list[] | select(.id == "retro"))' "$store" > "$store.new" && mv "$store.new" "$store" || return 1
+  jq '."nexus-actions" = ."nexus-actions.actions" | del(."nexus-actions.actions".list[] | select(.id == "retro"))' "$store" > "$store.new" && mv "$store.new" "$store" || return 1
   if play > "$scratch/scene.log" 2>&1 || [ -e "$scratch/actions/scene-began" ]; then
     echo 'FAIL Actions scene started without Retro in the product menu' >&2
     return 1
@@ -51,7 +51,7 @@ check_review_bar() {
   DEMO=$scratch/actions sh -c 'set -- do true; . "$0"; layout review' "$stage" || return 1
   if ! jq -e '[.. | objects | select(.content?.mod? == "pulls-review")] | length == 1 and
     .[0].content.props.block == "review-bar" and (.[0].content.props.toggle | not)' \
-    "$scratch/actions/app/layouts/herdr-inbox.json" >/dev/null; then
+    "$scratch/actions/app/layouts/nexus.json" >/dev/null; then
     echo 'FAIL the demo Review bar must show counts' >&2
     return 1
   fi

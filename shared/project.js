@@ -57,7 +57,7 @@ function drawOf(ps) {
 }
 
 // `ps`: panes(), read once by the caller's draw (each read copies every pane). `follow`: drawn beside a mod that keeps looking
-// (t3-spaces, t3-inbox), so it asks only where no one has answered yet.
+// (nexus-spaces, nexus-inbox), so it asks only where no one has answered yet.
 export function projectMark(mod, s, size, t, ps, follow) {
   const icon = s && projectIcon(s, ps, follow);
   if (icon) return image(icon).size(size).flex_none().rounded(size / 4);
@@ -117,15 +117,15 @@ async function lookUp(on, dir) {
   if (r.code !== 0 || r.stdout.length > 350000) return null;
   const bytes = Buffer.from(r.stdout.replace(/\s+/g, ""), "base64");
   // Named by its content: a changed icon is a new file, so nothing keeps showing the old one.
-  const name = `cache/t3-icons/${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}${ext}`;
+  const name = `cache/nexus-icons/${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}${ext}`;
   if (!(await fs.exists(`${appHome()}/${name}`))) {
-    await fs.mkdir(`${appHome()}/cache/t3-icons`, { recursive: true });
+    await fs.mkdir(`${appHome()}/cache/nexus-icons`, { recursive: true });
     await fs.writeFile(`${appHome()}/${name}`, bytes);
   }
   return name;
 }
 
-// Where a space is now, as t3-spaces has it: its first terminal's live folder, else where it was made.
+// Where a space is now, as nexus-spaces has it: its first terminal's live folder, else where it was made.
 export function placeOf(s, ps) {
   if (!ps) return s.folder;
   const { first } = drawOf(ps);

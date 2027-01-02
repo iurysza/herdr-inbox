@@ -20,7 +20,7 @@ import { reviewShown, REVIEW_STATUS } from "./panel.js";
 import { alpha } from "./color.js";
 
 const MOD = "pulls-review";
-// A conventional commit's type and scope (`fix(t3-tabs): `), dimmed so the words after it lead.
+// A conventional commit's type and scope (`fix(nexus-tabs): `), dimmed so the words after it lead.
 const PREFIX = /^[a-z]+(\([^)]*\))?!?: /;
 // When the logo's menu last closed: a press outside a popup closes it before the press's own click lands.
 const MENU_CLOSED = closedKey(MOD, "menu");
@@ -41,7 +41,7 @@ export function reviewLocation() {
 // Git counts are reusable across spaces with the same folder; open intents aren't.
 const locationKey = ({ cwd, on }) => JSON.stringify({ cwd, on });
 const sameSource = (a, b) => a.space === b.space && a.cwd === b.cwd && a.on === b.on;
-// A commit's age as the Inbox's settled rows read (t3-inbox's ago), but "now" for "just now": the column is narrow.
+// A commit's age as the Inbox's settled rows read (nexus-inbox's ago), but "now" for "just now": the column is narrow.
 function ago(ms, now) {
   const m = Math.floor((now - ms) / 60000);
   if (m < 1) return "now";

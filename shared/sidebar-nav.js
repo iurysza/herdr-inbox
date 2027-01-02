@@ -1,6 +1,6 @@
 // Full sidebar keyboard navigation (j/k/arrows, h/l/left/right collapse/expand, Enter, Esc) and explicit focus-on-request.
 // Uses a dedicated FocusHandle on the list container + a 100ms init watcher (as shared/panel-focus.js) so explicit
-// `requestSidebarFocus` calls (cmd-1 / cmd-b via t3-tabs.toggle-sidebar, inbox/lists switch, Spaces<->Agents edge jump)
+// `requestSidebarFocus` calls (cmd-1 / cmd-b via nexus-tabs.toggle-sidebar, inbox/lists switch, Spaces<->Agents edge jump)
 // land focus even when the sidebar was hidden; passive visibility changes (window blur/refocus, Option+Tab restore) never steal focus.
 import { checking, focused, run, shared, setShared } from "herdr";
 import { focusStop, onStop } from "./focus.js";
@@ -24,7 +24,7 @@ export function stopSidebarFocus(view) {
 }
 
 function isFilterRecent() {
-  const filterAt = Number(shared("t3.filterToggle")) || 0;
+  const filterAt = Number(shared("nexus.filterToggle")) || 0;
   return Date.now() - filterAt < FILTER_GRACE;
 }
 

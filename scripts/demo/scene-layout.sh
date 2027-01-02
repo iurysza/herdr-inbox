@@ -3,7 +3,7 @@
 # in view one tab: a real pi on a pull request, and beside it the space panel's review with its AI analysis.
 clear_stage
 # The Settled shelf open, so its rows show, and the Review bar in the layout.
-open_shelf() { for f in "$A"/data/t3-inbox/store-*.json; do jq '{open: "true"}' "$f" > "$f.new" && mv "$f.new" "$f"; done; layout review; }
+open_shelf() { for f in "$A"/data/nexus-inbox/store-*.json; do jq '{open: "true"}' "$f" > "$f.new" && mv "$f.new" "$f"; done; layout review; }
 # As the other scenes may have left them.
 git -C "$code/herdr-t3" reset -q --hard; git -C "$code/herdr-t3-inbox" checkout -q main
 root=$code/pulls.review branch=feat/analyze-in-daemon page=/branch/feat/analyze-in-daemon
@@ -34,8 +34,8 @@ fake herdr-t3-inbox "Review #12: the Working pill past a day" claude done
 # Its "needs you" toast is gone by the time pi is done.
 fake pi-stuff "Reproduce the Linux install bug" codex blocked
 # The Inbox keeps the shelf's state in a store it first writes when its rows change, so a new demo has one only now.
-for _ in $(seq 20); do ls "$A"/data/t3-inbox/store-*.json >/dev/null 2>&1 && break; sleep 1; done
-ls "$A"/data/t3-inbox/store-*.json >/dev/null 2>&1 || { echo "the Inbox wrote no store: the Settled shelf can't be opened" >&2; exit 1; }
+for _ in $(seq 20); do ls "$A"/data/nexus-inbox/store-*.json >/dev/null 2>&1 && break; sleep 1; done
+ls "$A"/data/nexus-inbox/store-*.json >/dev/null 2>&1 || { echo "the Inbox wrote no store: the Settled shelf can't be opened" >&2; exit 1; }
 reopen open_shelf
 demo herdr-app do demo-stage.actions-last:test >/dev/null
 

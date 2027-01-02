@@ -1,4 +1,4 @@
-// The space panel's + menu (t3-chrome), also opened by ⌥T (t3-tabs). A row's number picks it in the menu only: ⌥1…⌥4 are
+// The space panel's + menu (nexus-chrome), also opened by ⌥T (nexus-tabs). A row's number picks it in the menu only: ⌥1…⌥4 are
 // keys.json's own bindings, by page id, and don't follow this order.
 // A number stays with its surface when an earlier one is missing from the layout. Files is always offered.
 export const LAUNCHER = [
@@ -20,7 +20,7 @@ export const launcherPick = (items, e) => {
   return items.findIndex((it) => it.key === e.key || it.alias === e.key);
 };
 
-/** The popup's size for `rows` rows: t3-menu's width, menu-row.js's 28 a row and its 4 in. */
+/** The popup's size for `rows` rows: nexus-menu's width, menu-row.js's 28 a row and its 4 in. */
 export const launcherSize = (rows) => ({ width: 220, height: rows * 28 + 8 });
 
 /** A surface's name, for a row or a notice. */

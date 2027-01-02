@@ -1,0 +1,96 @@
+// A card's Automation: its project's crew and reminders at work, as rows under a rule. With none at work there is neither.
+import { div, svg } from "gpui-kit";
+import { v_flex, Popup } from "gpui-base";
+import { run } from "herdr";
+import { button, radiusOf } from "./button.js";
+import { alpha } from "./color.js";
+import { detailsAt, detailsCard, detailsFor, detailsLine } from "./details.js";
+import { stop, within } from "./focus.js";
+import { glow, tip } from "./tip.js";
+import { subAgentName } from "./name.js";
+import { crewFace } from "./row-model.js";
+import { crewItems, nextClock } from "./crew-roster.js";
+import { formatSchedule } from "./schedule.js";
+import { openReminder, pressCancel } from "./reminders.js";
+import { elapsed, quietGlyph, quietRow } from "./quiet.js";
+import { leaveSidebar } from "./sidebar-nav.js";
+
+const AUTOMATION_WORDS = { live: "Running", blocked: "Needs you" };
+
+/**
+ * One draw's bands. `hasPane(address)`: a crew run's terminal has a pane to go to, else it opens as a peek. `drawn`: the ids of the rows drawn, for the view.
+ * @param {any} view @param {any} t
+ * @param {{ now: number, delay: number, ps: any[], shown: string | null, sinceOf: (address: string) => number, hasPane: (address: string) => boolean, go: (a: any) => void, justDropped: () => boolean, drawn: Set<string> }} o
+ */
+export function automationBands(view, t, { now, delay, ps, shown, sinceOf, hasPane, go, justDropped, drawn }) {
+  const glyph = (path) => svg(path).size(12).flex_none().text_color(t.muted);
+
+  const crewItem = ({ role, run: job, state }) => {
+    const face = crewFace(job.k), next = role?.scheduled ? nextClock(role.next, now) : "", since = state === "live" ? elapsed(sinceOf(job.k.address), now) : "";
+    const words = [AUTOMATION_WORDS[state], since && `for ${since}`].filter(Boolean).join(" ");
+    return { id: `crew-row-${job.k.address}`, state, error: role ? view.roster?.error(role.key) : "", busy: Boolean(role && view.roster?.busy(role.key)),
+      name: [role?.title || face.role || subAgentName(job.k), face.target].filter(Boolean).join(" · "), time: since, on: job.k.address === shown,
+      open: (cx) => { leaveSidebar(view, cx); if (hasPane(job.k.address)) go({ address: job.k.address }); else run("terminal.peek", { terminal: job.k.address }); },
+      lines: () => [
+        detailsLine(t, quietGlyph(t, state), words),
+        role?.scheduled && detailsLine(t, glyph("mods/nexus-inbox/icons/clock.svg"), [formatSchedule(role.schedule), next && `next ${next}`].filter(Boolean).join(" · ")),
+        role?.lastAt > 0 && detailsLine(t, glyph("mods/nexus-inbox/icons/circle-check.svg"), `Last run ${elapsed(role.lastAt, now)} ago${role.result ? `: ${role.result}` : ""}`),
+        detailsLine(t, glyph("mods/nexus-inbox/icons/terminal.svg"), [job.k.address, face.started].filter(Boolean).join(" · ")),
+      ],
+      tray: (id, busy) => !role?.scheduled ? [] : [
+        role.paused ? action(`${id}-pause`, "play", "Resume schedule", busy, (cx) => view.roster.act(cx, role, "resume")) : action(`${id}-pause`, "pause", "Pause schedule", busy, (cx) => view.roster.act(cx, role, "pause")),
+      ] };
+  };
+
+  const reminderItem = (r) => {
+    const armed = view.reminderArmed === r.key;
+    const send = (verb) => (cx) => { view.reminderArmed = null; view.reminders.act(cx, r, verb); };
+    return { id: `reminder-${r.key}`, state: "live", name: r.message, time: "", error: view.reminders?.error(r.key), busy: Boolean(view.reminders?.busy(r.key)),
+      open: r.alive ? openReminder(view, r, ps, go) : null, wrap: true,
+      left: () => { if (view.reminderArmed === r.key) view.reminderArmed = null; },
+      lines: () => [
+        detailsLine(t, quietGlyph(t, "live"), [AUTOMATION_WORDS.live, r.kind === "routine" && r.schedule].filter(Boolean).join(" · ")),
+        detailsLine(t, glyph("mods/nexus-inbox/icons/terminal.svg"), [r.address, !r.alive && "closed"].filter(Boolean).join(" · ")),
+      ],
+      tray: (id, busy) => [
+        action(`${id}-pause`, "pause", "Pause reminder", busy, send("pause")),
+        // A cancelled reminder can't come back, so it takes a second press.
+        action(`${id}-cancel`, "x", armed ? "Press again to cancel" : "Cancel reminder", busy, (cx) => pressCancel(view, cx, r), armed ? t.ansi1 : undefined),
+      ] };
+  };
+
+  const action = (id, icon, label, busy, act, color) => tip(view, t, id, label, stop(view, t, id,
+    button(t, id, { size: "micro", surface: "row", icon: `mods/nexus-inbox/icons/${icon}.svg`, label, color, disabled: busy, hot: view.hot === id }).on_hover(glow(view, id))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (!busy) act(cx); }), radiusOf("micro")), { delay });
+  const TRAY = ["pause", "cancel"];
+
+  const row = (item, { ground, meta, ghost }) => {
+    const { id, state } = item, over = !ghost && (view.hovered === id || within(view, [id, ...TRAY.map((k) => `${id}-${k}`)]));
+    if (!ghost) drawn.add(id);
+    return quietRow(view, t, id, { state, name: item.name, meta, ground, over, ghost, on: item.on,
+      label: `${item.name}, ${AUTOMATION_WORDS[state]}`,
+      time: item.error ? div().text_color(t.ansi1).child(item.error) : item.time,
+      tray: over ? item.tray(id, item.busy) : [],
+      details: () => Popup.new(`details-${id}`, div()).absolute().top(-1).right(-1).size(1).when(view.details === id || view.detailsOut === id, (pop) =>
+        pop.content(detailsCard(view, t, id, item.name, item.lines(), { wrap: item.wrap, hide: Boolean(view.hot) }).ml(4))),
+      hover: (on, cx) => {
+        if (on) { view.hovered = id; detailsFor(view, id, cx); }
+        else { item.left?.(); if (view.hovered === id) { view.hovered = null; detailsFor(view, null, cx); } }
+        cx.notify();
+      },
+      move: (e) => detailsAt(view, id, e),
+      open: item.open && ((cx) => { if (justDropped()) return; detailsFor(view, null, cx); item.open(cx); }) });
+  };
+
+  return {
+    /** What a card's band holds, crew first; empty with nothing at work. */
+    items: (roles, runs, reminders, hide) => [...crewItems(roles, runs, { hide }).map(crewItem), ...reminders.map(reminderItem)],
+    band(address, items, { ground, meta, ghost = false }) {
+      return v_flex().when(!ghost, (el) => el.id(`automation-${address}`)).mx(-8).p(2).border_t(1).border_color(alpha(t.foreground, "14"))
+        .children(items.map((x) => row(x, { ground, meta, ghost })));
+    },
+    /** What the sidebar's keys walk under a card. */
+    nav: (address, items, scrollIndex) => items.map((x) => ({ id: x.id, parentId: `card-${address}`, activate: x.open ?? undefined, scrollIndex })),
+  };
+}

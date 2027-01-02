@@ -1,11 +1,11 @@
 #!/bin/sh
-# Copy-only sync for shared/file-browser into in-repo consumer mods (currently mods/t3-project).
+# Copy-only sync for shared/file-browser into in-repo consumer mods (currently mods/nexus-project).
 # Never touches the live ~/.config/herdr-app install, layouts, or keys.json.
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
 fb="$src/shared/file-browser"
 
-targets=${*:-mods/t3-project}
+targets=${*:-mods/nexus-project}
 for rel in $targets; do
   case "$rel" in
     /*) mod="$rel" ;;

@@ -4,13 +4,13 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const saved = {}, ui = { open: true, page: 'files' };
 let now = 1000;
 const layout = () => ({ id: 'root', children: [{ id: 'panel', hidden: !ui.open, children: [{ id: 'panel-body', active: ui.page, children: [] }] }] });
-const context = vm.createContext({ PANEL_FOCUS: 't3.panelFocus', layout, shared: k => saved[k], Date: { now: () => now } });
+const context = vm.createContext({ PANEL_FOCUS: 'nexus.panelFocus', layout, shared: k => saved[k], Date: { now: () => now } });
 vm.runInContext(fs.readFileSync(`${__dirname}/panel-focus.js`, 'utf8').replace(/^import [^;]*;\n/gm, '').replace(/^export /gm, ''), context);
 const watch = vm.runInContext('watchPanelFocus', context);
 const ticks = [], cx = { timer: { every: (ms, f) => { assert.equal(ms, 100); ticks.push(f); return { cancel() {} }; } }, notified: 0, notify() { this.notified++; } };
 const tick = () => ticks.forEach(f => f(cx));
 const handle = (lands = true) => ({ focuses: 0, focus() { this.focuses++; }, is_focused() { return lands && this.focuses > 0; } });
-const ask = (slot, n) => { saved['t3.panelFocus'] = { slot, n, at: now }; };
+const ask = (slot, n) => { saved['nexus.panelFocus'] = { slot, n, at: now }; };
 
 const view = {}, h = handle();
 watch(view, 'files', cx, () => h);

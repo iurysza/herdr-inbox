@@ -14,16 +14,16 @@ import { pierreFileIcon } from "./pierre-icons.js";
 import { KEY, closedKey } from "./store.js";
 import { LIST, join, parseListing } from "./file-listing.js";
 
-const menuMod = () => props()?.menuMod ?? "t3-files";
+const menuMod = () => props()?.menuMod ?? "nexus-files";
 const menuIcons = () => `mods/${menuMod()}`; // each mod draws only its own icons/
-// As t3-menu's.
+// As nexus-menu's.
 export const MENU_W = 220, FOLDER_H = 8 + 12 * MENU_ROW;
 // Stamped as a top menu closes, for the control that opened it (trigger.js); a submenu's, for the menu it hangs off.
-export const MENU_CLOSED = closedKey("t3-files", "menu");
+export const MENU_CLOSED = closedKey("nexus-files", "menu");
 
 /** Opens a top menu: `kind` (row, editors, folder, open-in), openOverlay's `place` ({ at?, height }), `extra` its props;
  *  `keys`: opened by keys, its first row lit. */
-export const openMenu = (kind, place, extra, keys = false) => openPopup({ mod: extra.menuMod ?? "t3-files", width: MENU_W, ...place, props: { ...extra, files: kind } }, null, null, keys);
+export const openMenu = (kind, place, extra, keys = false) => openPopup({ mod: extra.menuMod ?? "nexus-files", width: MENU_W, ...place, props: { ...extra, files: kind } }, null, null, keys);
 
 /** The space and tab a menu was opened on are still the ones shown, plus any caller check (Files' live root). */
 const sourceOkay = (s, check = null) => {
@@ -117,7 +117,7 @@ function goTo(view, dir, cx, lit) {
 const backDir = (view) => view.dir === props().dir ? null : view.dir.slice(0, Math.max(0, view.dir.lastIndexOf("/")));
 
 /** Closes the mod's open menus before its tab, for cmd-w: whether there was one. */
-export const closeMenus = (mod = "t3-files") => closeTops(mod);
+export const closeMenus = (mod = "nexus-files") => closeTops(mod);
 
 /** Its submenu goes with it; the control that opened it, or the menu it hangs off, learns it's gone. */
 export function closeMenu(view) {
@@ -147,7 +147,7 @@ function items(view) {
   return [...back, ...view.entries.map(e => {
     const path = join(view.dir, e.name);
     return e.dir ? { id: path, label: e.name, glyph: svg(`${ICONS}/icons/tree/folder.svg`).size(16).flex_none().text_color(t.dim), into: path }
-      : { id: path, label: e.name, glyph: pierreFileIcon(t, ICONS, path), checked: path === p.file, run: () => run(`t3-files.pick:${path}`) };
+      : { id: path, label: e.name, glyph: pierreFileIcon(t, ICONS, path), checked: path === p.file, run: () => run(`nexus-files.pick:${path}`) };
   })];
 }
 

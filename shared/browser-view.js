@@ -7,7 +7,7 @@ import net from "net";
 import { resolveNodeBin } from "./fb/fb-actions.js";
 
 // Routes ships the daemon, Mentions' own byte for byte; ENGINE is its ENGINE_VERSION, DAEMON the folder Mentions' writes.
-const BROWSERD = "mods/t3-routes/browserd.mjs", ENGINE = 9, DAEMON = "data/mentions-browser";
+const BROWSERD = "mods/nexus-ports/browserd.mjs", ENGINE = 9, DAEMON = "data/mentions-browser";
 const STACK = 2, PROMOTE_MS = 18;
 const KEYS = {
   enter: ["Enter", "Enter", 13], backspace: ["Backspace", "Backspace", 8], tab: ["Tab", "Tab", 9],

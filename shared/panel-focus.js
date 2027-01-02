@@ -1,7 +1,7 @@
-// The keyboard handed to a panel page (storage.md `t3.panelFocus`): ⌘2, ⌃Tab or a page opening another ask for a page's slot
+// The keyboard handed to a panel page (storage.md `nexus.panelFocus`): ⌘2, ⌃Tab or a page opening another ask for a page's slot
 // (panel.js askPanelFocus), and that page's mod takes the keyboard once it shows. A command would be lost on a hidden copy, which
 // hears none, and a render can't be counted on: a hidden copy isn't redrawn when the request is written or when it's shown again.
-// Timers do run, so each page watches for its request from init (the hidden-copy pattern of t3-files' own timer).
+// Timers do run, so each page watches for its request from init (the hidden-copy pattern of nexus-files' own timer).
 import { shared, layout } from "herdr";
 import { PANEL_FOCUS } from "./panel.js";
 

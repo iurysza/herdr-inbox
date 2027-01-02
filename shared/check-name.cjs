@@ -196,7 +196,7 @@ assert.equal(modStatus(review), "blocked");
     "FOO=1 node index.js",
     "./scripts/sync.sh",
     "../herdr/inbox",
-    "mods/t3-agents/name.js",
+    "mods/nexus-agents/name.js",
     "https://example.com/thread/123",
     "cc8c662c-e5f5-4ed6-a568-8229189a1a0a",
     "01a21d39dde0707f",

@@ -1,5 +1,5 @@
 // The space panel (docs/adr/0012, 0017): the `panel` column at the window's right, the `panel-body` stack its render slots.
-// Each space keeps its record in t3.panels (docs/internals/storage.md). Where Herdr's own layout docks the Review extra in its
+// Each space keeps its record in nexus.panels (docs/internals/storage.md). Where Herdr's own layout docks the Review extra in its
 // stack instead (no `panel-empty` slot), the host owns the head and these only show the page.
 import { layout, run, spaces, shared, setShared, exec, window, focused, panes } from "herdr";
 import { KEY } from "./store.js";
@@ -42,7 +42,7 @@ export function panelState(space = activeSpaceId()) {
     wide: Boolean(panel && work?.hidden), ...surfacesFor(space, slots) };
 }
 
-/** The tab bar's window part (t3-tabs' `window-end` block), in logical px, as t3-tabs draws it with the panel `open` or not;
+/** The tab bar's window part (nexus-tabs' `window-end` block), in logical px, as nexus-tabs draws it with the panel `open` or not;
  *  open, the panel head has its buttons. */
 export function windowEndPx(open, space = activeSpaceId()) {
   const atHome = Boolean(space) && space === shared(KEY.home);
@@ -50,7 +50,7 @@ export function windowEndPx(open, space = activeSpaceId()) {
 }
 
 // The panel shown or put away, the window part sized for it in the same go: the frame that shows the change has Details and
-// the toggle where they end up. t3-tabs' fit() would size it only from that frame's measure, a frame late.
+// the toggle where they end up. nexus-tabs' fit() would size it only from that frame's measure, a frame late.
 function showPanel(open, space) {
   run(open ? "layout.show" : "layout.hide", { id: "panel" });
   sizeWindowEnd(open, space, true);
@@ -73,14 +73,14 @@ function save(want) {
   setShared(KEY.panels, { ...all, [id]: { tabs: was.tabs ?? [], active: was.active ?? null, open: Boolean(was.open), wide: Boolean(was.wide), ...want } });
 }
 
-/** Closes Details when `t3-actions` is mounted; calling it while `work` is hidden (wide panel) or on Home fails in Herdr. */
+/** Closes Details when `nexus-actions` is mounted; calling it while `work` is hidden (wide panel) or on Home fails in Herdr. */
 export function dismissDetails() {
   const root = layout();
   if (layoutNode(root, "work")?.hidden) return;
   const view = layoutNode(root, "work-view");
   if (view?.active && view.active !== "work-away") return;
   if (layoutNode(root, "actions")?.hidden) return;
-  run("t3-actions.dismiss-details", {});
+  run("nexus-actions.dismiss-details", {});
 }
 
 // A step's result shown: stored, its slot selected, the panel open. Opening the panel puts Details away (T3).
@@ -330,7 +330,7 @@ export const REVIEW_SHOWN = "review.shown", REVIEW_STATUS = "review.status";
 
 // The keyboard's keys, named here for the same reason (storage.md): PANEL_FOCUS is the request a page's mod takes (panel-focus.js),
 // PANEL_RETURN the terminal pane the keyboard left for the panel.
-export const PANEL_FOCUS = "t3.panelFocus", PANEL_RETURN = "t3.panelReturn";
+export const PANEL_FOCUS = "nexus.panelFocus", PANEL_RETURN = "nexus.panelReturn";
 
 /** What `space`'s Review shows (`review.shown`), while the tab that showed it is still there (its `born`): a closed one's is gone. */
 export function reviewShown(space) {
@@ -388,7 +388,7 @@ function lay(want, space) {
 
 /**
  * Lays the panel out as `space` left it in the same go as the select that will show that space, so its first frame has it
- * (t3-tabs' `arrive`). Until spaces() catches up, syncPanel leaves it be while it still observes the source.
+ * (nexus-tabs' `arrive`). Until spaces() catches up, syncPanel leaves it be while it still observes the source.
  */
 export function restorePanel(view, space, source = activeSpaceId()) {
   const s = panelState();
@@ -403,7 +403,7 @@ export function restorePanel(view, space, source = activeSpaceId()) {
 
 /**
  * Switching spaces shows that space's panel; whatever opens, closes or widens it is recorded. Called from render by one copy
- * that always shows (t3-tabs' `keys`); its first frame starts from what shows rather than restoring. Returns the space
+ * that always shows (nexus-tabs' `keys`); its first frame starts from what shows rather than restoring. Returns the space
  * whose work frame should be kept, including the prepared target while the model still reports the source.
  */
 export function syncPanel(view) {

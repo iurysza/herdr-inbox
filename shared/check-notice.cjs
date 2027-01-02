@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const kit = require("../mods/t3-tabs/check-kit.js");
+const kit = require("../mods/nexus-tabs/check-kit.js");
 const { plain } = kit;
 
 function harness() {
@@ -29,7 +29,7 @@ function harness() {
 
   const env = {
     Date: FakeDate,
-    KEY: { notice: "t3.notice" },
+    KEY: { notice: "nexus.notice" },
     shared: (k) => state[k] ?? null,
     setShared: (k, v) => { sharedWrites.push([k, v && plain(v)]); state[k] = v; },
     t3Notice: { current: null, gen: 0 },
@@ -77,25 +77,25 @@ function harness() {
     const tabs = h.loadCaller();
     let ran = 0;
     tabs.rememberNotice("Settled", 1, () => { ran++; }, h.cx);
-    assert.deepEqual(plain(h.state["t3.notice"]), {
+    assert.deepEqual(plain(h.state["nexus.notice"]), {
       action: "Settled", count: 1, gen: 1, shown: false, live: true, at: 1000,
     });
-    assert.deepEqual(Object.keys(h.state["t3.notice"]).sort(), ["action", "at", "count", "gen", "live", "shown"]);
+    assert.deepEqual(Object.keys(h.state["nexus.notice"]).sort(), ["action", "at", "count", "gen", "live", "shown"]);
 
     h.elapse(16);
-    assert.equal(h.state["t3.notice"].shown, true);
+    assert.equal(h.state["nexus.notice"].shown, true);
     assert.ok(h.notifies >= 1);
 
     h.elapse(4984);
-    assert.deepEqual([h.state["t3.notice"].live, h.state["t3.notice"].shown], [false, false]);
+    assert.deepEqual([h.state["nexus.notice"].live, h.state["nexus.notice"].shown], [false, false]);
 
     h.elapse(250);
-    assert.equal(h.state["t3.notice"], null);
+    assert.equal(h.state["nexus.notice"], null);
     await tabs.undoNotice(h.cx);
     assert.equal(ran, 0, "expired notice after fade-out does not run undo");
   }
 
-  // 2. Cross-source batching (t3-inbox click + t3-tabs cmd-shift-s) refreshes 5000ms timer cleanly.
+  // 2. Cross-source batching (nexus-inbox click + nexus-tabs cmd-shift-s) refreshes 5000ms timer cleanly.
   {
     const h = harness();
     const inbox = h.loadCaller();
@@ -104,28 +104,28 @@ function harness() {
 
     inbox.rememberNotice("Settled", 1, async () => { order.push("inbox"); }, h.cx);
     h.elapse(16);
-    assert.equal(h.state["t3.notice"].gen, 1);
+    assert.equal(h.state["nexus.notice"].gen, 1);
 
     h.elapse(3000); // now = 4016 (within 5000ms)
     tabs.rememberNotice("Settled", 2, async () => { order.push("tabs"); }, h.cx);
-    assert.deepEqual(plain(h.state["t3.notice"]), {
+    assert.deepEqual(plain(h.state["nexus.notice"]), {
       action: "Settled", count: 3, gen: 1, shown: true, live: true, at: 4016,
     });
 
     // Passing the original 1000 + 5000 = 6000 mark must NOT expire the joined notice.
     h.elapse(2500); // now = 6516
-    assert.equal(h.state["t3.notice"].live, true, "old 5000ms timer was cancelled when joined");
+    assert.equal(h.state["nexus.notice"].live, true, "old 5000ms timer was cancelled when joined");
 
     // Different action does NOT join and starts a fresh notice.
     tabs.rememberNotice("Unpinned", 1, async () => { order.push("unpin"); }, h.cx);
-    assert.deepEqual(plain(h.state["t3.notice"]), {
+    assert.deepEqual(plain(h.state["nexus.notice"]), {
       action: "Unpinned", count: 1, gen: 2, shown: false, live: true, at: 6516,
     });
 
     // Joining expired notice (>5000ms) does NOT merge.
     h.elapse(5000); // fading out
     h.elapse(250);  // gone
-    assert.equal(h.state["t3.notice"], null);
+    assert.equal(h.state["nexus.notice"], null);
     inbox.rememberNotice("Settled", 1, async () => { order.push("first"); }, h.cx);
     h.elapse(16);
     tabs.rememberNotice("Settled", 1, async () => { order.push("second"); }, h.cx);
@@ -142,31 +142,31 @@ function harness() {
 
     const h1 = inbox.rememberNotice("Settled", 2, () => { undone.push("h1"); }, h.cx);
     const h2 = tabs.rememberNotice("Settled", 1, () => { undone.push("h2"); }, h.cx);
-    assert.equal(h.state["t3.notice"].count, 3);
+    assert.equal(h.state["nexus.notice"].count, 3);
 
     h1.drop(1, h.cx);
-    assert.equal(h.state["t3.notice"].count, 2, "partial drop decrements count");
-    assert.equal(h.state["t3.notice"].live, true);
+    assert.equal(h.state["nexus.notice"].count, 2, "partial drop decrements count");
+    assert.equal(h.state["nexus.notice"].live, true);
 
     h1.drop(1, h.cx);
-    assert.equal(h.state["t3.notice"].count, 1, "dropping remaining count of h1 leaves h2 active");
+    assert.equal(h.state["nexus.notice"].count, 1, "dropping remaining count of h1 leaves h2 active");
     await tabs.undoNotice(h.cx);
     assert.deepEqual(undone, ["h2"], "dropped entry is excluded from undo");
 
     // Dropping to 0 forgets the notice.
     const h3 = inbox.rememberNotice("Snoozed", 1, () => { undone.push("h3"); }, h.cx);
     h3.drop(1, h.cx);
-    assert.equal(h.state["t3.notice"].live, false, "drop to 0 starts fade-out");
+    assert.equal(h.state["nexus.notice"].live, false, "drop to 0 starts fade-out");
     h.elapse(250);
-    assert.equal(h.state["t3.notice"], null);
+    assert.equal(h.state["nexus.notice"], null);
 
     // Stale handle drop after notice replacement is a no-op.
     const stale = inbox.rememberNotice("Settled", 1, () => {}, h.cx);
     tabs.rememberNotice("Unpinned", 1, () => { undone.push("unpin"); }, h.cx);
     stale.drop(1, h.cx);
-    assert.equal(h.state["t3.notice"].action, "Unpinned");
-    assert.equal(h.state["t3.notice"].count, 1);
-    assert.equal(h.state["t3.notice"].live, true);
+    assert.equal(h.state["nexus.notice"].action, "Unpinned");
+    assert.equal(h.state["nexus.notice"].count, 1);
+    assert.equal(h.state["nexus.notice"].live, true);
   }
 
   // 4. Instant undo clears notice & state immediately (preventing double-run) and awaits in reverse order.
@@ -184,7 +184,7 @@ function harness() {
     }), h.cx);
 
     const running = inbox.undoNotice(h.cx);
-    assert.equal(h.state["t3.notice"], null, "KEY.notice is cleared immediately before awaiting");
+    assert.equal(h.state["nexus.notice"], null, "KEY.notice is cleared immediately before awaiting");
     assert.equal(h.env.t3Notice.current, null, "in-process state is cleared immediately");
     assert.deepEqual(events, ["second:start"]);
 
@@ -211,7 +211,7 @@ function harness() {
 
     await tabs.undoNotice(h.cx);
     assert.deepEqual(ran, ["B", "A"]);
-    assert.deepEqual(plain(h.state["t3.notice"]), {
+    assert.deepEqual(plain(h.state["nexus.notice"]), {
       action: "Settled", count: 2, gen: 1, shown: true, live: true, at: 5900,
     }, "restores only the failed entry with its count and fresh retry window");
 
@@ -219,7 +219,7 @@ function harness() {
     failA = false;
     await inbox.undoNotice(h.cx);
     assert.deepEqual(ran, ["A"], "retry runs only the previously failed entry");
-    assert.equal(h.state["t3.notice"], null);
+    assert.equal(h.state["nexus.notice"], null);
   }
 
   // 6. Expired undo (>= 5000ms) is a no-op even if timer has not fired yet.

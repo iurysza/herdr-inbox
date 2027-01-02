@@ -4,11 +4,11 @@
 // is the layout's own. Code names a key only through here.
 export const KEY = {
   // homeShown: the wallpaper's picture as Home shows it, for the Home row to draw its part (asciicn-wallpaper writes it).
-  homeShown: "t3.homeShown",
-  settings: "t3.settings", pins: "t3.pins", notice: "t3.notice", focus: "t3.focus", sidebarFocus: "t3.sidebarFocus", spaceIcons: "t3.spaceIcons", agentOrder: "t3.agentOrder", panels: "t3.panels", panelWidth: "t3.panelWidth", projects: "t3.projects", listsFilter: "t3.listsFilter",
-  home: "t3-tabs.home", unsettled: "t3-tabs.unsettled", compact: "t3-tabs.compact", recent: "t3-tabs.recent",
-  inboxRows: "t3-inbox.rows", agentsRows: "t3-agents.rows", actions: "t3-actions.actions", openTarget: "t3.openTarget", detailsItems: "t3-actions.detailsItems",
-  markdown: "t3-files.markdown",
+  homeShown: "nexus.homeShown",
+  settings: "nexus.settings", pins: "nexus.pins", notice: "nexus.notice", focus: "nexus.focus", sidebarFocus: "nexus.sidebarFocus", spaceIcons: "nexus.spaceIcons", agentOrder: "nexus.agentOrder", panels: "nexus.panels", panelWidth: "nexus.panelWidth", projects: "nexus.projects", listsFilter: "nexus.listsFilter",
+  home: "nexus-tabs.home", unsettled: "nexus-tabs.unsettled", compact: "nexus-tabs.compact", recent: "nexus-tabs.recent",
+  inboxRows: "nexus-inbox.rows", agentsRows: "nexus-agents.rows", actions: "nexus-actions.actions", openTarget: "nexus.openTarget", detailsItems: "nexus-actions.detailsItems",
+  markdown: "nexus-files.markdown",
 };
 
 // The stamp a popup's close() writes and the control that opens it reads (justClosed in focus.js): `<mod>.closed` when the mod

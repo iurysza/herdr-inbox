@@ -710,7 +710,7 @@ export function boardCardButton(view, t, { mod, address, card, delay = 150, ghos
 
 // Clean Triage: nothing actionable, the dim mail opens the project's Inbox in one click; else a popover lists only the
 // actionable threads, then a hairline and the Inbox as its last row. `tint`: waiting colors the envelope instead of adding a dot.
-export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, tint = false, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "t3_plannotator_pick" }) {
+export function plannotatorButton(view, t, { mod, address, info, now, delay = 150, iconSize = 14, tint = false, ghost = false, justDropped = null, keyContext = "PlannotatorMenu", actionName = "nexus_plannotator_pick" }) {
   if (!info?.projectInboxUrl) return null;
   const lit = (info.actionable ?? []).length > 0;
   const id = `plannotator-${address}`;

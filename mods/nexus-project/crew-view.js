@@ -1,0 +1,31 @@
+// What the tabs share of crew: a run's badges (Sessions, Tasks, Crew, inspector).
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { settings } from "herdr";
+import { badge } from "./parts.js";
+import { TONE } from "./settings-card.js";
+import { relAge } from "./model.js";
+import { tipped } from "./tipped.js";
+import { crewTriggerBadge, crewTriggerTip, crewResult, crewResultTip, crewResultTone } from "./room-model.js";
+
+const MOD = "mods/nexus-project";
+
+const mono = () => /** @type {string} */ (settings().font_family);
+const toneOf = (t, tone) => TONE[tone] ?? t.dim;
+// ⟳ is drawn, not typed: the fonts' own is too small to read.
+export const pill = (id, text, color) => badge(null, id, text.replace("⟳ ", ""), { color, mono: true, icon: text.startsWith("⟳ ") ? `${MOD}/icons/refresh-cw.svg` : undefined });
+const resultPill = (view, t, id, run) => {
+  const word = crewResult(run);
+  return word ? tipped(view, t, id, crewResultTip(run), pill(id, word, toneOf(t, crewResultTone(word)))) : null;
+};
+export const ageText = (iso) => { const age = relAge(iso); return !age ? "" : age === "now" ? "just now" : `${age} ago`; };
+
+/** How a run started, what it was pointed at and how it ended. */
+export function crewBadges(view, t, id, a) {
+  const trigger = crewTriggerBadge(a.crewTrigger), result = resultPill(view, t, `${id}-result`, a);
+  return h_flex().id(`${id}-badges`).flex_none().max_w_full().min_w(0).gap(4).items_center()
+    .when(Boolean(trigger), (el) => el.child(tipped(view, t, `${id}-trigger`, crewTriggerTip(a.crewTrigger), pill(`${id}-trigger`, trigger, t.dim))))
+    .when(Boolean(a.crewTarget), (el) => el.child(tipped(view, t, `${id}-target`, `Target: ${a.crewTarget}`,
+      div().max_w(120).min_w(0).truncate().font_family(mono()).text_size(10).text_color(t.muted).child(a.crewTarget), { shrink: true })))
+    .when(Boolean(result), (el) => el.child(result));
+}

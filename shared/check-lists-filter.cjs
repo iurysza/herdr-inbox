@@ -8,7 +8,7 @@ const { strip } = require("./check-kit.js");
 const store = {};
 const context = vm.createContext({
   Date, Set, Map, Array, Math, Number, String, RegExp, Boolean, Object,
-  KEY: { listsFilter: "t3.listsFilter" }, shared: (k) => store[k], setShared: (k, v) => { store[k] = v; },
+  KEY: { listsFilter: "nexus.listsFilter" }, shared: (k) => store[k], setShared: (k, v) => { store[k] = v; },
   normalizeGrouping: (v, d) => v ?? d, normalizeOrdering: (v, d) => v ?? d,
 });
 vm.runInContext(strip(fs.readFileSync(path.join(__dirname, "lists-filter.js"), "utf8")) + `
@@ -60,7 +60,7 @@ assert.deepEqual(plain(f.chiefLabels({ labels: { "project.role": "chief", projec
 assert.equal(f.chiefLabels({ labels: { "project.role": "chief", project: "inbox" } }), null, "one in another project isn't the Chief");
 assert.equal(f.chiefLabels({ labels: { "project.role": "lead", project: "inbox" } }), null);
 assert.equal(f.chiefLabels(undefined), null);
-// Its face (t3.settings chiefAlias, chiefIcon): the alias over the title, Shepherd for a badge it doesn't know.
+// Its face (nexus.settings chiefAlias, chiefIcon): the alias over the title, Shepherd for a badge it doesn't know.
 assert.deepEqual(plain(f.chiefFace("Chief of Staff")), { title: "Chief of Staff", icon: "shepherd" });
 assert.deepEqual(plain(f.chiefFace("Chief of Staff", { chiefAlias: " Shepherd ", chiefIcon: "hal" })), { title: "Shepherd", icon: "hal" });
 assert.equal(f.chiefFace("Chief of Staff", { chiefAlias: "   " }).title, "Chief of Staff", "a blank alias keeps the title");

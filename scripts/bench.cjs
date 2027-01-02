@@ -1,4 +1,4 @@
-// Benchmarks the always-mounted t3-* mods in a fake Herdr: each mod's real code, one vm per mod (as Herdr gives each its own
+// Benchmarks the always-mounted nexus-* mods in a fake Herdr: each mod's real code, one vm per mod (as Herdr gives each its own
 // QuickJS runtime), a virtual clock, and a world of N terminals in M spaces. Not a check: numbers, not pass or fail.
 //   node scripts/bench.cjs [--agents 40] [--spaces 25] [--minutes 1] [--renders 50] [--only <mod>] [--json]
 // Per mod it reports: render ms (mean of --renders draws), and over --minutes of idle (nothing changes) the timer wakeups,
@@ -24,7 +24,7 @@ const AGENTS = arg("agents", 40), SPACES = arg("spaces", 25), MINUTES = arg("min
 const JSON_OUT = process.argv.includes("--json");
 const ONLY = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
 const root = path.join(__dirname, "..");
-const layoutDoc = JSON.parse(fs.readFileSync(path.join(root, "layouts/herdr-inbox.json"), "utf8"));
+const layoutDoc = JSON.parse(fs.readFileSync(path.join(root, "layouts/nexus.json"), "utf8"));
 
 // One world every mod reads; each call returns fresh copies, as Herdr's do (tree.js indexes by list identity).
 function world() {
@@ -53,7 +53,7 @@ function run(mod, props = {}) {
   const stats = { wakeups: 0, setShared: 0, setSharedKeys: {}, exec: 0, hc: 0, notify: 0, reads: 0, renders: 0, readsByName: {}, spawnsBy: {} };
   let now = 1_766_300_000_000;
   const timers = []; // { at, every, fn, cancelled }
-  const shared = { layout: "herdr-inbox", "t3.home": null };
+  const shared = { layout: "nexus", "nexus.home": null };
   const count = (name, fn) => (...a) => { stats.reads++; stats.readsByName[name] = (stats.readsByName[name] ?? 0) + 1; return fn(...a); };
   const lay = JSON.parse(JSON.stringify(layoutDoc));
   const task = (t) => ({ cancel() { t.cancelled = true; }, is_done: () => t.cancelled || (!t.every && t.ran) });
@@ -118,17 +118,17 @@ function run(mod, props = {}) {
   } };
 }
 
-// The always-mounted copies in layouts/herdr-inbox.json (t3-files and t3-routes sit in the hidden panel: their timers still run).
+// The always-mounted copies in layouts/nexus.json (nexus-files and nexus-ports sit in the hidden panel: their timers still run).
 const MODS = [
-  ["t3-inbox", { newMenu: "t3-new-menu", home: "t3-tabs.home", menu: "t3-menu" }],
-  ["t3-agents", {}],
-  ["t3-spaces", { newMenu: "t3-new-menu" }],
-  ["t3-tabs", {}],
-  ["t3-tabs", { part: "keys" }],
-  ["t3-chrome", {}],
-  ["t3-chrome", { footer: true }],
-  ["t3-files", {}],
-  ["t3-routes", {}],
+  ["nexus-inbox", { newMenu: "nexus-new-menu", home: "nexus-tabs.home", menu: "nexus-menu" }],
+  ["nexus-agents", {}],
+  ["nexus-spaces", { newMenu: "nexus-new-menu" }],
+  ["nexus-tabs", {}],
+  ["nexus-tabs", { part: "keys" }],
+  ["nexus-chrome", {}],
+  ["nexus-chrome", { footer: true }],
+  ["nexus-files", {}],
+  ["nexus-ports", {}],
 ];
 
 (async () => {

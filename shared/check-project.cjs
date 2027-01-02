@@ -11,7 +11,7 @@ function load(host = {}) {
   const context = vm.createContext({
     image: (src) => element("image", src), svg: (src) => element("svg", src), h_flex: () => element(),
     checking: () => false, settings: () => { reads.settings++; return {}; }, run() {}, spaces: () => [], panes: () => [],
-    shared: (k) => { if (k === "t3.spaceIcons") reads.icons++; return state[k]; }, setShared: (k, v) => { state[k] = v; },
+    shared: (k) => { if (k === "nexus.spaceIcons") reads.icons++; return state[k]; }, setShared: (k, v) => { state[k] = v; },
     Buffer, createHash: require("node:crypto").createHash, Date, ...host,
   });
   const src = ["store.js", "color.js", "space-arrival.js", "project.js"].map((f) => kit.strip(fs.readFileSync(path.join(__dirname, f), "utf8"))).join("\n");
@@ -29,11 +29,11 @@ const t = { background: "#000000", dim: "DIM" };
     assert.deepEqual([monogram(name), monogramColor(name, true)], [text, color], name);
   }
   assert.deepEqual([monogram("智能算量"), monogram("~/dev")], ["智", "D"]);
-  const tile = projectMark("mods/t3-x", { id: "s1", name: "One" }, 16, t, []), color = monogramColor("One", true);
+  const tile = projectMark("mods/nexus-x", { id: "s1", name: "One" }, 16, t, []), color = monogramColor("One", true);
   assert.deepEqual([tile.style.size, tile.style.bg, tile.style.text_color, tile.style.text_size, tile.items], [16, color + "24", color, 8.25, ["O"]],
     "T3's 14% wash of the color, at the size asked, its 8.25 type");
-  const folder = projectMark("mods/t3-x", { id: "home", name: "~" }, 16, t, []);
-  assert.deepEqual(kit.walk(folder).map((n) => n.source).filter(Boolean), ["mods/t3-x/icons/folder.svg"], "nothing to spell: the calling mod's folder instead");
+  const folder = projectMark("mods/nexus-x", { id: "home", name: "~" }, 16, t, []);
+  assert.deepEqual(kit.walk(folder).map((n) => n.source).filter(Boolean), ["mods/nexus-x/icons/folder.svg"], "nothing to spell: the calling mod's folder instead");
 }
 
 // Where a space is now: its first terminal's live folder, in panes() order, else where it was made.
@@ -57,15 +57,15 @@ const t = { background: "#000000", dim: "DIM" };
   for (let pass = 0; pass < 3; pass++) spaces.forEach((s, i) => assert.equal(placeOf(s, counted), `/work/${i}`));
   assert.ok(scanned <= 2 * ps.length, `${scanned} pane reads for 100 spaces asked three times, of ${ps.length} panes`);
   // Known icons, so no look starts: the read counted is the mark's own.
-  state["t3.spaceIcons"] = Object.fromEntries(spaces.map((s, i) => [JSON.stringify([null, `/work/${i}`]), i % 2 ? `cache/t3-icons/${i}.png` : null]));
+  state["nexus.spaceIcons"] = Object.fromEntries(spaces.map((s, i) => [JSON.stringify([null, `/work/${i}`]), i % 2 ? `cache/nexus-icons/${i}.png` : null]));
   reads.icons = reads.settings = 0;
-  const marks = spaces.map((s) => projectMark("mods/t3-x", s, 16, t, ps, true));
-  assert.deepEqual([marks[1].source, marks[0].items], ["cache/t3-icons/1.png", ["P"]], "each its own: an icon, or none and its letter");
+  const marks = spaces.map((s) => projectMark("mods/nexus-x", s, 16, t, ps, true));
+  assert.deepEqual([marks[1].source, marks[0].items], ["cache/nexus-icons/1.png", ["P"]], "each its own: an icon, or none and its letter");
   assert.equal(reads.icons, 1, `${reads.icons} reads of the icons for one draw's 100 marks`);
   assert.equal(reads.settings, 1, `${reads.settings} reads of the settings for the font of one draw's 50 letters`);
   // The next draw's list is a new one, as panes() gives: what was found since shows.
-  state["t3.spaceIcons"] = { ...state["t3.spaceIcons"], [JSON.stringify([null, "/work/0"])]: "cache/t3-icons/0.png" };
-  assert.equal(projectMark("mods/t3-x", spaces[0], 16, t, [...ps], true).source, "cache/t3-icons/0.png");
+  state["nexus.spaceIcons"] = { ...state["nexus.spaceIcons"], [JSON.stringify([null, "/work/0"])]: "cache/nexus-icons/0.png" };
+  assert.equal(projectMark("mods/nexus-x", spaces[0], 16, t, [...ps], true).source, "cache/nexus-icons/0.png");
 }
 
 // A space's own icon, found as T3 finds it, replaces its monogram.
@@ -90,21 +90,21 @@ const t = { background: "#000000", dim: "DIM" };
   });
   // The look ends by publishing what it found.
   const set = context.setShared;
-  context.setShared = (k, v) => { set(k, v); if (k === "t3.spaceIcons") published(); };
-  assert.deepEqual(projectMark("mods/t3-x", space, 16, t, ps()).items, ["O"], "its letter until the look answers");
+  context.setShared = (k, v) => { set(k, v); if (k === "nexus.spaceIcons") published(); };
+  assert.deepEqual(projectMark("mods/nexus-x", space, 16, t, ps()).items, ["O"], "its letter until the look answers");
   await found;
   assert.deepEqual([...gitArgs], ["--no-optional-locks", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"]);
   assert.equal(runs[0][0][0], "favicon.svg", "the well-known places first, in T3's order");
   assert.deepEqual([...runs[1][0]], ["public/brand/logo.svg", "brand/logo.svg"], "then the page's link, public/ first");
   assert.deepEqual({ ...runs[1][1] }, { cwd: "/w/one", on: "vps" }, "looked for on the space's own machine");
   const [[at, bytes]] = written, icon = at.slice("/app/".length);
-  assert.match(icon, /^cache\/t3-icons\/[0-9a-f]{16}\.svg$/); assert.equal(bytes, "<svg/>");
-  assert.deepEqual({ ...state["t3.spaceIcons"] }, { [JSON.stringify(["vps", "/w/one/src"])]: icon });
-  const pic = projectMark("mods/t3-x", space, 16, t, ps());
+  assert.match(icon, /^cache\/nexus-icons\/[0-9a-f]{16}\.svg$/); assert.equal(bytes, "<svg/>");
+  assert.deepEqual({ ...state["nexus.spaceIcons"] }, { [JSON.stringify(["vps", "/w/one/src"])]: icon });
+  const pic = projectMark("mods/nexus-x", space, 16, t, ps());
   assert.deepEqual([pic.kind, pic.source, pic.style.size], ["image", icon, 16], "the icon, no monogram beside it");
   // A look starts in the draw, with its first command.
   const before = asked;
-  projectMark("mods/t3-x", space, 16, t, ps());
+  projectMark("mods/nexus-x", space, 16, t, ps());
   assert.equal(asked, before, "found, it isn't looked for again within ten minutes");
 
   // linkedIcon strips '#' fragments as well as '?' query strings.
@@ -141,7 +141,7 @@ const t = { background: "#000000", dim: "DIM" };
       },
     });
     const res = await lookGood(null, "/proj");
-    assert.match(res, /^cache\/t3-icons\/[0-9a-f]{16}\.webp$/);
+    assert.match(res, /^cache\/nexus-icons\/[0-9a-f]{16}\.webp$/);
     assert.equal(wrote.length, 1);
   }
 
@@ -179,21 +179,21 @@ const t = { background: "#000000", dim: "DIM" };
     });
     vm.runInContext(`${modSrc}\nglobalThis.copy1 = { projectMark };`, ctx);
     vm.runInContext(`(() => {\n${modSrc}\nglobalThis.copy2 = { projectMark };\n})();`, ctx);
-    ctx.copy1.projectMark("mods/t3-a", sp, 16, t, []);
+    ctx.copy1.projectMark("mods/nexus-a", sp, 16, t, []);
     assert.equal(lookCalls, 0, "lookup does not start exec() synchronously during render");
     await Promise.resolve();
     assert.equal(lookCalls, 1, "lookup runs after render microtask");
-    ctx.copy2.projectMark("mods/t3-b", sp, 16, t, []);
+    ctx.copy2.projectMark("mods/nexus-b", sp, 16, t, []);
     await Promise.resolve();
     assert.equal(lookCalls, 1, "second copy reuses shared t3ProjectLooked");
     ctx.t3ProjectLooked.clear();
     ctx.t3ProjectInFlight.clear();
-    ctx.copy2.projectMark("mods/t3-b", sp, 16, t, []);
+    ctx.copy2.projectMark("mods/nexus-b", sp, 16, t, []);
     assert.equal(lookCalls, 1, "fresh lookup is also deferred out of render");
     await Promise.resolve();
     assert.equal(lookCalls, 2, "clearing t3ProjectLooked triggers a fresh lookup after render");
   }
-  // A draw's lookups, in flight together, land in one t3.spaceIcons write: each write re-renders every mod.
+  // A draw's lookups, in flight together, land in one nexus.spaceIcons write: each write re-renders every mod.
   {
     const sharedState = {}, writes = [];
     const sps = [0, 1, 2, 3].map((i) => ({ id: `s${i}`, name: `S${i}`, folder: `/p${i}`, machine: null, tabs: [] }));
@@ -202,10 +202,10 @@ const t = { background: "#000000", dim: "DIM" };
       shared: (k) => sharedState[k], setShared: (k, v) => { writes.push(k); sharedState[k] = v; },
       exec: async () => { await new Promise((r) => setTimeout(r, 1)); return { code: 1, stdout: "" }; },
     });
-    for (const s of sps) projectMark("mods/t3-x", s, 16, t, []);
+    for (const s of sps) projectMark("mods/nexus-x", s, 16, t, []);
     await new Promise((r) => setTimeout(r, 30));
-    assert.deepEqual(writes, ["t3.spaceIcons"], "one write for the draw's four looks");
-    assert.equal(Object.keys(sharedState["t3.spaceIcons"]).length, 4, "all four answers in it");
+    assert.deepEqual(writes, ["nexus.spaceIcons"], "one write for the draw's four looks");
+    assert.equal(Object.keys(sharedState["nexus.spaceIcons"]).length, 4, "all four answers in it");
   }
 
   console.log("ok: a space's monogram, icon and place, read once for a draw's list of panes.");
