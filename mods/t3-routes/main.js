@@ -3,10 +3,10 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, theme, settings, notify } from "herdr";
-import { closeSurface, panelState, toggleWide } from "./panel.js";
+import { closeSurface, panelState } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
 import { blank, segmented } from "./parts.js";
-import { TONE, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
+import { toggleSwitch } from "./settings-card.js";
 import { button, tint } from "./button.js";
 import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
@@ -16,7 +16,7 @@ import { uiSurface } from "./ui-surface.js";
 import { qrMatrix, qrRuns } from "./qr.js";
 import { RoutePreview } from "./preview.js";
 import {
-  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, sections, about, counts, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
+  GATEWAY, FILTERS, normalizeRoutes, normalizeMeta, filterRoutes, about, shareUrl, viewUrl, listArgs, actionArgs, UNDO, switchAction,
   undoRoute, doneLabel, parseJson, cliError, urlOpeners, bareUrl, spaceFolders, sameProcess, killProblem, feedbackTarget, frontTerminal, agentName,
 } from "./model.js";
 
@@ -43,7 +43,7 @@ export default class Routes extends View {
     /** The row whose actions show. @type {string | null} */ this.open = null;
     /** Reads asked for, and when one last went well. */ this.reads = 0; this.readAt = 0;
     this.machine = null; this.spaceName = ""; this.folders = []; this.shown = false;
-    this.busy = new Set(); this.hot = null; this.copied = null; this.qr = null;
+    this.busy = new Set(); this.hot = null; /** The row under the pointer. @type {string | null} */ this.over = null; this.copied = null; this.qr = null;
     /** The card whose Kill is being confirmed, as it was when asked. @type {any} */ this.confirmKill = null;
     /** @type {null | { text: string, action: string | null, route: any, spaceName: string, n: number }} */ this.notice = null;
     this.width = 380;
@@ -112,6 +112,7 @@ export default class Routes extends View {
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
       this.problem = ""; this.readAt = this.loadedAt; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
+      if (this.qr && !this.routes.some((r) => r.key === this.qr && r.tailnetUrl)) this.qr = null;
       // Another process there now, or none: what was asked no longer holds, and the new one was never asked about.
       if (this.confirmKill && !this.routes.some((r) => sameProcess(this.confirmKill, r))) this.confirmKill = null;
       cx.notify();
@@ -132,15 +133,16 @@ export default class Routes extends View {
       else if (res.code !== 0 || doc?.ok === false) {
         notify({ title: `Couldn't ${action} ${r.title}`, body: cliError(res), level: "error" });
       } else {
-        const back = undo ? UNDO[action] ?? null : null;
-        this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, spaceName, cx);
+        const back = UNDO[action] ?? null;
+        // An Undo's own result is the row back where it was.
+        if (undo) this.say(doneLabel(action, r), back, back ? undoRoute(action, r, doc) : null, spaceName, cx);
       }
       this.load(cx);
     });
   }
 
   // Only while that very process is still the one being asked about: a button drawn before it was dropped does nothing.
-  killConfirmed(r, cx) { if (sameProcess(this.confirmKill, r)) this.run("kill", this.confirmKill, cx, { undo: false }); }
+  killConfirmed(r, cx) { if (sameProcess(this.confirmKill, r)) this.run("kill", this.confirmKill, cx); }
 
   // The Undo notice: one at a time, gone after UNDO_MS or once used. It keeps the space it was done in, as a pin is that space's.
   say(text, action, route, spaceName, cx) {
@@ -193,9 +195,8 @@ export default class Routes extends View {
     return false;
   }
 
-  sections() { return sections(filterRoutes(this.routes, this.filter)); }
   /** The rows in the order they are drawn, which the arrows and herdr-ctl follow. */
-  visible() { return this.sections().flatMap((s) => s.routes); }
+  visible() { return filterRoutes(this.routes, this.filter); }
   // Folding a row also drops its Kill question, which would otherwise hold it open.
   unfold(r, on, cx) {
     this.sel = r.key; this.open = on ? r.key : this.open === r.key ? null : this.open;
@@ -227,7 +228,7 @@ export default class Routes extends View {
     else if (k === "a") this.openAnnotate(r, cx);
     else if (k === "o") this.openOut(shareUrl(r));
     else if (k === "y") this.copy(shareUrl(r), cx);
-    else if (k === "q") { this.qr = r.key; cx.notify(); }
+    else if (k === "q") { if (r.tailnetUrl) { this.qr = r.key; cx.notify(); } }
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
@@ -242,11 +243,10 @@ export default class Routes extends View {
     const root = v_flex().id("t3-routes").relative().size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TEXT.title)
       .on_size_change((size, cx) => { const w = size.width / zoom(); if (Math.abs(w - this.width) > 1) { this.width = w; cx.notify(); } });
     if (this.preview.isOpen()) {
-      return root.child(this.preview.render(this, t, { wide: panelState().wide, toggleWide: () => toggleWide(), openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
+      return root.child(this.preview.render(this, t, { openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
     }
     return root.track_focus(this.handle)
       .on_key_down((e, cx) => { if (this.key(e, cx)) cx.stop_propagation(); })
-      .child(this.head(t))
       .child(this.bar(t))
       .child(this.list(t))
       .when(Boolean(this.notice), (el) => el.child(this.noticeBar(t)))
@@ -258,34 +258,27 @@ export default class Routes extends View {
     return tipped(this, t, id, label, button(t, id, { icon: iconPath(icon), label: name, disabled, surface: "card", hot: this.hot === id, act: (cx) => { cx.stop_propagation(); act(cx); } }), { below });
   }
 
-  head(t) {
-    return h_flex().id("t3-routes-head").flex_none().h(40).px(12).gap(4).items_center()
-      .child(svg(iconPath("radio-tower")).size(14).flex_none().text_color(t.accent))
-      .child(div().id("t3-routes-title").flex_none().pl(4).font_semibold().child("Ports"))
-      .child(div().id("t3-routes-machine").flex_1().min_w(0).pl(4).truncate().text_size(TEXT.body).text_color(t.dim).child(this.meta.machine ?? ""))
-      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })))
-      .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true), { below: true }));
-  }
-
-  // A failed refresh is told here, in room of its own, so the rows it leaves standing don't move.
+  // The panel's tab already names the page; only another machine's list says whose it is. A failed refresh is told here, in room of
+  // its own, so the rows it leaves standing don't move.
   bar(t) {
-    const n = counts(this.routes), stale = this.problem && this.routes.length > 0, at = new Date(this.readAt);
+    const stale = this.problem && this.routes.length > 0, at = new Date(this.readAt);
     const clock = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
-    return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(4).pb(8).gap(8).items_center().justify_between()
-      .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter,
+    return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(12).pt(8).pb(8).gap(8).items_center()
+      .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label })), value: this.filter,
         cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); } }))
+      .child(div().id("t3-routes-machine").flex_1().min_w(0).truncate().text_size(TEXT.label).text_color(t.dim).child(this.machine && !stale ? this.meta.machine ?? this.machine : ""))
       .when(Boolean(stale), (el) => el.child(tipped(this, t, "t3-routes-stale", `${this.problem[0].toUpperCase()}${this.problem.slice(1).replace(/\.$/, "")}. Last read at ${clock}.`,
-        div().min_w(0).truncate().pr(5).text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })));
+        div().min_w(0).truncate().text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })))
+      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })));
   }
 
   list(t) {
-    const groups = this.sections();
-    if (!groups.length) return this.empty(t);
+    const rows = this.visible();
+    if (!rows.length) return this.empty(t);
     // Keyed by what it shows, so each filter opens at its top.
     return div().id(`t3-routes-list-${this.filter}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(this.notice ? 64 : 28).gap(20)
-        .children(groups.map((s) => sectionWith(t, `t3-routes-${s.key}`, s.title, [readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim)],
-          ruled(t, `t3-routes-${s.key}-card`, s.routes.map((r) => this.row(t, r)))))));
+      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().px(4).pb(this.notice ? 64 : 28).gap(1)
+        .children(rows.map((r) => this.row(t, r))));
   }
 
   empty(t) {
@@ -293,9 +286,7 @@ export default class Routes extends View {
     if (this.problem && !this.routes.length) return say("Couldn't read the ports", this.problem[0].toUpperCase() + this.problem.slice(1));
     if (!this.loadedOnce) return say("Reading ports…", "", t.working);
     if (this.filter === "hidden") return say("Nothing hidden");
-    if (this.filter === "all" || !counts(this.routes).all) return say("No ports", "A web server shows here while it runs.");
-    return say("No ports in this space", "A web server started in this space shows here.")
-      .child(button(t, "t3-routes-show-all", { text: "Show all ports", variant: "outline", surface: "card", act: (cx) => { this.filter = "all"; cx.notify(); } }));
+    return say(this.filter === "all" || !this.routes.some((r) => !r.hidden) ? "No ports" : "No ports in this space");
   }
 
   // On while exposed. None for a port that's down or that another tool exposes: there is nothing to switch.
@@ -306,46 +297,50 @@ export default class Routes extends View {
     return toggleSwitch(this, t, `t3-routes-sw-${idOf(r.key)}`, { on, label, name: r.title, locked: !action || busy, act: (cx) => this.flip(r, cx) });
   }
 
+  // Preview and Copy link keep their place but show only on the row pointed at, picked or open, so no name moves as they come.
   row(t, r) {
-    const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, { state, text } = about(r), sw = this.toggle(t, r);
-    return (edge) => edge(v_flex().id(`t3-routes-row-${id}`)).min_w(0)
-      .child(h_flex().min_h(50).pl(8).pr(12).py(5).gap(6).min_w(0).items_center()
-        .child(h_flex().id(`t3-routes-open-${id}`).flex_1().min_w(0).px(4).py(4).gap(10).items_center().rounded(6).cursor_pointer()
-          .when(sel, (el) => el.bg(tint(t, "chrome", true))).when(!sel, (el) => el.hover((st) => st.bg(tint(t, "chrome", false))))
-          .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`)
-          .on_click((_e, cx) => { this.handle.focus(); this.unfold(r, !open, cx); })
-          .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
-          .child(v_flex().flex_1().min_w(0).gap(1)
-            .child(tipped(this, t, `t3-routes-name-${id}`, isTextCut(this, `route-${id}`) ? r.title : "", div().min_w(0).line_height("18px").child(nameText(this, `route-${id}`, r.title, { size: TEXT.title, weight: "medium" })), { shrink: true }))
-            .child(h_flex().id(`t3-routes-about-${id}`).min_w(0).gap(4).text_size(TEXT.body).line_height("16px").text_color(t.dim)
-              .when(Boolean(state), (el) => el.child(div().flex_none().when(r.status === "down", (e) => e.text_color(TONE.bad)).child(state)))
-              .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))))
-        .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
-        .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` }))
-        .when(Boolean(sw), (el) => el.child(sw)))
+    const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, text = about(r), sw = this.toggle(t, r);
+    return v_flex().id(`t3-routes-row-${id}`).flex_none().min_w(0)
+      .child(h_flex().id(`t3-routes-open-${id}`).min_h(44).px(8).py(4).gap(8).min_w(0).items_center().rounded(6).cursor_pointer()
+        .when(sel, (el) => el.bg(tint(t, "chrome", true))).when(!sel, (el) => el.hover((st) => st.bg(tint(t, "chrome", false))))
+        .on_hover((on, cx) => { if (on) this.over = r.key; else if (this.over === r.key) this.over = null; cx.notify(); })
+        .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`)
+        .on_click((_e, cx) => { this.handle.focus(); this.unfold(r, !open, cx); })
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().min_w(0).gap(6).items_center()
+            .child(tipped(this, t, `t3-routes-name-${id}`, isTextCut(this, `route-${id}`) ? r.title : "", div().min_w(0).line_height("18px").when(r.status === "down", (el) => el.text_color(t.muted))
+              .child(nameText(this, `route-${id}`, r.title, { size: TEXT.title, weight: "medium" })), { shrink: true }))
+            .when(r.pinned, (el) => el.child(svg(iconPath("pin")).size(12).flex_none().text_color(t.dim))))
+          .when(Boolean(text), (el) => el.child(div().id(`t3-routes-about-${id}`).min_w(0).truncate().text_size(TEXT.body).line_height("16px").text_color(t.dim).child(text))))
+        // A press here isn't the row's, but the page still takes the keyboard, so ⌘Z undoes a switch just clicked.
+        .child(h_flex().id(`t3-routes-side-${id}`).flex_none().gap(8).items_center().on_mouse_down("left", (_e, cx) => { this.handle.focus(); cx.stop_propagation(); })
+          .child(h_flex().gap(4).items_center().opacity(sel || open || this.over === r.key ? 1 : 0)
+            .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
+            .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` })))
+          .when(Boolean(sw), (el) => el.child(sw))))
       .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
   }
 
-  // Under an open row: its link with what opens it elsewhere, then what can be done to it, or the Kill question in its place.
+  // Under an open row: its link, then what can be done to it, or the Kill question in its place.
   unfolded(t, r, id, url) {
     const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
-    const act = (name, text, icon, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
-      button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }));
-    return v_flex().id(`t3-routes-more-${id}`).min_w(0).pl(34).pr(12).pb(12).gap(8)
-      .child(h_flex().id(`t3-routes-link-${id}`).h(24).min_w(0).gap(6).items_center()
-        .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).font_family(mono()).text_color(t.muted).child(bareUrl(url)), { grow: true }))
-        .when(live, (el) => el.child(this.icon(t, `t3-routes-out-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(url))))
-        .when(Boolean(r.tailnetUrl), (el) => el.child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }))))
+    const act = (name, text, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
+      button(t, `t3-routes-${name}-${id}`, { text, label: `${text}: ${r.title}`, surface: "card", hot: this.hot === `t3-routes-${name}-${id}`, disabled, act: press }));
+    return v_flex().id(`t3-routes-more-${id}`).min_w(0).px(8).pt(2).pb(8).gap(4)
+      .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).line_height("16px").font_family(mono()).text_color(t.muted).child(bareUrl(url)), { shrink: true }))
       .child(sameProcess(this.confirmKill, r)
-        ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(6).items_center()
-          .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
+        ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(4).items_center()
+          .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}?`))
           .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", surface: "card", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
           .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", surface: "card", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
-        : h_flex().id(`t3-routes-acts-${id}`).min_w(0).gap(6).flex_wrap().items_center()
-          .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "message-square-text", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
-          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "pin-off", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
-          .child(r.hidden ? act("hide", "Show", "eye", "Take it out of Hidden (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "eye-off", "Move it to Hidden (h)", (cx) => this.run("hide", r, cx)))
-          .when(r.canKill, (el) => el.child(act("killb", "Kill", "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
+        // Pulled back by a button's own padding, so the first word stands under the link.
+        : h_flex().id(`t3-routes-acts-${id}`).min_w(0).ml(-8).flex_wrap().items_center()
+          .when(live, (el) => el.child(act("out", "Open", "Open in Zen (o)", () => this.openOut(url), false)))
+          .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
+          .when(Boolean(r.tailnetUrl), (el) => el.child(act("qr", "QR code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }, false)))
+          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
+          .child(r.hidden ? act("hide", "Show", "Show (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "Hide (h)", (cx) => this.run("hide", r, cx)))
+          .when(r.canKill, (el) => el.child(act("killb", "Kill", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
   }
 
   noticeBar(t) {
@@ -371,13 +366,9 @@ export default class Routes extends View {
       .on_mouse_down("left", (_e, cx) => { this.qr = null; cx.notify(); })
       .child(v_flex().id("t3-routes-qr-card").max_w(Math.max(200, this.width - 24)).p(16).gap(12).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(v_flex().w(260).max_w_full().min_w(0).gap(1).items_center()
-          .child(div().max_w_full().truncate().text_size(TEXT.title).line_height("18px").font_medium().child(r?.title ?? ""))
-          .child(div().max_w_full().truncate().text_size(TEXT.label).line_height("16px").font_family(mono()).text_color(t.dim).child(bareUrl(url))))
+        .child(div().max_w_full().truncate().text_size(TEXT.title).line_height("18px").font_medium().child(r?.title ?? ""))
         .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).rounded(4).overflow_hidden().bg("#ffffff").children(cells)
           : div().text_size(TEXT.body).text_color(t.dim).child("This link is too long for a QR code."))
-        .child(h_flex().gap(6)
-          .child(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }))
-          .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } }))));
+        .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } })));
   }
 }

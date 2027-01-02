@@ -215,6 +215,15 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     page.undo(cx); await settle();
     assert.deepEqual(ran(), [["box", back, "--key", "port:1", "--space", "Web"]], `${action}, then Undo from Api on ${to ?? "this computer"}`);
   }
+  // A QR code is a Tailnet link's: a port without one opens no sheet, and one that stops being shared closes its own.
+  {
+    const show = async (row) => { Object.assign(world, { space: "Web", pid: 111, row, twin: null }); await look(null, null); page.sel = "port:1"; page.key({ keystroke: "q" }, cx); return page.qr; };
+    assert.equal(await show({ tailnetUrl: null }), null);
+    assert.equal(await show({}), "port:1");
+    world.row = { tailnetUrl: null }; await look(null, null);
+    assert.equal(page.qr, null);
+    world.row = {};
+  }
   // A read still on its way when a newer one was asked for is dropped, so an action's row never turns back for a moment.
   {
     let end;

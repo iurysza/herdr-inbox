@@ -4,7 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, readTextFile, notify } from "herdr";
 import { button } from "./button.js";
 import { blank } from "./parts.js";
-import { hairline, readout } from "./settings-card.js";
+import { readout } from "./settings-card.js";
 import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
 import { BrowserView } from "./browser-view.js";
@@ -115,7 +115,7 @@ export class RoutePreview extends BrowserView {
   }
 
   // ---- the full-tab view ----
-  /** @param {any} view @param {any} t @param {{ wide: boolean, toggleWide: () => void, openOut: (url: string) => void, copy: (url: string, cx: any) => void, copied: string | null }} o */
+  /** @param {any} view @param {any} t @param {{ openOut: (url: string) => void, copy: (url: string, cx: any) => void, copied: string | null }} o */
   render(view, t, o) {
     const op = this.open, r = op.route, annotating = op.mode === "annotate";
     const shown = annotating ? op.url : this.nav.url || op.url, copied = o.copied === shown;
@@ -123,7 +123,6 @@ export class RoutePreview extends BrowserView {
     const bar = v_flex().id("t3-routes-pv-bar").relative().flex_none().border_b(1).border_color(t.border)
       .child(h_flex().id("t3-routes-pv-row").h(40).pl(8).pr(12).gap(4).min_w(0).items_center()
         .child(tipped(view, t, "t3-routes-pv-back", "Back to Ports (Esc)", button(t, "t3-routes-pv-back", { text: "Ports", icon: `${MOD}/icons/arrow-left.svg`, label: "Back to Ports", surface: "card", hot: view.hot === "t3-routes-pv-back", act: (cx) => this.close(cx) }), { below: true }))
-        .child(div().w(1).h(14).mx(2).flex_none().bg(hairline(t)))
         .child(tipped(view, t, "t3-routes-pv-title", shown, div().min_w(0).px(4).truncate().text_size(TEXT.title).font_medium().child(annotating ? r.title : this.nav.title || r.title), { grow: true, below: true }))
         .when(annotating && !op.error, (el) => el.child(tipped(view, t, "t3-routes-pv-chip", op.target ? `Notes go to ${op.target.name} when you send them` : "No agent: notes stay in Plannotator",
           div().min_w(0).truncate().px(4).text_size(TEXT.label).text_color(t.dim).child(op.target ? `Notes to ${op.target.name}` : "Notes stay here"), { shrink: true, below: true })))
@@ -131,20 +130,17 @@ export class RoutePreview extends BrowserView {
         .when(this.nav.canBack || this.nav.canForward, (el) => el.child(icon("nav-back", "chevron-left", "Back in page (⌥←)", () => this.send({ t: "back" }), !this.nav.canBack)))
         .child(icon("reload", "refresh-cw", "Reload (⌘R)", (cx) => this.reload(cx)))
         .child(icon("zen", "external-link", "Open in Zen", () => o.openOut(annotating && op.session?.url ? op.session.url : shown)))
-        .child(icon("copy", copied ? "check" : "copy", copied ? "Copied" : "Copy link", (cx) => o.copy(shown, cx)))
-        .child(icon("wide", o.wide ? "minimize-2" : "maximize-2", o.wide ? "Restore panel" : "Expand panel", () => o.toggleWide())))
+        .child(icon("copy", copied ? "check" : "copy", copied ? "Copied" : "Copy link", (cx) => o.copy(shown, cx))))
       .when(this.loading || Boolean(op.starting), (el) => el.child(div().absolute().bottom(0).left(0).right(0).h(2).bg(t.accent)));
-    return v_flex().id("t3-routes-pv").size_full().min_h(0).bg(t.background).child(bar).child(this.viewport(t, op, shown, o));
+    return v_flex().id("t3-routes-pv").size_full().min_h(0).bg(t.background).child(bar).child(this.viewport(t, op));
   }
 
-  viewport(t, op, shown, o) {
+  viewport(t, op) {
     const err = op.error || this.error, annotating = op.mode === "annotate";
     if (err || op.starting) {
       return blank(t, "t3-routes-pv-msg", { icon: `${MOD}/icons/${err ? "globe" : "plannotator"}.svg`, color: err ? undefined : t.working,
         title: err ? annotating ? "Couldn't annotate this page" : "Couldn't show this page" : "Starting Plannotator…", hint: err })
-        .when(Boolean(err), (el) => el.child(h_flex().gap(6)
-          .child(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) }))
-          .child(button(t, "t3-routes-pv-out", { variant: "outline", surface: "card", text: "Open in Zen", act: () => o.openOut(shown) }))));
+        .when(Boolean(err), (el) => el.child(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) })));
     }
     return this.area(t, "t3-routes-pv-view");
   }

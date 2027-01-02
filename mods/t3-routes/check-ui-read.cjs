@@ -13,7 +13,7 @@ const said = () => JSON.parse(JSON.stringify(page.uiRead().elements.map((e) => [
 assert.deepEqual(said(), [["A name far too long", "local", false, false], ["Short", "down", true, false]], "unmeasured reads as whole");
 const theme = new Proxy({}, { get: () => "#000000" });
 for (const [i, room, whole] of [[0, 90, 160], [1, 90, 40]]) {
-  const card = page.row(theme, page.routes[i])((x) => x), id = `route-port-${i + 1}`;
+  const card = page.row(theme, page.routes[i]), id = `route-port-${i + 1}`;
   find(card, `text-name-${id}`).handlers.on_size_change({ width: room }, cx);
   find(card, `text-measure-${id}`).handlers.on_size_change({ width: whole }, cx);
 }
