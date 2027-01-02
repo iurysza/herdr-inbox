@@ -276,11 +276,21 @@ export function pickOrdering(view, value, cx) {
   cx.notify();
 }
 
+// Its fields go with it: the keyboard in one returns to the panel, or the arrows would reach nothing.
+function closeRange(view) {
+  view.customOpen = false;
+  view.customError = null;
+  if (!view.rangeFocused) return;
+  view.rangeFocused = false;
+  view.filterFocus?.focus();
+}
+
 export function pickUpdated(view, value, cx) {
   if (value === "custom") {
-    view.customOpen = !view.customOpen;
-    view.customError = null;
-    if (view.customOpen) {
+    if (view.customOpen) closeRange(view);
+    else {
+      view.customOpen = true;
+      view.customError = null;
       const now = Date.now();
       const fromText = view.customRange?.fromText ?? formatIsoDate(now - 7 * FILTER_DAY);
       const toText = view.customRange?.toText ?? formatIsoDate(now);
@@ -291,8 +301,7 @@ export function pickUpdated(view, value, cx) {
     return;
   }
   view.updated = view.updated === value ? null : value;
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   localStorage.setItem("filter.updated", view.updated ?? "");
   view.limit = FIRST;
   cx.notify();
@@ -307,8 +316,7 @@ export function applyCustomRange(view, cx) {
   }
   view.customRange = parsed;
   view.updated = "custom";
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   localStorage.setItem("filter.range", JSON.stringify(parsed));
   localStorage.setItem("filter.updated", "custom");
   view.limit = FIRST;
@@ -338,8 +346,7 @@ export function clearAllFilters(view, cx) {
   view.crewKind = null;
   view.updated = null;
   view.customRange = null;
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   view.agentFilter = [];
   view.scope = [];
   view.machine = [];

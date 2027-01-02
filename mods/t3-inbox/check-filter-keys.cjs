@@ -20,4 +20,12 @@ assert.equal(items.at(-1).kind, "clear", "Clear filters can be entered");
   m.activateFilterItem(v, items.at(-1), cx);
   assert.deepEqual([v.notSeen, v.scopeAt], [false, -1], "cleared, with no row lit in Clear's place");
 }
+{
+  let focused = 0;
+  const v = view({ customOpen: true, rangeFocused: true, rangeFrom: input("2027-01-01"), rangeTo: input("2027-01-02"), filterFocus: { focus() { focused++; } } });
+  m.applyCustomRange(v, cx);
+  assert.deepEqual([v.updated, v.customOpen, v.rangeFocused, focused], ["custom", false, false, 1], "Enter in a date applies it and the panel has the keyboard");
+  m.activateFilterItem(v, { kind: "updated", value: "today" }, cx);
+  assert.equal(focused, 1, "the keyboard isn't moved when it wasn't in a date");
+}
 console.log("ok: the Inbox filter's keys");
