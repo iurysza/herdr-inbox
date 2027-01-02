@@ -809,7 +809,6 @@ export function toggleToolPattern(profile, target, pattern) {
       ex = ex.filter((x) => low(x) !== low(pat));
       const stillBlocked = resolveExcludeTools(ex, al, []).some((x) => isExcludedEntryAllowed(x, [pat]));
       if (stillBlocked && !al.some((a) => low(a) === low(pat))) al.push(pat);
-      if (ex.length === 0) al = [];
     }
     return { updates: diffUpdates(prefix, tp, { excludeTools: ex, allowTools: al }), excluded: wantExcluded };
   }

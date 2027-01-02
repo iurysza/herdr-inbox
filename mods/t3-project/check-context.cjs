@@ -383,6 +383,10 @@ function applyUpdates(profile, updates) {
   p = applyUpdates(p, r.updates);
   eq(p.lead.effectiveExcludeTools, []);
 
+  // nexus keeps edit and write from every Lead, whatever excludeTools says: what was let back in stays in.
+  p = applyUpdates(p, [{ key: "lead.excludeTools", value: ["talkto_*"] }, { key: "lead.allowTools", value: ["edit"] }]);
+  eq(cm.toggleToolPattern(p, "lead", "talkto_*").updates, [{ key: "lead.excludeTools", value: [] }]);
+
   // Worker defaults (empty excludeTools): allowing a default adds it to workerDefaults.allowTools!
   r = cm.toggleToolPattern(p, "worker", "mpl_render");
   assert.equal(r.excluded, false);
