@@ -440,9 +440,10 @@ export default class Inbox extends View {
   navTab(by, cx) {
     const go = () => { if (by > 0) globalThis.window.focus_next(); else globalThis.window.focus_prev(); };
     if (!this.navHandle.is_focused()) return go();
+    const self = /** @type {any} */ (this);
     this.navKeyboard = false;
-    this.fs.last = null;
-    enter(this, cx, this.navId ?? this.navItems[0]?.id ?? "inbox-search");
+    self.fs.last = null;
+    enter(this, cx, self.navId ?? this.navItems[0]?.id ?? "inbox-search");
     cx.timer.after(TAB_DRAWN, go);
   }
 
