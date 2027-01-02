@@ -303,6 +303,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   };
 
   const Project = loadMod(env);
+  const mcpsOn = (tree) => walk(tree).filter((n) => /^t3-ctx-mcp-toggle-/.test(n.key ?? "") && n.style.role === "switch" && n.style.bg === "#8bc47a").length;
   const tabLabels = (bar) => walk(bar).filter((n) => n.style.role === "tab").map((n) => strings(n)[0]);
 
   // Herdr's own `.tooltip()` is one line however long: every label here goes through tipped.js.
@@ -311,7 +312,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(!code.includes(".tooltip("), `${f} has a label that can't wrap`);
   }
 
-  // ---- 1. Main Control Room panel: persistent Lead + compact budget + 4 tabs + Config gear ----
+  // ---- 1. Main Control Room panel: one header row (name, Lead, actions) + tabs + Config gear ----
   const panel = new Project();
   const cx = makeCx();
   panel.init({}, cx);
@@ -322,16 +323,22 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
   assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Tasks", "Sessions", "Crew", "Context", "Changelog"], "the page's tabs, in order");
-  assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
-  assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
-  assert.match(labelOf(panel, "t3-project-budget-head", cx), /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
+  assert.equal(find(treeCards, "t3-project-budget-alert"), null, "a context budget with room left says nothing");
 
-  // Expand compact budget on click
-  fire(find(treeCards, "t3-project-budget-head"), "on_click", {}, cx);
-  const expandedBudgetTree = panel.render(cx);
-  assert.ok(find(expandedBudgetTree, "t3-project-budget-legend"), "budget expands on click");
-  assert.ok(strings(find(expandedBudgetTree, "t3-project-budget-drawer-readout")).includes("~2.0k / ~4.1k tok"), "budget drawer header uses estimated tokens");
-  assert.ok(strings(find(expandedBudgetTree, "t3-project-legend-contract")).includes("Contract ~1.0k tok"), "budget drawer legend uses estimated tokens");
+  // Near or over its limit the header says so, and a press shows where the budget goes.
+  {
+    const { budget } = panel.project, alert = () => find(panel.render(cx), "t3-project-budget-alert");
+    panel.project.budget = { ...budget, total: budget.limit * 0.95 };
+    assert.deepEqual(plain(strings(alert())), ["Context nearly full"]);
+    panel.project.budget = { ...budget, total: budget.limit + 1, truncated: true };
+    assert.deepEqual(plain(strings(alert())), ["Context over budget"]);
+    assert.match(labelOf(panel, "t3-project-budget-alert", cx), /truncates the agent's context/);
+    fire(alert(), "on_click", {}, cx);
+    assert.deepEqual([panel.tab, panel.ctxTarget], ["context", "lead"]);
+    assert.ok(strings(find(panel.render(cx), "t3-ctx-sec-start")).some((s) => /^Over /.test(s)), "Context has the whole reason");
+    panel.project.budget = budget;
+    panel.setTab("cards");
+  }
 
   // Click persistent Lead strip -> opens Floating Inspector for Lead CLI
   fire(find(treeCards, "t3-project-lead-strip"), "on_click", {}, cx);
@@ -368,7 +375,6 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   // Task -> its sessions
   const cardTree = panel.render(cx);
   assert.deepEqual(plain(strings(find(cardTree, "t3-project-card-crd_01-agents"))), ["2 sessions"]);
-  assert.equal(labelOf(panel, "t3-project-card-crd_01-agents", cx), "Show this task's sessions");
   fire(find(cardTree, "t3-project-card-crd_01-agents"), "on_click", {}, cx);
   assert.equal(panel.tab, "agents");
   assert.equal(panel.agentFilter.cardId, "crd_01");
@@ -376,7 +382,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.ok(find(agentsFilteredTree, "t3-agent-tsk_lead_1"));
   assert.ok(find(agentsFilteredTree, "t3-agent-tsk_w1"));
   assert.equal(find(agentsFilteredTree, "t3-agent-tsk_w2"), null, "other task's session filtered out");
-  assert.ok(strings(find(agentsFilteredTree, "t3-agents-card-filter")).includes("Filtered to task: crd_01"), "the filter names a task");
+  assert.ok(strings(find(agentsFilteredTree, "t3-agents-card-filter")).includes("Task: Control Room UI"), "the filter names the task, not its id");
   assert.equal(panel.uiRead().elements.find((e) => e.key === "query").label, "Search sessions");
   panel.agentQueryInput.set_value("nothing-has-this");
   assert.ok(strings(find(panel.render(cx), "t3-agents-empty")).includes("No sessions match"));
@@ -444,36 +450,27 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     panel.load(cx, true);
     await cx.flush();
 
-    // Row: no card id; the card is a kanban icon among the hover actions. No harness, consolidation, resumable, learnings or artifacts.
+    // Row: one line. Its status only when its group doesn't imply it; the rest is a press away.
     tree = panel.render(cx);
-    const row = find(tree, "t3-agent-tsk_lead_1");
-    const rowText = strings(row).join(" ");
-    for (const gone of ["pending consolidation", "resumable", "learning", "artifact", " pi"]) assert.ok(!rowText.includes(gone), `row omits "${gone}"`);
-    assert.ok(strings(find(row, "t3-agent-tsk_lead_1-meta")).includes("Lead · t28c live · gemini-4-neon"), "row subtitle is role, terminal, short model");
-    assert.equal(find(row, "t3-agent-tsk_lead_1-card"), null, "row at rest shows no card chip");
-    assert.ok(!rowText.includes("crd_01") && !rowText.includes("Control Room UI"), "row never prints the card id or title");
-    panel.hoveredAgentId = "tsk_lead_1";
-    const chip = find(panel.render(cx), "t3-agent-tsk_lead_1-card"), chipLabel = labelOf(panel, "t3-agent-tsk_lead_1-card", cx);
+    assert.deepEqual(plain(strings(find(tree, "t3-agent-tsk_lead_1"))).slice(0, 2), ["Lead shift #4", "t28c"], "title and terminal");
+    for (const [id, word] of [["tsk_lead_1", null], ["tsk_w2", null], ["tsk_w3", "failed"]]) assert.equal(find(tree, `t3-agent-${id}-state`) && strings(find(tree, `t3-agent-${id}-state`))[0], word, id);
+    assert.equal(find(tree, "t3-agent-tsk_lead_1-peek"), null, "no buttons at rest");
+    for (const id of ["tsk_lead_1", "tsk_w2"]) fire(find(panel.render(cx), `t3-agent-${id}`), "on_hover", true, cx);
+    assert.equal(find(panel.render(cx), "t3-agent-tsk_w2-peek"), null, "a closed session has no terminal to peek");
+    fire(find(panel.render(cx), "t3-agent-tsk_lead_1"), "on_hover", true, cx);
+    fire(find(panel.render(cx), "t3-agent-tsk_lead_1-peek"), "on_click", {}, cx);
+    assert.deepEqual(plain(env.runs.at(-1)), ["terminal.peek", { terminal: "t28c" }]);
     panel.hoveredAgentId = "";
-    assert.ok(svgs(chip).some((s) => s.endsWith("/kanban.svg")), "hovered row offers a kanban card icon");
-    assert.ok(!strings(chip).join("").includes("crd_01"), "card icon carries no id text");
-    assert.equal(chipLabel, "Open task on Plannotator Board: Control Room UI");
     const openedCards = [], realOpenP = panel.openPlannotator;
     panel.openPlannotator = (_c, where) => openedCards.push(where);
-    fire(chip, "on_click", {}, cx);
-    assert.deepEqual(plain(openedCards), [{ card: "crd_01" }], "card chip opens the card on the Plannotator Board");
-    assert.equal(panel.tab, "agents", "card chip no longer switches to the Tasks tab");
     panel.handlePanelLink({ action: "open-card", slug: "ai", target: "crd_02" }, cx);
     assert.deepEqual(plain(openedCards.at(-1)), { card: "crd_02" }, "inspector open-card link opens on the Board");
     panel.openPlannotator = realOpenP;
-    // Preview: a Card button beside the other actions, plus the resumable badge.
     panel.selectedAgentId = "tsk_lead_1";
     tree = panel.render(cx);
-    const apCard = find(tree, "t3-ap-card");
-    assert.ok(svgs(apCard).some((s) => s.endsWith("/kanban.svg")), "preview shows the Card button");
-    assert.ok(strings(apCard).includes("Task") && !strings(apCard).join("").includes("crd_01"), "Task button is labelled Task, not the id");
-    assert.equal(labelOf(panel, "t3-ap-card", cx), "Open task on Plannotator Board: Control Room UI");
-    assert.ok(find(tree, "t3-ap-resumable"), "preview surfaces the resumable badge");
+    assert.ok(strings(find(tree, "t3-ap-card")).includes("Open task"));
+    assert.equal(labelOf(panel, "t3-ap-card", cx), "Control Room UI");
+    assert.deepEqual(strings(find(tree, "t3-ap-meta")).join("").split(" · ").slice(0, 3), ["Lead", "t28c", "agy/gemini-4-neon"]);
     assert.ok(!strings(tree).some((s) => s.includes("Shared seam v1 locked")), "no learnings in the preview");
     panel.selectedAgentId = "tsk_w2";
   }
@@ -491,7 +488,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   ins.init({}, icx);
   const insTree = ins.render(icx);
   assert.ok(find(insTree, "t3-ins-overview"), "Overview tab rendered");
-  assert.deepEqual(tabLabels(find(insTree, "t3-ins-tabs")), ["Overview", "Report", "Artifacts (0)", "Session"], "the inspector's tabs, in order");
+  assert.deepEqual(tabLabels(find(insTree, "t3-ins-tabs")), ["Overview", "Report", "Artifacts", "Session"], "the inspector's tabs, in order");
   assert.equal(find(insTree, "t3-ins-brief-body-md")?.kind, "markdown", "Inspector Brief renders through TextView.markdown");
   assert.ok(find(insTree, "t3-ins-resume"), "Resume action rendered");
   assert.equal(find(insTree, "t3-ins-peek"), null, "non-live terminal has no Peek live button");
@@ -563,6 +560,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   await ncx.flush();
   assert.equal(env.execs.length, execCountBefore, "no-session task does not read its session by itself");
   assert.ok(find(noSesIns.render(ncx), "t3-ins-session-none"), "shows honest No session attached state");
+  assert.equal(find(noSesIns.render(ncx), "t3-ins-resume"), null, "no Resume where there is nothing to resume");
 
   // A window kind this version dropped (a panel still on older code can ask for one) closes itself and draws nothing.
   env.currentProps = { overlayView: "consolidator", slug: "ai", machine: null, overlay: "ov_gone_1" };
@@ -615,8 +613,16 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   propPanel.look(pcx);
   await pcx.flush();
   const leadTree2 = propPanel.render(pcx);
-  fire(find(leadTree2, "t3-project-card-crd_01-board"), "on_click", {}, pcx);
-  assert.ok(stopped >= 1, "a row's nested icon button stops click propagation so it does not also trigger the row");
+  {
+    const went = [], real = propPanel.openPlannotator;
+    propPanel.openPlannotator = (_cx, where) => went.push(where);
+    fire(find(leadTree2, "t3-project-card-crd_01"), "on_click", {}, pcx);
+    assert.deepEqual(plain(went), [{ card: "crd_01" }], "a press on a task opens it on the Board");
+    stopped = 0;
+    fire(find(leadTree2, "t3-project-card-crd_01-w-0"), "on_click", {}, pcx);
+    assert.ok(stopped >= 1 && went.length === 1, "a chip in the row keeps its press");
+    propPanel.openPlannotator = real;
+  }
 
   // Scoped overlay link from another project refuses to mutate the active project
   propPanel.agentQueryInput.set_value("stale-query");
@@ -636,11 +642,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   let hl = propPanel.render(pcx);
   assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("Highlighted: Pilot inspect-session"), "open highlight names the card");
   assert.ok(find(hl, "t3-project-card-focus-board") && find(hl, "t3-project-card-focus-clear"), "open highlight offers Open on Board and Clear");
-  assert.equal(find(hl, "t3-project-card-crd_02").style.border_color, "#5e9eff66", "highlighted row carries the accent border");
-  assert.equal(find(hl, "t3-project-card-crd_01").style.border_color, undefined, "other rows stay plain");
+  assert.equal(find(hl, "t3-project-card-crd_02").style.bg, "#5e9eff18", "highlighted row is tinted");
+  assert.equal(find(hl, "t3-project-card-crd_01").style.bg, undefined, "other rows stay plain");
   propPanel.highlightCard = "crd_01MA4KKATEJNXYQQBEYX5JVRNT";
   hl = propPanel.render(pcx);
-  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed (not in open tasks)"), "closed highlight says it isn't open");
+  assert.ok(strings(find(hl, "t3-project-card-focus-bar")).includes("crd_01MA4KKATEJNXYQQBEYX5JVRNT is closed"), "closed highlight says it isn't open");
   fire(find(hl, "t3-project-card-focus-board"), "on_click", {}, pcx);
   assert.deepEqual(plain(opened), [{ card: "crd_01MA4KKATEJNXYQQBEYX5JVRNT" }], "Open on Board opens the closed card");
   fire(find(hl, "t3-project-card-focus-clear"), "on_click", {}, pcx);
@@ -715,7 +721,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     navPanel.setTab("cards");
     const cTree = navPanel.render(ncx);
     assert.ok(!strings(find(cTree, "t3-project-card-crd_01")).some((s) => s.includes("control-room.md")), "a card doesn't list its artifacts");
-    assert.ok(find(cTree, "t3-project-card-crd_02-you"), "You line rendered on in_review card");
+    assert.ok(strings(find(cTree, "t3-project-card-crd_02-line")).includes("Confirm byte cap"), "a task that asks says what it asks");
 
     // Wide Sessions preview puts Artifacts above Report and Brief
     navPanel.width = 960;
@@ -723,7 +729,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     navPanel.selectedAgentId = "tsk_lead_1";
     const apTree = find(navPanel.render(ncx), "t3-agent-preview-tsk_lead_1");
     const apText = strings(apTree);
-    const iArt = apText.indexOf("Artifacts (1)");
+    const iArt = apText.indexOf("Artifacts");
     const iRep = apText.indexOf("Report");
     const iBrf = apText.indexOf("Brief");
     assert.ok(iArt >= 0 && iRep > iArt && iBrf > iRep, "Artifacts appear above Report and Brief in agent preview");
@@ -798,7 +804,6 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const rlBtn = find(rlTree, "t3-ins-reload-lead");
     assert.ok(rlBtn, "live Lead shows Reload Lead button");
     assert.ok(strings(rlBtn).includes("Reload Lead"), "button is labelled Reload Lead");
-    assert.ok(svgs(rlBtn).some((s) => s.endsWith("/refresh-cw.svg")), "button uses refresh-cw icon");
 
     // Busy state + 45000ms timeout + error banner on failure
     let releaseReload;
@@ -941,10 +946,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness")).includes("Loaded by Pi"), "Harness context title includes harness name");
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.9k tok"), "Lead harness context header displays total tokens");
     assert.match(labelOf(ctxPanel, "t3-ctx-sec-harness-right", ccx), /7\.2 KB/, "Harness context header tooltip includes exact KB");
-    assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md") && strings(find(cTree, "t3-ctx-hf-0")).includes("global"));
+    assert.ok(strings(find(cTree, "t3-ctx-hf-0")).includes("Global AGENTS.md"));
     assert.ok(strings(find(cTree, "t3-ctx-hf-1")).includes("SOUL.md") && strings(find(cTree, "t3-ctx-hf-skip-1")).includes("skipped"));
-    assert.ok(strings(find(cTree, "t3-ctx-hf-tok-1")).includes("0 tok"), "skipped harness file shows 0 tok");
-    assert.ok(strings(find(cTree, "t3-ctx-hf-2")).includes("agents2/AGENTS.md") && strings(find(cTree, "t3-ctx-hf-2")).includes("folder"));
+    assert.equal(find(cTree, "t3-ctx-hf-tok-1"), null, "a skipped file says so, not 0 tok");
+    assert.ok(strings(find(cTree, "t3-ctx-hf-2")).includes("agents2/AGENTS.md"));
     assert.equal(find(cTree, "t3-ctx-harness-worker-note"), null, "Lead does not show worker repo note");
 
     // Clicking a harness file opens read-only preview and survives refreshRoots
@@ -964,7 +969,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(strings(find(cTree, "t3-ctx-sec-harness-right")).includes("~1.1k tok"), "Worker defaults shows worker harness token total");
     assert.ok(find(cTree, "t3-ctx-hf-0"), "Worker defaults shows Global AGENTS.md");
     assert.equal(find(cTree, "t3-ctx-hf-2"), null, "Worker defaults omits Lead-only folder AGENTS.md");
-    assert.ok(strings(find(cTree, "t3-ctx-harness-worker-note")).includes("Plus AGENTS.md from the spawned worker repo/worktree."));
+    assert.ok(strings(find(cTree, "t3-ctx-harness-worker-note")).includes("Plus the AGENTS.md of the repo it works in."));
 
     // Missing harnessContext (older nexus) omits Harness context section cleanly
     const savedHC = ctxPanel.project.contextProfile.harnessContext;
@@ -976,12 +981,12 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
     cTree = ctxPanel.render(ccx);
-    // The project's page: its documents, folders, links and files.
+    // The project's page: its files, documents and links among them, and its folders.
     fire(find(cTree, "t3-ctx-target-project"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(!ctxPanel.browser.isPreviewOpen(), "picking another closes what was open for the last");
-    assert.ok(strings(find(cTree, "t3-ctx-core")).includes("ONBOARDING.md") && find(cTree, "t3-ctx-folders"));
-    assert.ok(strings(find(cTree, "t3-ctx-link-0")).includes("~225 tok"), "Opened on demand link displays tokens");
+    for (const name of ["ONBOARDING.md", "tools.md", "control-room.md"]) assert.equal(strings(find(cTree, "t3-ctx-page")).filter((x) => x === name).length, 1, `${name} is listed once`);
+    assert.ok(strings(find(cTree, "t3-ctx-folders")).includes("~/.projects/ai"), "the project's own folder opens from here");
     fire(find(cTree, "t3-ctx-target-lead"), "on_click", {}, ccx);
 
     // Preview prompt button: busy label, error display, then opens read-only compiled Lead prompt surviving refreshRoots
@@ -1150,7 +1155,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "tool:plannotator*");
     const toolPvTree = find(ctxPanel.render(ccx), "t3-ctx-tool-pv");
     assert.ok(toolPvTree, "tool explainer card renders in preview pane");
-    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-pattern")).includes("plannotator*"));
+    assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-name")).includes("plannotator*"));
     assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-status")).includes("excluded"));
     assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-summary")).some((s) => s.includes("Plannotator Inbox")));
     assert.ok(strings(find(toolPvTree, "t3-ctx-tool-pv-reason")).some((s) => s.includes("Lead owns the Inbox")));
@@ -1183,7 +1188,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
     // MCP servers section: right under Tool policy, split hit targets, Lead Apply/Revert, Worker toggles, live worker read-only, empty note, narrow preview
     cTree = ctxPanel.render(ccx);
-    assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("2 of 3"), "live worker MCP summary reflects mcp__cloudflare_docs__* exclusion");
+    assert.equal(mcpsOn(cTree), 2, "a live worker's switches reflect its mcp__cloudflare_docs__* exclusion");
     assert.equal(find(cTree, "t3-ctx-mcp-toggle-cloudflare-docs").handlers?.on_click, undefined, "live worker MCP pill is read-only");
     // Clicking live worker MCP server name still opens read-only explainer
     fire(find(cTree, "t3-ctx-mcp-open-cloudflare-docs"), "on_click", {}, ccx);
@@ -1194,7 +1199,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-worker"), "on_click", {}, ccx);
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
     cTree = ctxPanel.render(ccx);
-    assert.ok(strings(find(cTree, "t3-ctx-sec-mcps-right")).includes("0 of 3 · off"), "Worker defaults MCP header shows 0 of 3 · off");
+    assert.equal(mcpsOn(cTree), 0, "workers start with no server on");
     assert.equal(find(cTree, "t3-ctx-mcp-cloudflare-docs").handlers?.on_click, undefined, "outer MCP row does not toggle on click");
     const previewBeforeMcpPill = ctxPanel.browser.state.preview?.id;
     let mcpPillStopped = 0;
@@ -1206,7 +1211,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(mcpPillStopped >= 1, "MCP pill stops click propagation");
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "workerDefaults.mcpServers", "cloudflare-docs", "--json"]]);
     assert.equal(ctxPanel.browser.state.preview?.id, previewBeforeMcpPill, "clicking MCP pill toggles WITHOUT opening/changing preview");
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("1 of 3"), "Worker MCP summary updates to 1 of 3");
+    assert.equal(mcpsOn(ctxPanel.render(ccx)), 1, "and one once it is turned on");
 
     // Clicking server name opens read-only MCP explainer WITHOUT calling nexus config set
     const execsBeforeMcpInspect = env.execs.length;
@@ -1215,7 +1220,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(ctxPanel.browser.state.preview?.id, "mcp:cloudflare-docs");
     const mcpPvTree = find(ctxPanel.render(ccx), "t3-ctx-mcp-pv");
     assert.ok(mcpPvTree, "MCP explainer card renders in preview pane");
-    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-server")).includes("cloudflare-docs"));
+    assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-name")).includes("cloudflare-docs"));
     assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-status")).includes("enabled"));
     assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-transport")).includes("http"));
     assert.ok(strings(find(mcpPvTree, "t3-ctx-mcp-pv-endpoint")).includes("https://docs.mcp.cloudflare.com/mcp"));
@@ -1242,11 +1247,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
 
     // Lead MCP toggle triggers Apply changes + Revert banner (mcps), and Revert clears it cleanly
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("3 of 3"));
+    assert.equal(mcpsOn(ctxPanel.render(ccx)), 3);
     fire(find(ctxPanel.render(ccx), "t3-ctx-mcp-toggle-notion"), "on_click", {}, ccx);
     await ccx.flush();
     assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["config", "set", "ai", "lead.excludeMcps", "notion", "--json"]]);
-    assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-sec-mcps-right")).includes("2 of 3"));
+    assert.equal(mcpsOn(ctxPanel.render(ccx)), 2);
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-apply-bar"), "Lead MCP toggle shows Apply changes banner");
     assert.ok(strings(find(ctxPanel.render(ccx), "t3-ctx-apply-detail")).some((s) => s.includes("mcps")));
     assert.ok(find(ctxPanel.render(ccx), "t3-ctx-revert"), "Revert shown for Lead MCP change");
@@ -1549,18 +1554,21 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       }
       Object.assign(p2, { room, leadContextDirty, width: 380 });
     }
-    const onCard = strings(find(tree, "t3-project-card-crd_01-crew"));
-    for (const word of ["reviewer-pilot-tags", "↳ lead", "pilot-tags", "approve"]) assert.ok(onCard.includes(word), `the card's crew run says ${word}`);
-    assert.equal(find(tree, "t3-project-card-crd_02-crew"), null, "a card with no crew has no crew rows");
+    assert.ok(!strings(find(tree, "t3-project-cards")).includes("reviewer-pilot-tags"), "a task counts its crew runs among its sessions");
 
     p2.setTab("agents", c2);
     fire(find(p2.render(c2), "t3-ar-crew"), "on_click", {}, c2);
     tree = p2.render(c2);
     assert.ok(find(tree, "t3-agent-tsk_c1") && !find(tree, "t3-agent-tsk_w1"), "the Crew role keeps crew alone");
     assert.ok(strings(find(tree, "t3-agent-filter-btn")).includes("Crew"));
-    assert.equal(strings(find(tree, "t3-agent-tsk_c1-crew-result")).join(""), "approve");
-    assert.equal(labelOf(p2, "t3-agent-tsk_c1-crew-result", c2), "Verdict: approved (no must-fix findings)");
-    assert.equal(labelOf(p2, "t3-agent-tsk_c1-crew-trigger", c2), "Triggered by Lead");
+    assert.equal(find(tree, "t3-agent-tsk_c1-state"), null, "an approval needs no mark");
+    {
+      const was = p2.room;
+      p2.room = { ...was, agents: was.agents.map((a) => (a.taskId === "tsk_c1" ? { ...a, verdict: "changes" } : a)) };
+      assert.deepEqual(plain(strings(find(p2.render(c2), "t3-agent-tsk_c1-state"))), ["changes"]);
+      assert.equal(labelOf(p2, "t3-agent-tsk_c1-state", c2), "Verdict: changes requested (has must-fix findings)");
+      p2.room = was;
+    }
 
     // The Changelog alone has the log of edits; a row opens its file in Context, whose Back returns here.
     for (const tab of ["context", "crew"]) for (const width of [380, 1100]) {
@@ -1576,8 +1584,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const edits = () => walk(find(p2.render(c2), "t3-changelog-list")).filter((n) => n.style.role === "button").map((n) => n.key);
     assert.deepEqual(edits(), ["t3-changelog-ctx_1", "t3-changelog-ctx_0"], "newest first");
     const event = strings(find(tree, "t3-changelog-ctx_1"));
-    for (const word of ["Added the solid bg() rule", "crew:reviewer", "crew/reviewer/MEMORY.md", "+2/-0"]) assert.ok(event.includes(word), `the edit says ${word}`);
-    assert.ok(event.some((x) => x.startsWith("reviewer-pilot-tags · ") && x.endsWith(" ago")), "who and when");
+    for (const word of ["Added the solid bg() rule", "crew/reviewer/MEMORY.md · reviewer-pilot-tags"]) assert.ok(event.includes(word), `the edit says ${word}`);
+    assert.ok(event.some((x) => x.endsWith(" ago")), "and when");
     fire(find(tree, "t3-changelog-scope-project"), "on_click", {}, c2);
     assert.deepEqual(edits(), ["t3-changelog-ctx_0"], "kept to one scope");
     p2.room = { ...p2.room, contextEvents: p2.room.contextEvents.filter((e) => e.scope !== "project") };
@@ -1652,7 +1660,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.herdr = base; env.liveTerminals = live;
   }
 
-  // ---- Reminders: a section in Sessions, a mark on their terminal's row and a count in the header; in Crew only under Reminders ----
+  // ---- Reminders: a section in Sessions; in Crew only under Reminders ----
   {
     const cx = makeCx(), at = (m) => new Date(Date.now() + m * 60000 - 1000).toISOString();
     const reminders = [
@@ -1677,20 +1685,16 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const Page = loadMod(env), p = new Page();
     p.init({}, cx); p.look(cx); await cx.flush();
     let tree = p.render(cx);
-    assert.ok(strings(find(tree, "t3-project-reminders-pill")).includes("2"), "the header counts those not paused");
-    p.open.delete("reminders");
-    fire(find(tree, "t3-project-reminders-pill"), "on_click", {}, cx);
+    p.setTab("agents", cx);
     tree = p.render(cx);
-    assert.equal(p.tab, "agents", "the count opens Sessions");
     const section = () => find(p.render(cx), "t3-project-reminders");
     assert.deepEqual(plain(strings(section()).filter((x) => reminders.some((y) => y.message === x))), ["Check CI", "Then merge", "Sweep"], "unfolded, in order");
-    assert.ok(strings(section()).includes("in 14m") && strings(section()).includes("waiting on t28c") && strings(section()).includes("expires in 6h"));
-    const row = walk(tree).find((n) => /^t3-agent-.*-reminders$/.test(n.key ?? ""));
-    assert.ok(row && strings(row).includes("in 14m"), "its terminal's row says when the next is due");
+    assert.ok(strings(section()).includes("in 14m") && strings(section()).includes("waiting on t28c"));
+    assert.match(labelOf(p, "t3-reminder-rem--ai--a-message", cx), /expires in 6h/);
     env.runs.length = 0;
-    fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", { }, cx);
+    fire(find(section(), "t3-reminder-rem--ai--a"), "on_click", { }, cx);
     assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "t29a" }]]);
-    fire(find(section(), "t3-reminder-rem--ai--b-terminal"), "on_click", {}, cx);
+    fire(find(section(), "t3-reminder-rem--ai--b"), "on_click", {}, cx);
     assert.equal(env.runs.length, 1, "a closed terminal isn't focused");
     const press = async (id, act) => { fire(find(section(), `t3-reminder-${id}`), "on_hover", true, cx); fire(find(section(), `t3-reminder-${id}-${act}`), "on_click", {}, cx); await cx.flush(); };
     await press("rem--ai--a", "snooze"); await press("rem--ai--a", "pause"); await press("rem--ai--c", "resume");
@@ -1727,9 +1731,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(p.reminderArmed, "", "nor a Cancel half pressed");
     release(); await cx.flush();
     assert.deepEqual(plain(p.project.reminders.map((x) => x.message)), ["On the box"], "the late answer is dropped");
-    assert.ok(strings(find(p.render(cx), "t3-project-reminders-pill")).includes("1"));
     env.runs.length = 0; on.length = 0;
-    fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", {}, cx);
+    fire(find(section(), "t3-reminder-rem--ai--a"), "on_click", {}, cx);
     assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "box/t29a" }]], "not this computer's terminal of the same id");
     await press("rem--ai--a", "pause");
     assert.deepEqual(plain(on.find(([a]) => a[0] === "remind")), [["remind", "pause"], "box"]);
@@ -1739,7 +1742,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     showing = null;
     p.setTab("agents", cx); p.load(cx, true); await cx.flush();
     tree = p.render(cx);
-    assert.ok(!find(tree, "t3-project-reminders") && !find(tree, "t3-project-reminders-pill") && !p.problem, "a nexus without reminders shows nothing of them");
+    assert.ok(!find(tree, "t3-project-reminders") && !p.problem, "a nexus without reminders shows nothing of them");
     env.herdr.exec = realExec; env.herdr.spaces = realSpaces; env.herdr.focused = realFocused;
   }
 

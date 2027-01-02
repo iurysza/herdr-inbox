@@ -32,7 +32,8 @@ const v1 = (o = {}, projects = []) => ok({ projects, overview: { version: 1, com
   const late = wordsOf("job::demo-late", true);
   assert.deepEqual([late.late, late.time, late.badge], [true, "Due 1h ago", ""], "overdue is said once");
   assert.equal(wordsOf("job::demo-import").time, "Next in 3h", "a failed job's time to come is its next run, not the failure");
-  assert.deepEqual(plain(wordsOf("request:beta:tsk_pick").about), ["Proj beta", "Request", "with its Lead", "from Nexus requests"]);
+  assert.deepEqual(plain(wordsOf("request:beta:tsk_pick").full), ["Proj beta", "Request", "with its Lead", "from Nexus requests"]);
+  assert.deepEqual([plain(wordsOf("request:beta:tsk_pick").about), plain(wordsOf("job::demo-import").about)], [["Proj beta"], ["Job"]], "only what the row doesn't already say");
 
   const running = readOverview(v1({ upcoming: [item("r", "running", { at: at(-30) })] }));
   assert.deepEqual([ids(running.active), ids(running.next)], [["r"], []], "what runs now isn't coming up");
@@ -62,7 +63,7 @@ const v1 = (o = {}, projects = []) => ok({ projects, overview: { version: 1, com
   clear.overview.warnings = ["Clockwork is unavailable"];
   assert.match(await read(() => ok(clear)), /This overview is incomplete \| Clockwork is unavailable \| Needs you.*Coming up.*not everything could be read\. \| Google Tasks/, "a warning and a scope stay apart");
   const roster = [{ slug: "ai", name: "Agent Infra" }], busy = () => v1({ commitments: [item("n", "needs-iury", { source: "rm -rf /", owner: "Lead" })] }, roster);
-  assert.match(await read(busy), /Needs you \| 1 \| T n \| Agent Infra · Request · with Lead · from rm -rf \//);
+  assert.match(await read(busy), /Needs you \| T n \| Agent Infra · with Lead/);
 assert.ok(!Object.keys(find(draw(), "t3-chief-needs-0").handlers).includes("on_click"), "with no Lead and no thread a row goes nowhere");
   assert.match(await read(() => no("Error [OFFLINE]: store down")), /Couldn't refresh: store down\. Last read.*T n.*None at the last read/, "the last answer stays, and says it is old");
   await read(() => v1());

@@ -143,6 +143,8 @@ export function itemWords(x, names = {}, { soon = false, now = Date.now() } = {}
     tone: TONES[x.status] ?? "dim", badge: PLAIN.includes(x.status) || (late && due) ? "" : words(x.status), late,
     time: !x.at || paused ? "" : ago ? (due ? `Due ${ago}` : ago) : `${x.status === "failed" ? "Next " : ""}${untilText(new Date(x.at).toISOString(), now)}`,
     clock: x.at ? `${dayText(x.at, now)} ${clockText(x.at)}` : "",
-    about: [x.project && (names[x.project] || x.project), words(x.kind), owner && `with ${owner}`, x.source && `from ${x.source}`].filter(Boolean),
+    // A request is what most are, and its own Lead has it; the hover label says all of it.
+    about: [x.project && (names[x.project] || x.project), x.kind !== "request" && words(x.kind), owner && owner !== "its Lead" && `with ${owner}`].filter(Boolean),
+    full: [x.project && (names[x.project] || x.project), words(x.kind), owner && `with ${owner}`, x.source && `from ${x.source}`].filter(Boolean),
   };
 }

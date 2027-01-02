@@ -5,9 +5,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { run, notify } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { badge, blank, segmented } from "./parts.js";
+import { blank, segmented } from "./parts.js";
 import { TONE, line, note, quiet, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
-import { pill } from "./crew-view.js";
 import { newCrewForm, scheduleForm } from "./crew-form.js";
 import { openAgentInspector } from "./inspector.js";
 import { tipped } from "./tipped.js";
@@ -36,34 +35,35 @@ function entryOpens(view, p, e, liveTerms) {
 
 /** `own`: among one role's runs, which needn't say whose it is. */
 const logRow = (view, t, p, e, liveTerms, id, { own = false, titles = {} } = {}) => (edge) => {
-  const { word, tone } = entryStatus(e), text = entryText(e), opens = entryOpens(view, p, e, liveTerms), name = entryName(e, titles), took = durationText(e.ms);
+  // A reminder is told by its message: its id says nothing.
+  const { word, tone } = entryStatus(e), words = entryText(e), asked = e.kind === "reminder" && Boolean(words), text = asked ? "" : words;
+  const opens = entryOpens(view, p, e, liveTerms), name = asked ? words : entryName(e, titles), took = durationText(e.ms);
   const said = div().id(`${id}-text`).min_w(0).truncate().text_size(12).line_height("17px").text_color(t.dim).child(text || (own ? "No summary" : ""));
   return edge(h_flex().id(id)).min_h(own ? 32 : 38).px(own ? 8 : 12).py(own ? 5 : 8).gap(10).min_w(0).items_center()
     .when(Boolean(opens), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0a"))).role("button").accessibility_label(`${opens.tip}: ${name}, ${word}`).on_click((_e, cx) => opens.act(cx)))
     .child(tipped(view, t, `${id}-time`, `${dayText(e.at)} at ${clockText(e.at)}`, div().w(own ? 88 : 34).text_size(11).text_color(t.dim).whitespace_nowrap().child(own ? `${dayText(e.at)} ${clockText(e.at)}` : clockText(e.at))))
-    .child(tipped(view, t, `${id}-what`, [text, opens?.tip].filter(Boolean).join(" · "), own ? said.flex_1() : v_flex().flex_1().min_w(0).gap(1)
+    .child(tipped(view, t, `${id}-what`, [!own && KIND_BADGE[e.kind], text, opens?.tip].filter(Boolean).join(" · "), own ? said.flex_1() : v_flex().flex_1().min_w(0).gap(1)
       .child(h_flex().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().text_size(13).line_height("18px").text_color(t.foreground).child(name))
-        .child(badge(t, `${id}-kind`, KIND_BADGE[e.kind]))
         .when(view.schedule.all() && Boolean(e.project), (el) => el.child(div().id(`${id}-project`).min_w(0).truncate().text_size(11).text_color(t.dim).child(nameOf(view, e.project)))))
       .when(Boolean(text), (el) => el.child(said)), { grow: true }))
     .when(Boolean(took), (el) => el.child(readout(`${id}-took`, took, t.dim)))
-    .child(badge(t, `${id}-status`, word, { color: tone === "dim" ? undefined : toneOf(t, tone), ink: tone === "dim" ? t.dim : tone === "bad" ? TONE.bad : tone === "accent" ? t.accent : t.muted }))
-    .when(Boolean(e.artifact), (el) => el.child(svg(iconPath("file-text")).size(12).flex_none().text_color(t.dim)));
+    // A run that went well needs no word.
+    .when(tone !== "good", (el) => el.child(readout(`${id}-status`, word, toneOf(t, tone))));
 };
 
 // ---- Agents ----
 
 function unfolded(view, t, p, c, slug, id, liveTerms) {
   const own = slug === p.slug, busy = view.crewBusy(slug, c.id), editing = own && view.crewSchedule?.crew === c.id, runs = view.schedule.runsOf("crew", slug, c.id).slice(0, RUNS);
-  const act = (name, text, glyph, tip, press) => tipped(view, t, `${id}-${name}`, tip, button(t, `${id}-${name}`, { text, icon: iconPath(glyph), label: `${text}: ${c.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: press }));
+  const act = (name, text, tip, press) => tipped(view, t, `${id}-${name}`, tip, button(t, `${id}-${name}`, { text, label: `${text}: ${c.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: press }));
   return v_flex().id(`${id}-more`).min_w(0).pl(34).pr(12).pb(12).gap(10)
     .when(editing, (el) => el.child(scheduleForm(view, t, c)))
     .when(!editing, (el) => el.child(h_flex().gap(6).flex_wrap().items_center()
-      .when(crewCanSync(c), (e) => e.child(act("sync", "Update schedule", "refresh-cw", "Apply the schedule from role.json", (cx) => view.crewAction("sync", c.id, cx, slug))))
-      .when(own && view.canSchedule(c), (e) => e.child(act("edit", crewIsScheduled(c) ? "Edit schedule" : "Set schedule", "clock", crewIsScheduled(c) ? "Change when it runs" : "Run it by itself, on a schedule", (cx) => view.openCrewSchedule(c, cx))))
-      .when(!crewBuiltIn(c), (e) => e.child(c.paused ? act("resume", "Resume", "play", "Let it run again", (cx) => view.crewAction("resume", c.id, cx, slug)) : act("pause", "Pause", "pause", "Hold every run, also the Lead's, until resumed", (cx) => view.crewAction("pause", c.id, cx, slug))))
-      .when(own, (e) => e.child(act("context", "Customize in Context", "settings", "Its skills, instructions, model and memory", (cx) => view.openCrewContext(c.id, cx))))))
+      .when(crewCanSync(c), (e) => e.child(act("sync", "Update schedule", "Apply the schedule from role.json", (cx) => view.crewAction("sync", c.id, cx, slug))))
+      .when(own && view.canSchedule(c), (e) => e.child(act("edit", crewIsScheduled(c) ? "Edit schedule" : "Set schedule", "", (cx) => view.openCrewSchedule(c, cx))))
+      .when(!crewBuiltIn(c), (e) => e.child(c.paused ? act("resume", "Resume", "", (cx) => view.crewAction("resume", c.id, cx, slug)) : act("pause", "Pause", "Hold every run, also the Lead's, until resumed", (cx) => view.crewAction("pause", c.id, cx, slug))))
+      .when(own, (e) => e.child(act("context", "Open in Context", "", (cx) => view.openCrewContext(c.id, cx))))))
     .child(v_flex().id(`${id}-runs`).min_w(0).mx(-8)
       .children(runs.map((e, i) => logRow(view, t, p, e, liveTerms, `${id}-run-${i}`, { own: true })((el) => el.rounded(6))))
       .when(!runs.length, (el) => el.child(div().id(`${id}-runs-none`).px(8).text_size(12).text_color(t.dim).child(view.schedule.problems.log ? `Couldn't read its runs: ${view.schedule.problems.log}` : view.schedule.log("crew") ? "No runs in the log." : "Reading its runs…"))));
@@ -80,13 +80,10 @@ const roleRow = (view, t, p, c, slug, liveTerms) => (edge) => {
         .on_click((_e, cx) => view.foldCrew(open ? "" : key, cx))
         .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
         .child(v_flex().flex_1().min_w(0).gap(1)
-          .child(h_flex().min_w(0).gap(6).items_center()
-            .child(div().min_w(0).truncate().text_size(13).line_height("18px").font_medium().child(c.title))
-            .when(c.running > 0, (el) => el.child(pill(`${id}-running`, `${c.running} running`, t.accent))))
+          .child(div().min_w(0).truncate().text_size(13).line_height("18px").font_medium().child(c.title))
           .child(h_flex().min_w(0).gap_x(6).flex_wrap().text_size(12).line_height("16px").text_color(t.dim)
             .child(tipped(view, t, `${id}-when`, scheduleTip(c.schedule), div().min_w(0).truncate().when(c.paused || c.clockworkState === "drift", (el) => el.text_color(TONE.warn)).child(`${crewWhen(c)}.`)))
-            .child(tipped(view, t, `${id}-last`, last.text, div().min_w(0).truncate().when(last.tone === "bad", (el) => el.text_color(TONE.bad)).when(last.tone === "warn", (el) => el.text_color(t.muted)).child(last.text), { shrink: true })))))
-      .when(own, (el) => el.child(icon(view, t, `${id}-setup`, "settings", "Customize in Context", (cx) => view.openCrewContext(c.id, cx))))
+            .child(tipped(view, t, `${id}-last`, last.text, div().min_w(0).truncate().when(!c.running && last.tone === "bad", (el) => el.text_color(TONE.bad)).when(!c.running && last.tone === "warn", (el) => el.text_color(t.muted)).child(c.running > 0 ? `${c.running > 1 ? `${c.running} running` : "Running"} now` : last.text), { shrink: true })))))
       .when(!crewBuiltIn(c), (el) => el.child(icon(view, t, `${id}-play`, busy && !turning ? "loader-circle" : "play", busy && !turning ? "Working…" : `Run ${c.title} now`, (cx) => view.crewAction("run", c.id, cx, slug), busy)))
       .when(crewIsScheduled(c), (el) => el.child(toggleSwitch(view, t, `${id}-toggle`, { on, name: c.title, locked: busy || down,
         label: turning ? "Updating schedule…" : down ? "Scheduler unavailable" : busy ? "Working…" : `Turn automatic schedule ${on ? "off" : "on"}`, act: (cx) => view.toggleCrewSchedule(c, cx, slug) }))))
@@ -107,8 +104,8 @@ const templateRow = (view, t, tpl) => (edge) => {
     .child(h_flex().gap(10).min_w(0).items_center()
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().min_w(0).truncate().text_size(13).line_height("18px").child(tpl.title))
-        .child(tipped(view, t, `${id}-about`, tpl.summary, div().min_w(0).truncate().text_size(12).line_height("16px").text_color(t.dim).child(`${when}. ${tpl.summary}`), { shrink: true })))
-      .child(tipped(view, t, `${id}-add`, crewIsScheduled(tpl) ? "Add to this project, with its schedule off" : "Add to this project", button(t, `${id}-add`, { text: busy ? "Adding…" : "Add", icon: iconPath(busy ? "loader-circle" : "plus"), label: `Add ${tpl.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: (cx) => view.addCrewTemplate(tpl, cx) }))))
+        .child(tipped(view, t, `${id}-about`, tpl.summary, div().min_w(0).truncate().text_size(12).line_height("16px").text_color(t.dim).child(when), { shrink: true })))
+      .child(tipped(view, t, `${id}-add`, crewIsScheduled(tpl) ? "Add to this project, with its schedule off" : "Add to this project", button(t, `${id}-add`, { text: busy ? "Adding…" : "Add", icon: busy ? iconPath("loader-circle") : undefined, label: `Add ${tpl.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: (cx) => view.addCrewTemplate(tpl, cx) }))))
     .when(Boolean(err), (el) => el.child(problem(`${id}-err`, err)));
 };
 
@@ -119,8 +116,7 @@ const taskRow = (view, t, task) => (edge) => {
       .child(div().min_w(0).truncate().text_size(13).line_height("18px").text_color(task.on ? t.foreground : t.muted).child(task.id))
       .child(h_flex().min_w(0).gap_x(6).flex_wrap().text_size(12).line_height("16px").text_color(t.dim)
         .child(tipped(view, t, `${id}-when`, scheduleTip(task.schedule), div().child(`${taskWhen(task)}.`)))
-        .when(Boolean(last), (el) => el.child(div().id(`${id}-last`).min_w(0).truncate().when(last.tone === "bad", (e) => e.text_color(TONE.bad)).child(last.text)))))
-    .child(readout(`${id}-state`, task.on ? "On" : "Off", t.dim));
+        .when(Boolean(last), (el) => el.child(div().id(`${id}-last`).min_w(0).truncate().when(last.tone === "bad", (e) => e.text_color(TONE.bad)).child(last.text)))));
 };
 
 function agentsView(view, t, p, liveTerms) {
@@ -129,7 +125,7 @@ function agentsView(view, t, p, liveTerms) {
   if (!s.all()) {
     const timed = crew.filter(crewIsScheduled), asked = crew.filter((c) => !crewIsScheduled(c)), templates = crewAvailableTemplates(view.room, p.slug);
     const add = !down && button(t, "t3-crew-new-open", { text: "New agent", icon: iconPath("plus"), size: "micro", surface: "card", act: (cx) => view.openCrewForm(cx) });
-    return [scheduled(view, t, "t3-sched-scheduled", "Scheduled agents", p.slug, [add], timed.length ? rows(timed, p.slug) : [quiet(t, "t3-sched-scheduled-none", down || `No agent runs on a schedule yet. Add one here${templates.length ? ", or start from a template below" : ""}.`)]),
+    return [scheduled(view, t, "t3-sched-scheduled", "Scheduled agents", p.slug, [add], timed.length ? rows(timed, p.slug) : [quiet(t, "t3-sched-scheduled-none", down || `No agent runs on a schedule yet.`)]),
       asked.length > 0 && sectionWith(t, "t3-sched-asked", "On-demand agents", [], ruled(t, "t3-sched-asked-card", rows(asked, p.slug))),
       templates.length > 0 && sectionWith(t, "t3-sched-templates", "Templates", [], ruled(t, "t3-sched-templates-card", templates.map((tpl) => templateRow(view, t, tpl))))];
   }
@@ -153,7 +149,6 @@ const reminderRow = (view, t, r, now) => (edge) => {
   return edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(4)
     .on_hover((over, cx) => { if (!over && view.reminderArmed === r.id) { view.reminderArmed = ""; cx.notify(); } })
     .child(h_flex().gap(10).min_w(0).items_center()
-      .child(svg(iconPath(r.kind === "routine" ? "repeat" : r.kind === "after" ? "hourglass" : "clock")).size(14).flex_none().text_color(t.dim))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(tipped(view, t, `${id}-message`, r.message, div().min_w(0).truncate().text_size(13).line_height("18px").text_color(r.status === "paused" ? t.muted : t.foreground).child(r.message), { shrink: true }))
         .child(h_flex().id(`${id}-about`).min_w(0).gap_x(6).flex_wrap().items_center().text_size(12).line_height("16px").text_color(t.dim)
@@ -167,7 +162,7 @@ const reminderRow = (view, t, r, now) => (edge) => {
         view.reminderArmed = r.id;
         cx.notify();
       } })))
-    .when(Boolean(err), (el) => el.child(problem(`${id}-err`, err).pl(24)));
+    .when(Boolean(err), (el) => el.child(problem(`${id}-err`, err)));
 };
 
 function remindersView(view, t, p) {
@@ -176,10 +171,9 @@ function remindersView(view, t, p) {
   if (!list?.length) {
     const bad = s.all() && s.problems.reminders;
     return [blank(t, "t3-sched-reminders-none", { icon: iconPath("alarm-clock"), inline: true, title: bad ? "Couldn't read the reminders" : list ? "No open reminders" : "Reading reminders…",
-      hint: bad || (list ? "An agent sets one to come back to something later. It shows here until it is delivered." : "") })];
+      hint: bad || (list ? "Agents set these to come back to something later." : "") })];
   }
-  return [sectionWith(t, "t3-sched-reminders", "Agent follow-ups", [readout("t3-sched-reminders-count", `${list.length} open`, t.dim)], ruled(t, "t3-sched-reminders-card", list.map((r) => reminderRow(view, t, r, now))))
-    .child(note(t, "t3-sched-reminders-note", "Agents set these for themselves or each other. Each one is sent to its terminal as a message."))];
+  return [ruled(t, "t3-sched-reminders-card", list.map((r) => reminderRow(view, t, r, now)))];
 }
 
 // ---- Log ----
@@ -194,7 +188,7 @@ function logView(view, t, p, liveTerms) {
   // Neither belongs to a project, so here there never are any.
   const elsewhere = !s.all() && ["task", "press"].includes(s.kind);
   const [title, hint] = bad && !log ? ["Couldn't read the log", bad] : !log ? ["Reading the log…", ""] : elsewhere ? [`${label} ${s.kind === "press" ? "runs" : ""}`.trim() + " belong to no project", "All projects has them."]
-    : ["Nothing logged yet", s.all() ? "Runs, skips and reminders show here as they happen." : "This project's runs, skips and reminders show here as they happen."];
+    : ["Nothing logged yet", ""];
   return [pills, blank(t, "t3-sched-log-none", { icon: iconPath("clock"), inline: true, title, hint })
     .when(elsewhere && Boolean(log), (el) => el.child(button(t, "t3-sched-log-all", { text: "Show all projects", size: "xs", variant: "outline", surface: "card", act: (cx) => s.pick("scope", "all", cx) }))), ...(log?.warnings ?? []).map(warn)];
 }

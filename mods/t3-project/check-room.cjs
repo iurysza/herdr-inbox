@@ -9,7 +9,7 @@ const src = ["schedule.js", "room-model.js"].map((f) => fs.readFileSync(path.joi
 const context = vm.createContext({ Number, String, Array, Object, Math, JSON, RegExp, Boolean, Set, Map, Date });
 vm.runInContext(
   src +
-    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, leadOnTerminal, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewIsScheduled, MAX_CONTEXT_EVENTS, crewRunsOf, eventScopes, untilText, crewResultTip, crewScheduleOn, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, remindersByTerminal, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
+    "\nglobalThis.r = { ROOM_VERSION, MAX_ROOM_LIMIT, AGENT_STATUSES, LEARNING_KINDS, CONSOLIDATION_STATES, MEMORY_CATEGORIES, MEMORY_STATES, CONSOLIDATOR_STATUSES, safeId, safeHttpUrl, artifactDisplayName, isLeadAgent, isTerminalLive, isAgentLive, emptyRoom, classifyRoomError, classifySessionError, normalizeRoom, normalizeSession, normalizeFollowUpResult, normalizeResumeResult, normalizeResolveResult, normalizeReloadLeadResult, pageQueryLimit, applyFirstPage, mergeNextPage, agentRowMeta, roomArgs, roomSessionArgs, roomResumeArgs, roomResolveArgs, leadReloadArgs, followUpArgs, resolveLead, leadOnTerminal, isActiveAgent, filterAgents, groupAgents, agentCounts, agentsForCard, childAgents, formatDuration, defaultFollowUpCard, encodePanelLink, parsePanelLink, resolveDelegator, matchCardWorkerAgent, findProjectFile, isCrewAgent, roleLabel, crewRunArgs, crewPauseArgs, crewResumeArgs, crewSyncArgs, crewResult, crewResultTone, crewIsScheduled, MAX_CONTEXT_EVENTS, crewRunsOf, eventScopes, untilText, crewResultTip, crewScheduleOn, formatSchedule, scheduleTip, crewCanSync, crewEnableArgs, crewDisableArgs, roleJsonSchedules, crewAvailableTemplates, crewAddArgs, normalizeReminders, reminderWhen, reminderExpiry, remindersClock, remindSnoozeArgs, remindPauseArgs, remindResumeArgs, remindCancelArgs };",
   context,
 );
 const r = context.r;
@@ -382,9 +382,9 @@ const fullRoomRaw = {
   assert.equal(refreshed.hasMore, true);
 
   // Sessions row subtitle: no repeated terminal, no raw harness, short model.
-  assert.equal(r.agentRowMeta({ title: "t28c", terminal: "t28c", harness: "pi" }, true, true), "Lead · live");
-  assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "t29a", harness: "pi", model: "agy/gemini-4-neon" }, false, false), "t29a · gemini-4-neon");
-  assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "", harness: "pi" }, false, false), "");
+  assert.equal(r.agentRowMeta({ title: "t28c", terminal: "t28c", harness: "pi" }, true), "Lead");
+  assert.equal(r.agentRowMeta({ title: "AI Lead", terminal: "t29a", harness: "pi", model: "agy/gemini-4-neon" }, true), "t29a");
+  assert.equal(r.agentRowMeta({ title: "Build UI", terminal: "", harness: "pi" }, false), "");
 }
 
 // 9. Scoped panel links, delegator resolution, card worker matching, and project file lookup
@@ -602,7 +602,6 @@ const fullRoomRaw = {
   eq([r.reminderExpiry(list[0], now), r.reminderExpiry(list[1], now), r.reminderExpiry(list[1], now + 360 * 60000)], ["", "expires in 6h", "expired"]);
   assert.equal(r.remindersClock([list[0]], now), now + 60000, "a countdown is drawn again when its minute changes");
   assert.equal(r.remindersClock([list[3]], now), Infinity, "a paused one never is");
-  eq(r.remindersByTerminal(list).get("t1").map((x) => x.id), ["rem--ai--a", "rem--ai--w"], "a terminal's mark leaves out the paused");
   for (const none of [undefined, null, {}, "x"]) eq(r.normalizeReminders(none, "ai"), [], "a nexus without reminders has none");
   eq([r.remindSnoozeArgs, r.remindPauseArgs, r.remindResumeArgs, r.remindCancelArgs].map((f) => f("rem--ai--a").argv),
     [["remind", "snooze", "rem--ai--a", "+15m"], ["remind", "pause", "rem--ai--a"], ["remind", "resume", "rem--ai--a"], ["remind", "cancel", "rem--ai--a"]]);
