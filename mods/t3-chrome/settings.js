@@ -131,7 +131,7 @@ export function settingsView(view) {
       .on_open_change((on, cx) => { show(on); cx.notify(); })
       .child(Popup.new(`${id}-popup`, trigger).w_full().when(open, (el) => el.content(list)));
   };
-  const nav = v_flex().flex_none().w(190).h_full().p(10).gap(2).border_r(1).border_color(t.border)
+  const nav = v_flex().flex_none().w(204).h_full().p(10).gap(2).border_r(1).border_color(t.border)
     .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Herdr Inbox"))
     // Herdr's nav: the section shown on the raised fill, its icon in the accent; another muted, lit hovered. A click shows it.
     .children(SECTIONS.map((s) => {
