@@ -2,7 +2,7 @@
 // project or every one. A role unfolds in its card; its skills, instructions and memory are Context's.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, notify } from "herdr";
+import { run, notify, settings } from "herdr";
 import { button } from "./button.js";
 import { kbdBtn, kbdSegWrap, kbdStop, kbdToggle } from "./kbd.js";
 import { alpha } from "./color.js";
@@ -16,6 +16,7 @@ import { formatSchedule } from "./schedule.js";
 import { KIND_BADGE, LOG_KINDS, SCHEDULE_SCOPES, SCHEDULE_VIEWS, clockText, crewWhen, dayText, durationText, entryName, entryStatus, entryText, lastRunText, logDays, taskWhen } from "./schedule-model.js";
 
 const RUNS = 5;
+const mono = () => /** @type {string} */ (settings().font_family);
 const iconPath = (name) => `mods/t3-project/icons/${name}.svg`;
 const toneOf = (t, tone) => (tone === "accent" ? t.accent : TONE[tone] ?? t.dim);
 const domKey = (s) => s.replace(/[^a-zA-Z0-9_-]+/g, "_");
@@ -42,13 +43,13 @@ const logRow = (view, t, p, e, liveTerms, id, { own = false, titles = {} } = {})
   const said = div().id(`${id}-text`).min_w(0).truncate().text_size(12).line_height("17px").text_color(t.dim).child(text || (own ? "No summary" : ""));
   const row = edge(h_flex().id(id)).min_h(own ? 32 : 38).px(own ? 8 : 12).py(own ? 5 : 8).gap(10).min_w(0).items_center()
     .when(Boolean(opens), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0a"))).role("button").accessibility_label(`${opens.tip}: ${name}, ${word}`).on_click((_e, cx) => opens.act(cx)))
-    .child(tipped(view, t, `${id}-time`, `${dayText(e.at)} at ${clockText(e.at)}`, div().w(own ? 88 : 34).text_size(11).text_color(t.dim).whitespace_nowrap().child(own ? `${dayText(e.at)} ${clockText(e.at)}` : clockText(e.at))))
+    .child(tipped(view, t, `${id}-time`, `${dayText(e.at)} at ${clockText(e.at)}`, div().w(own ? 104 : 40).font_family(mono()).text_size(11).text_color(t.dim).whitespace_nowrap().child(own ? `${dayText(e.at)} ${clockText(e.at)}` : clockText(e.at))))
     .child(tipped(view, t, `${id}-what`, [!own && KIND_BADGE[e.kind], text, opens?.tip].filter(Boolean).join(" · "), own ? said.flex_1() : v_flex().flex_1().min_w(0).gap(1)
       .child(h_flex().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().text_size(13).line_height("18px").text_color(t.foreground).child(name))
         .when(view.schedule.all() && Boolean(e.project), (el) => el.child(div().id(`${id}-project`).min_w(0).truncate().text_size(11).text_color(t.dim).child(nameOf(view, e.project)))))
       .when(Boolean(text), (el) => el.child(said)), { grow: true }))
-    .when(Boolean(took), (el) => el.child(readout(`${id}-took`, took, t.dim)))
+    .when(Boolean(took), (el) => el.child(h_flex().min_w(38).flex_none().justify_end().child(readout(`${id}-took`, took, t.dim).font_family(mono()))))
     // A run that went well needs no word.
     .when(tone !== "good", (el) => el.child(readout(`${id}-status`, word, toneOf(t, tone))));
   return opens ? kbdStop(view, t, id, row, own ? 6 : 8) : row;
@@ -107,7 +108,7 @@ const templateRow = (view, t, tpl) => (edge) => {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().min_w(0).truncate().text_size(13).line_height("18px").child(tpl.title))
         .child(tipped(view, t, `${id}-about`, tpl.summary, div().min_w(0).truncate().text_size(12).line_height("16px").text_color(t.dim).child(when), { shrink: true })))
-      .child(tipped(view, t, `${id}-add`, crewIsScheduled(tpl) ? "Add to this project, with its schedule off" : "Add to this project", kbdBtn(view, t, `${id}-add`, button(t, `${id}-add`, { text: busy ? "Adding…" : "Add", icon: busy ? iconPath("loader-circle") : undefined, label: `Add ${tpl.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: (cx) => view.addCrewTemplate(tpl, cx) }), { disabled: busy }))))
+      .child(tipped(view, t, `${id}-add`, crewIsScheduled(tpl) ? "Add to this project, with its schedule off" : "Add to this project", kbdBtn(view, t, `${id}-add`, button(t, `${id}-add`, { text: busy ? "Adding…" : "Add", icon: busy ? iconPath("loader-circle") : undefined, label: `Add ${tpl.title}`, size: "xs", variant: "outline", surface: "card", disabled: busy, act: (cx) => view.addCrewTemplate(tpl, cx) }).min_w(78), { disabled: busy }))))
     .when(Boolean(err), (el) => el.child(problem(`${id}-err`, err)));
 };
 
@@ -154,16 +155,16 @@ const reminderRow = (view, t, r, now) => (edge) => {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(tipped(view, t, `${id}-message`, r.message, div().min_w(0).truncate().text_size(13).line_height("18px").text_color(r.status === "paused" ? t.muted : t.foreground).child(r.message), { shrink: true }))
         .child(h_flex().id(`${id}-about`).min_w(0).gap_x(6).flex_wrap().items_center().text_size(12).line_height("16px").text_color(t.dim)
-          .child(div().id(`${id}-when`).flex_none().text_color(when === "due" ? t.accent : t.muted).child(when.charAt(0).toUpperCase() + when.slice(1)))
+          .child(div().id(`${id}-when`).min_w(56).flex_none().font_family(mono()).text_color(when === "due" ? t.accent : t.muted).child(when.charAt(0).toUpperCase() + when.slice(1)))
           .when(Boolean(r.terminal), (el) => el.child(view.chip(t, `${id}-terminal`, `to ${r.terminal}`, r.alive ? `Focus ${r.terminal}` : `${r.terminal} is closed`, focus, r.alive ? null : TONE.warn)))
           .when(view.schedule.all(), (el) => el.child(div().id(`${id}-project`).flex_none().child(r.project ? nameOf(view, r.project) : "No project")))
           .when(Boolean(r.expires), (el) => el.child(div().flex_none().child(reminderExpiry(r, now))))))
       // A cancelled reminder can't come back, so it takes a second press.
-      .child(kbdBtn(view, t, `${id}-cancel`, button(t, `${id}-cancel`, { text: busy ? "Cancelling…" : armed ? "Press again to cancel" : "Cancel", label: `Cancel reminder: ${r.message}`, size: "xs", surface: "card", color: armed ? TONE.bad : undefined, disabled: busy, act: (cx) => {
+      .child(kbdBtn(view, t, `${id}-cancel`, button(t, `${id}-cancel`, { text: busy ? "Cancelling…" : armed ? "Confirm?" : "Cancel", label: `Cancel reminder: ${r.message}`, size: "xs", surface: "card", color: armed ? TONE.bad : undefined, disabled: busy, act: (cx) => {
         if (armed) { view.remindAction("cancel", r.id, cx); return; }
         view.reminderArmed = r.id;
         cx.notify();
-      } }), { disabled: busy })))
+      } }).min_w(78), { disabled: busy })))
     .when(Boolean(err), (el) => el.child(problem(`${id}-err`, err)));
 };
 

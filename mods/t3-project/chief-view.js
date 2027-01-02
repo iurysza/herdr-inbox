@@ -2,7 +2,7 @@
 // what comes next. A row goes to its Lead or its Inbox thread; a stopped Lead can be woken and a stuck request closed.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { home, run, terminals } from "herdr";
+import { home, run, settings, terminals } from "herdr";
 import { button } from "./button.js";
 import { kbdBtn, kbdStop } from "./kbd.js";
 import { alpha } from "./color.js";
@@ -19,6 +19,7 @@ import { TEXT } from "./tokens.js";
 
 const WORDS = { working: ["Working", STATUS_COLOR.running], blocked: ["Needs you", STATUS_COLOR.blocked], error: ["Failed", STATUS_COLOR.failed], done: ["Done", STATUS_COLOR.done] };
 const MINUTE = 60000;
+const mono = () => /** @type {string} */ (settings().font_family);
 const iconPath = (name) => `mods/t3-project/icons/${name}.svg`;
 
 /** Who the Chief is, over its tabs while its project isn't read: an older nexus has none. */
@@ -65,14 +66,14 @@ const itemRow = (view, t, x, got, part, i, first, liveTerms) => (edge) => {
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(part === "needs" ? title : tipped(view, t, `${id}-title`, x.title, title.truncate(), { shrink: true }))
       .child(h_flex().min_w(0).gap(6).text_size(TEXT.body).line_height("16px").text_color(t.dim)
-        .when(soon && Boolean(w.clock), (el) => el.child(div().flex_none().text_color(t.muted).child(w.clock)))
+        .when(soon && Boolean(w.clock), (el) => el.child(div().flex_none().font_family(mono()).text_color(t.muted).child(w.clock)))
         .child(tipped(view, t, `${id}-about`, w.full.join(" · "), div().min_w(0).truncate().child(about), { shrink: true }))))
     .when(Boolean(request), (el) => el.child(tipped(view, t, `${id}-close`, armed ? "It can't be reopened" : "Stop tracking this request",
       kbdBtn(view, t, `${id}-close`, button(t, `${id}-close`, { text: busy ? "Closing…" : armed ? "Press again to close" : "Close", label: `Close request: ${x.title}`, size: "micro", surface: "card", color: armed ? TONE.bad : undefined, disabled: busy,
         act: (cx) => { cx.stop_propagation(); s.close(x.id, cx); } }), { size: "micro", disabled: busy }))))
     .child(h_flex().h(18).flex_none().gap(6).items_center()
       .when(Boolean(w.badge) && !(part === "active" && x.status === "running"), (el) => el.child(readout(`${id}-status`, w.badge, TONE[w.tone] ?? t.dim)))
-      .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim)))));
+      .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim).font_family(mono())))));
   return pressable(view, t, id, edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(2), opens, x.title).child(row)
     .when(Boolean(why), (el) => el.child(h_flex().min_w(0).text_size(TEXT.body).line_height("16px").text_color(t.dim)
       .child(tipped(view, t, `${id}-why`, whyFirstFull(first), div().min_w(0).child(`Why first: ${why}`), { grow: true }))))
@@ -94,7 +95,7 @@ const projectRow = (view, t, p, liveTerms) => (edge) => {
       .when(Boolean(p.thread) && live, (el) => el.child(tipped(view, t, `${id}-thread`, "Open its Inbox thread", kbdBtn(view, t, `${id}-thread`, button(t, `${id}-thread`, { icon: iconPath("inbox"), label: `Open ${p.name}'s Inbox thread`, surface: "card",
         act: (cx) => { cx.stop_propagation(); view.openValidatedUrl(p.thread); } })))))
       .when(!live, (el) => el.child(tipped(view, t, `${id}-wake`, `Start ${p.name}'s Lead`, kbdBtn(view, t, `${id}-wake`, button(t, `${id}-wake`, { text: busy ? "Waking…" : "Wake", icon: busy ? iconPath("loader-circle") : undefined, label: `Wake ${p.name}'s Lead`, variant: "outline", surface: "card", disabled: busy,
-        act: (cx) => { cx.stop_propagation(); s.wake(p.slug, cx); } }), { disabled: busy })))))
+        act: (cx) => { cx.stop_propagation(); s.wake(p.slug, cx); } }).min_w(80), { disabled: busy })))))
     .when(Boolean(s.errors[key]), (el) => el.child(problem(`${id}-err`, s.errors[key])));
 };
 

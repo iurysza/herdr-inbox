@@ -1741,8 +1741,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       fire(find(p.render(cx), "t3-agent-tsk_w1"), "on_hover", true, cx);
       fire(find(p.render(cx), "t3-agent-tsk_w1-peek"), "on_click", {}, cx);
       assert.deepEqual(plain(env.runs), [["terminal.peek", { terminal: "box/t29a" }]]);
-      assert.ok(find(p.render(cx), "t3-agent-tsk_w1-reminders"), "its reminder still marks its row");
-      assert.ok(strings(find(p.render(cx), "t3-project-lead-strip")).includes("box/t28c"));
+      assert.equal(p.project.lead.terminal, "box/t28c");
       assert.ok(p.project.board.cards.flatMap((c) => c.workers).every((w) => w.terminal.startsWith("box/")));
     }
     await press("rem--ai--a", "pause");

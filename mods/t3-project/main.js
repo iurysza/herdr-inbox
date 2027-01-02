@@ -66,6 +66,7 @@ const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c";
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const mono = () => /** @type {string} */ (settings().font_family);
+let lastWidth = 380;
 const nexus = (args, on, timeout = NEXUS_WAIT) => exec("nexus", args, { on, timeout }).catch((e) => ({ code: -1, stdout: "", stderr: `Error: ${e?.message ?? e}` }));
 
 const findNode = (node, id) => node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? findNode(c, id), null);
@@ -165,7 +166,7 @@ export default class Project extends View {
     this.leadReloadSeq = 0;
     /** What the last change on this page did, and a crew role's file before it. */ this.ctxSaved = "";
     /** @type {{ id: string, text: string, made: string } | null} */ this.ctxUndo = null;
-    this.hot = null; this.width = 380;
+    this.hot = null; this.width = lastWidth;
     this.inbox = { base: null, ids: null };
 
     // Render reads these every frame; they change only with a new answer, the live terminals or the filter.
@@ -1559,6 +1560,7 @@ export default class Project extends View {
         const w = size.width / zoom();
         if (Math.abs(w - this.width) > 1) {
           this.width = w;
+          lastWidth = w;
           cx.notify();
         }
       })
@@ -1599,7 +1601,14 @@ export default class Project extends View {
     // Its Overview is another read than the project's, so it stands without it.
     if (!p && this.isChief()) return root.child(renderChiefHead(this, t, this.chief)).child(this.toggle(t))
       .child(this.tab === "overview" ? renderChief(this, t) : this.problem ? this.empty(t, "Couldn't read the Chief's project", this.problem) : this.empty(t, "Loading the Chief's project…", "", true));
-    if (!p) return root.child(this.problem ? this.empty(t, "Couldn't read the project", this.problem) : this.empty(t, `Loading ${this.at.slug}…`, "", true));
+    if (!p) {
+      if (this.problem) return root.child(this.empty(t, "Couldn't read the project", this.problem));
+      const skelHeader = h_flex().id("t3-project-card-skel").flex_none().w_full().min_w(0).h(40).px(12).items_center().gap(12)
+        .child(div().w(120).h(14).rounded(4).bg(alpha(t.foreground, "10")))
+        .child(div().flex_1())
+        .child(div().w(108).h(20).rounded(6).bg(alpha(t.foreground, "0a")));
+      return root.child(skelHeader).child(this.toggle(t)).child(this.empty(t, `Loading ${this.at.slug}…`, "", true));
+    }
     const liveTerms = terminals();
     this.liveKey = liveKey(liveTerms);
     return root
@@ -1772,7 +1781,7 @@ export default class Project extends View {
       .on_click((_e, cx) => this.openPlannotator(cx, { card: c.id }))
       .child(h_flex().id(`${id}-top`).h(20).items_center().gap(8)
         .child(tipped(this, t, `${id}-title`, [c.title, c.initiative, columnLabel(c.column)].filter(Boolean).join(" · "), div().min_w(0).truncate().text_size(13).font_medium().child(c.title), { grow: true }))
-        .when(Boolean(age), (el) => el.child(tipped(this, t, `${id}-age`, c.stale ? "Stale: no word in a while" : "Last heard", div().flex_none().text_size(11).text_color(c.stale ? WARN : t.dim).child(age))))
+        .when(Boolean(age), (el) => el.child(tipped(this, t, `${id}-age`, c.stale ? "Stale: no word in a while" : "Last heard", h_flex().min_w(26).flex_none().justify_end().font_family(mono()).text_size(11).text_color(c.stale ? WARN : t.dim).child(age))))
         .when(Boolean(c.threadId), (el) => el.child(this.icon(t, `${id}-thread`, "inbox", "Open its thread", (cx) => this.openPlannotator(cx, { thread: c.threadId })))))
       .when(Boolean(line), (el) => el.child(tipped(this, t, `${id}-line`, c.you ? c.say : "", div().min_w(0).text_size(12).line_height("17px").text_color(c.you ? t.foreground : t.muted).child(line), { shrink: true })))
       .when(workers.length > 0 || sessions > 0, (el) => el.child(h_flex().id(`${id}-chips`).pt(2).flex_wrap().gap(4)
@@ -1823,7 +1832,7 @@ export default class Project extends View {
       .child(h_flex().h(20).items_center().gap(8)
         .child(tipped(this, t, `${id}-message`, [r.message, expiry].filter(Boolean).join(" · "), div().min_w(0).truncate().text_size(TEXT.title).text_color(paused ? t.dim : t.foreground).child(r.message), { grow: true }))
         .when(!showActs && Boolean(r.terminal), (el) => el.child(div().id(`${id}-terminal`).flex_none().text_size(TEXT.label).text_color(r.alive ? t.dim : WARN).child(r.alive ? r.terminal : `${r.terminal} closed`)))
-        .when(!showActs, (el) => el.child(div().id(`${id}-when`).flex_none().whitespace_nowrap().text_size(TEXT.label).text_color(when === "due" ? t.accent : t.dim).child(when)))
+        .when(!showActs, (el) => el.child(div().id(`${id}-when`).flex_none().whitespace_nowrap().font_family(mono()).text_size(TEXT.label).text_color(when === "due" ? t.accent : t.dim).child(when)))
         .when(showActs && busy, (el) => el.child(svg(`${MOD}/icons/loader-circle.svg`).size(12).flex_none().text_color(t.dim)))
         .when(showActs && !busy, (el) => el.child(h_flex().id(`${id}-acts`).flex_none().items_center().gap(4)
           .when(r.status === "active", (e) => e.child(act("snooze", "alarm-clock", "Snooze reminder 15m")))
@@ -1920,6 +1929,7 @@ export default class Project extends View {
                 .child(this.icon(t, `t3-legacy-peek-${i}`, "eye", "Peek terminal", () => run("terminal.peek", { terminal: term.address })))
                 .child(this.icon(t, `t3-legacy-focus-${i}`, "arrow-up-right", "Focus terminal", () => run("agent.focus", { terminal: term.address })))))));
       return v_flex().id("t3-project-agents-body").flex_1().min_h(0)
+        .when(this.roomLoading, (el) => el.child(searchAndFilters))
         .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(listBody.child(stateNode)));
     }
 
@@ -1930,7 +1940,7 @@ export default class Project extends View {
         variant: "outline",
         disabled: this.loadingMore,
         act: (cx) => this.loadMoreAgents(cx),
-      }), { disabled: this.loadingMore }));
+      }).min_w(130), { disabled: this.loadingMore }));
     if (!groups.length) {
       const emptyNode = v_flex().id("t3-agents-empty").items_center().gap(6).px(24).py(28).text_center()
         .child(svg(`${MOD}/icons/terminal.svg`).size(18).text_color(t.dim))
@@ -2068,7 +2078,7 @@ export default class Project extends View {
         .when(Boolean(word), (el) => el.child(tipped(this, t, `${id}-state`, flagged ? crewResultTip(a) : "", div().flex_none().text_color(flagged ? tone : STATUS_COLOR[a.status] ?? t.dim).child(word))))
         .child(div().id(`${id}-meta`).flex_none().child(agentRowMeta(a, isLeadAgent(a))))
         // The button takes the age's place, so the row keeps its shape.
-        .child(h_flex().w(28).h(20).flex_none().items_center().justify_end()
+        .child(h_flex().w(28).h(20).flex_none().items_center().justify_end().font_family(mono())
           .child(showPeek ? this.icon(t, `${id}-peek`, "eye", `Peek ${a.terminal}`, () => run("terminal.peek", { terminal: a.terminal })) : age))), 8);
   }
 
@@ -2142,7 +2152,7 @@ export default class Project extends View {
       .child(this.icon(t, "t3-project-sheet-back", "chevron-left", "Back", (cx) => this.cancelFileEdit(cx)))
       .child(tipped(this, t, "t3-project-sheet-name", s.file.abs, div().flex_1().min_w(0).truncate().text_size(12).font_medium().child(s.file.name), { grow: true }))
       .child(kbdBtn(this, t, "t3-project-sheet-cancel", button(t, "t3-project-sheet-cancel", { text: "Cancel", act: (cx) => this.cancelFileEdit(cx) })))
-      .child(kbdBtn(this, t, "t3-project-sheet-save", button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.saveFileEdit(cx) }), { disabled: !s.dirty || s.saving }));
+      .child(kbdBtn(this, t, "t3-project-sheet-save", button(t, "t3-project-sheet-save", { text: s.saving ? "Saving…" : "Save", variant: "primary", disabled: !s.dirty || s.saving, act: (cx) => this.saveFileEdit(cx) }).min_w(64), { disabled: !s.dirty || s.saving }));
     const body = s.loading
       ? this.empty(t, "Reading…", "", true)
       : s.editor

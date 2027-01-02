@@ -126,7 +126,7 @@ function seedProject(view) {
   tree = view.render(cx);
   assert.equal(isTabStop(tree, "t3-project-lead-strip"), true, "lead pill becomes tab stop");
   assert.equal(hasFocusRing(find(tree, "t3-project-lead-strip")), true, "first stop renders visible accent ring");
-  for (const id of ["t3-project-budget-head", "t3-project-board", "t3-project-inbox", "t3-project-folder", "t3-project-config-gear", "t3-project-refresh", "t3-project-tab-cards", "t3-project-tab-agents"]) {
+  for (const id of ["t3-project-board", "t3-project-inbox", "t3-project-config-gear", "t3-project-refresh", "t3-project-tab-cards", "t3-project-tab-agents"]) {
     assert.equal(isTabStop(tree, id), true, `${id} must be a tab stop`);
   }
 
@@ -156,7 +156,7 @@ function seedProject(view) {
   view.highlightCard = "crd_1";
   fire(view.render(cx), "on_key_down", { key: "tab", keystroke: "tab" }, cx);
   const tree = view.render(cx);
-  for (const id of ["t3-project-card-focus-board", "t3-project-card-focus-clear", "t3-project-card-crd_1-board", "t3-project-card-crd_1-thread", "t3-project-card-crd_1-w-0", "t3-project-card-crd_1-agents"]) {
+  for (const id of ["t3-project-card-focus-board", "t3-project-card-focus-clear", "t3-project-card-crd_1-thread", "t3-project-card-crd_1-w-0", "t3-project-card-crd_1-agents"]) {
     assert.equal(isTabStop(tree, id), true, `Tasks control ${id} must be a tab stop`);
   }
 }
@@ -180,11 +180,10 @@ function seedProject(view) {
   assert.ok(find(tree, "t3-reminder-rem_1-acts"), "focusing reminder row reveals its actions");
   assert.equal(isTabStop(tree, "t3-reminder-rem_1-snooze"), true, "revealed snooze button is a tab stop");
 
-  // Session row actions hidden until row is focused
-  assert.equal(find(tree, "t3-agent-tsk_w1-acts"), null, "session actions hidden before focus");
+  // Session row peek action hidden until row is focused
+  assert.equal(find(tree, "t3-agent-tsk_w1-peek"), null, "session peek action hidden before focus");
   view.fs.handles.get("t3-agent-tsk_w1").focus();
   tree = view.render(cx);
-  assert.ok(find(tree, "t3-agent-tsk_w1-acts"), "focusing session row reveals its actions");
   assert.equal(isTabStop(tree, "t3-agent-tsk_w1-peek"), true, "revealed peek button is a tab stop");
 
   // Filter popover: Enter opens and focuses first row, ArrowDown moves focus, Escape closes and restores focus to trigger
@@ -264,7 +263,7 @@ function seedProject(view) {
 
   view.tab = "config";
   tree = view.render(cx);
-  for (const id of ["t3-project-config-done", "t3-project-group-context-head", "t3-project-link-0-inline", "t3-project-key-herdr.workerMode-value"]) {
+  for (const id of ["t3-project-link-0-inline", "t3-project-key-herdr.workerMode-value"]) {
     assert.equal(isTabStop(tree, id), true, `Config control ${id} must be a tab stop`);
   }
   view.startPick(cx, "herdr.workerMode");

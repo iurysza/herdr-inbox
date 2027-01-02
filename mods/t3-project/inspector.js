@@ -514,7 +514,8 @@ function textBtn(view, t, id, text, icon, act, opts = {}) {
     variant: opts.variant ?? "outline",
     disabled,
     hot: view.hot === id,
-  }).on_mouse_down("left", stopDown)
+  }).when(Boolean(opts.minW), (el) => el.min_w(opts.minW))
+    .on_mouse_down("left", stopDown)
     .when(!disabled && Boolean(act), (el) => el.cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); act(cx); })), { size: opts.size ?? "xs", disabled }));
 }
 
@@ -550,13 +551,20 @@ function renderInspector(view, cx) {
     .child(iconBtn(view, t, "t3-ins-close", "x", "Close inspector (Esc)", close));
 
   if (!agent) {
-    return frame.child(header).child(
-      v_flex().id("t3-ins-missing").flex_1().items_center().justify_center().gap(8).px(24).text_center()
-        .on_mouse_down("left", stopDown)
-        .child(svg(`${MOD}/icons/${view.insLoading ? "loader-circle" : "terminal"}.svg`).size(20).text_color(view.insLoading ? t.working : t.dim))
-        .child(div().font_medium().child(view.insLoading ? `Loading ${view.insTaskId}…` : "Session unavailable"))
-        .when(Boolean(view.insError), (el) => el.child(div().text_size(12).text_color(OVER).child(view.insError))),
-    );
+    const skelActions = view.insLoading && h_flex().id("t3-ins-actions-skel").flex_none().h(41).px(12).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(div().w(78).h(24).rounded(6).bg(alpha(t.foreground, "0a")))
+      .child(div().w(88).h(24).rounded(6).bg(alpha(t.foreground, "0a")));
+    const skelTabs = view.insLoading && div().id("t3-ins-tabs-skel").flex_none().mx(12).my(8).h(28).rounded(6).bg(alpha(t.foreground, "08"));
+    return frame.child(header)
+      .when(Boolean(skelActions), (el) => el.child(skelActions))
+      .when(Boolean(skelTabs), (el) => el.child(skelTabs))
+      .child(
+        v_flex().id("t3-ins-missing").flex_1().items_center().justify_center().gap(8).px(24).text_center()
+          .on_mouse_down("left", stopDown)
+          .child(svg(`${MOD}/icons/${view.insLoading ? "loader-circle" : "terminal"}.svg`).size(20).text_color(view.insLoading ? t.working : t.dim))
+          .child(div().font_medium().child(view.insLoading ? `Loading ${view.insTaskId}…` : "Session unavailable"))
+          .when(Boolean(view.insError), (el) => el.child(div().text_size(12).text_color(OVER).child(view.insError))),
+      );
   }
 
   // The Chief spawns no workers, and its chat is never reloaded from a page.
@@ -570,16 +578,16 @@ function renderInspector(view, cx) {
         view.insReload?.busy ? "Reloading…" : "Reload Lead",
         view.insReload?.busy ? "loader-circle" : null,
         (cx) => runReloadLead(view, agent, cx),
-        { disabled: Boolean(view.insReload?.busy), tooltip: "Starts a fresh session" })))
+        { disabled: Boolean(view.insReload?.busy), tooltip: "Starts a fresh session", minW: 98 })))
       .when(agent.canResume, (el) => el.child(textBtn(view, t, "t3-ins-resume", view.insResume.busy ? "Resuming…" : "Resume", view.insResume.busy ? "loader-circle" : null,
-        (cx) => runExplicitResume(view, agent, cx), { disabled: view.insResume.busy, tooltip: "Opens its session in a terminal" })))
+        (cx) => runExplicitResume(view, agent, cx), { disabled: view.insResume.busy, tooltip: "Opens its session in a terminal", minW: 84 })))
       .when(!chief, (el) => el.child(textBtn(view, t, "t3-ins-followup", "Follow-up", null,
         (cx) => { if (view.insFollowUp) { releaseFollowUpInputs(view); cx.notify(); } else openFollowUpDrawer(view, agent, cx); },
         { tooltip: view.insFollowUp ? "Hide the follow-up" : "Starts a new worker from this one" })))
       .when(!live && agent.status === "blocked", (el) => el.child(textBtn(view, t, "t3-ins-resolve",
         view.insResolve?.busy ? "Resolving…" : "Resolve", view.insResolve?.busy ? "loader-circle" : null,
         (cx) => runResolveTask(view, agent, cx),
-        { disabled: Boolean(view.insResolve?.busy), tooltip: "Marks it done" }))))
+        { disabled: Boolean(view.insResolve?.busy), tooltip: "Marks it done", minW: 82 }))))
     .when(Boolean(view.insReload?.error), (el) => el.child(div().id("t3-ins-reload-err").text_size(11).text_color(OVER).child(view.insReload.error)))
     .when(Boolean(view.insResolve?.error), (el) => el.child(div().id("t3-ins-resolve-err").text_size(11).text_color(OVER).child(view.insResolve.error)))
     .when(Boolean(view.insResume.error), (el) => el.child(div().id("t3-ins-resume-err").text_size(11).text_color(OVER).child(view.insResume.error)))
@@ -654,7 +662,7 @@ function renderFollowUpDrawer(view, t, agent) {
     .child(h_flex().items_center().justify_end().gap(6)
       .child(textBtn(view, t, "t3-fu-cancel", "Cancel", null, (cx) => { releaseFollowUpInputs(view); focusStop(view, "t3-ins-followup"); cx.notify(); }, { variant: "ghost" }))
       .child(textBtn(view, t, "t3-fu-submit", f.busy ? "Starting…" : "Start", f.busy ? "loader-circle" : null,
-        (cx) => submitFollowUp(view, agent, cx), { variant: "primary", disabled: f.busy || !f.taskInput.value().trim() || (f.cardMode === "new" && !f.cardTitleInput.value().trim()) })));
+        (cx) => submitFollowUp(view, agent, cx), { variant: "primary", disabled: f.busy || !f.taskInput.value().trim() || (f.cardMode === "new" && !f.cardTitleInput.value().trim()), minW: 82 })));
 }
 
 const metaRow = (t, label, value) => h_flex().gap(8).py(2).items_start().text_size(12).line_height("18px")
@@ -700,7 +708,7 @@ function renderReportTab(view, t, agent, _cx) {
         cx.write_to_clipboard(agent.report);
         view.insCopied = "report";
         cx.notify();
-      })))
+      }, { minW: 68 })))
     .child(div().id("t3-ins-report-body")
       .child(markdownProse("t3-ins-report-md", agent.report, { size: 12, lineHeight: "18px" })));
 }

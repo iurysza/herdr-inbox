@@ -36,6 +36,7 @@ const SEG = {
 const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c";
 
 const mono = () => /** @type {string} */ (settings().font_family);
+const monoReadout = (id, text, color) => readout(id, text, color).font_family(mono());
 const low = (s) => String(s ?? "").trim().toLowerCase();
 const domKey = (s) => String(s ?? "").replace(/[^a-zA-Z0-9_-]+/g, "_");
 const iconPath = (name) => `${MOD}/icons/${name}.svg`;
@@ -63,7 +64,7 @@ function modelRow(view, t, key, { value, sub, locked = false, busy = false, star
   const control = editing
     ? h_flex().flex_1().min_w(180).max_w(380).gap(6).items_center()
       .child(div().flex_1().min_w(0).child(field(t, `${id}-field`, { focused: true }).child(Input.new(view.editing.input).flex_1().h_full().text_size(12).font_family(mono()))))
-      .child(kbdBtn(view, t, `${id}-save`, button(t, `${id}-save`, { text: busy ? "Saving…" : "Save", size: "xs", variant: "primary", surface: "card", disabled: busy, act: save }), { disabled: busy }))
+      .child(kbdBtn(view, t, `${id}-save`, button(t, `${id}-save`, { text: busy ? "Saving…" : "Save", size: "xs", variant: "primary", surface: "card", disabled: busy, act: save }).min_w(64), { disabled: busy }))
       .child(kbdBtn(view, t, `${id}-cancel`, button(t, `${id}-cancel`, { text: "Cancel", size: "xs", surface: "card", disabled: busy, act: (cx) => { view.stopEdit(); cx.notify(); } }), { disabled: busy }))
     : h_flex().min_w(0).max_w_full().gap(6).items_center()
       .child(div().id(`${id}-value`).min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.muted).child(value || "nexus default"))
@@ -149,21 +150,21 @@ function applyBar(view, t, p, liveTerms, chief = false) {
         .when(items.length > 0 && live, (el) => el.child(div().id("t3-ctx-apply-detail").min_w(0).truncate().text_size(11).text_color(t.dim).child(items.join(", ")))))
       .child(h_flex().id("t3-ctx-apply-actions").flex_none().gap(6).items_center()
         .when(Boolean(pending.hasConfigChanges), (el) => el.child(tipped(view, t, "t3-ctx-revert", `Undo ${who} skill, tool and MCP changes`, kbdBtn(view, t, "t3-ctx-revert", button(t, "t3-ctx-revert", {
-          text: view.ctxSaving ? "Reverting…" : "Revert", variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.revertLeadContext(cx) }), { disabled: off }))))
+          text: view.ctxSaving ? "Reverting…" : "Revert", variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.revertLeadContext(cx) }).min_w(72), { disabled: off }))))
         .child(live
           ? tipped(view, t, "t3-ctx-apply", `Reload ${who} with updated context`, kbdBtn(view, t, "t3-ctx-apply", button(t, "t3-ctx-apply", {
-            text: reload.busy ? "Reloading…" : "Apply changes", icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"), variant: "primary", size: "xs", disabled: off, act: (cx) => view.reloadLeadContext(cx) }), { disabled: off }))
+            text: reload.busy ? "Reloading…" : "Apply changes", icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"), variant: "primary", size: "xs", disabled: off, act: (cx) => view.reloadLeadContext(cx) }).min_w(116), { disabled: off }))
           : tipped(view, t, "t3-ctx-wake-lead", `Start ${who} with updated context`, kbdBtn(view, t, "t3-ctx-wake-lead", button(t, "t3-ctx-wake-lead", {
-            text: reload.busy ? "Waking…" : `Wake ${who}`, icon: iconPath(reload.busy ? "loader-circle" : "play"), variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.wakeLeadContext(cx) }), { disabled: off })))
+            text: reload.busy ? "Waking…" : `Wake ${who}`, icon: iconPath(reload.busy ? "loader-circle" : "play"), variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.wakeLeadContext(cx) }).min_w(96), { disabled: off })))
         .when(!reload.busy, (el) => el.child(tipped(view, t, "t3-ctx-apply-dismiss", "Dismiss notice", kbdBtn(view, t, "t3-ctx-apply-dismiss", button(t, "t3-ctx-apply-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => view.dismissLeadContextBanner(cx) }), { size: "micro" }))))))
     .when(Boolean(reload.error), (el) => el.child(div().id("t3-ctx-apply-err").text_size(11).line_height("16px").text_color(OVER).child(reload.error)));
 }
 
-/** Over the page, not in it: a switch far down still shows what its press did. */
+/** Docked below the scroll area so appearing banners never shift switches under the pointer. */
 function notices(view, t, p, target, liveTerms) {
   const bar = ["lead", "project"].includes(target.kind) ? applyBar(view, t, p, liveTerms, Boolean(target.chief)) : null, saved = view.ctxSaved, undo = view.ctxUndo;
   if (!bar && !view.ctxError && !saved) return null;
-  return v_flex().id("t3-ctx-notices").flex_none().w_full().max_w(760).mx_auto().min_w(0).pt(8).gap(6)
+  return v_flex().id("t3-ctx-notices").flex_none().w_full().max_w(760).mx_auto().min_w(0).pt(6).pb(8).gap(6)
     .when(Boolean(bar), (el) => el.child(bar))
     .when(Boolean(view.ctxError), (el) => el.child(div().id("t3-ctx-err").mx(8).px(12).py(8).rounded(8).border(1).border_color(alpha(OVER, "55")).bg(alpha(OVER, "0f")).text_size(12).line_height("17px").text_color(OVER).child(view.ctxError)))
     .when(Boolean(saved) && !view.ctxError, (el) => el.child(h_flex().id("t3-ctx-saved").mx(8).min_h(32).pl(12).pr(6).gap(6).items_center().rounded(8).border(1).border_color(hairline(t)).bg(alpha(t.foreground, "06"))
@@ -178,7 +179,7 @@ function notices(view, t, p, target, liveTerms) {
 /** Narrow, the picker over it already says whose page it is. */
 const pageHead = (view, t, title, about, side = null, extra = null) => v_flex().id("t3-ctx-head").min_w(0).pl(21).pr(13).gap(4)
   .when(view.width >= CONTEXT_SPLIT_WIDTH, (el) => el.child(div().id("t3-ctx-title").min_w(0).truncate().text_size(18).line_height("24px").font_semibold().child(title)))
-  .when(Boolean(about || side), (el) => el.child(h_flex().gap(8).min_w(0).items_center()
+  .when(Boolean(about || side), (el) => el.child(h_flex().min_h(24).gap(8).min_w(0).items_center()
     .child(div().id("t3-ctx-about").flex_1().min_w(0).text_size(12).line_height("18px").text_color(t.dim).child(about))
     .when(Boolean(side), (e) => e.child(side))))
   .when(Boolean(extra), (el) => el.child(extra));
@@ -214,7 +215,7 @@ function skillsSection(view, t, profile, target, { crew = null, locked = false, 
     return [(edge) => edge(line(`t3-ctx-cat-${id}`))
       .child(kbdOpenName(view, t, `t3-ctx-cat-open-${id}`, { tip: "", label: `${open ? "Hide" : "Show"} ${g.cat} skills`, on: false, act: (cx) => view.toggleContextOpen(key, cx) },
         svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim), div().min_w(0).truncate().text_size(13).text_color(g.n ? t.foreground : t.muted).child(g.cat)))
-      .when(g.n > 0 && g.n < g.list.length, (el) => el.child(readout(`t3-ctx-cat-count-${id}`, `${g.n} of ${g.list.length}`, t.dim)))
+      .when(g.n > 0 && g.n < g.list.length, (el) => el.child(monoReadout(`t3-ctx-cat-count-${id}`, `${g.n} of ${g.list.length}`, t.dim)))
       .child(kbdToggle(view, t, `t3-ctx-cat-toggle-${id}`, { on: g.n > 0, mixed: g.n > 0 && !g.all, label: fixed ? "Fixed when it started" : why || `Turn all ${g.cat} skills ${anyOn(g) ? "off" : "on"}`, locked: fixed || off, act: press("category", g.cat) })),
     ...(open ? g.shown.map(skillRow) : [])];
   };
@@ -274,7 +275,7 @@ function startSection(view, t, p, isLead, chief = false) {
       .children(parts.map((s) => tipped(view, t, `t3-ctx-seg-${s.key}`, `${s.label}: ${formatTokensDetail(s.bytes)}`, div().w_full().h(6).bg(SEG[s.key])).w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))))
       .when(free > 0, (el) => el.child(div().flex_1())))
     .child(tipped(view, t, "t3-ctx-sec-start-right", `Added on top by nexus · ${formatTokensDetail(b.total)} of ${formatTokensDetail(limit)}`,
-      div().text_size(11).text_color(warn ? WARN : t.dim).child(`${formatTokensShort(b.total)} / ${formatTokensShort(limit)} tok`)))
+      div().font_family(mono()).text_size(11).text_color(warn ? WARN : t.dim).child(`${formatTokensShort(b.total)} / ${formatTokensShort(limit)} tok`)))
     .children([overBudgetText(b), ...b.warnings].filter(Boolean).map((text, i) => div().id(`t3-ctx-budget-warn-${i}`).text_size(11).line_height("16px").text_color(budgetLevel(b) === "over" || b.truncated ? OVER : WARN).child(text)));
   const rows = startupDocRows(p, isLead).map((r) => (edge) => {
     const node = r.file ? `core:${r.file.abs || r.file.name}` : "", open = r.file ? (cx) => view.openContextFile(node, cx) : r.generated ? (cx) => view.previewCompiledPrompt(role, cx) : null;
@@ -283,11 +284,11 @@ function startSection(view, t, p, isLead, chief = false) {
       .child(div().size(8).flex_none().rounded(2).bg(SEG[r.key] ?? t.dim).when(!r.bytes, (el) => el.opacity(0.38)))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(r.bytes ? t.foreground : t.dim).child(r.label))
       .when(r.warn, (el) => el.child(dot(WARN)))
-      .child(readout(null, formatTokens(r.bytes), t.dim));
+      .child(monoReadout(null, formatTokens(r.bytes), t.dim));
     return tipped(view, t, `t3-ctx-doc-${r.key}`, tip, open ? kbdStop(view, t, `t3-ctx-doc-${r.key}`, row, 8) : row);
   });
   return sectionWith(t, "t3-ctx-sec-start", "Starts with", [kbdBtn(view, t, "t3-ctx-preview-prompt", button(t, "t3-ctx-preview-prompt", { text: view.ctxCompiling ? "Compiling…" : `Preview ${name} prompt`, icon: view.ctxCompiling ? iconPath("loader-circle") : undefined, size: "micro", surface: "card",
-    on: preview === `prompt:${role}`, disabled: Boolean(view.ctxCompiling), act: (cx) => view.previewCompiledPrompt(role, cx) }), { size: "micro", disabled: Boolean(view.ctxCompiling) })], ruled(t, "t3-ctx-start", [bar, ...rows]))
+    on: preview === `prompt:${role}`, disabled: Boolean(view.ctxCompiling), act: (cx) => view.previewCompiledPrompt(role, cx) }).min_w(140), { size: "micro", disabled: Boolean(view.ctxCompiling) })], ruled(t, "t3-ctx-start", [bar, ...rows]))
     .when(Boolean(view.ctxCompileError), (el) => el.child(div().id("t3-ctx-compile-err").px(21).text_size(11).text_color(OVER).child(view.ctxCompileError)));
 }
 
@@ -300,10 +301,10 @@ function harnessSection(view, t, profile, target) {
     const tip = [f.path, from || f.scope, skipped && `Skipped: ${f.skippedReason}`, (!skipped || f.bytes > 0) && formatTokensDetail(f.bytes)].filter(Boolean).join(" · ");
     const row = openRow(t, `t3-ctx-hf-${i}`, edge, { on: Boolean(f.path) && preview === `harness:file:${f.path}`, label: `Preview ${f.label}`, act: f.path && ((cx) => view.openHarnessFile(f, "file", cx)) })
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(skipped ? t.dim : t.foreground).child(f.label))
-      .child(skipped ? readout(`t3-ctx-hf-skip-${i}`, "skipped", WARN) : readout(`t3-ctx-hf-tok-${i}`, formatTokenCount(f.estimatedTokens, f.bytes), t.dim));
+      .child(skipped ? readout(`t3-ctx-hf-skip-${i}`, "skipped", WARN) : monoReadout(`t3-ctx-hf-tok-${i}`, formatTokenCount(f.estimatedTokens, f.bytes), t.dim));
     return tipped(view, t, `t3-ctx-hf-${i}`, tip, f.path ? kbdStop(view, t, `t3-ctx-hf-${i}`, row, 8) : row);
   });
-  return sectionWith(t, "t3-ctx-sec-harness", `Loaded by ${name || "the harness"}`, [tipped(view, t, "t3-ctx-sec-harness-right", formatTokensDetail(role?.totalBytes ?? 0), readout("t3-ctx-sec-harness-right", formatTokenCount(role?.estimatedTokens ?? 0, role?.totalBytes ?? 0), t.dim))],
+  return sectionWith(t, "t3-ctx-sec-harness", `Loaded by ${name || "the harness"}`, [tipped(view, t, "t3-ctx-sec-harness-right", formatTokensDetail(role?.totalBytes ?? 0), monoReadout("t3-ctx-sec-harness-right", formatTokenCount(role?.estimatedTokens ?? 0, role?.totalBytes ?? 0), t.dim))],
     ruled(t, "t3-ctx-harness", rows.length ? rows : [quiet(t, "t3-ctx-hf-empty", "No instruction files found.")]))
     .when(!isLead, (el) => el.child(note(t, "t3-ctx-harness-worker-note", "Plus the AGENTS.md of the repo it works in.")));
 }
@@ -316,7 +317,7 @@ function rolePage(view, t, p, profile, target) {
   const reset = !live && profile && hasCustomOverrides(profile, target.kind) && tipped(view, t, "t3-ctx-reset", `Clear every skill, tool and MCP change made to ${target.chief ? "the Chief" : isLead ? "the Lead" : "the Workers"}`,
     kbdBtn(view, t, "t3-ctx-reset", button(t, "t3-ctx-reset", { text: "Reset defaults", size: "xs", variant: "outline", surface: "card", disabled: view.ctxSaving, act: (cx) => view.resetContextTarget(target.kind, cx) }), { disabled: view.ctxSaving }));
   const reloadBtn = target.chief && isLead && tipped(view, t, "t3-ctx-chief-reload", "Restart Chief in a fresh terminal with current settings",
-    kbdBtn(view, t, "t3-ctx-chief-reload", button(t, "t3-ctx-chief-reload", { text: view.leadReload?.busy ? "Reloading…" : "Reload Chief", icon: iconPath(view.leadReload?.busy ? "loader-circle" : "refresh-cw"), size: "xs", variant: "outline", surface: "card", disabled: Boolean(view.leadReload?.busy || view.ctxSaving), act: (cx) => view.reloadLeadContext(cx) }), { disabled: Boolean(view.leadReload?.busy || view.ctxSaving) }));
+    kbdBtn(view, t, "t3-ctx-chief-reload", button(t, "t3-ctx-chief-reload", { text: view.leadReload?.busy ? "Reloading…" : "Reload Chief", icon: iconPath(view.leadReload?.busy ? "loader-circle" : "refresh-cw"), size: "xs", variant: "outline", surface: "card", disabled: Boolean(view.leadReload?.busy || view.ctxSaving), act: (cx) => view.reloadLeadContext(cx) }).min_w(104), { disabled: Boolean(view.leadReload?.busy || view.ctxSaving) }));
   const headActions = reset || reloadBtn ? h_flex().gap(6).items_center().when(Boolean(reset), (el) => el.child(reset)).when(Boolean(reloadBtn), (el) => el.child(reloadBtn)) : null;
   const about = isLead ? "Changes apply when it reloads." : live ? `Running in ${live.address}. Its setup was fixed when it started.`
     : "The defaults for new workers and crew roles.";
@@ -334,13 +335,21 @@ function rolePage(view, t, p, profile, target) {
 function crewPage(view, t, profile, target) {
   const c = target.crew, docs = view.ctxRole?.id === c.id ? view.ctxRole : null, text = docs?.["role.json"], preview = view.browser?.state?.preview?.id ?? "";
   const head = (about) => pageHead(view, t, c.title, about);
-  if (!docs || text === undefined) return [head("Reading…")];
+  if (!docs || text === undefined) {
+    const skel = (id, h = 44) => (edge) => edge(h_flex().id(id).h(h).px(12).items_center().gap(10)
+      .child(div().w(110).h(12).rounded(4).bg(alpha(t.foreground, "0d")))
+      .child(div().flex_1())
+      .child(div().w(84).h(12).rounded(4).bg(alpha(t.foreground, "0a"))));
+    return [head("Reading…"),
+      sectionWith(t, "t3-ctx-sec-settings", "Settings", [], ruled(t, "t3-ctx-settings-skel", [skel("t3-ctx-skel-1"), skel("t3-ctx-skel-2"), skel("t3-ctx-skel-3")])),
+      sectionWith(t, "t3-ctx-sec-crew-files", "Instructions and files", [], ruled(t, "t3-ctx-files-skel", [skel("t3-ctx-skel-4"), skel("t3-ctx-skel-5")]))];
+  }
   const role = text === null ? null : crewSettings(profile, text, docs.template), bad = role?.error ?? "", key = `crew:${c.id}:model`;
   const locked = Boolean(view.machine) || view.ctxSaving, there = view.machine ? "On another machine: change it there." : "";
   const doc = (name) => typeof docs[name] === "string" && ((edge) => {
     const node = view.crewDocNode(c.id, name), id = `t3-ctx-crew-doc-${name}`;
     return edge(line(id)).child(kbdOpenName(view, t, `${id}-open`, { tip: "", label: `Preview crew/${c.id}/${name}`, on: preview === node?.id, act: (cx) => view.openProjectPath(node.rel, cx, { node }) }, div().min_w(0).truncate().text_size(13).child(name)))
-      .child(readout(null, formatTokens(docs.bytes[name]), t.dim))
+      .child(monoReadout(null, formatTokens(docs.bytes[name]), t.dim))
       .child(tipped(view, t, `${id}-edit`, there || `Edit ${name}`, kbdBtn(view, t, `${id}-edit`, button(t, `${id}-edit`, { text: "Edit", label: `Edit ${name}`, size: "micro", surface: "card", disabled: Boolean(view.machine), act: (cx) => view.beginFileEdit(node, cx) }), { size: "micro", disabled: Boolean(view.machine) })));
   });
   const template = role?.extends && docs.templatePath && harnessFileNode({ label: `${role.extends} template`, path: docs.templatePath });
@@ -525,11 +534,11 @@ export function renderContextTab(view, t, p, liveTerms, cx) {
 
   const page = target.kind === "project" ? projectPage(view, t, p) : target.kind === "crew" ? crewPage(view, t, profile, target) : rolePage(view, t, p, profile, target);
   const notice = notices(view, t, p, target, liveTerms);
-  // Keyed by whose it is, so each opens at its top.
+  // Keyed by whose it is, so each opens at its top. Notices sit below the scroll area so they never shift switches under the pointer.
   const detail = () => v_flex().id("t3-ctx-detail").size_full().min_h(0).min_w(0)
-    .when(Boolean(notice), (el) => el.child(notice))
     .child(div().id(`t3-ctx-scroll-${domKey(target.activeTarget)}`).flex_1().min_h(0).min_w(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-ctx-page").w_full().min_w(0).max_w(760).mx_auto().px(wide ? 12 : 0).pt(wide ? 20 : 14).pb(28).gap(20).children(page.filter(Boolean))));
+      .child(v_flex().id("t3-ctx-page").w_full().min_w(0).max_w(760).mx_auto().px(wide ? 12 : 0).pt(wide ? 20 : 14).pb(28).gap(20).children(page.filter(Boolean))))
+    .when(Boolean(notice), (el) => el.child(notice));
   if (!wide) return body().child(targetPicker(view, t, target)).child(div().flex_1().min_h(0).w_full().child(detail()));
 
   const beside = Boolean(node) && view.width >= BESIDE_WIDTH;
