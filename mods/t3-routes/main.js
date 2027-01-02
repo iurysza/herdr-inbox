@@ -23,6 +23,7 @@ import {
 const MOD = "mods/t3-routes";
 // The focus each LOOK ms (no process); the list again each FRESH ms, only while the page is in front (ADR 0003).
 const LOOK = 1000, FRESH = 5000, WAIT = 15000, UNDO_MS = 6000, COPIED_MS = 1200;
+const FILTER_MIN_W = { space: 108, all: 60, hidden: 86 };
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const iconPath = (name) => `${MOD}/icons/${name}.svg`;
@@ -264,6 +265,7 @@ export default class Routes extends View {
       .child(div().id("t3-routes-title").flex_none().pl(4).font_semibold().child("Ports"))
       .child(div().id("t3-routes-machine").flex_1().min_w(0).pl(4).truncate().text_size(TEXT.body).text_color(t.dim).child(this.meta.machine ?? ""))
       .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })))
+      .when(!this.meta.dashboardUrl && !this.loadedOnce, (el) => el.child(div().w(24).h(24).flex_none()))
       .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true), { below: true }));
   }
 
@@ -273,19 +275,40 @@ export default class Routes extends View {
     const clock = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
     return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(4).pb(8).gap(8).items_center().justify_between()
       .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter,
-        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); } }))
+        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); },
+        wrap: (cell, item) => cell.min_w(FILTER_MIN_W[item.key] ?? 60) }))
       .when(Boolean(stale), (el) => el.child(tipped(this, t, "t3-routes-stale", `${this.problem[0].toUpperCase()}${this.problem.slice(1).replace(/\.$/, "")}. Last read at ${clock}.`,
         div().min_w(0).truncate().pr(5).text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })));
   }
 
   list(t) {
+    if (!this.loadedOnce && !this.problem) return this.skeleton(t);
     const groups = this.sections();
     if (!groups.length) return this.empty(t);
     // Keyed by what it shows, so each filter opens at its top.
     return div().id(`t3-routes-list-${this.filter}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(this.notice ? 64 : 28).gap(20)
-        .children(groups.map((s) => sectionWith(t, `t3-routes-${s.key}`, s.title, [readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim)],
+      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(64).gap(20)
+        .children(groups.map((s) => sectionWith(t, `t3-routes-${s.key}`, s.title, [readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim).font_family(mono()).min_w(18).text_right()],
           ruled(t, `t3-routes-${s.key}-card`, s.routes.map((r) => this.row(t, r)))))));
+  }
+
+  skeleton(t) {
+    const bar = (w, h, op = "0e") => div().w(w).h(h).flex_none().rounded(4).bg(alpha(t.foreground, op));
+    const skRow = (i, titleW, subW) => (edge) => edge(v_flex().id(`t3-routes-skel-row-${i}`)).min_w(0)
+      .child(h_flex().min_h(50).pl(8).pr(12).py(5).gap(6).min_w(0).items_center()
+        .child(h_flex().flex_1().min_w(0).px(4).py(4).gap(10).items_center()
+          .child(bar(12, 12, "0a"))
+          .child(v_flex().flex_1().min_w(0).gap(1)
+            .child(h_flex().h(18).items_center().child(bar(titleW, 12)))
+            .child(h_flex().h(16).items_center().child(bar(subW, 10, "0a")))))
+        .child(bar(24, 24, "0a"))
+        .child(bar(24, 24, "0a"))
+        .child(div().w(34).h(20).flex_none().rounded_full().bg(alpha(t.foreground, "0a"))));
+    return div().id("t3-routes-list-loading").flex_1().min_h(0).w_full().overflow_y_scrollbar()
+      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(64).gap(20)
+        .child(v_flex().id("t3-routes-skel-sec").flex_none().min_w(0).gap(8)
+          .child(h_flex().pl(21).pr(13).min_h(20).gap(8).min_w(0).items_center().child(bar(56, 10, "0e")).child(div().flex_1()).child(bar(14, 10, "0a")))
+          .child(ruled(t, "t3-routes-skel-card", [skRow(0, 124, 96), skRow(1, 152, 118), skRow(2, 108, 84)]))));
   }
 
   empty(t) {
@@ -320,31 +343,32 @@ export default class Routes extends View {
             .child(h_flex().id(`t3-routes-about-${id}`).min_w(0).gap(4).text_size(TEXT.body).line_height("16px").text_color(t.dim)
               .when(Boolean(state), (el) => el.child(div().flex_none().when(r.status === "down", (e) => e.text_color(TONE.bad)).child(state)))
               .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))))
-        .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
+        .child(r.status !== "down" ? this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` }) : div().w(24).h(24).flex_none())
         .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` }))
-        .when(Boolean(sw), (el) => el.child(sw)))
+        .child(sw ?? div().w(34).h(20).flex_none()))
       .when(open, (el) => el.child(this.unfolded(t, r, id, url)));
   }
 
   // Under an open row: its link with what opens it elsewhere, then what can be done to it, or the Kill question in its place.
   unfolded(t, r, id, url) {
     const busy = this.busy.has(busyKey(r)), live = r.status !== "down";
-    const act = (name, text, icon, tip, press, disabled = busy) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
-      button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }));
+    const act = (name, text, icon, tip, press, disabled = busy, minW = 0) => tipped(this, t, `t3-routes-${name}-${id}`, tip,
+      button(t, `t3-routes-${name}-${id}`, { text, icon: iconPath(icon), label: `${text}: ${r.title}`, variant: "outline", surface: "card", disabled, act: press }).when(minW > 0, (el) => el.min_w(minW)));
+    const killMsg = `Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`;
     return v_flex().id(`t3-routes-more-${id}`).min_w(0).pl(34).pr(12).pb(12).gap(8)
       .child(h_flex().id(`t3-routes-link-${id}`).h(24).min_w(0).gap(6).items_center()
         .child(tipped(this, t, `t3-routes-url-${id}`, url, div().min_w(0).truncate().text_size(TEXT.label).font_family(mono()).text_color(t.muted).child(bareUrl(url)), { grow: true }))
         .when(live, (el) => el.child(this.icon(t, `t3-routes-out-${id}`, "external-link", "Open in Zen (o)", () => this.openOut(url))))
         .when(Boolean(r.tailnetUrl), (el) => el.child(this.icon(t, `t3-routes-qr-${id}`, "qr-code", "QR code (q)", (cx) => { this.qr = r.key; cx.notify(); }))))
       .child(sameProcess(this.confirmKill, r)
-        ? h_flex().id(`t3-routes-kill-${id}`).min_h(24).min_w(0).gap(6).items_center()
-          .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("16px").child(`Kill ${r.process ?? "process"} ${r.pid}? It can't come back.`))
+        ? h_flex().id(`t3-routes-kill-${id}`).h(24).min_w(0).gap(6).items_center()
+          .child(tipped(this, t, `t3-routes-kill-tip-${id}`, killMsg, div().min_w(0).truncate().text_size(TEXT.body).line_height("16px").child(killMsg), { grow: true }))
           .child(button(t, `t3-routes-kill-no-${id}`, { variant: "outline", surface: "card", text: "Cancel", act: (cx) => { this.confirmKill = null; cx.notify(); } }))
           .child(button(t, `t3-routes-kill-yes-${id}`, { variant: "danger", surface: "card", text: "Kill", act: (cx) => this.killConfirmed(r, cx) }))
         : h_flex().id(`t3-routes-acts-${id}`).min_w(0).gap(6).flex_wrap().items_center()
           .when(live && r.canAnnotate, (el) => el.child(act("annotate", "Annotate", "message-square-text", "Annotate in Plannotator (a)", (cx) => this.openAnnotate(r, cx), false)))
-          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "pin-off", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx)) : act("pin", "Pin", "pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx))))
-          .child(r.hidden ? act("hide", "Show", "eye", "Take it out of Hidden (h)", (cx) => this.run("unhide", r, cx)) : act("hide", "Hide", "eye-off", "Move it to Hidden (h)", (cx) => this.run("hide", r, cx)))
+          .when(Boolean(this.spaceName), (el) => el.child(r.pinned ? act("pin", "Unpin", "pin-off", "Unpin from this space (p)", (cx) => this.run("unpin", r, cx), busy, 68) : act("pin", "Pin", "pin", "Pin to this space (p)", (cx) => this.run("pin", r, cx), busy, 68)))
+          .child(r.hidden ? act("hide", "Show", "eye", "Take it out of Hidden (h)", (cx) => this.run("unhide", r, cx), busy, 62) : act("hide", "Hide", "eye-off", "Move it to Hidden (h)", (cx) => this.run("hide", r, cx), busy, 62))
           .when(r.canKill, (el) => el.child(act("killb", "Kill", "power", "Kill the process (x)", (cx) => { this.confirmKill = r; cx.notify(); }))));
   }
 
@@ -377,7 +401,7 @@ export default class Routes extends View {
         .child(m ? div().id("t3-routes-qr-code").relative().flex_none().size(px * side).rounded(4).overflow_hidden().bg("#ffffff").children(cells)
           : div().text_size(TEXT.body).text_color(t.dim).child("This link is too long for a QR code."))
         .child(h_flex().gap(6)
-          .child(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }))
+          .child(button(t, "t3-routes-qr-copy", { variant: "outline", surface: "card", icon: iconPath(this.copied === url ? "check" : "copy"), text: this.copied === url ? "Copied" : "Copy link", act: (cx) => this.copy(url, cx) }).min_w(94))
           .child(button(t, "t3-routes-qr-close", { variant: "outline", surface: "card", text: "Close", label: "Close (Esc)", act: (cx) => { this.qr = null; cx.notify(); } }))));
   }
 }
