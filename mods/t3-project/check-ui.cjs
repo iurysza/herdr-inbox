@@ -311,7 +311,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.ok(!code.includes(".tooltip("), `${f} has a label that can't wrap`);
   }
 
-  // ---- 1. Main Control Room panel: persistent Lead + compact budget + 4 tabs + Config gear ----
+  // ---- 1. Main Control Room panel: one header row (name, Lead, actions) + tabs + Config gear ----
   const panel = new Project();
   const cx = makeCx();
   panel.init({}, cx);
@@ -322,16 +322,22 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.ok(find(treeCards, "t3-project-lead-strip"), "persistent Lead strip rendered");
   assert.ok(find(treeCards, "t3-project-config-gear"), "Config gear rendered in header");
   assert.deepEqual(tabLabels(find(treeCards, "t3-project-toggle")), ["Tasks", "Sessions", "Crew", "Context", "Changelog"], "the page's tabs, in order");
-  assert.equal(find(treeCards, "t3-project-budget-legend"), null, "budget is compact by default");
-  assert.ok(strings(find(treeCards, "t3-project-budget-readout")).includes("~2.0k/~4.1k tok"), "header budget pill displays estimated tokens");
-  assert.match(labelOf(panel, "t3-project-budget-head", cx), /~2,048 tokens \(8\.0 KB, ~4 B\/tok\)/, "header budget tooltip includes exact tokens and KB");
+  assert.equal(find(treeCards, "t3-project-budget-alert"), null, "a context budget with room left says nothing");
 
-  // Expand compact budget on click
-  fire(find(treeCards, "t3-project-budget-head"), "on_click", {}, cx);
-  const expandedBudgetTree = panel.render(cx);
-  assert.ok(find(expandedBudgetTree, "t3-project-budget-legend"), "budget expands on click");
-  assert.ok(strings(find(expandedBudgetTree, "t3-project-budget-drawer-readout")).includes("~2.0k / ~4.1k tok"), "budget drawer header uses estimated tokens");
-  assert.ok(strings(find(expandedBudgetTree, "t3-project-legend-contract")).includes("Contract ~1.0k tok"), "budget drawer legend uses estimated tokens");
+  // Near or over its limit the header says so, and a press shows where the budget goes.
+  {
+    const { budget } = panel.project, alert = () => find(panel.render(cx), "t3-project-budget-alert");
+    panel.project.budget = { ...budget, total: budget.limit * 0.95 };
+    assert.deepEqual(plain(strings(alert())), ["Context nearly full"]);
+    panel.project.budget = { ...budget, total: budget.limit + 1, truncated: true };
+    assert.deepEqual(plain(strings(alert())), ["Context over budget"]);
+    assert.match(labelOf(panel, "t3-project-budget-alert", cx), /truncates the agent's context/);
+    fire(alert(), "on_click", {}, cx);
+    assert.deepEqual([panel.tab, panel.ctxTarget], ["context", "lead"]);
+    assert.ok(strings(find(panel.render(cx), "t3-ctx-sec-start")).some((s) => /^Over /.test(s)), "Context has the whole reason");
+    panel.project.budget = budget;
+    panel.setTab("cards");
+  }
 
   // Click persistent Lead strip -> opens Floating Inspector for Lead CLI
   fire(find(treeCards, "t3-project-lead-strip"), "on_click", {}, cx);
@@ -1652,7 +1658,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     env.herdr = base; env.liveTerminals = live;
   }
 
-  // ---- Reminders: a section in Sessions, a mark on their terminal's row and a count in the header; in Crew only under Reminders ----
+  // ---- Reminders: a section in Sessions and a mark on their terminal's row; in Crew only under Reminders ----
   {
     const cx = makeCx(), at = (m) => new Date(Date.now() + m * 60000 - 1000).toISOString();
     const reminders = [
@@ -1677,11 +1683,8 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     const Page = loadMod(env), p = new Page();
     p.init({}, cx); p.look(cx); await cx.flush();
     let tree = p.render(cx);
-    assert.ok(strings(find(tree, "t3-project-reminders-pill")).includes("2"), "the header counts those not paused");
-    p.open.delete("reminders");
-    fire(find(tree, "t3-project-reminders-pill"), "on_click", {}, cx);
+    p.setTab("agents", cx);
     tree = p.render(cx);
-    assert.equal(p.tab, "agents", "the count opens Sessions");
     const section = () => find(p.render(cx), "t3-project-reminders");
     assert.deepEqual(plain(strings(section()).filter((x) => reminders.some((y) => y.message === x))), ["Check CI", "Then merge", "Sweep"], "unfolded, in order");
     assert.ok(strings(section()).includes("in 14m") && strings(section()).includes("waiting on t28c") && strings(section()).includes("expires in 6h"));
@@ -1727,7 +1730,6 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.equal(p.reminderArmed, "", "nor a Cancel half pressed");
     release(); await cx.flush();
     assert.deepEqual(plain(p.project.reminders.map((x) => x.message)), ["On the box"], "the late answer is dropped");
-    assert.ok(strings(find(p.render(cx), "t3-project-reminders-pill")).includes("1"));
     env.runs.length = 0; on.length = 0;
     fire(find(section(), "t3-reminder-rem--ai--a-terminal"), "on_click", {}, cx);
     assert.deepEqual(plain(env.runs), [["agent.focus", { terminal: "box/t29a" }]], "not this computer's terminal of the same id");
@@ -1739,7 +1741,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     showing = null;
     p.setTab("agents", cx); p.load(cx, true); await cx.flush();
     tree = p.render(cx);
-    assert.ok(!find(tree, "t3-project-reminders") && !find(tree, "t3-project-reminders-pill") && !p.problem, "a nexus without reminders shows nothing of them");
+    assert.ok(!find(tree, "t3-project-reminders") && !p.problem, "a nexus without reminders shows nothing of them");
     env.herdr.exec = realExec; env.herdr.spaces = realSpaces; env.herdr.focused = realFocused;
   }
 

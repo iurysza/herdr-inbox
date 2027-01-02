@@ -6,7 +6,7 @@ import { v_flex, h_flex, Input } from "gpui-base";
 import { settings, home } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
-import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel } from "./model.js";
+import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel, overBudgetText } from "./model.js";
 import { crewBuiltIn, crewIsScheduled, crewScheduleOn, resolveLead } from "./room-model.js";
 import { formatSchedule } from "./schedule.js";
 import { tipped } from "./tipped.js";
@@ -276,7 +276,8 @@ function startSection(view, t, p, isLead, chief = false) {
       .children(parts.map((s) => tipped(view, t, `t3-ctx-seg-${s.key}`, `${s.label}: ${formatTokensDetail(s.bytes)}`, div().w_full().h(6).bg(SEG[s.key])).w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))))
       .when(free > 0, (el) => el.child(div().flex_1())))
     .child(tipped(view, t, "t3-ctx-sec-start-right", `Added on top by nexus · ${formatTokensDetail(b.total)} of ${formatTokensDetail(limit)}`,
-      div().text_size(11).text_color(warn ? WARN : t.dim).child(`${formatTokensShort(b.total)} / ${formatTokensShort(limit)} tok`)));
+      div().text_size(11).text_color(warn ? WARN : t.dim).child(`${formatTokensShort(b.total)} / ${formatTokensShort(limit)} tok`)))
+    .children([overBudgetText(b), ...b.warnings].filter(Boolean).map((text, i) => div().id(`t3-ctx-budget-warn-${i}`).text_size(11).line_height("16px").text_color(budgetLevel(b) === "over" || b.truncated ? OVER : WARN).child(text)));
   const rows = startupDocRows(p, isLead).map((r) => (edge) => {
     const node = r.file ? `core:${r.file.abs || r.file.name}` : "", open = r.file ? (cx) => view.openContextFile(node, cx) : r.generated ? (cx) => view.previewCompiledPrompt(role, cx) : null;
     const tip = [r.generated && `Written by nexus: opens the whole ${name} prompt`, formatTokensDetail(r.bytes), r.warn && "near or over its cap"].filter(Boolean).join(" · ");
@@ -381,7 +382,7 @@ function projectPage(view, t, p) {
     return openRow(t, `t3-ctx-core-${i}`, edge, { on: preview === node, label: `Preview ${f.name}`, act: (cx) => view.openContextFile(node, cx) })
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(none ? t.dim : t.foreground).child(f.name)).child(readout(null, none ? "not written yet" : formatTokens(f.bytes), t.dim));
   });
-  const folders = (p.folders ?? []).map((path, i) => (edge) => tipped(view, t, `t3-ctx-folder-${i}`, view.machine ? "On another machine" : "Open in Finder", openRow(t, `t3-ctx-folder-${i}`, edge, { label: `Open ${path}`, act: view.machine ? null : () => view.openOut(path) })
+  const folders = [...new Set([p.dir, ...(p.folders ?? [])].filter(Boolean))].map((path, i) => (edge) => tipped(view, t, `t3-ctx-folder-${i}`, view.machine ? "On another machine" : "Open in Finder", openRow(t, `t3-ctx-folder-${i}`, edge, { label: `Open ${path}`, act: view.machine ? null : () => view.openOut(path) })
     .child(svg(iconPath("folder")).size(14).flex_none().text_color(t.dim)).child(div().flex_1().min_w(0).truncate().text_size(13).child(shortHome(path)))));
   const linkRows = links.map((l, i) => (edge) => {
     const node = `link:${l.label || l.abs || l.url || l.name}`, where = l.abs || l.rel || l.name;

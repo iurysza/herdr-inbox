@@ -519,7 +519,6 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
         const tree = panel.render(cx);
         collectSvgPaths(tree, seenIcons);
         if (tab === "context") {
-          assert.ok(strings(find(tree, "t3-project-budget-readout")).some((s) => s.includes("tok")), "header budget uses token estimates");
           assert.ok(strings(find(tree, "t3-ctx-sec-start-right")).some((s) => s.includes("tok")), "Context startup header uses token estimates");
           assert.ok(find(tree, "t3-ctx-preview-prompt"), "Context tab shows Preview prompt button");
         }

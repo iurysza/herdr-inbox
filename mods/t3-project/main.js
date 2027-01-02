@@ -1,5 +1,5 @@
 // The space panel's Project Control Room (`t3-project`, docs/internals/specs/project.md):
-// compact Inbox-grade header chrome, then Tasks, Sessions, Crew, Context, Changelog, Config and the draggable floating Agent Inspector.
+// a one-line header, then Tasks, Sessions, Crew, Context, Changelog, Config and the draggable floating Agent Inspector.
 // Project memory is MEMORY.md, read and edited in Files.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input, Editor, EditorState, TextareaState } from "gpui-base";
@@ -14,7 +14,7 @@ import { markdownProse } from "./prose.js";
 import { FileBrowser } from "./fb/fb-view.js";
 import { buildTreeFromPaths } from "./fb/fb-model.js";
 import {
-  LIMIT, SECTIONS, CONFIG_KEYS, formatTokens, formatTokensShort, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, segments, budgetLevel, configText, configArgs,
+  LIMIT, CONFIG_KEYS, formatTokens, formatTokensDetail, normalizeList, normalizeShow, fallbackBudget, budgetLevel, configText, configArgs,
   linkArgs, showArgs, LIST_ARGS, cliError, parseJson, withBudget, detectProject, plannotatorProjectId, inboxUrl, boardUrl, urlOpeners,
   projectFileRoots, pickerChoices, pickChoice, overBudgetText, groupCards, relAge, columnLabel, cardBoardUrl,
   threadUrl, utf8Bytes,
@@ -59,9 +59,8 @@ const MAIN_TABS = [["cards", "Tasks"], ["agents", "Sessions"], ["crew", "Crew"],
 const CHIEF_TABS = [["overview", "Overview"], ["crew", "Schedule"], ["artifacts", "Artifacts"], ["context", "Context"], ["changelog", "Changelog"]];
 const WORKER_KEYS = ["workerDefaults.model", "herdr.workerMode", "herdr.defaultWorktree"];
 const LOOK = 1000, FRESH = 15000, IDLE_MAX = 60000, LIST = 60000, NEXUS_WAIT = 10000, NEXUS_RELOAD_WAIT = 45000, PAGE_SIZE = 40;
-const SPLIT_WIDTH = 720, WIDE_CHROME = 620;
+const SPLIT_WIDTH = 720;
 const FADE = /** @type {const} */ ({ duration: 150, easing: "ease-out" });
-const SPRING_SNAPPY = /** @type {const} */ ({ response: 180, damping: 0.9 });
 const SEG = { contract: "#545f6e", openWork: "#a8876e", onboarding: "#6e87a1", state: "#99a87a", memory: "#8a82a6", inlineLinks: "#7ca69c", artifacts: "#a1748f" };
 const COL = { in_review: "#d4a656", in_progress: "#6e87a1", todo: "#7f8a99", backlog: "#6b7280" };
 const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1";
@@ -112,7 +111,6 @@ export default class Project extends View {
     this.tab = "cards";
     this.lastMainTab = "cards";
     /** @type {string | null} */ this.previewReturnTab = null;
-    this.budgetExpanded = false;
     /** @type {string} */ this.highlightCard = "";
     this.agentFilter = { status: "all", role: "all", cardId: "" };
     this.agentFilterOpen = false;
@@ -968,7 +966,6 @@ export default class Project extends View {
       this.crewSyncAgain.clear(); this.schedule.reset();
       this.dropCrewForms();
       this.changelogScope = "";
-      this.budgetExpanded = false;
       this.ctxTarget = "lead";
       this.ctxSaving = false;
       this.ctxError = "";
@@ -1566,91 +1563,29 @@ export default class Project extends View {
     return sectionHead(t, null, title, { px: 18, mark: dotColor && dot(dotColor) }).child(tally(t, count));
   }
 
-  // The project bar: name, then two quiet status pills (Lead, Budget), then the project's actions.
+  // The project bar: its name, its Lead, and what the page can't do itself. The context budget speaks up only when it is a problem.
   headerChrome(t, p, liveTerms) {
-    const wide = this.width >= WIDE_CHROME;
-    const who = this.isChief() ? "Chief" : "Lead", lead = resolveLead(p, this.room, liveTerms);
-    const leadColor = lead ? (STATUS_COLOR[lead.status] ?? (lead.live ? OK : t.dim)) : t.dim;
-    const leadFullLabel = lead ? (lead.agent ? lead.agent.title : `${who} ${lead.terminal}`) : `No active ${who}`;
+    const who = this.isChief() ? "Chief" : "Lead", lead = resolveLead(p, this.room, liveTerms), agent = lead?.agent;
+    const leadTip = lead ? [agent?.title || who, lead.terminal, agent?.status].filter(Boolean).join(" · ") : `No active ${who}`;
+    const over = budgetLevel(p.budget) === "over" || Boolean(overBudgetText(p.budget)), crowded = over || budgetLevel(p.budget) === "warn" || p.budget.warnings.length > 0;
+    const pressed = (id, label, act) => h_flex().id(id).h(28).px(8).gap(6).flex_none().items_center().rounded(8).text_size(12)
+      .when(Boolean(act), (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0a"))).role("button").accessibility_label(label).on_click((_e, cx) => { act(cx); cx.notify(); }));
 
-    const b = p.budget;
-    const bLimit = b.limit || LIMIT;
-    const bLevel = budgetLevel(b), bColor = bLevel === "over" ? OVER : bLevel === "warn" ? WARN : t.dim;
-    const parts = segments(b), free = Math.max(0, 1 - parts.reduce((a, s) => a + s.share, 0));
-    const overLine = overBudgetText(b);
-    const hasBudgetAlert = Boolean(overLine) || b.warnings.length > 0;
-    const bShort = `${formatTokensShort(b.total)}/${formatTokensShort(bLimit)} tok`;
-    const bSpaced = `${formatTokensShort(b.total)} / ${formatTokensShort(bLimit)} tok`;
-    const bTip = `${formatTokensDetail(b.total)} of ${formatTokensDetail(bLimit)}`;
-
-    const statusPill = (id) => h_flex().id(id).h(24).px(8).gap(6).flex_none().items_center().rounded(6).bg(alpha(t.foreground, "08")).text_size(12);
-    const pillHover = (el) => el.cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "12")));
-    const quiet = (text) => div().text_size(10).font_family(mono()).text_color(t.dim).whitespace_nowrap().child(text);
-
-    const leadPill = tipped(this, t, "t3-project-lead-strip", lead?.agent ? `${leadFullLabel} (${lead.status}) · click to inspect` : leadFullLabel, statusPill("t3-project-lead-strip")
-      .when(Boolean(lead?.agent), (el) => pillHover(el)
-        .role("button").accessibility_label(`Inspect ${who}: ${leadFullLabel}`)
-        .on_click(() => openAgentInspector({ slug: p.slug, taskId: lead.agent.taskId, machine: this.machine })))
-      .child(dot(leadColor))
-      .child(div().id("t3-project-lead-title").font_medium().text_color(lead ? t.muted : t.dim).whitespace_nowrap().child(lead ? who : `No ${who}`))
-      .when(Boolean(lead?.terminal), (el) => el.child(quiet(lead.terminal))), { below: true });
-
-    const budgetChip = tipped(this, t, "t3-project-budget-head", `Context budget: ${bTip} · click for breakdown`, pillHover(statusPill("t3-project-budget-head"))
-      .when(this.budgetExpanded, (el) => el.bg(alpha(t.foreground, "14")))
-      .role("button").accessibility_label("Toggle 7-part context budget breakdown")
-      .on_click((_e, cx) => { this.budgetExpanded = !this.budgetExpanded; cx.notify(); })
-      .child(h_flex().w(28).h(4).flex_none().rounded(2).overflow_hidden().bg(alpha(t.foreground, "14"))
-        .children(parts.map((s) => div().h_full().w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`)).bg(SEG[s.key])))
-        .when(free > 0, (el) => el.child(div().flex_1())))
-      .child(div().id("t3-project-budget-readout").text_size(10).font_family(mono()).text_color(bColor).whitespace_nowrap()
-        .child(bShort))
-      .when(hasBudgetAlert && !this.budgetExpanded, (el) => el.child(dot(bLevel === "over" ? OVER : WARN))), { below: true });
-
-    const due = (p.reminders ?? []).filter((r) => r.status !== "paused").length;
-    const reminderPill = due > 0 && tipped(this, t, "t3-project-reminders-pill", `${due} active reminder${due === 1 ? "" : "s"} · click to show`, pillHover(statusPill("t3-project-reminders-pill"))
-      .role("button").accessibility_label(`Show ${due} active reminder${due === 1 ? "" : "s"}`)
-      .on_click((_e, cx) => this.showReminders(cx))
-      .child(svg(`${MOD}/icons/clock.svg`).size(12).flex_none().text_color(t.dim))
-      .child(quiet(String(due))), { below: true });
-
-    const budgetDrawer = this.budgetExpanded && v_flex().id("t3-project-budget").flex_none().mx(12).mb(8).px(12).py(10).gap(8).rounded(8)
-      .bg(alpha(t.foreground, "08"))
-      .opacity(1).top(0).transition("opacity", FADE).spring("top", SPRING_SNAPPY)
-      .child(h_flex().items_center().justify_between().text_size(11)
-        .child(div().id("t3-project-budget-label").text_color(t.muted).child(b.estimated ? "Context budget (estimated)" : "Context budget"))
-        .child(tipped(this, t, "t3-project-budget-drawer-readout", bTip, div().font_family(mono()).text_color(bColor).child(bSpaced))))
-      .child(h_flex().id("t3-project-budget-bar").h(5).w_full().rounded(2).overflow_hidden().bg(alpha(t.foreground, "0f"))
-        .children(parts.map((s) => tipped(this, t, `t3-project-seg-${s.key}`, `${s.label}: ${formatTokensDetail(s.bytes)}`, div().w_full().h(5).bg(SEG[s.key])).w(/** @type {`${number}%`} */ (`${Number((s.share * 100).toFixed(2))}%`))))
-        .when(free > 0, (el) => el.child(div().id("t3-project-seg-free").flex_1())))
-      .child(h_flex().id("t3-project-budget-legend").flex_wrap().gap_x(10).gap_y(3).text_size(10).text_color(t.dim)
-        .children(SECTIONS.filter(([k]) => b.sections[k] > 0 || k === "contract").map(([k, label]) => tipped(this, t, `t3-project-legend-${k}`, formatTokensDetail(b.sections[k]),
-          h_flex().items_center().gap(4).child(div().w(6).h(6).rounded(1).bg(SEG[k])).child(`${label} ${formatTokens(b.sections[k])}`)))))
-      .when(Boolean(overLine), (el) => el.child(div().id("t3-project-budget-alert").text_size(11).text_color(OVER).child(overLine)))
-      .when(b.warnings.length > 0, (el) => el.children(b.warnings.map((w, i) => div().id(`t3-project-warn-${i}`).text_size(11).text_color(WARN).child(w))));
-
-    const actions = h_flex().flex_none().items_center().gap(4)
-      .child(this.icon(t, "t3-project-board", "kanban", "Open Board", (cx) => this.openPlannotator(cx, "board"), false, true))
-      .child(this.icon(t, "t3-project-inbox", "inbox", "Open Inbox", (cx) => this.openPlannotator(cx, "inbox"), false, true))
-      .child(this.icon(t, "t3-project-folder", "folder-open", "Open folder", () => this.openOut(p.dir), false, true))
-      .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
-        (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config", true))
-      .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); if (this.tab === "overview") this.chiefState.refresh(cx); }, false, true));
-
-    return v_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden()
-      .child(h_flex().id("t3-project-card-top").h(40).px(12).items_center().gap(12)
-        .child(h_flex().items_center().gap(8).min_w(0).when(!wide, (el) => el.flex_1())
-          .child(svg(`${MOD}/icons/nexus-warp.svg`).size(14).flex_none().text_color(t.accent))
-          .child(tipped(this, t, "t3-project-name", `${p.name || p.slug} (${p.slug})`, div().min_w(0).truncate().text_size(13).font_semibold().child(p.name || p.slug), { shrink: true, below: true })))
-        .when(wide, (el) => el
-          .child(h_flex().flex_none().items_center().gap(6).child(leadPill).when(Boolean(reminderPill), (e) => e.child(reminderPill)).child(budgetChip))
-          .child(div().flex_1()))
-        .child(actions))
-      .when(!wide, (el) => el.child(h_flex().id("t3-project-status-rail").px(12).pb(8).gap(6).items_center().overflow_hidden()
-        .child(leadPill)
-        .when(Boolean(reminderPill), (e) => e.child(reminderPill))
-        .child(div().flex_1())
-        .child(budgetChip)))
-      .when(Boolean(budgetDrawer), (el) => el.child(budgetDrawer));
+    return h_flex().id("t3-project-card").flex_none().w_full().min_w(0).overflow_hidden().h(40).px(12).gap(8).items_center()
+      .child(tipped(this, t, "t3-project-name", `${p.name || p.slug} (${p.slug})`, div().min_w(0).truncate().text_size(13).font_semibold().child(p.name || p.slug), { grow: true, below: true }))
+      .when(crowded, (el) => el.child(tipped(this, t, "t3-project-budget-alert", overBudgetText(p.budget) || p.budget.warnings[0] || `${formatTokensDetail(p.budget.total)} of ${formatTokensDetail(p.budget.limit || LIMIT)}`,
+        pressed("t3-project-budget-alert", "Show what the context budget goes to", (cx) => { this.setTab("context", cx); this.selectContextTarget("lead", cx); })
+          .text_color(over ? OVER : WARN).child(over ? "Context over budget" : "Context nearly full"), { below: true })))
+      .child(tipped(this, t, "t3-project-lead-strip", leadTip, pressed("t3-project-lead-strip", `Inspect ${who}: ${leadTip}`, agent && (() => openAgentInspector({ slug: p.slug, taskId: agent.taskId, machine: this.machine })))
+        .text_color(lead ? t.muted : t.dim)
+        .when(Boolean(lead), (el) => el.child(dot(STATUS_COLOR[lead.status] ?? (lead.live ? OK : t.dim))))
+        .child(lead ? who : `No ${who}`), { below: true }))
+      .child(h_flex().flex_none().items_center().gap(4)
+        .child(this.icon(t, "t3-project-board", "kanban", "Open Board", (cx) => this.openPlannotator(cx, "board"), false, true))
+        .child(this.icon(t, "t3-project-inbox", "inbox", "Open Inbox", (cx) => this.openPlannotator(cx, "inbox"), false, true))
+        .child(this.icon(t, "t3-project-config-gear", "settings", this.tab === "config" ? "Back from Config" : "Project config",
+          (cx) => { this.setTab(this.tab === "config" ? this.lastMainTab : "config", cx); cx.notify(); }, this.tab === "config", true))
+        .child(this.icon(t, "t3-project-refresh", this.spinning ? "loader-circle" : "refresh-cw", "Refresh", (cx) => { this.roomExhausted = false; this.load(cx, true); if (this.tab === "overview") this.chiefState.refresh(cx); }, false, true)));
   }
 
   // Primary navigation: Tasks | Sessions | Crew | Context | Changelog on one hairline (Config lives in the header gear).
