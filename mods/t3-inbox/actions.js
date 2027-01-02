@@ -6,7 +6,7 @@ import { KEY } from "./store.js";
 import { pinList, unpin, putBack } from "./pins.js";
 
 export function inboxActions(view, model) {
-  const { every, viewing, term, napUntil, wake, state, settledAt, busy, chief, pinned, out, visibleOut = out, busyRows } = model;
+  const { every, viewing, term, napUntil, wake, state, settledAt, busy, cards: listed } = model;
   // A row moving away from under the pointer reports no leave.
   const away = (a, cx) => {
     if (view.hovered !== a.address) return;
@@ -32,7 +32,8 @@ export function inboxActions(view, model) {
   // Putting away the agent in view moves on to the next card down the list, from the top past the end, as T3 does;
   // one in the background moves nothing.
   const moveOn = (xs) => {
-    const cards = [...(chief ? [chief] : []), ...pinned, ...visibleOut, ...busyRows], i = cards.findIndex(viewing);
+    // Crew without a pane has nowhere to go on to.
+    const cards = listed.filter((a) => !a.peek), i = cards.findIndex(viewing);
     if (i < 0 || !xs.includes(cards[i])) return false;
     // With a Home in the layout, that's where it lands: what to look at next stays the person's to say; unless they chose
     // the next card (t3.settings), and Home once none is left. Review goes back the tab bar's way (docs/adr/0007).
@@ -58,7 +59,7 @@ export function inboxActions(view, model) {
     if (kept.length) {
       let undone = false;
       const failed = new Set();
-      const note = view.remember("Settled", kept.length, () => {
+      const note = view.remember("Settled", kept.length, (cx) => {
         undone = true;
         const settled = kept.filter((a) => !failed.has(a.address));
         repin(before, settled.map((a) => a.address));
@@ -69,7 +70,7 @@ export function inboxActions(view, model) {
         bringBack(seen && !failed.has(seen.address) ? seen : null);
       }, cx);
       for (const a of kept) {
-        view.setLabel("settled", a.address, `${Date.now()}:${term.get(a.address)?.turn ?? 0}`, cx, () => {
+        view.setLabel("settled", a.address, `${Date.now()}:${term.get(a.address)?.turn ?? 0}`, cx, (cx) => {
           failed.add(a.address);
           if (!undone && before.includes(a.address)) repin(before, [a.address]);
           note.drop(1, cx);
@@ -83,8 +84,8 @@ export function inboxActions(view, model) {
   };
   const snooze = (a, at, cx) => {
     const seen = viewing(a);
-    const note = view.remember("Snoozed", 1, () => { wake(a, cx); if (seen) bringBack(a); }, cx);
-    view.setLabel("snoozed", a.address, String(at), cx, () => note.drop(1, cx));
+    const note = view.remember("Snoozed", 1, (cx) => { wake(a, cx); if (seen) bringBack(a); }, cx);
+    view.setLabel("snoozed", a.address, String(at), cx, (cx) => note.drop(1, cx));
     // The card moves away without a pointer-leave event, for it or for the clock under the pointer.
     view.napMenu = view.hovered = view.hot = null;
     detailsFor(view, null, cx);

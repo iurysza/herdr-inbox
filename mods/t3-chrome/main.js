@@ -64,8 +64,6 @@ export default class WorkspaceChrome extends View {
       // Only where Review is offered: whether it can read where the tab works (panel.js reviewRepo), again as that moves (render).
       if (props()?.part !== "surface-context") this.probeReview(cx);
     }
-    // The panel's cmd-t (keys.json mod:t3-files and mod:review): + 's menu, under +. Only the head's copy listens.
-    if (props()?.part === "panel" && !checking()) cx.spawn(async () => { for (;;) if (await nextCommand() === "surface-menu") this.openSurfaceMenu(null); });
     this.listenTab(cx);
     if (props()?.part === "filter") {
       initSidebarFilter(this, cx);
@@ -80,7 +78,8 @@ export default class WorkspaceChrome extends View {
     }
   }
 
-  // Tab in mod:t3-chrome (keys.json): every copy hears it, one acts (filter-mode.js tabAction).
+  // Every copy hears a command, one acts: Tab in mod:t3-chrome (keys.json; filter-mode.js tabAction), and the panel's cmd-t,
+  // + 's menu under +, in the head's. One loop a copy: a command goes to one waiter, so a second would take every other.
   listenTab(cx) {
     if (checking()) return;
     // The Lists filter for herdr-ctl, from the copy that is always there: the brand bar's.
@@ -89,6 +88,7 @@ export default class WorkspaceChrome extends View {
       for (;;) {
         const command = await nextCommand();
         if (ui?.(command, task)) continue;
+        if (command === "surface-menu" && props()?.part === "panel") this.openSurfaceMenu(null);
         if (command !== "filter-mode" && command !== "filter-mode:back") continue;
         const act = tabAction({ view: props()?.view, part: props()?.part, footer: props()?.footer, filterOpen: Boolean(this.filterOpen),
           centerOpen: Boolean(shared(FILTER_CENTER)), sidebarHidden: Boolean(sidebarParts(layout()).rail?.hidden) });

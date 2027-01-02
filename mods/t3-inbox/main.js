@@ -457,7 +457,7 @@ export default class Inbox extends View {
       if (--w.out === 0) delete this.writing[slot];
       if (!written) {
         if (this.pending[key][addr] === value) delete this.pending[key][addr];
-        failed?.();
+        failed?.(cx);
         this.refused[`${key} ${addr} ${value}`] = Date.now();
       }
       if (w.out === 0 && w.unsure && this.pending[key][addr] !== undefined) this.setLabel(key, addr, this.pending[key][addr], cx);
@@ -723,7 +723,7 @@ export default class Inbox extends View {
     const reminders = remindersByCard(this.reminders?.list() ?? [], entries, new Set(orderedCards.map((a) => a.address)));
     const idle = orderedCards.filter((a) => !working(a) && !a.mod && !settledAt(a) && !a.peek && (state(a) === "idle" || state(a) === "done")).map((a) => a.address);
     if (publish) this.publishRows(inboxMode, orderedCards, [...napRows, ...rows], inView, idle);
-    return { now, all, ps, sp, f, every, nameOf, entries, crew, sinceOf: sinceSeen(this.stateSeen, all, runs, now), chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, visibleOut, workingTop, workExpanded, idle, reminders };
+    return { now, all, ps, sp, f, every, nameOf, entries, crew, sinceOf: sinceSeen(this.stateSeen, all, runs, now), chief: chiefRow, chiefFace: chiefFace(chief?.chief.title, t3Settings()), filters, sharedFilter, reportedMachines, inView, inboxMode, scope, machine, known, term, pins, wake, facts, ...fields, ...sections, cards: orderedCards, visibleOut, workingTop, workExpanded, idle, reminders };
   }
 
   // `cards` lead the rows, and say how many: the tab bar's Settle goes on to the next of them (t3.settings).
@@ -745,13 +745,9 @@ export default class Inbox extends View {
   render(cx) {
     if (props()?.customSnooze) return customView(this);
     const t = theme(), zoom = Number(settings()?.zoom) || 1;
-    const model = this.compute(cx, false), { pinned, out, visibleOut = out, busyRows, napRows, inView, inboxMode } = model;
+    const model = this.compute(cx, false), { cards, napRows, inView, inboxMode } = model;
     const tree = v_flex().id("t3-inbox-root").relative().size_full().min_h(0).bg(t.chrome).text_size(14)
       .on_size_change((size) => { this.height = size.height / zoom; this.width = size.width / zoom; });
-    const cards = [
-      ...(model.chief ? [model.chief] : []),
-      ...(model.workingTop ? [...pinned, ...busyRows, ...visibleOut] : [...pinned, ...visibleOut, ...busyRows]),
-    ];
     let drawn = new Set();
     let hasSub = (_id) => false;
     const { query } = this.inline;

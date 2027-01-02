@@ -77,14 +77,14 @@ assert.equal(m.scrollStep([28, 36, 36, 36], 72, 64, -36), 1);
 assert.equal(m.scrollStep([28, 36, 36, 36], 72, 64, 500), 3);
 
 // Drawn: the file's keys once read, Herdr's own reading of them when it can't be; Esc and × close; a search with no match says so.
-async function dialog(file) {
+async function dialog(file, zoom = 1, scrolled = []) {
   const element = kit.elements(), jobs = [], closed = [], on = {};
   const c = vm.createContext({ div: () => element(), svg: (s) => element("svg", s), h_flex: () => element(), v_flex: () => element(), image: (s) => element("image", s), Popup: { new: () => element() },
     Input: { new: () => element("input") }, InputState: { new: () => ({ on: (e, f) => { on[e] = f; }, focus() {}, value: () => c.typed, set_value(v) { c.typed = v; } }) },
-    ScrollHandle: { new: () => ({ scroll_to_item() {}, offset: () => ({ y: 0 }), viewport_size: () => ({ height: 400 }) }) },
+    ScrollHandle: { new: () => ({ scroll_to_item: (i) => scrolled.push(i), offset: () => ({ y: 0 }), viewport_size: () => ({ height: 400 }) }) },
     theme: () => ({ foreground: "#ffffff", accent: "#0000ff", border: "#222222" }), props: () => ({ overlay: "ov" }), closeOverlay: (id) => closed.push(id), shared: () => undefined, setShared() {},
     appHome: () => "/app", readTextFile: async (p) => p === "/app/keys.json" ? file : p.includes("/chats/") ? "{}" : null, keys: () => [{ section: "global", keys: "cmd-q", action: "app.quit" }],
-    window: () => ({ platform: "macos" }), settings: () => ({ zoom: 1 }), viewport_size: () => ({ height: 900, width: 1400 }), typed: "" });
+    window: () => ({ platform: "macos" }), settings: () => ({ zoom }), viewport_size: () => ({ height: 900, width: 1400 }), typed: "" });
   vm.runInContext(kit.bundle(read, "shortcuts.js") + "\nglobalThis.api = { initShortcuts, shortcutsView };", c);
   c.window = Object.assign(() => ({ platform: "macos" }), { viewport_size: () => ({ height: 900, width: 1400 }) });
   const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), spawn: (f) => jobs.push(f(cx)) }, view = {};
@@ -95,6 +95,10 @@ async function dialog(file) {
 (async () => {
   const h = await dialog(JSON.stringify(config));
   assert.ok(kit.strings(h.draw()).includes("Expand or restore panel") && kit.strings(h.draw()).includes("In Chats") && !kit.strings(h.draw()).includes("In Ports"));
+  // The handle's numbers are the px written, whatever the zoom: one key, one step.
+  const steps = [];
+  for (const zoom of [1, 2]) { const at = []; (await dialog(JSON.stringify(shipped), zoom, at)).draw().handlers.on_key_down({ key: "pagedown" }, h.cx); steps.push(at.at(-1)); }
+  assert.equal(steps[0], steps[1]);
   h.type("nothing here");
   assert.ok(kit.strings(h.draw()).some((s) => s.startsWith("No shortcuts match")));
   h.draw().handlers.on_key_down({ key: "escape" }, h.cx);

@@ -53,8 +53,8 @@ export function shortcutsView(view) {
     .child(h_flex().flex_none().gap(10).items_center().children(r.combos.map(caps)));
   const heights = groups.flatMap((g) => [SHORTCUT_HEAD, ...g.rows.map(() => SHORTCUT_ROW)]);
   const scroll = (pages) => {
-    const at = view.shortcutScroll, high = at.viewport_size().height / zoom;
-    at.scroll_to_item(scrollStep(heights, at.offset().y / zoom, high, pages * high));
+    const at = view.shortcutScroll, high = at.viewport_size().height;
+    at.scroll_to_item(scrollStep(heights, at.offset().y, high, pages * high));
   };
   const STEPS = { down: 0.2, up: -0.2, pagedown: 0.9, pageup: -0.9 };
   return focusRoot(view, v_flex().id("shortcuts").w_full().h(Math.max(200, Math.min(SHORTCUTS_H, room))).min_h(0).text_size(14).text_color(t.foreground)

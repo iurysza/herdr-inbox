@@ -344,7 +344,7 @@ export function inboxRowView(view, t, model, actions, drag) {
         .child(div().when(!offer, (el) => el.absolute().top(0).right(0)).child(tip(view, t, id, a.mod ? "Settle and close" : "Settle agent", h_flex().id(id).h(20).w(22).mr(-4).flex_none().items_center().justify_center().rounded(6)
         .text_color(lit(id, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
         // Faded out it's no button: a click there is the card's. As T3's row controls, hover only lights it: no ground.
-        .when(offer, (el) => el.on_hover(glow(view, id)).role("button").accessibility_label(a.mod ? "Settle and close" : "Settle").when(!a.mod, (b) => b.on_mouse_down("left", sweepFrom("settle", a))).on_click((_e, cx) => {
+        .when(offer, (el) => el.on_hover(glow(view, id)).role("button").accessibility_label(a.mod ? "Settle and close" : "Settle agent").when(!a.mod, (b) => b.on_mouse_down("left", sweepFrom("settle", a))).on_click((_e, cx) => {
           cx.stop_propagation();
           if (justDropped()) return;
           // A click is no sweep. Its release stops here, so the sidebar's mouse-up won't end the one the press began.
@@ -481,7 +481,7 @@ export function inboxRowView(view, t, model, actions, drag) {
       .child(div().flex_none().when(offer, (s) => s.absolute().top(0).right(0).opacity(0)).when(!offer, (s) => s.opacity(1).transition("opacity", MOTION)).child(word))
       .child(div().when(!offer, (el) => el.absolute().top(0).right(0)).child(tip(view, t, actId, actLabel, h_flex().id(actId).h(20).w(22).mr(-4).flex_none().items_center().justify_center().rounded(6)
         .text_color(lit(actId, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
-        .when(offer, (el) => el.on_hover(glow(view, actId)).role("button").accessibility_label(settled ? "Un-settle" : "Settle")
+        .when(offer, (el) => el.on_hover(glow(view, actId)).role("button").accessibility_label(actLabel)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => {
             cx.stop_propagation();
