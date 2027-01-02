@@ -1,12 +1,12 @@
 // The space panel's Ports page (docs/internals/specs/routes.md): the web servers this Mac serves, as rows, each one tap from its
 // Tailnet link, a full-tab live Preview or Plannotator. Everything it learns or changes goes through `local-web-gateway` (model.js).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { checking, spaces, panes, terminals, focused, nextCommand, exec, theme, settings, notify } from "herdr";
 import { closeSurface, panelState, toggleWide } from "./panel.js";
 import { watchPanelFocus } from "./panel-focus.js";
-import { blank, segmented } from "./parts.js";
-import { TONE, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
+import { blank, segmented, sectionLabel } from "./parts.js";
+import { TONE, hairline, readout, toggleSwitch } from "./settings-card.js";
 import { button, tint } from "./button.js";
 import { tipped } from "./tipped.js";
 import { TEXT } from "./tokens.js";
@@ -31,12 +31,15 @@ const gateway = (args, on) => exec(GATEWAY, args, { on, timeout: WAIT }).catch((
 // Two machines can serve the same port, so a card at work is known by both.
 const busyKey = (r) => `${r.machine ?? ""}|${r.key}`;
 const idOf = (key) => key.replace(/[^a-z0-9]+/gi, "-");
+const ring = (el, on, t, radius = 6) => on ? el.relative().child(div().absolute().inset_0().rounded(radius).border(2).border_color(t.accent)) : el;
 
 export default class Routes extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     this.browserFocus = cx.focus_handle();
+    this.listScroll = ScrollHandle.new();
     this.closed = false;
+    this.keyFocus = false;
     /** @type {any[]} */ this.routes = [];
     this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
@@ -51,7 +54,12 @@ export default class Routes extends View {
 
     if (checking()) return;
     this.preview.bindKeys(cx);
-    watchPanelFocus(this, "routes", cx, () => (this.preview.isOpen() ? this.browserFocus : this.handle));
+    watchPanelFocus(this, "routes", cx, () => {
+      if (this.preview.isOpen()) return this.browserFocus;
+      this.keyFocus = true;
+      if (!this.selected() && this.visible().length) { this.sel = this.visible()[0].key; this.reveal(this.sel); }
+      return this.handle;
+    });
     cx.timer.every(LOOK, (cx) => this.look(cx));
     const ui = uiSurface({ mod: "t3-routes", read: () => this.uiRead() });
     cx.spawn(async (cx) => {
@@ -72,7 +80,7 @@ export default class Routes extends View {
       key: `route:${r.key}`, role: "row", label: r.title, value: r.status, selected: this.sel === r.key, cut: isTextCut(this, `route-${idOf(r.key)}`) })) };
   }
 
-  close() { this.closed = true; this.preview.stopSession(); this.preview.disconnect(); }
+  close() { this.closed = true; this.listScroll?.release(); this.listScroll = null; this.preview.stopSession(); this.preview.disconnect(); }
 
   // The space this page lists for, and whether it's in front: hidden, it reads nothing and the browser stops drawing.
   look(cx) {
@@ -112,6 +120,7 @@ export default class Routes extends View {
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
       this.problem = ""; this.readAt = this.loadedAt; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
+      if (this.keyFocus && this.handle?.is_focused() && !this.selected() && this.visible().length) this.sel = this.visible()[0].key;
       if (this.qr && !this.routes.some((r) => r.key === this.qr && r.tailnetUrl)) this.qr = null;
       // Another process there now, or none: what was asked no longer holds, and the new one was never asked about.
       if (this.confirmKill && !this.routes.some((r) => sameProcess(this.confirmKill, r))) this.confirmKill = null;
@@ -203,9 +212,23 @@ export default class Routes extends View {
   unfold(r, on, cx) {
     this.sel = r.key; this.open = on ? r.key : this.open === r.key ? null : this.open;
     if (!on && this.confirmKill?.key === r.key) this.confirmKill = null;
+    if (on) this.reveal(r.key);
     cx.notify();
   }
   isOpen(r) { return this.open === r.key || sameProcess(this.confirmKill, r); }
+
+  /** Direct-child index of `key` in the scroll container, matching `list()`. */
+  reveal(key) {
+    if (!key || !this.listScroll) return;
+    let i = 1;
+    for (const [si, s] of this.sections().entries()) {
+      if (si > 0) i++;
+      i++;
+      for (const r of s.routes) { if (r.key === key) { this.listScroll.scroll_to_item(i); return; } i++; }
+    }
+  }
+
+  setFilter(key, cx) { this.filter = key; this.listScroll?.scroll_to_item(0); cx.notify(); }
 
   /** The picked row while it is listed, so no key reaches one out of sight. */
   selected() { return this.visible().find((r) => r.key === this.sel) ?? null; }
@@ -214,20 +237,23 @@ export default class Routes extends View {
     const k = e.keystroke, list = this.visible(), r = this.selected();
     if (k === "escape") return this.back(cx);
     if (this.qr) return false;
-    if (k === "down" || k === "j" || k === "up" || k === "k") {
-      if (!list.length) return true;
+    if (k === "down" || k === "j" || k === "up" || k === "k" || k === "home" || k === "end") {
+      this.keyFocus = true;
+      if (!list.length) { cx.notify(); return true; }
       const i = list.findIndex((x) => x.key === this.sel), step = k === "down" || k === "j" ? 1 : -1;
-      this.sel = list[i < 0 ? (step > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, i + step))].key;
+      this.sel = (k === "home" ? list[0] : k === "end" ? list[list.length - 1]
+        : list[i < 0 ? (step > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, i + step))]).key;
+      this.reveal(this.sel);
       cx.notify();
       return true;
     }
     const f = FILTERS[Number(k) - 1];
-    if (f) { this.filter = /** @type {string} */ (f[0]); cx.notify(); return true; }
+    if (f) { this.keyFocus = true; this.setFilter(/** @type {string} */ (f[0]), cx); return true; }
     if (k === "r") { this.load(cx, true); return true; }
     if (k === "cmd-z" && this.notice?.action) { this.undo(cx); return true; }
     if (!r) return false;
     if (k === "enter" || k === "space") this.openPreview(r, cx);
-    else if (k === "right" || k === "left") this.unfold(r, k === "right", cx);
+    else if (k === "right" || k === "left") { this.keyFocus = true; this.unfold(r, k === "right", cx); }
     else if (k === "a") this.openAnnotate(r, cx);
     else if (k === "o") this.openOut(shareUrl(r));
     else if (k === "y") this.copy(shareUrl(r), cx);
@@ -235,7 +261,7 @@ export default class Routes extends View {
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
-    else if (k === "x" && r.canKill && !this.busy.has(busyKey(r))) { this.confirmKill = r; cx.notify(); }
+    else if (k === "x" && r.canKill && !this.busy.has(busyKey(r))) { this.keyFocus = true; this.confirmKill = r; this.reveal(r.key); cx.notify(); }
     else return false;
     return true;
   }
@@ -249,6 +275,7 @@ export default class Routes extends View {
       return root.child(this.preview.render(this, t, { wide: panelState().wide, toggleWide: () => toggleWide(), openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
     }
     return root.track_focus(this.handle)
+      .on_mouse_down("left", (_e, cx) => { if (this.keyFocus) { this.keyFocus = false; cx.notify(); } })
       .on_key_down((e, cx) => { if (this.key(e, cx)) cx.stop_propagation(); })
       .child(this.head(t))
       .child(this.bar(t))
@@ -277,7 +304,7 @@ export default class Routes extends View {
     const clock = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
     return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(4).pb(8).gap(8).items_center().justify_between()
       .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter,
-        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => { this.filter = key; cx.notify(); } }))
+        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => this.setFilter(key, cx) }))
       .when(Boolean(stale), (el) => el.child(tipped(this, t, "t3-routes-stale", `${this.problem[0].toUpperCase()}${this.problem.slice(1).replace(/\.$/, "")}. Last read at ${clock}.`,
         div().min_w(0).truncate().pr(5).text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })));
   }
@@ -285,11 +312,23 @@ export default class Routes extends View {
   list(t) {
     const groups = this.sections();
     if (!groups.length) return this.empty(t);
-    // Keyed by what it shows, so each filter opens at its top.
-    return div().id(`t3-routes-list-${this.filter}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
-      .child(v_flex().id("t3-routes-page").w_full().min_w(0).max_w(760).mx_auto().pt(8).pb(this.notice ? 64 : 28).gap(20)
-        .children(groups.map((s) => sectionWith(t, `t3-routes-${s.key}`, s.title, [readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim)],
-          ruled(t, `t3-routes-${s.key}-card`, s.routes.map((r) => this.row(t, r)))))));
+    // Each row is a direct child of the scroll container so scroll_to_item can reveal it; spacers keep the vertical padding out of GPUI's scroll box.
+    const items = [div().h(8).flex_none()];
+    for (const [si, s] of groups.entries()) {
+      if (si > 0) items.push(div().h(20).flex_none());
+      items.push(h_flex().id(`t3-routes-${s.key}`).flex_none().w_full().max_w(760).mx_auto().pl(21).pr(13).pb(8).min_h(28).gap(8).min_w(0).items_center()
+        .child(sectionLabel(t, s.title)).child(div().flex_1()).child(readout(`t3-routes-${s.key}-count`, String(s.routes.length), t.dim)));
+      s.routes.forEach((r, ri) => {
+        const first = ri === 0, last = ri === s.routes.length - 1;
+        items.push(div().flex_none().w_full().max_w(760).mx_auto().px(8)
+          .child(this.row(t, r)((el) => el.bg(alpha(t.foreground, "06")).border_l(1).border_r(1).border_t(1).border_color(hairline(t))
+            .when(first, (e) => e.rounded_t(8)).when(last, (e) => e.border_b(1).rounded_b(8)))));
+      });
+    }
+    items.push(div().h(this.notice ? 64 : 28).flex_none());
+    return v_flex().id(`t3-routes-list-${this.filter}`).flex_1().min_h(0).w_full().overflow_y_scrollbar()
+      .when(Boolean(this.listScroll), (el) => el.track_scroll(this.listScroll))
+      .children(items);
   }
 
   empty(t) {
@@ -312,18 +351,19 @@ export default class Routes extends View {
 
   row(t, r) {
     const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, { state, text } = about(r), sw = this.toggle(t, r);
+    const lit = sel && this.keyFocus && Boolean(this.handle?.is_focused()) && !this.qr && !this.confirmKill;
     return (edge) => edge(v_flex().id(`t3-routes-row-${id}`)).min_w(0)
       .child(h_flex().min_h(50).pl(8).pr(12).py(5).gap(6).min_w(0).items_center()
-        .child(h_flex().id(`t3-routes-open-${id}`).flex_1().min_w(0).px(4).py(4).gap(10).items_center().rounded(6).cursor_pointer()
+        .child(ring(h_flex().id(`t3-routes-open-${id}`).flex_1().min_w(0).px(4).py(4).gap(10).items_center().rounded(6).cursor_pointer()
           .when(sel, (el) => el.bg(tint(t, "chrome", true))).when(!sel, (el) => el.hover((st) => st.bg(tint(t, "chrome", false))))
-          .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`)
+          .role("button").accessibility_label(`${open ? "Hide" : "Show"} link and actions: ${r.title}`).when(lit, (el) => el.aria_active_descendant())
           .on_click((_e, cx) => { this.handle.focus(); this.unfold(r, !open, cx); })
           .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
           .child(v_flex().flex_1().min_w(0).gap(1)
             .child(tipped(this, t, `t3-routes-name-${id}`, isTextCut(this, `route-${id}`) ? r.title : "", div().min_w(0).line_height("18px").child(nameText(this, `route-${id}`, r.title, { size: TEXT.title, weight: "medium" })), { shrink: true }))
             .child(h_flex().id(`t3-routes-about-${id}`).min_w(0).gap(4).text_size(TEXT.body).line_height("16px").text_color(t.dim)
               .when(Boolean(state), (el) => el.child(div().flex_none().when(r.status === "down", (e) => e.text_color(TONE.bad)).child(state)))
-              .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))))
+              .child(div().min_w(0).truncate().child(state && text ? `· ${text}` : text)))), lit, t, 6))
         .when(r.status !== "down", (el) => el.child(this.icon(t, `t3-routes-preview-${id}`, "eye", "Preview (↵)", (cx) => this.openPreview(r, cx), { name: `Preview ${r.title}` })))
         .child(this.icon(t, `t3-routes-copy-${id}`, copied ? "check" : "copy", copied ? "Copied" : "Copy link (y)", (cx) => this.copy(url, cx), { name: `Copy link: ${r.title}` }))
         .when(Boolean(sw), (el) => el.child(sw)))
