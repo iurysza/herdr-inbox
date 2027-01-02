@@ -13,6 +13,7 @@ import { startPlannotatorSession, stopPlannotatorSession } from "./fb/fb-actions
 const MOD = "mods/t3-routes";
 const POLL_MS = 600;
 const sessionScript = () => `${appHome()}/${MOD}/fb/plannotator-session.mjs`;
+const ring = (el, on, t) => on ? el.relative().child(div().absolute().inset_0().rounded(8).border(2).border_color(t.accent)) : el;
 
 export class RoutePreview extends BrowserView {
   /** @param {{ focus: any, onClose: (cx: any, focus: boolean) => void, isClosed: () => boolean, isShown: () => boolean }} host */
@@ -23,6 +24,7 @@ export class RoutePreview extends BrowserView {
     this.open = null;
     this.seq = 0;
     this.copied = false;
+    this.errFocus = "retry";
   }
 
   isOpen() { return Boolean(this.open); }
@@ -31,6 +33,7 @@ export class RoutePreview extends BrowserView {
   preview(route, url, cx) {
     this.stopSession();
     ++this.seq;
+    this.errFocus = "retry";
     this.open = { route, mode: "preview", url };
     this.load(url, cx);
   }
@@ -39,6 +42,7 @@ export class RoutePreview extends BrowserView {
   annotate(route, url, target, cx) {
     this.stopSession();
     const seq = ++this.seq;
+    this.errFocus = "retry";
     this.open = { route, mode: "annotate", url, target, starting: true };
     this.pause();
     this.resetView(url);
@@ -142,12 +146,27 @@ export class RoutePreview extends BrowserView {
   viewport(t, op, shown, o) {
     const err = op.error || this.error, annotating = op.mode === "annotate";
     if (err || op.starting) {
+      const lit = Boolean(err && this.focus?.is_focused());
+      const toggle = (cx) => { if (!err) return; this.errFocus = this.errFocus === "retry" ? "out" : "retry"; cx.notify(); };
+      const activate = (cx) => { if (!err) return; if (this.errFocus === "out") o.openOut(shown); else this.reload(cx); };
       return blank(t, "t3-routes-pv-msg", { icon: `${MOD}/icons/${err ? "globe" : "plannotator"}.svg`, color: err ? undefined : t.working,
         title: err ? annotating ? "Couldn't annotate this page" : "Couldn't show this page" : "Starting Plannotator…", hint: err })
-        .track_focus(this.focus).on_key_down((e, cx) => { if (e.key === "escape") { this.onEscape(cx); cx.stop_propagation(); } })
+        .track_focus(this.focus).key_context(this.keyContext)
+        .on_action(`${this.keyActions}::tab`, (_e, cx) => { cx.stop_propagation(); toggle(cx); })
+        .on_action(`${this.keyActions}::shift-tab`, (_e, cx) => { cx.stop_propagation(); toggle(cx); })
+        .on_action(`${this.keyActions}::left`, (_e, cx) => { cx.stop_propagation(); toggle(cx); })
+        .on_action(`${this.keyActions}::right`, (_e, cx) => { cx.stop_propagation(); toggle(cx); })
+        .on_action(`${this.keyActions}::enter`, (_e, cx) => { cx.stop_propagation(); activate(cx); })
+        .on_key_down((e, cx) => {
+          if (e.key === "escape") { this.onEscape(cx); cx.stop_propagation(); return; }
+          if (!err) return;
+          if (e.key === "left" || e.key === "right") { toggle(cx); cx.stop_propagation(); }
+          else if (e.key === "enter" || e.key === "space") { activate(cx); cx.stop_propagation(); }
+          else if (e.key === "r") { this.reload(cx); cx.stop_propagation(); }
+        })
         .when(Boolean(err), (el) => el.child(h_flex().gap(6)
-          .child(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) }))
-          .child(button(t, "t3-routes-pv-out", { variant: "outline", surface: "card", text: "Open in Zen", act: () => o.openOut(shown) }))));
+          .child(ring(button(t, "t3-routes-pv-retry", { variant: "outline", surface: "card", text: "Retry", act: (cx) => this.reload(cx) }), lit && this.errFocus === "retry", t))
+          .child(ring(button(t, "t3-routes-pv-out", { variant: "outline", surface: "card", text: "Open in Zen", act: () => o.openOut(shown) }), lit && this.errFocus === "out", t))));
     }
     return this.area(t, "t3-routes-pv-view");
   }
