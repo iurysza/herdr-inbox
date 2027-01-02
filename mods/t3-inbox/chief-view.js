@@ -17,7 +17,7 @@ export function chiefBadge(face, size, color) {
   return b.tint ? svg(b.path).size(size).flex_none().text_color(color) : image(b.path).w(size).h(size).flex_none();
 }
 
-// `proj`'s Chief, above the list whatever the filters but Hide Chief: its card, as a Lead's, then a rule. `card` is
+// `nexus`'s Chief, above the list whatever the filters but Hide Chief: its card, as a Lead's, then a rule. `card` is
 // row-view.js's card(a, false); in search, with no rows drawn, a compact row stands in.
 export function chiefSlot(view, t, model, card = null) {
   const { chief: a, chiefFace: face, state, viewing } = model;

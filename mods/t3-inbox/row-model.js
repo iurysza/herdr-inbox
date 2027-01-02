@@ -146,7 +146,7 @@ export function crewFace(k) {
 const words = (s) => String(s ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const TRUNK = new Set(["main", "master", "trunk"]);
 
-// What a card's lines say. A `proj` Lead (project=<slug>, project.role=lead) is a Project: the project's name leads, and a
+// What a card's lines say. A `nexus` Lead (project=<slug>, project.role=lead) is a Project: the project's name leads, and a
 // title that only repeats it ("Thoughtbox Lead" in Thoughtbox RS) goes. Anything else is a Space card: space above, title below.
 /** @returns {{ project: boolean, name: string, detail: string, branch: string | null }} */
 export function inboxCardFace({ title = "", spaceName = "", projectSlug = "", lead = false, branch = null } = {}) {
@@ -246,7 +246,7 @@ function groupActive(out, { grouping = "none", now = 0, known = [""] }) {
   return [{ id: "all", headless: true, members: out }];
 }
 
-// `proj`'s Chief (an entry with `chief`, lists-filter.js chiefLabels) lives in its own slot above the list, whatever the
+// `nexus`'s Chief (an entry with `chief`, lists-filter.js chiefLabels) lives in its own slot above the list, whatever the
 // filters: the first one is taken out of the rows; any other stays a card, so nothing is lost.
 export function splitChief(entries) {
   const chief = entries.find((x) => x.chief) ?? null;
@@ -255,7 +255,7 @@ export function splitChief(entries) {
 
 // Plain row facts in; ordered sections, visible pages and the next wake out. No storage, commands or timers.
 /** @returns {any} */
-export function inboxSections(every, { scope, machine = [], pins, workOpen, napOpen, open, limit, filter = null, recentSort = false, ordering = null, grouping = "none", now = 0, known = [""] }) {
+export function inboxSections(every, { scope, machine = [], pins, workOpen, napOpen, open, limit, filter = null, ordering = "priority", grouping = "none", now = 0, known = [""] }) {
   const machines = Array.isArray(machine) ? machine : (typeof machine === "string" ? [machine] : []);
   const list = filter
     ? every.filter(filter)
@@ -263,9 +263,8 @@ export function inboxSections(every, { scope, machine = [], pins, workOpen, napO
   // A pin sorts first among what the filters keep; it doesn't keep itself.
   const pinned = pins.map((p) => list.find((x) => x.address === p)).filter((x) => x && !x.hidden);
   const rest = list.filter((x) => !pins.includes(x.address));
-  const order = ordering ?? (recentSort ? "updated" : "priority");
   // Active sorted by Priority (Needs you > Done > Idle) or Updated (recent activity first), then optionally grouped.
-  const sortedOut = rest.filter((x) => !x.settledAt && !x.hidden && !x.working).sort(order === "updated" ? byRecent : byCard);
+  const sortedOut = rest.filter((x) => !x.settledAt && !x.hidden && !x.working).sort(ordering === "updated" ? byRecent : byCard);
   const rawGroups = groupActive(sortedOut, { grouping, now, known });
   const out = rawGroups.flatMap((g) => g.members);
   const outGroups = rawGroups.map((g) => ({ ...g, members: g.members.map((x) => x.a) }));

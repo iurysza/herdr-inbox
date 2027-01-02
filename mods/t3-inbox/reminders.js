@@ -20,12 +20,12 @@ const reminderTime = (v) => Date.parse(reminderText(v)) || 0;
 export function normalizeReminder(raw, on = "") {
   const id = reminderText(raw?.id), status = reminderText(raw?.status) || "active";
   if (!/^[a-z0-9]/i.test(id) || id.startsWith("proj--") || !REMINDER_STATES.includes(status)) return null;
-  const terminal = reminderText(raw.terminal), watch = reminderText(raw.watchTerminal);
+  const terminal = reminderText(raw.terminal);
   return {
     id, on, status, key: `rem:${on}:${id}`,
     kind: REMINDER_KINDS.includes(raw.kind) ? raw.kind : "oneshot",
     schedule: reminderText(raw.schedule), next: reminderTime(raw.nextRunAt),
-    terminal, watch, address: terminal && on && !terminal.includes("/") ? `${on}/${terminal}` : terminal,
+    terminal, address: terminal && on && !terminal.includes("/") ? `${on}/${terminal}` : terminal,
     alive: Boolean(terminal) && raw.terminalAlive !== false && raw.terminalState !== "dead",
     project: reminderText(raw.project), message: reminderText(raw.message).replace(/\s+/g, " ") || id,
   };

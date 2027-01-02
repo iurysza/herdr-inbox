@@ -17,7 +17,7 @@ function normalizeRole(raw, on, slug) {
   if (!ROSTER_ID.test(id)) return null;
   return { id, on, slug, key: `${on}:${slug}:${id}`, title: rosterText(raw.title) || id, schedule, next,
     scheduled: Boolean(schedule) && (ROSTER_ON.includes(state) || (state === "drift" && next > 0)),
-    paused: Boolean(raw.paused), running: Number(raw.running) > 0, failed: Number(raw.failStreak) > 0,
+    paused: Boolean(raw.paused), running: Number(raw.running) > 0,
     lastAt: rosterTime(raw.lastRun?.at), result: rosterText(raw.lastRun?.verdict) || rosterText(raw.lastRun?.outcome) };
 }
 
