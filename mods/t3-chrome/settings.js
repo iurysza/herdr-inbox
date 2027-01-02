@@ -147,8 +147,8 @@ export function settingsView(view) {
     .children(ELSEWHERE.map((s) => stop(view, t, `st-e-${s.id}`, h_flex().id(`st-e-${s.id}`).gap(10).px(10).py(7).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover)).role("button").accessibility_label(s.title)
       .on_click(() => { done(); run(s.command); })
-      .child(svg(s.icon).size(16).text_color(t.muted))
-      .child(div().flex_1().text_size(14).text_color(t.muted).child(s.title)), 6)));
+      .child(svg(s.icon).size(16).flex_none().text_color(t.muted))
+      .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(t.muted).child(s.title)), 6)));
   const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
   const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view);
   // Tab onto a row out of sight brings it in.
