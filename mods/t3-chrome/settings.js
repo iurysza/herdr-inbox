@@ -14,6 +14,11 @@ const SECTIONS = [
   { id: "home", title: "Home", icon: "mods/t3-chrome/icons/house.svg" },
   { id: "sidebar", title: "Sidebar", icon: "mods/t3-chrome/icons/panel-left.svg" },
 ];
+// Under the sections: what has a dialog of its own, which takes this one's place.
+const ELSEWHERE = [
+  { id: "shortcuts", title: "Keyboard shortcuts", icon: "mods/t3-chrome/icons/keyboard.svg", command: "t3-tabs.shortcuts" },
+  { id: "herdr", title: "Herdr settings", icon: "mods/t3-chrome/icons/sliders-horizontal.svg", command: "app.settings" },
+];
 // A row's value is t3.settings' `key`, unless it has `get` and `set`: what the sidebar shows is the layout's own stack, which
 // its key (`also`, named in the hint as keys.json binds it) switches too, so it's read from there each time and never copied into t3.settings.
 const ROWS = [
@@ -141,7 +146,13 @@ export function settingsView(view) {
         .on_click((_e, cx) => { view.section = s.id; view.picking = null; view.pageScroll.scroll_to_item(0); cx.notify(); })
         .child(svg(s.icon).size(16).text_color(on ? t.accent : t.muted))
         .child(div().flex_1().text_size(14).text_color(on ? t.foreground : t.muted).child(s.title)), 6);
-    }));
+    }))
+    .child(div().flex_1())
+    .children(ELSEWHERE.map((s) => stop(view, t, `st-e-${s.id}`, h_flex().id(`st-e-${s.id}`).gap(10).px(10).py(7).items_center().rounded(6).cursor_pointer()
+      .hover((st) => st.bg(t.hover)).role("button").accessibility_label(s.title)
+      .on_click(() => { done(); run(s.command); })
+      .child(svg(s.icon).size(16).text_color(t.muted))
+      .child(div().flex_1().text_size(14).text_color(t.muted).child(s.title)), 6)));
   const section = SECTIONS.find((s) => s.id === view.section) ?? SECTIONS[0];
   const rows = ROWS.filter((r) => r.section === section.id), at = onStop(view);
   // Tab onto a row out of sight brings it in; the page's first child is its heading.

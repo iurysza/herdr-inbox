@@ -211,9 +211,8 @@ export default class WorkspaceChrome extends View {
       // T3's footer, whatever height the layout gives the block (docs/internals/t3-tokens.md「规则」P3).
       return focusRoot(this, div().size_full().bg(t.chrome).px(8).pt(4).child(h_flex().h(32).gap(8).items_center()
         .child(h_flex().id("footer-buttons").flex_none().gap(GROUP_GAP).items_center()
-          .child(button("settings", "mods/t3-chrome/icons/settings.svg", "Settings", () => run("app.settings"), "app.settings"))
-          .child(button("t3-settings", "mods/t3-chrome/icons/sliders-horizontal.svg", "Herdr Inbox settings", () => run("t3-tabs.settings"), "t3-tabs.settings"))
-          .child(button("shortcuts", "mods/t3-chrome/icons/keyboard.svg", "Keyboard shortcuts", () => run("t3-tabs.shortcuts"), "t3-tabs.shortcuts"))
+          // Herdr's own Settings and Keyboard shortcuts are in its dialog (settings.js).
+          .child(button("t3-settings", "mods/t3-chrome/icons/settings.svg", "Herdr Inbox settings", () => run("t3-tabs.settings"), "t3-tabs.settings"))
           // Clean up: what closes and what still runs, in the dialog t3-tabs opens (ADR 0020).
           .child(button("clean-up", "mods/t3-chrome/icons/trash-2.svg", "Clean up", () => run("t3-tabs.cleanup"), "t3-tabs.cleanup")))
         .child(noticeSlot)
