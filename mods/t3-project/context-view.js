@@ -5,13 +5,14 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input } from "gpui-base";
 import { settings, home } from "herdr";
 import { button } from "./button.js";
+import { kbdBtn, kbdOpenName, kbdSegWrap, kbdStop, kbdToggle } from "./kbd.js";
 import { alpha } from "./color.js";
 import { LIMIT, estTokens, formatTokens, formatTokensShort, formatTokensDetail, segments, budgetLevel, overBudgetText } from "./model.js";
 import { crewBuiltIn, crewIsScheduled, crewScheduleOn, resolveLead } from "./room-model.js";
 import { formatSchedule } from "./schedule.js";
 import { tipped } from "./tipped.js";
 import { dot, field, sectionLabel as labelOf, segmented } from "./parts.js";
-import { card, hairline, line, note, openName, openRow, quiet, readout, ruled, sectionWith, toggleSwitch } from "./settings-card.js";
+import { card, hairline, line, note, openRow, quiet, readout, ruled, sectionWith } from "./settings-card.js";
 import {
   normalizeContextProfile, allToolPatterns, hasCustomOverrides,
   liveWorkerTargets, parseWorkerArgv, startupDocRows, resolveToolInfo, resolveMcpInfo,
@@ -62,11 +63,11 @@ function modelRow(view, t, key, { value, sub, locked = false, busy = false, star
   const control = editing
     ? h_flex().flex_1().min_w(180).max_w(380).gap(6).items_center()
       .child(div().flex_1().min_w(0).child(field(t, `${id}-field`, { focused: true }).child(Input.new(view.editing.input).flex_1().h_full().text_size(12).font_family(mono()))))
-      .child(button(t, `${id}-save`, { text: busy ? "Saving…" : "Save", size: "xs", variant: "primary", surface: "card", disabled: busy, act: save }))
-      .child(button(t, `${id}-cancel`, { text: "Cancel", size: "xs", surface: "card", disabled: busy, act: (cx) => { view.stopEdit(); cx.notify(); } }))
+      .child(kbdBtn(view, t, `${id}-save`, button(t, `${id}-save`, { text: busy ? "Saving…" : "Save", size: "xs", variant: "primary", surface: "card", disabled: busy, act: save }), { disabled: busy }))
+      .child(kbdBtn(view, t, `${id}-cancel`, button(t, `${id}-cancel`, { text: "Cancel", size: "xs", surface: "card", disabled: busy, act: (cx) => { view.stopEdit(); cx.notify(); } }), { disabled: busy }))
     : h_flex().min_w(0).max_w_full().gap(6).items_center()
       .child(div().id(`${id}-value`).min_w(0).truncate().font_family(mono()).text_size(11).text_color(t.muted).child(value || "nexus default"))
-      .when(Boolean(start), (el) => el.child(button(t, `${id}-edit`, { icon: iconPath("pencil"), label: "Edit model", size: "micro", surface: "card", disabled: locked || busy, act: start })));
+      .when(Boolean(start), (el) => el.child(kbdBtn(view, t, `${id}-edit`, button(t, `${id}-edit`, { icon: iconPath("pencil"), label: "Edit model", size: "micro", surface: "card", disabled: locked || busy, act: start }), { size: "micro", disabled: locked || busy })));
   return settingRow(t, id, "Model", err || sub, control, Boolean(err));
 }
 
@@ -94,13 +95,13 @@ export const contextRole = (profile, { kind, liveInfo }) => liveInfo ?? (kind ==
 
 function targetRow(view, t, activeTarget, key, id, label, { mark, tip = "" } = /** @type {any} */ ({})) {
   const on = activeTarget === key;
-  return tipped(view, t, id, tip, h_flex().h(30).px(10).gap(8).flex_none().min_w(0).items_center().rounded(6).cursor_pointer().text_size(13)
+  return tipped(view, t, id, tip, kbdStop(view, t, id, h_flex().h(30).px(10).gap(8).flex_none().min_w(0).items_center().rounded(6).cursor_pointer().text_size(13)
     .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_medium().bg(alpha(t.foreground, "12")))
     .when(!on, (el) => el.hover((s) => s.text_color(t.foreground).bg(alpha(t.foreground, "08"))))
     .role("tab").aria_selected(on).accessibility_label(label)
     .on_click((_e, cx) => view.selectContextTarget(key, cx))
     .child(div().flex_1().min_w(0).truncate().child(label))
-    .when(Boolean(mark), (el) => el.child(mark)));
+    .when(Boolean(mark), (el) => el.child(mark)), 6));
 }
 
 function targetList(view, t, { activeTarget, liveWorkers, chief }) {
@@ -124,12 +125,12 @@ const targetName = ({ kind, crew, live, chief }) => crew?.title ?? live?.label ?
 function targetPicker(view, t, target) {
   const open = view.ctxPicking;
   return v_flex().id("t3-ctx-picker").flex_none().mx(8).mt(8).rounded(8).border(1).border_color(hairline(t)).bg(alpha(t.foreground, "06"))
-    .child(h_flex().id("t3-ctx-picker-row").h(36).px(12).gap(8).min_w(0).items_center().rounded(8).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0a")))
+    .child(kbdStop(view, t, "t3-ctx-picker-row", h_flex().id("t3-ctx-picker-row").h(36).px(12).gap(8).min_w(0).items_center().rounded(8).cursor_pointer().hover((s) => s.bg(alpha(t.foreground, "0a")))
       .role("button").accessibility_label(`Showing ${targetName(target)}. Choose whose context to show`)
       .on_click((_e, cx) => { view.ctxPicking = !open; cx.notify(); })
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_medium().child(targetName(target)))
       .when(!open && Boolean(view.leadContextDirty?.dirty), (el) => el.child(dot(WARN)))
-      .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
+      .child(svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)), 8))
     .when(open, (el) => el.child(div().h(1).bg(hairline(t))).child(div().p(4).child(targetList(view, t, target))));
 }
 
@@ -147,14 +148,14 @@ function applyBar(view, t, p, liveTerms, chief = false) {
         .child(div().id("t3-ctx-apply-text").text_size(12).font_medium().child(live ? `${who} context changed` : `Saved · applies when ${who} wakes`))
         .when(items.length > 0 && live, (el) => el.child(div().id("t3-ctx-apply-detail").min_w(0).truncate().text_size(11).text_color(t.dim).child(items.join(", ")))))
       .child(h_flex().id("t3-ctx-apply-actions").flex_none().gap(6).items_center()
-        .when(Boolean(pending.hasConfigChanges), (el) => el.child(tipped(view, t, "t3-ctx-revert", `Undo ${who} skill, tool and MCP changes`, button(t, "t3-ctx-revert", {
-          text: view.ctxSaving ? "Reverting…" : "Revert", variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.revertLeadContext(cx) }))))
+        .when(Boolean(pending.hasConfigChanges), (el) => el.child(tipped(view, t, "t3-ctx-revert", `Undo ${who} skill, tool and MCP changes`, kbdBtn(view, t, "t3-ctx-revert", button(t, "t3-ctx-revert", {
+          text: view.ctxSaving ? "Reverting…" : "Revert", variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.revertLeadContext(cx) }), { disabled: off }))))
         .child(live
-          ? tipped(view, t, "t3-ctx-apply", `Reload ${who} with updated context`, button(t, "t3-ctx-apply", {
-            text: reload.busy ? "Reloading…" : "Apply changes", icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"), variant: "primary", size: "xs", disabled: off, act: (cx) => view.reloadLeadContext(cx) }))
-          : tipped(view, t, "t3-ctx-wake-lead", `Start ${who} with updated context`, button(t, "t3-ctx-wake-lead", {
-            text: reload.busy ? "Waking…" : `Wake ${who}`, icon: iconPath(reload.busy ? "loader-circle" : "play"), variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.wakeLeadContext(cx) })))
-        .when(!reload.busy, (el) => el.child(tipped(view, t, "t3-ctx-apply-dismiss", "Dismiss notice", button(t, "t3-ctx-apply-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => view.dismissLeadContextBanner(cx) }))))))
+          ? tipped(view, t, "t3-ctx-apply", `Reload ${who} with updated context`, kbdBtn(view, t, "t3-ctx-apply", button(t, "t3-ctx-apply", {
+            text: reload.busy ? "Reloading…" : "Apply changes", icon: iconPath(reload.busy ? "loader-circle" : "refresh-cw"), variant: "primary", size: "xs", disabled: off, act: (cx) => view.reloadLeadContext(cx) }), { disabled: off }))
+          : tipped(view, t, "t3-ctx-wake-lead", `Start ${who} with updated context`, kbdBtn(view, t, "t3-ctx-wake-lead", button(t, "t3-ctx-wake-lead", {
+            text: reload.busy ? "Waking…" : `Wake ${who}`, icon: iconPath(reload.busy ? "loader-circle" : "play"), variant: "outline", size: "xs", surface: "card", disabled: off, act: (cx) => view.wakeLeadContext(cx) }), { disabled: off })))
+        .when(!reload.busy, (el) => el.child(tipped(view, t, "t3-ctx-apply-dismiss", "Dismiss notice", kbdBtn(view, t, "t3-ctx-apply-dismiss", button(t, "t3-ctx-apply-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => view.dismissLeadContextBanner(cx) }), { size: "micro" }))))))
     .when(Boolean(reload.error), (el) => el.child(div().id("t3-ctx-apply-err").text_size(11).line_height("16px").text_color(OVER).child(reload.error)));
 }
 
@@ -168,8 +169,8 @@ function notices(view, t, p, target, liveTerms) {
     .when(Boolean(saved) && !view.ctxError, (el) => el.child(h_flex().id("t3-ctx-saved").mx(8).min_h(32).pl(12).pr(6).gap(6).items_center().rounded(8).border(1).border_color(hairline(t)).bg(alpha(t.foreground, "06"))
       .child(svg(iconPath("check")).size(12).flex_none().text_color(OK))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(saved))
-      .when(Boolean(undo), (e) => e.child(button(t, "t3-ctx-undo", { text: "Undo", size: "micro", surface: "card", disabled: view.ctxSaving, act: (cx) => view.undoCrewRole(cx) })))
-      .child(button(t, "t3-ctx-saved-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => { view.ctxSaved = ""; view.ctxUndo = null; cx.notify(); } }))));
+      .when(Boolean(undo), (e) => e.child(kbdBtn(view, t, "t3-ctx-undo", button(t, "t3-ctx-undo", { text: "Undo", size: "micro", surface: "card", disabled: view.ctxSaving, act: (cx) => view.undoCrewRole(cx) }), { size: "micro", disabled: view.ctxSaving })))
+      .child(kbdBtn(view, t, "t3-ctx-saved-dismiss", button(t, "t3-ctx-saved-dismiss", { icon: iconPath("x"), label: "Dismiss", size: "micro", surface: "card", act: (cx) => { view.ctxSaved = ""; view.ctxUndo = null; cx.notify(); } }), { size: "micro" }))));
 }
 
 // ---- The cards ----
@@ -202,35 +203,35 @@ function skillsSection(view, t, profile, target, { crew = null, locked = false, 
   const skillRow = (s) => (edge) => {
     const has = on.has(low(s.name)), key = domKey(s.name), byName = fixed && has && named.has(low(s.name));
     return edge(line(`t3-ctx-skill-${key}`)).min_h(34).py(4).pl(36)
-      .child(openName(view, t, `t3-ctx-skill-open-${key}`, { tip: s.path ? `Preview ${shortHome(s.path)}` : "", label: `Preview ${s.name} SKILL.md`, on: Boolean(s.path) && preview === `skill:${s.dirName || s.name}`, act: s.path && ((cx) => view.openSkillFile(s, cx)) },
+      .child(kbdOpenName(view, t, `t3-ctx-skill-open-${key}`, { tip: s.path ? `Preview ${shortHome(s.path)}` : "", label: `Preview ${s.name} SKILL.md`, on: Boolean(s.path) && preview === `skill:${s.dirName || s.name}`, act: s.path && ((cx) => view.openSkillFile(s, cx)) },
         div().min_w(0).truncate().text_size(12).text_color(has ? t.foreground : t.muted).child(s.name),
         s.manualOnly && readout(null, "manual", t.dim), s.projectLocal && readout(null, "local", t.dim), byName && readout(null, "by name", t.dim)))
       .when(Boolean(start) && start.has(low(s.name)) !== has, (el) => el.child(readout(`t3-ctx-skill-own-${key}`, "changed", t.accent)))
-      .child(toggleSwitch(view, t, `t3-ctx-skill-toggle-${key}`, { on: has, label: fixed ? "Fixed when it started" : why || (needed(s) && has ? "The Chief needs this skill to run nexus, so it stays on" : `Turn ${s.name} ${has ? "off" : "on"}`), locked: fixed || off || (needed(s) && has), act: press("skill", s.name) }));
+      .child(kbdToggle(view, t, `t3-ctx-skill-toggle-${key}`, { on: has, label: fixed ? "Fixed when it started" : why || (needed(s) && has ? "The Chief needs this skill to run nexus, so it stays on" : `Turn ${s.name} ${has ? "off" : "on"}`), locked: fixed || off || (needed(s) && has), act: press("skill", s.name) }));
   };
   const groupRows = (g) => {
     const key = `cat:${g.cat}`, open = Boolean(query) || view.ctxOpen.has(key), id = domKey(g.cat);
     return [(edge) => edge(line(`t3-ctx-cat-${id}`))
-      .child(openName(view, t, `t3-ctx-cat-open-${id}`, { tip: "", label: `${open ? "Hide" : "Show"} ${g.cat} skills`, on: false, act: (cx) => view.toggleContextOpen(key, cx) },
+      .child(kbdOpenName(view, t, `t3-ctx-cat-open-${id}`, { tip: "", label: `${open ? "Hide" : "Show"} ${g.cat} skills`, on: false, act: (cx) => view.toggleContextOpen(key, cx) },
         svg(iconPath(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim), div().min_w(0).truncate().text_size(13).text_color(g.n ? t.foreground : t.muted).child(g.cat)))
       .when(g.n > 0 && g.n < g.list.length, (el) => el.child(readout(`t3-ctx-cat-count-${id}`, `${g.n} of ${g.list.length}`, t.dim)))
-      .child(toggleSwitch(view, t, `t3-ctx-cat-toggle-${id}`, { on: g.n > 0, mixed: g.n > 0 && !g.all, label: fixed ? "Fixed when it started" : why || `Turn all ${g.cat} skills ${anyOn(g) ? "off" : "on"}`, locked: fixed || off, act: press("category", g.cat) })),
+      .child(kbdToggle(view, t, `t3-ctx-cat-toggle-${id}`, { on: g.n > 0, mixed: g.n > 0 && !g.all, label: fixed ? "Fixed when it started" : why || `Turn all ${g.cat} skills ${anyOn(g) ? "off" : "on"}`, locked: fixed || off, act: press("category", g.cat) })),
     ...(open ? g.shown.map(skillRow) : [])];
   };
   // A live worker's can't be turned on, so the ones it lacks fold into one row.
   const without = fixed && !query ? groups.filter((g) => !g.n) : [], showWithout = view.ctxOpen.has("cat:__filtered");
   const rows = [
-    (edge) => edge(line("t3-ctx-skill-find")).py(4).child(svg(iconPath("search")).size(14).flex_none().text_color(t.dim))
+    (edge) => edge(line("t3-ctx-skill-find")).py(4).child(svg(iconPath("search")).size(14).flex_none().text_color(view.ctxFinding ? t.foreground : t.dim))
       .child(Input.new(view.ctxSkillInput).flex_1().min_w(0).h(26).text_size(12).text_color(t.foreground))
-      .when(Boolean(query), (el) => el.child(button(t, "t3-ctx-skill-find-clear", { icon: iconPath("x"), label: "Clear", size: "micro", surface: "card", act: (cx) => { view.ctxSkillInput.set_value(""); cx.notify(); } }))),
+      .when(Boolean(query), (el) => el.child(kbdBtn(view, t, "t3-ctx-skill-find-clear", button(t, "t3-ctx-skill-find-clear", { icon: iconPath("x"), label: "Clear", size: "micro", surface: "card", act: (cx) => { view.ctxSkillInput.set_value(""); cx.notify(); } }), { size: "micro" }))),
     ...groups.filter((g) => !without.includes(g)).flatMap(groupRows),
-    ...(without.length ? [(edge) => openRow(t, "t3-ctx-cats-filtered", edge, { label: "Categories it was started without", act: (cx) => view.toggleContextOpen("cat:__filtered", cx) })
+    ...(without.length ? [(edge) => kbdStop(view, t, "t3-ctx-cats-filtered", openRow(t, "t3-ctx-cats-filtered", edge, { label: "Categories it was started without", act: (cx) => view.toggleContextOpen("cat:__filtered", cx) })
       .child(svg(iconPath(showWithout ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(`Started without ${without.length === 1 ? "1 category" : `${without.length} categories`}`))] : []),
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted).child(`Started without ${without.length === 1 ? "1 category" : `${without.length} categories`}`)), 8)] : []),
     ...(showWithout ? without.flatMap(groupRows) : []),
     ...(groups.length ? [] : [quiet(t, "t3-ctx-skills-none", query ? "No skill matches." : "No skills found.")]),
   ];
-  const side = [crew?.changed && button(t, "t3-ctx-crew-reset", { text: crew.extends ? "Undo its changes" : "Use Workers' skills", label: "Clear this role's own skill changes", size: "micro", surface: "card", disabled: off, act: (cx) => view.resetCrewSkills(target.crew.id, cx) })];
+  const side = [crew?.changed && kbdBtn(view, t, "t3-ctx-crew-reset", button(t, "t3-ctx-crew-reset", { text: crew.extends ? "Undo its changes" : "Use Workers' skills", label: "Clear this role's own skill changes", size: "micro", surface: "card", disabled: off, act: (cx) => view.resetCrewSkills(target.crew.id, cx) }), { size: "micro", disabled: off })];
   return sectionWith(t, "t3-ctx-sec-skills", "Skills", side, ruled(t, "t3-ctx-skills", rows))
     .when(Boolean(crew), (el) => el.child(note(t, "t3-ctx-skills-note", why || "It starts with the Workers' skills.")))
     .when(Boolean(live?.inferred), (el) => el.child(note(t, "t3-ctx-skills-note", "Its command line can't be read, so these are the Workers' defaults.")));
@@ -243,9 +244,9 @@ function toolsSection(view, t, profile, target) {
   const rows = allToolPatterns(profile, live ? excluded : []).map((pat) => (edge) => {
     const on = !out.has(low(pat)), key = domKey(pat), about = known.get(low(pat))?.summary ?? "";
     return edge(line(`t3-ctx-tool-${key}`))
-      .child(openName(view, t, `t3-ctx-tool-open-${key}`, { tip: about, label: `Inspect tool policy ${pat}`, on: preview === `tool:${low(pat)}`, act: (cx) => view.openToolInfo(pat, cx) },
+      .child(kbdOpenName(view, t, `t3-ctx-tool-open-${key}`, { tip: about, label: `Inspect tool policy ${pat}`, on: preview === `tool:${low(pat)}`, act: (cx) => view.openToolInfo(pat, cx) },
         div().min_w(0).truncate().font_family(mono()).text_size(12).text_color(on ? t.foreground : t.muted).child(pat)))
-      .child(toggleSwitch(view, t, `t3-ctx-tool-toggle-${key}`, { on, label: live ? "Fixed when it started" : on ? `Exclude ${pat}` : `Allow ${pat}`, locked: Boolean(live) || view.ctxSaving, act: (cx) => view.toggleContextTool(target.kind, pat, cx) }));
+      .child(kbdToggle(view, t, `t3-ctx-tool-toggle-${key}`, { on, label: live ? "Fixed when it started" : on ? `Exclude ${pat}` : `Allow ${pat}`, locked: Boolean(live) || view.ctxSaving, act: (cx) => view.toggleContextTool(target.kind, pat, cx) }));
   });
   return sectionWith(t, "t3-ctx-sec-tools", "Tools", [], ruled(t, "t3-ctx-tools", rows));
 }
@@ -256,9 +257,9 @@ function mcpSection(view, t, profile, target) {
   const rows = servers.map((srv) => (edge) => {
     const on = has.has(low(srv.name)), key = domKey(srv.name);
     return edge(line(`t3-ctx-mcp-${key}`))
-      .child(openName(view, t, `t3-ctx-mcp-open-${key}`, { tip: srv.description || srv.target, label: `Inspect MCP server ${srv.name}`, on: preview === `mcp:${low(srv.name)}`, act: (cx) => view.openMcpInfo(srv.name, cx) },
+      .child(kbdOpenName(view, t, `t3-ctx-mcp-open-${key}`, { tip: srv.description || srv.target, label: `Inspect MCP server ${srv.name}`, on: preview === `mcp:${low(srv.name)}`, act: (cx) => view.openMcpInfo(srv.name, cx) },
         div().min_w(0).truncate().text_size(12).text_color(on ? t.foreground : t.muted).child(srv.name)))
-      .child(toggleSwitch(view, t, `t3-ctx-mcp-toggle-${key}`, { on, label: live ? "Fixed when it started" : `Turn ${srv.name} ${on ? "off" : "on"}`, locked: Boolean(live) || view.ctxSaving, act: (cx) => view.toggleContextMcp(target.kind, srv.name, cx) }));
+      .child(kbdToggle(view, t, `t3-ctx-mcp-toggle-${key}`, { on, label: live ? "Fixed when it started" : `Turn ${srv.name} ${on ? "off" : "on"}`, locked: Boolean(live) || view.ctxSaving, act: (cx) => view.toggleContextMcp(target.kind, srv.name, cx) }));
   });
   return sectionWith(t, "t3-ctx-sec-mcps", "MCP servers", [],
     ruled(t, "t3-ctx-mcps", rows.length ? rows : [quiet(t, "t3-ctx-mcps-empty", "No MCP servers configured in ~/.pi/agent/mcp.json")]));
@@ -278,14 +279,15 @@ function startSection(view, t, p, isLead, chief = false) {
   const rows = startupDocRows(p, isLead).map((r) => (edge) => {
     const node = r.file ? `core:${r.file.abs || r.file.name}` : "", open = r.file ? (cx) => view.openContextFile(node, cx) : r.generated ? (cx) => view.previewCompiledPrompt(role, cx) : null;
     const tip = [r.src, r.generated && `opens the whole ${name} prompt`, formatTokensDetail(r.bytes), r.warn && "near or over its cap"].filter(Boolean).join(" · ");
-    return tipped(view, t, `t3-ctx-doc-${r.key}`, tip, openRow(t, `t3-ctx-doc-${r.key}`, edge, { on: Boolean(node) && preview === node, label: r.generated ? `Preview compiled ${name} prompt (${r.label})` : `Preview ${r.label}`, act: open })
+    const row = openRow(t, `t3-ctx-doc-${r.key}`, edge, { on: Boolean(node) && preview === node, label: r.generated ? `Preview compiled ${name} prompt (${r.label})` : `Preview ${r.label}`, act: open })
       .child(div().size(8).flex_none().rounded(2).bg(SEG[r.key] ?? t.dim).when(!r.bytes, (el) => el.opacity(0.38)))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(r.bytes ? t.foreground : t.dim).child(r.label))
       .when(r.warn, (el) => el.child(dot(WARN)))
-      .child(readout(null, formatTokens(r.bytes), t.dim)));
+      .child(readout(null, formatTokens(r.bytes), t.dim));
+    return tipped(view, t, `t3-ctx-doc-${r.key}`, tip, open ? kbdStop(view, t, `t3-ctx-doc-${r.key}`, row, 8) : row);
   });
-  return sectionWith(t, "t3-ctx-sec-start", "Starts with", [button(t, "t3-ctx-preview-prompt", { text: view.ctxCompiling ? "Compiling…" : `Preview ${name} prompt`, icon: view.ctxCompiling ? iconPath("loader-circle") : undefined, size: "micro", surface: "card",
-    on: preview === `prompt:${role}`, disabled: Boolean(view.ctxCompiling), act: (cx) => view.previewCompiledPrompt(role, cx) })], ruled(t, "t3-ctx-start", [bar, ...rows]))
+  return sectionWith(t, "t3-ctx-sec-start", "Starts with", [kbdBtn(view, t, "t3-ctx-preview-prompt", button(t, "t3-ctx-preview-prompt", { text: view.ctxCompiling ? "Compiling…" : `Preview ${name} prompt`, icon: view.ctxCompiling ? iconPath("loader-circle") : undefined, size: "micro", surface: "card",
+    on: preview === `prompt:${role}`, disabled: Boolean(view.ctxCompiling), act: (cx) => view.previewCompiledPrompt(role, cx) }), { size: "micro", disabled: Boolean(view.ctxCompiling) })], ruled(t, "t3-ctx-start", [bar, ...rows]))
     .when(Boolean(view.ctxCompileError), (el) => el.child(div().id("t3-ctx-compile-err").px(21).text_size(11).text_color(OVER).child(view.ctxCompileError)));
 }
 
@@ -296,9 +298,10 @@ function harnessSection(view, t, profile, target) {
   const rows = files.map((f, i) => (edge) => {
     const skipped = Boolean(f.skippedReason), from = f.scope === "folder" ? (isLead ? "From folders in nexus.json (--add-dir)" : "From primary folder in nexus.json") : "";
     const tip = [f.path, from || f.scope, skipped && `Skipped: ${f.skippedReason}`, (!skipped || f.bytes > 0) && formatTokensDetail(f.bytes)].filter(Boolean).join(" · ");
-    return tipped(view, t, `t3-ctx-hf-${i}`, tip, openRow(t, `t3-ctx-hf-${i}`, edge, { on: Boolean(f.path) && preview === `harness:file:${f.path}`, label: `Preview ${f.label}`, act: f.path && ((cx) => view.openHarnessFile(f, "file", cx)) })
+    const row = openRow(t, `t3-ctx-hf-${i}`, edge, { on: Boolean(f.path) && preview === `harness:file:${f.path}`, label: `Preview ${f.label}`, act: f.path && ((cx) => view.openHarnessFile(f, "file", cx)) })
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(skipped ? t.dim : t.foreground).child(f.label))
-      .child(skipped ? readout(`t3-ctx-hf-skip-${i}`, "skipped", WARN) : readout(`t3-ctx-hf-tok-${i}`, formatTokenCount(f.estimatedTokens, f.bytes), t.dim)));
+      .child(skipped ? readout(`t3-ctx-hf-skip-${i}`, "skipped", WARN) : readout(`t3-ctx-hf-tok-${i}`, formatTokenCount(f.estimatedTokens, f.bytes), t.dim));
+    return tipped(view, t, `t3-ctx-hf-${i}`, tip, f.path ? kbdStop(view, t, `t3-ctx-hf-${i}`, row, 8) : row);
   });
   return sectionWith(t, "t3-ctx-sec-harness", `Loaded by ${name || "the harness"}`, [tipped(view, t, "t3-ctx-sec-harness-right", formatTokensDetail(role?.totalBytes ?? 0), readout("t3-ctx-sec-harness-right", formatTokenCount(role?.estimatedTokens ?? 0, role?.totalBytes ?? 0), t.dim))],
     ruled(t, "t3-ctx-harness", rows.length ? rows : [quiet(t, "t3-ctx-hf-empty", "No instruction files found.")]))
@@ -311,16 +314,16 @@ function rolePage(view, t, p, profile, target) {
   const isLead = target.kind === "lead", live = target.liveInfo, key = isLead ? "lead.model" : "workerDefaults.model", role = contextRole(profile, target);
   const model = live ? live.model || live.harness : p.config[key] || role?.model || role?.harness || "";
   const reset = !live && profile && hasCustomOverrides(profile, target.kind) && tipped(view, t, "t3-ctx-reset", `Clear every skill, tool and MCP change made to ${target.chief ? "the Chief" : isLead ? "the Lead" : "the Workers"}`,
-    button(t, "t3-ctx-reset", { text: "Reset defaults", size: "xs", variant: "outline", surface: "card", disabled: view.ctxSaving, act: (cx) => view.resetContextTarget(target.kind, cx) }));
+    kbdBtn(view, t, "t3-ctx-reset", button(t, "t3-ctx-reset", { text: "Reset defaults", size: "xs", variant: "outline", surface: "card", disabled: view.ctxSaving, act: (cx) => view.resetContextTarget(target.kind, cx) }), { disabled: view.ctxSaving }));
   const reloadBtn = target.chief && isLead && tipped(view, t, "t3-ctx-chief-reload", "Restart Chief in a fresh terminal with current settings",
-    button(t, "t3-ctx-chief-reload", { text: view.leadReload?.busy ? "Reloading…" : "Reload Chief", icon: iconPath(view.leadReload?.busy ? "loader-circle" : "refresh-cw"), size: "xs", variant: "outline", surface: "card", disabled: Boolean(view.leadReload?.busy || view.ctxSaving), act: (cx) => view.reloadLeadContext(cx) }));
+    kbdBtn(view, t, "t3-ctx-chief-reload", button(t, "t3-ctx-chief-reload", { text: view.leadReload?.busy ? "Reloading…" : "Reload Chief", icon: iconPath(view.leadReload?.busy ? "loader-circle" : "refresh-cw"), size: "xs", variant: "outline", surface: "card", disabled: Boolean(view.leadReload?.busy || view.ctxSaving), act: (cx) => view.reloadLeadContext(cx) }), { disabled: Boolean(view.leadReload?.busy || view.ctxSaving) }));
   const headActions = reset || reloadBtn ? h_flex().gap(6).items_center().when(Boolean(reset), (el) => el.child(reset)).when(Boolean(reloadBtn), (el) => el.child(reloadBtn)) : null;
   const about = isLead ? "Changes apply when it reloads." : live ? `Running in ${live.address}. Its setup was fixed when it started.`
     : "The defaults for new workers and crew roles.";
   // pi takes the level from the model's ending.
   const { base, level } = splitModel(model), levels = ["low", "medium", "high", "xhigh", "max"], shown = !level || levels.includes(level) ? levels : THINKING.filter((x) => x === level || levels.includes(x));
   const thinking = target.chief && isLead && base && settingRow(t, "t3-ctx-thinking", "Thinking", level ? "" : "The harness's default",
-    segmented(t, "t3-ctx-thinking-seg", { items: shown.map((x) => ({ key: x, label: x })), value: level, disabled: view.busy.has(key), cellId: (x) => `t3-ctx-thinking-${x}`, pick: (x, cx) => { if (x !== level) view.setConfig(cx, key, `${base}:${x}`); } }));
+    segmented(t, "t3-ctx-thinking-seg", { items: shown.map((x) => ({ key: x, label: x })), value: level, disabled: view.busy.has(key), cellId: (x) => `t3-ctx-thinking-${x}`, pick: (x, cx) => { if (x !== level) view.setConfig(cx, key, `${base}:${x}`); }, wrap: kbdSegWrap(view, t, (x) => `t3-ctx-thinking-${x}`, { disabled: view.busy.has(key) }) }));
   const chips = live?.diffChips?.length ? div().id("t3-ctx-live-diffs").min_w(0).text_size(12).line_height("18px").text_color(WARN).child(`Differs from the defaults: ${live.diffChips.join(", ")}`) : null;
   return [pageHead(view, t, targetName(target), about, headActions, chips),
     ruled(t, "t3-ctx-settings", [modelRow(view, t, key, { value: model, sub: "", busy: view.busy.has(key),
@@ -336,13 +339,13 @@ function crewPage(view, t, profile, target) {
   const locked = Boolean(view.machine) || view.ctxSaving, there = view.machine ? "On another machine: change it there." : "";
   const doc = (name) => typeof docs[name] === "string" && ((edge) => {
     const node = view.crewDocNode(c.id, name), id = `t3-ctx-crew-doc-${name}`;
-    return edge(line(id)).child(openName(view, t, `${id}-open`, { tip: "", label: `Preview crew/${c.id}/${name}`, on: preview === node?.id, act: (cx) => view.openProjectPath(node.rel, cx, { node }) }, div().min_w(0).truncate().text_size(13).child(name)))
+    return edge(line(id)).child(kbdOpenName(view, t, `${id}-open`, { tip: "", label: `Preview crew/${c.id}/${name}`, on: preview === node?.id, act: (cx) => view.openProjectPath(node.rel, cx, { node }) }, div().min_w(0).truncate().text_size(13).child(name)))
       .child(readout(null, formatTokens(docs.bytes[name]), t.dim))
-      .child(tipped(view, t, `${id}-edit`, there || `Edit ${name}`, button(t, `${id}-edit`, { text: "Edit", label: `Edit ${name}`, size: "micro", surface: "card", disabled: Boolean(view.machine), act: (cx) => view.beginFileEdit(node, cx) })));
+      .child(tipped(view, t, `${id}-edit`, there || `Edit ${name}`, kbdBtn(view, t, `${id}-edit`, button(t, `${id}-edit`, { text: "Edit", label: `Edit ${name}`, size: "micro", surface: "card", disabled: Boolean(view.machine), act: (cx) => view.beginFileEdit(node, cx) }), { size: "micro", disabled: Boolean(view.machine) })));
   });
   const template = role?.extends && docs.templatePath && harnessFileNode({ label: `${role.extends} template`, path: docs.templatePath });
   const files = [doc("ROLE.md"),
-    template && ((edge) => edge(line("t3-ctx-crew-template")).child(openName(view, t, "t3-ctx-crew-template-open", { tip: "", label: "Preview its template", on: preview === template.id, act: (cx) => view.openHarnessFile({ label: `${role.extends} template`, path: docs.templatePath }, "file", cx) }, div().min_w(0).truncate().text_size(13).child("Template"))).child(readout(null, role.extends, t.dim))),
+    template && ((edge) => edge(line("t3-ctx-crew-template")).child(kbdOpenName(view, t, "t3-ctx-crew-template-open", { tip: "", label: "Preview its template", on: preview === template.id, act: (cx) => view.openHarnessFile({ label: `${role.extends} template`, path: docs.templatePath }, "file", cx) }, div().min_w(0).truncate().text_size(13).child("Template"))).child(readout(null, role.extends, t.dim))),
     doc("MEMORY.md"), doc("role.json")].filter(Boolean);
   const instructions = sectionWith(t, "t3-ctx-sec-crew-files", "Files", [], ruled(t, "t3-ctx-crew-files", files.length ? files : [quiet(t, "t3-ctx-crew-files-none", "It has no files of its own.")]));
   if (!role) return [head(crewBuiltIn(c) ? "Built into nexus. It has no settings of its own." : `Couldn't read crew/${c.id}/role.json, so its settings can't be changed here.`), instructions];
@@ -354,9 +357,9 @@ function crewPage(view, t, profile, target) {
     modelRow(view, t, key, { value: c.model || role.own.model || role.base.model, sub: there || (own ? "Save it empty to use the default" : "The default"), locked, busy: view.ctxSaving,
       start: (cx) => view.startCrewModel(c.id, own || "", cx), save: (cx) => view.saveCrewModel(c.id, cx) }),
     settingRow(t, "t3-ctx-writes", "File changes", (role.own.writes || role.base.writes) === "branch" ? "Commits to its own branch and never pushes" : "",
-      segmented(t, "t3-ctx-writes-seg", { items: [{ key: "none", label: "Read-only" }, { key: "branch", label: "Own branch" }], value: role.own.writes || role.base.writes, disabled: locked, cellId: (k) => `t3-ctx-writes-${k}`, pick: (k, cx) => view.setCrewWrites(c.id, k, cx) })),
+      segmented(t, "t3-ctx-writes-seg", { items: [{ key: "none", label: "Read-only" }, { key: "branch", label: "Own branch" }], value: role.own.writes || role.base.writes, disabled: locked, cellId: (k) => `t3-ctx-writes-${k}`, pick: (k, cx) => view.setCrewWrites(c.id, k, cx), wrap: kbdSegWrap(view, t, (k) => `t3-ctx-writes-${k}`, { disabled: locked }) })),
     settingRow(t, "t3-ctx-runs", "Runs", crewIsScheduled(c) ? `${formatSchedule(c.schedule) || "On a schedule"}${c.paused ? ", paused" : crewScheduleOn(c) ? "" : ", off"}` : c.triggers.includes("event") ? "On events" : "When the Lead asks",
-      button(t, "t3-ctx-open-crew", { text: "Open Crew", label: `Open ${c.title} in Crew`, size: "xs", variant: "outline", surface: "card", act: (cx) => view.openInCrew(c.id, cx) })),
+      kbdBtn(view, t, "t3-ctx-open-crew", button(t, "t3-ctx-open-crew", { text: "Open Crew", label: `Open ${c.title} in Crew`, size: "xs", variant: "outline", surface: "card", act: (cx) => view.openInCrew(c.id, cx) }))),
   ]);
   return [head("Changes apply to its next run."),
     settingsCard,
@@ -366,8 +369,11 @@ function crewPage(view, t, profile, target) {
 }
 
 function projectPage(view, t, p) {
-  const folders = [...new Set([p.dir, ...(p.folders ?? [])].filter(Boolean))].map((path, i) => (edge) => tipped(view, t, `t3-ctx-folder-${i}`, view.machine ? "On another machine" : "Open in Finder", openRow(t, `t3-ctx-folder-${i}`, edge, { label: `Open ${path}`, act: view.machine ? null : () => view.openOut(path) })
-    .child(svg(iconPath("folder")).size(14).flex_none().text_color(t.dim)).child(div().flex_1().min_w(0).truncate().text_size(13).child(shortHome(path)))));
+  const folders = [...new Set([p.dir, ...(p.folders ?? [])].filter(Boolean))].map((path, i) => (edge) => {
+    const row = openRow(t, `t3-ctx-folder-${i}`, edge, { label: `Open ${path}`, act: view.machine ? null : () => view.openOut(path) })
+      .child(svg(iconPath("folder")).size(14).flex_none().text_color(t.dim)).child(div().flex_1().min_w(0).truncate().text_size(13).child(shortHome(path)));
+    return tipped(view, t, `t3-ctx-folder-${i}`, view.machine ? "On another machine" : "Open in Finder", view.machine ? row : kbdStop(view, t, `t3-ctx-folder-${i}`, row, 8));
+  });
   return [view.width >= CONTEXT_SPLIT_WIDTH && pageHead(view, t, p.name || p.slug, ""),
     filesSection(view, t, p),
     folders.length > 0 && sectionWith(t, "t3-ctx-sec-folders", "Folders", [], ruled(t, "t3-ctx-folders", folders))];
@@ -378,7 +384,7 @@ function filesSection(view, t, p) {
   const b = view.browser, rows = b?.rows ?? [], limit = view.ctxFilesLimit || 100, left = Math.max(0, rows.length - limit), picked = b?.selectedNode?.() ?? null;
   const tree = rows.length
     ? v_flex().id("t3-ctx-files-rows").w_full().min_w(0).children(rows.slice(0, limit).map((row, i) => b.renderRow(t, row, i)))
-      .when(left > 0, (el) => el.child(h_flex().py(4).justify_center().child(button(t, "t3-ctx-files-more", { text: `Show more (${left} remaining)`, size: "micro", surface: "card", act: (cx) => { view.ctxFilesLimit = limit + 100; cx.notify(); } }))))
+      .when(left > 0, (el) => el.child(h_flex().py(4).justify_center().child(kbdBtn(view, t, "t3-ctx-files-more", button(t, "t3-ctx-files-more", { text: `Show more (${left} remaining)`, size: "micro", surface: "card", act: (cx) => { view.ctxFilesLimit = limit + 100; cx.notify(); } }), { size: "micro" }))))
     : b?.renderEmpty ? div().h(96).w_full().child(b.renderEmpty(t)) : div();
   return sectionWith(t, "t3-ctx-sec-files", "Files", [],
     card(t, "t3-ctx-files", [b.renderFilterBar(t), div().py(4).child(tree), picked && picked.kind !== "folder" && b.renderActionBar(t, picked)].filter(Boolean)));
@@ -409,9 +415,9 @@ export function renderToolInfoPreview(view, node, preview, t, liveTerms, _cx) {
 
   const header = h_flex().id("t3-ctx-tool-pv-head").flex_none().h(34).px(8).gap(4).items_center()
     .border_b(1).border_color(t.border)
-    .child(tipped(view, t, "t3-ctx-tool-pv-back", "Close preview (esc)", button(t, "t3-ctx-tool-pv-back", { text: "Back", icon: iconPath("arrow-left"), label: "Close preview", size: "xs", surface: "card", act: (c) => view.browser.closePreview(c) })))
+    .child(tipped(view, t, "t3-ctx-tool-pv-back", "Close preview (esc)", kbdBtn(view, t, "t3-ctx-tool-pv-back", button(t, "t3-ctx-tool-pv-back", { text: "Back", icon: iconPath("arrow-left"), label: "Close preview", size: "xs", surface: "card", act: (c) => view.browser.closePreview(c) }))))
     .child(div().id("t3-ctx-tool-pv-name").flex_1().min_w(0).px(4).truncate().font_family(mono()).text_size(12).font_medium().text_color(t.foreground).child(info.pattern))
-    .child(tipped(view, t, "t3-ctx-tool-pv-expand", preview?.expanded ? "Split view (f)" : "Expand preview (f)", button(t, "t3-ctx-tool-pv-expand", { icon: iconPath(preview?.expanded ? "minimize-2" : "maximize-2"), label: preview?.expanded ? "Split view" : "Expand preview", size: "xs", surface: "card", act: (c) => view.browser.setExpanded(!preview?.expanded, c) })));
+    .child(tipped(view, t, "t3-ctx-tool-pv-expand", preview?.expanded ? "Split view (f)" : "Expand preview (f)", kbdBtn(view, t, "t3-ctx-tool-pv-expand", button(t, "t3-ctx-tool-pv-expand", { icon: iconPath(preview?.expanded ? "minimize-2" : "maximize-2"), label: preview?.expanded ? "Split view" : "Expand preview", size: "xs", surface: "card", act: (c) => view.browser.setExpanded(!preview?.expanded, c) }))));
 
   const body = div().id("t3-ctx-tool-pv-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
     .child(v_flex().w_full().max_w(640).px(20).py(18).gap(14)
@@ -468,9 +474,9 @@ export function renderMcpInfoPreview(view, node, preview, t, liveTerms, _cx) {
 
   const header = h_flex().id("t3-ctx-mcp-pv-head").flex_none().h(34).px(8).gap(4).items_center()
     .border_b(1).border_color(t.border)
-    .child(tipped(view, t, "t3-ctx-mcp-pv-back", "Close preview (esc)", button(t, "t3-ctx-mcp-pv-back", { text: "Back", icon: iconPath("arrow-left"), label: "Close preview", size: "xs", surface: "card", act: (c) => view.browser.closePreview(c) })))
+    .child(tipped(view, t, "t3-ctx-mcp-pv-back", "Close preview (esc)", kbdBtn(view, t, "t3-ctx-mcp-pv-back", button(t, "t3-ctx-mcp-pv-back", { text: "Back", icon: iconPath("arrow-left"), label: "Close preview", size: "xs", surface: "card", act: (c) => view.browser.closePreview(c) }))))
     .child(div().id("t3-ctx-mcp-pv-name").flex_1().min_w(0).px(4).truncate().font_family(mono()).text_size(12).font_medium().text_color(t.foreground).child(info.name))
-    .child(tipped(view, t, "t3-ctx-mcp-pv-expand", preview?.expanded ? "Split view (f)" : "Expand preview (f)", button(t, "t3-ctx-mcp-pv-expand", { icon: iconPath(preview?.expanded ? "minimize-2" : "maximize-2"), label: preview?.expanded ? "Split view" : "Expand preview", size: "xs", surface: "card", act: (c) => view.browser.setExpanded(!preview?.expanded, c) })));
+    .child(tipped(view, t, "t3-ctx-mcp-pv-expand", preview?.expanded ? "Split view (f)" : "Expand preview (f)", kbdBtn(view, t, "t3-ctx-mcp-pv-expand", button(t, "t3-ctx-mcp-pv-expand", { icon: iconPath(preview?.expanded ? "minimize-2" : "maximize-2"), label: preview?.expanded ? "Split view" : "Expand preview", size: "xs", surface: "card", act: (c) => view.browser.setExpanded(!preview?.expanded, c) }))));
 
   const body = div().id("t3-ctx-mcp-pv-body").flex_1().min_h(0).w_full().overflow_y_scrollbar()
     .child(v_flex().w_full().max_w(640).px(20).py(18).gap(14)
