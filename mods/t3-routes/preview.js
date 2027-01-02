@@ -79,7 +79,7 @@ export class RoutePreview extends BrowserView {
 
   reload(cx) {
     if (this.open?.error && this.open.mode === "annotate") { const { route, url, target } = this.open; this.annotate(route, url, target, cx); return; }
-    if (this.sock) this.send({ t: "reload" }); else this.resume(cx);
+    if (this.sock && !this.error) this.send({ t: "reload" }); else this.resume(cx);
   }
 
   // How a Plannotator session ends: done (notes sent, or not) closes the view and says so; an error stays, with Retry.
