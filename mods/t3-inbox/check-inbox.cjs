@@ -78,5 +78,16 @@ function inbox(agents, settings = {}, pins = []) {
     assert.deepEqual(h.ran.at(-1), ["agent.focus", { terminal: next }], `Working at the ${workingPosition}`);
   }
 
+  // A row lifted out of Pinned: its gap opens where the list's own order will put it.
+  const gap = (ordering) => {
+    const h = inbox([{ address: "pin", ago: 1 }, { address: "unread", ago: 50, status: "done" }, { address: "old", ago: 90 }], {}, ["pin"]);
+    h.view.ordering = ordering;
+    h.view.drag = { from: "pin", moved: true, height: 78, grab: 0, y: 300, target: { section: "active" } };
+    const model = h.view.compute(context([]), false);
+    return h.api.inboxDrag(h.view, t, model, h.api.inboxActions(h.view, model)).plan.gap;
+  };
+  assert.equal(gap("priority"), "old", "under an unread Done, which leads whatever its age");
+  assert.equal(gap("updated"), "unread", "by time alone when sorted so");
+
   console.log("ok: the Inbox's Undo, next card, drag, sweep and clock");
 })().catch((e) => { console.error(e); process.exit(1); });
