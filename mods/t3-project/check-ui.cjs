@@ -1811,6 +1811,35 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     Object.assign(env.herdr, real); env.liveTerminals = realTerms;
   }
 
+  // ---- The inspector: Refresh shows what it read, never another machine's run, and starting an agent gets the time nexus takes ----
+  {
+    const was = env.roomResponse, open = (o) => { env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w2", tab: "report", followUp: false, machine: null, overlay: "ov_r", ...o }; const v = new Project(), c = makeCx(); v.init({}, c); env.currentProps = {}; return [v, c]; };
+    const [v, c] = open();
+    assert.ok(find(v.render(c), "t3-ins-tabs"), "drawn from the page's last answer");
+    const fresh = ROOM_FIXTURE.agents.find((a) => a.taskId === "tsk_w2");
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, agents: [{ ...fresh, report: "Written since." }] }), stderr: "" });
+    fire(find(v.render(c), "t3-ins-refresh"), "on_click", {}, c); await c.flush();
+    assert.equal(find(v.render(c), "t3-ins-report-md-md").source, "Written since.");
+    fire(find(v.render(c), "t3-ins-report-copy"), "on_click", {}, c);
+    assert.ok(strings(find(v.render(c), "t3-ins-report-copy")).includes("Copied"));
+    fire(find(v.render(c), "t3-ins-tab-overview"), "on_click", {}, c);
+    fire(find(v.render(c), "t3-ins-parent"), "on_click", {}, c);
+    assert.equal(v.insCopied, "", "another session's report hasn't been copied");
+
+    env.roomResponse = () => ({ code: 0, stdout: JSON.stringify({ ...ROOM_FIXTURE, agents: [{ ...fresh, taskId: "tsk_other" }] }), stderr: "" });
+    const [far, fc] = open({ machine: "box" });
+    await fc.flush();
+    assert.ok(find(far.render(fc), "t3-ins-missing") && strings(far.render(fc)).some((x) => x.includes("was not returned")), "the same slug here isn't the other machine's, and another run isn't this one");
+
+    env.roomResponse = was;
+    const [w, wc] = open({ tab: "overview" });
+    fire(find(w.render(wc), "t3-ins-resume"), "on_click", {}, wc); await wc.flush();
+    fire(find(w.render(wc), "t3-ins-followup"), "on_click", {}, wc);
+    w.insFollowUp.taskInput.set_value("Go on");
+    fire(find(w.render(wc), "t3-fu-submit"), "on_click", {}, wc); await wc.flush();
+    for (const verb of ["resume", "spawn"]) assert.ok(env.execOpts.findLast(([, a]) => a.includes(verb))[2].timeout > 20000, `${verb}: nexus waits up to 20 s for the agent to start`);
+  }
+
   // ---- What a run made: any file in the project's folder previews, listed or not; a web page opens in the browser ----
   {
     const cx = makeCx(), p = new (loadMod(env))();

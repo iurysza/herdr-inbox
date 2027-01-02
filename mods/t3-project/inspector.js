@@ -19,8 +19,8 @@ import {
 
 const MOD = "mods/t3-project";
 const NEXUS_WAIT = 15000;
-// nexus lead --reload runs verifyStartup (up to 20s) before exiting.
-const NEXUS_RELOAD_WAIT = 45000;
+// What starts an agent (lead --reload, room resume, spawn) exits only once it is up, which nexus waits up to 20 s for.
+const NEXUS_START_WAIT = 45000;
 const WARN = "#d4a656", OVER = "#d46a6a", OK = "#7ca69c", BLUE = "#6e87a1", PURPLE = "#8a82a6", ART = "#a1748f";
 
 export const STATUS_COLOR = {
@@ -134,8 +134,21 @@ function releaseFollowUpInputs(view) {
   view.insFollowUp = null;
 }
 
+/** The page's last answer for this window's project; the same slug on another machine is another project. */
+function currentSnapshot(view) {
+  const snap = getRoomSnapshot(view.overlaySlug);
+  return snap && (snap.machine ?? null) === view.overlayMachine ? snap : null;
+}
+
 function currentRoom(view) {
-  return getRoomSnapshot(view.overlaySlug)?.room ?? emptyRoom({ available: false });
+  return currentSnapshot(view)?.room ?? emptyRoom({ available: false });
+}
+
+/** Keeps `agent` as just read, also over the page's older answer, which currentAgent reads first. */
+function keepAgent(view, agent) {
+  view.insFetchedAgent = agent;
+  const snap = currentSnapshot(view);
+  if (snap?.room?.agents) snap.room = { ...snap.room, agents: snap.room.agents.map((a) => (a.taskId === agent.taskId ? agent : a)) };
 }
 
 function currentAgent(view) {
@@ -156,6 +169,7 @@ function switchInspectorTask(view, taskId, cx, tab = "overview") {
   view.insWantFollowUp = false;
   view.insTaskId = taskId;
   view.insTab = tab;
+  view.insCopied = "";
   view.insLoading = false;
   view.insError = "";
   view.insResume = { busy: false, error: "", terminal: "" };
@@ -192,9 +206,9 @@ function refreshInspectorTask(view, cx) {
       cx.notify();
       return;
     }
-    const hit = norm.agents.find((a) => a.taskId === targetId) ?? norm.agents[0] ?? null;
+    const hit = norm.agents.find((a) => a.taskId === targetId) ?? null;
     if (hit) {
-      view.insFetchedAgent = hit;
+      keepAgent(view, hit);
       if (view.insWantFollowUp) { view.insWantFollowUp = false; openFollowUpDrawer(view, hit, cx); }
       if (view.insTab === "session" && hit.sessionId && view.insSession.taskId !== hit.taskId) {
         loadInspectorSession(view, hit, cx);
@@ -251,7 +265,7 @@ function runExplicitResume(view, agent, cx) {
   view.insResume = { busy: true, error: "", terminal: "" };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await nexusExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_START_WAIT);
     if (view.insResumeSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -300,14 +314,7 @@ function runResolveTask(view, agent, cx) {
       return;
     }
     view.insResolve = { busy: false, error: "", resolved: true };
-    view.insFetchedAgent = { ...agent, status: parsed.status, resolutionNote: parsed.note || agent.resolutionNote };
-    const snap = getRoomSnapshot(view.overlaySlug);
-    if (snap?.room?.agents) {
-      snap.room = {
-        ...snap.room,
-        agents: snap.room.agents.map((a) => (a.taskId === targetId ? { ...a, status: parsed.status, resolutionNote: parsed.note || a.resolutionNote } : a)),
-      };
-    }
+    keepAgent(view, { ...agent, status: parsed.status, resolutionNote: parsed.note || agent.resolutionNote });
     notify({ title: `Resolved ${agent.title}`, body: `Marked ${targetId} as ${parsed.status}.`, level: "info" });
     run(encodePanelLink("refresh", view.overlaySlug));
     cx.notify();
@@ -342,7 +349,7 @@ function refreshInspectorLiveLead(view, cx, preferredTerminal = "") {
     const byTerm = preferredTerminal ? leadOnTerminal(norm.agents, preferredTerminal, liveTerms) : null;
     const hit = byTerm ?? resolveLead(preferredTerminal ? { lead: { terminal: preferredTerminal } } : null, norm, liveTerms)?.agent ?? null;
     if (hit) {
-      view.insFetchedAgent = hit;
+      keepAgent(view, hit);
       if (hit.taskId !== targetId) {
         switchInspectorTask(view, hit.taskId, cx, view.insTab);
         return;
@@ -368,7 +375,7 @@ function runReloadLead(view, agent, cx) {
   view.insReload = { busy: true, error: "" };
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await nexusExec(argv, view.overlayMachine, NEXUS_RELOAD_WAIT);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_START_WAIT);
     if (view.insReloadSeq !== seq || view.insTaskId !== targetId) return;
     const raw = parseJson(res);
     if (!raw) {
@@ -444,7 +451,7 @@ function submitFollowUp(view, agent, cx) {
   f.error = "";
   cx.notify();
   cx.spawn(async (cx) => {
-    const res = await nexusExec(argv, view.overlayMachine);
+    const res = await nexusExec(argv, view.overlayMachine, NEXUS_START_WAIT);
     if (view.insFollowUp !== f || view.insTaskId !== targetId) return;
     f.busy = false;
     const raw = parseJson(res);
@@ -558,7 +565,7 @@ function renderInspector(view, cx) {
       : "Cannot resume: harness or session is not resumable";
 
   // The Chief spawns no workers, and its chat is never reloaded from a page.
-  const chief = getRoomSnapshot(view.overlaySlug)?.project?.kind === "chief";
+  const chief = currentSnapshot(view)?.project?.kind === "chief";
   const actionBar = v_flex().id("t3-ins-actions").flex_none().px(12).py(8).gap(6).border_b(1).border_color(t.border)
     .on_mouse_down("left", stopDown)
     .child(h_flex().items_center().gap(6).flex_wrap()
@@ -747,7 +754,7 @@ function renderArtifactsTab(view, t, agent, _cx) {
         .child(div().truncate().text_size(12).font_medium().child(artifactDisplayName(rel)))
         .child(div().truncate().text_size(10).font_family(mono()).text_color(t.dim).child(rel)))
       .child(textBtn(view, t, `t3-ins-art-open-${i}`, "Preview", "eye", () => run(encodePanelLink("open", view.overlaySlug, rel))))
-      .child(iconBtn(view, t, `t3-ins-art-copy-${i}`, "copy", "Copy path", (cx) => {
+      .child(iconBtn(view, t, `t3-ins-art-copy-${i}`, view.insCopied === rel ? "check" : "copy", view.insCopied === rel ? "Copied" : "Copy path", (cx) => {
         cx.write_to_clipboard(rel);
         view.insCopied = rel;
         cx.notify();
