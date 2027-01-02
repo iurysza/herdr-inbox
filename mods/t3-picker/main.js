@@ -93,7 +93,7 @@ export default class Picker extends View {
             .child(svg("mods/t3-picker/icons/server.svg").size(12).flex_none().text_color(t.muted))
             .child(div().flex_none().text_color(t.muted).child(`${s.machine} ·`)))
           .child(div().min_w(0).truncate().child(s.name + (item.team ? ` · +${item.team}` : "")))))
-      .when(Boolean(mark), (el) => el.child(mark));
+      .child(h_flex().w(14).flex_none().items_center().justify_center().when(Boolean(mark), (el) => el.child(mark)));
   }
 
   render() {
@@ -119,11 +119,11 @@ export default class Picker extends View {
       .child(h_flex().h(36).my(6).flex_none().pl(18).pr(20).gap(7).items_center()
         .child(svg("mods/t3-picker/icons/search.svg").size(16).flex_none().text_color(t.dim))
         .child(Input.new(this.input).flex_1().h_full().text_size(14).text_color(t.foreground)))
-      // No heading: there is one kind of row, and the room goes to the list.
-      .child(div().flex_none().mt(8).mb(8).px(8)
-        .when(items.length > 0, (el) => el.child(scrollList(this, "picker-rows", { count: items.length, row: ROW, at, height: Math.min(items.length * ROW, LIST_MAX),
+      // No heading: there is one kind of row, and the room goes to the list; reserve LIST_MAX so filtering never shifts the footer.
+      .child(v_flex().flex_none().h(LIST_MAX).mt(8).mb(8).px(8)
+        .when(items.length > 0, (el) => el.child(scrollList(this, "picker-rows", { count: items.length, row: ROW, at, height: LIST_MAX,
           draw: (i) => this.row(items[i], selection, ps, byAddress), wheeled: (keep) => { if (this.selection === selection) selection.pane = items[keep]?.p.pane ?? null; } })))
-        .when(items.length === 0, (el) => el.child(div().py(40).text_center().text_color(t.dim).child("No matching terminals."))))
+        .when(items.length === 0, (el) => el.child(v_flex().size_full().items_center().justify_center().text_color(t.dim).child("No matching terminals."))))
       // New work goes through New, which picks the space (and for a new space, the machine).
       .child(paletteFooter(t, [["↑ ↓", "Navigate"], ["Enter", "Go"], [window()?.platform === "macos" ? "⌃D" : "Ctrl+D", "Close pane"], ["Esc", "Close"]],
         stop(this, t, "picker-new", footAction(t, "picker-new", "New tab in…")
