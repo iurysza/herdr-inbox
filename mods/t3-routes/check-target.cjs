@@ -29,7 +29,7 @@ const herdr = {
   },
 };
 const cache = new Map(), el = () => { const p = new Proxy(function () {}, { get: (_t, k) => k === "when" ? (on, draw) => (on && draw(p), p) : k === Symbol.toPrimitive ? () => "" : () => p, apply: () => p }); return p; };
-const kit = new Proxy({}, { get: (_t, k) => k === "View" ? class {} : k === "Popup" ? { new: () => el() } : () => el() });
+const kit = new Proxy({}, { get: (_t, k) => k === "View" ? class {} : k === "Popup" || k === "ScrollHandle" ? { new: () => el() } : () => el() });
 let buttons = {};
 function load(file) {
   if (cache.has(file)) return cache.get(file);

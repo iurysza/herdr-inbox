@@ -1,12 +1,12 @@
 // Ports' full-tab view (preview.js) over a stand-in for the live page: what Retry, Esc, a hidden page and a session's end do.
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
-const kit = require("../../shared/check-kit.js"), { find } = kit, el = kit.elements();
+const kit = require("../../shared/check-kit.js"), { find, walk } = kit, el = kit.elements();
 
 const calls = [], timers = [], said = [];
 let started = { ok: false, error: "no plannotator" }, state = null, focused = true, shown = true;
 // browser-view.js's own state, as its load, pause and daemon leave it (shared/check-browser-view.cjs checks the real one).
 class BrowserView {
-  constructor({ focus }) { this.focus = focus; this.resetView(""); this.loading = false; this.sock = null; this.zoom = 1; }
+  constructor({ focus, keyContext, keyActions }) { this.focus = focus; this.keyContext = keyContext; this.keyActions = keyActions; this.resetView(""); this.loading = false; this.sock = null; this.zoom = 1; }
   resetView(url) { this.error = ""; this.loading = true; this.nav = { url, title: "" }; }
   load(url) { if (!url) return; calls.push(["load", url]); this.resetView(url); }
   pause() { calls.push(["pause"]); this.loading = false; }
@@ -20,10 +20,11 @@ vm.runInContext(`${kit.strip(fs.readFileSync(`${__dirname}/preview.js`, "utf8"))
 
 const cx = { notify() {}, stop_propagation() {}, spawn: (f) => { void f(cx); }, timer: { after: (_ms, f) => timers.push(f) } };
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
-const route = { title: "App" }, theme = new Proxy({}, { get: () => "#000000" });
-const closed = [];
-const make = () => { calls.length = timers.length = closed.length = said.length = 0; return new c.P({ focus: { is_focused: () => focused }, isClosed: () => false, isShown: () => shown, onClose: (_cx, focus) => closed.push(focus) }); };
-const draw = (p) => p.render({ hot: null }, theme, { wide: false, toggleWide() {}, openOut() {}, copy() {}, copied: null });
+const route = { title: "App" }, theme = new Proxy({}, { get: (_t, k) => String(k) });
+const closed = [], opened = [];
+const make = () => { calls.length = timers.length = closed.length = said.length = opened.length = 0; return new c.P({ focus: { is_focused: () => focused }, isClosed: () => false, isShown: () => shown, onClose: (_cx, focus) => closed.push(focus) }); };
+const draw = (p) => p.render({ hot: null }, theme, { wide: false, toggleWide() {}, openOut: (u) => opened.push(u), copy() {}, copied: null });
+const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && walk(n).some((x) => x.style?.border === 2 && x.style?.border_color === "accent")); };
 const did = (name) => calls.filter((x) => x[0] === name);
 
 (async () => {
@@ -41,7 +42,14 @@ const did = (name) => calls.filter((x) => x[0] === name);
   assert.deepEqual([a.open.error, a.loading], ["no plannotator", false], "nothing loads once it has failed");
 
   const message = find(draw(a), "t3-routes-pv-msg");
-  message.handlers.on_key_down({ key: "escape" }, cx);
+  assert.equal(message.style.key_context, "RoutesBrowser", "error screen keeps RoutesBrowser key context");
+  assert.ok(hasRing(message, "t3-routes-pv-retry"), "error screen opens ringed on Retry");
+  message.handlers["on_action:routes-browser::tab"]({}, cx);
+  assert.ok(hasRing(draw(a), "t3-routes-pv-retry"), "Tab stays ringed on Retry");
+  find(draw(a), "t3-routes-pv-msg").handlers.on_key_down({ key: "enter", modifiers: {} }, cx);
+  assert.equal(a.open.starting, true, "Enter on Retry restarts Annotate");
+  await settle();
+  find(draw(a), "t3-routes-pv-msg").handlers.on_key_down({ key: "escape", modifiers: {} }, cx);
   assert.deepEqual([message.style.track_focus, a.isOpen()], [a.focus, false], "Esc works with no page drawn");
 
   started = { ok: true, url: "http://p/", stateFile: "/s", pid: 2 };
