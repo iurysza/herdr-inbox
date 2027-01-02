@@ -110,7 +110,7 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   assert.match(says("t3-sched-role-reviewer-err"), /already running/); assert.ok(!locked("t3-sched-role-reviewer-play"));
 
   // ---- The switch: on or off at once, synced first when nexus wouldn't enable it ----
-  const SYNC = ["crew", "sync", "ai", "--apply", "--json"], ENABLE = ["crew", "enable", "ai", "janitor", "--yes", "--json"], DISABLE = ["crew", "disable", "ai", "janitor", "--json"];
+  const SYNC = ["crew", "sync", "ai", "--yes", "--json"], ENABLE = ["crew", "enable", "ai", "janitor", "--yes", "--json"], DISABLE = ["crew", "disable", "ai", "janitor", "--json"];
   const flip = async (state, answer = () => ok("{}")) => {
     crew[0].clockworkState = state; p.load(cx, true); await cx.flush(); calls(); crewAnswer = answer;
     fire(find(draw(), "t3-sched-role-janitor-toggle"), "on_click", {}, cx);
@@ -119,13 +119,19 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
     return calls().filter((a) => a[0] === "crew");
   };
   assert.deepEqual(await flip("disabled"), [ENABLE]);
+  for (const answer of [{ nextRunAt: "2099-02-02T00:00:00Z" }, { project: "ai", role: { nextRunAt: "2099-02-02T00:00:00Z" } }]) {
+    p.reloadCrew = () => {};
+    await flip("disabled", () => ok(answer));
+    assert.equal(p.room.crew.find((c) => c.id === "janitor").nextRunAt, "2099-02-02T00:00:00Z", "the next run shows before the reload");
+    delete p.reloadCrew;
+  }
   for (const s of ["none", "drift"]) { crew[0].nextRunAt = ""; assert.deepEqual(await flip(s), [SYNC, ENABLE], s); }
   crew[0].nextRunAt = "2099-01-01T00:00:00Z";
   for (const s of ["scheduled", "running"]) assert.deepEqual(await flip(s), [DISABLE], s);
   assert.deepEqual(await flip("none", () => no("Error [RUNTIME]: clockwork is down")), [SYNC], "a failed sync enables nothing");
   assert.match(says("t3-sched-role-janitor-err"), /clockwork is down/);
   let refused = false;
-  assert.deepEqual(await flip("disabled", (a) => { if (a[1] !== "enable" || refused) return ok("{}"); refused = true; return no("Error [USAGE]: job differs\nhint: nexus crew sync ai --apply"); }), [ENABLE, SYNC, ENABLE], "out of date, which only nexus's refusal says");
+  assert.deepEqual(await flip("disabled", (a) => { if (a[1] !== "enable" || refused) return ok("{}"); refused = true; return no("Error [USAGE]: job differs\nhint: nexus crew sync ai --yes"); }), [ENABLE, SYNC, ENABLE], "out of date, which only nexus's refusal says");
   crew[0].clockworkState = "unavailable"; p.load(cx, true); await cx.flush();
   assert.ok(locked("t3-sched-role-janitor-toggle"), "no scheduler, no switch");
   crew[0].clockworkState = "scheduled"; crewAnswer = () => ok("{}"); p.load(cx, true); await cx.flush(); calls();

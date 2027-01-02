@@ -256,7 +256,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       if (cmd === "hc") return { code: 0, stdout: "", stderr: "" };
       if (cmd === "git") return { code: 0, stdout: "200457a feat(keys): overlay close\nAuthor: Avery (1h ago)", stderr: "" };
       if (cmd !== "nexus") return { code: 0, stdout: "", stderr: "" };
-      if (args[0] === "list") return { code: 0, stdout: JSON.stringify([{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }]), stderr: "" };
+      if (args[0] === "list") return { code: 0, stdout: JSON.stringify({ herdrAvailable: true, projects: [{ slug: "ai", name: "Agent Infra", folders: ["/h/.projects/ai"], spaces: ["Agent Infra"] }] }), stderr: "" };
       if (args[0] === "show") return { code: 0, stdout: JSON.stringify(SHOW_FIXTURE), stderr: "" };
       if (args[0] === "context") {
         if (env.contextResponse) return env.contextResponse(args);
@@ -280,11 +280,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       if (args[0] === "config" && args[1] === "set") return env.configSetResponse ? env.configSetResponse(args) : { code: 0, stdout: JSON.stringify({ slug: args[2], key: args[3], changed: true, contextProfile: SHOW_FIXTURE.contextProfile, contextBudget: SHOW_FIXTURE.contextBudget }), stderr: "" };
       if (args[0] === "lead") return env.leadResponse ? env.leadResponse(args, opts) : { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t35a", taskId: "tsk_lead_2", status: "ok", woken: true }), stderr: "" };
       if (args[0] === "room" && args[1] === "resolve") return env.resolveResponse ? env.resolveResponse(args) : { code: 0, stdout: JSON.stringify({ project: args[2], taskId: args[3], previousStatus: "blocked", status: args[args.indexOf("--status") + 1] || "done", note: "" }), stderr: "" };
-      if (args[0] === "room" && args.includes("--session")) return env.sessionResponse(args[args.indexOf("--session") + 1]);
-      if (args[0] === "room" && args.includes("--resume")) return env.resumeResponse ? env.resumeResponse(args) : { code: 0, stdout: JSON.stringify({ project: "ai", taskId: args[args.indexOf("--resume") + 1], terminal: "t30r", status: "ok" }), stderr: "" };
+      if (args[0] === "room" && args[1] === "session") return env.sessionResponse(args[3]);
+      if (args[0] === "room" && args[1] === "resume") return env.resumeResponse ? env.resumeResponse(args) : { code: 0, stdout: JSON.stringify({ project: "ai", taskId: args[3], terminal: "t30r", status: "ok" }), stderr: "" };
       if (args[0] === "room") return env.roomResponse(args);
       if (args[0] === "crew") return env.crewResponse(args);
-      if (args[0] === "follow-up") return { code: 0, stdout: JSON.stringify({ project: "ai", parentTaskId: args[args.indexOf("--from") + 1], cardId: "crd_02", brief: "ctx", spawn: { project: "ai", taskId: "tsk_fu_1", terminal: "t31f", card: "crd_02", status: "ok" } }), stderr: "" };
+      if (args[0] === "spawn") return { code: 0, stdout: JSON.stringify({ slug: "ai", taskId: "tsk_fu_1", terminal: "t31f", mode: "subagent", dryRun: false }), stderr: "" };
       if (args[0] === "memory" && args.includes("--consolidate")) return { code: 0, stdout: JSON.stringify({ slug: "ai", terminal: "t32c", alreadyProcessing: false, pendingTasks: ["tsk_lead_1"], status: { status: "processing", terminal: "t32c", pending: 1 } }), stderr: "" };
       if (args[0] === "memory" && args.includes("--approve")) return { code: 0, stdout: JSON.stringify({ ok: true, id: args[args.indexOf("--approve") + 1], state: "current" }), stderr: "" };
       if (args[0] === "memory" && args.includes("--reject")) return { code: 0, stdout: JSON.stringify({ ok: true, id: args[args.indexOf("--reject") + 1], state: "rejected" }), stderr: "" };
@@ -499,7 +499,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   // Explicit Resume on resumable task
   fire(find(insTree, "t3-ins-resume"), "on_click", {}, icx);
   await icx.flush();
-  assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["room", "ai", "--resume", "tsk_w2", "--json"]]);
+  assert.deepEqual(plain(env.execs.at(-1)), ["nexus", ["room", "resume", "ai", "tsk_w2", "--json"]]);
 
   // Switch to Session tab -> lazy bounded read-only fetch
   fire(find(ins.render(icx), "t3-ins-tab-session"), "on_click", {}, icx);
@@ -508,10 +508,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.ok(find(sesTree, "t3-ins-session"), "bounded session dialogue rendered");
   assert.ok(find(sesTree, "t3-ins-session-trunc"), "truncated warning banner rendered");
 
-  // Switch to Follow-up drawer -> defaults to same card crd_02, hides misleading "No task", submits nexus follow-up, parses nested spawn result
+  // Switch to Follow-up drawer -> defaults to same card crd_02, hides misleading "No task", submits nexus spawn --from-task, parses its result
   fire(find(sesTree, "t3-ins-followup"), "on_click", {}, icx);
   const fuOpenTree = ins.render(icx);
-  assert.equal(find(fuOpenTree, "t3-fu-mode-none"), null, "No task mode hidden when parent has a card (nexus follow-up inherits parent card)");
+  assert.equal(find(fuOpenTree, "t3-fu-mode-none"), null, "No task mode hidden when parent has a card (the follow-up names that card itself)");
   // Switching to New task title with empty title keeps submit blocked
   fire(find(fuOpenTree, "t3-fu-mode-new"), "on_click", {}, icx);
   ins.insFollowUp.taskInput.set_value("Re-verify tag edge case");
@@ -521,7 +521,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   await icx.flush();
   assert.deepEqual(plain(env.execs.at(-1)), [
     "nexus",
-    ["follow-up", "ai", "--from", "tsk_w2", "--task", "Re-verify tag edge case", "--card", "crd_02", "--json"],
+    ["spawn", "ai", "--from-task", "tsk_w2", "--task", "Re-verify tag edge case", "--card", "crd_02", "--json"],
   ]);
   const fuDoneTree = ins.render(icx);
   assert.ok(find(fuDoneTree, "t3-fu-peek"), "nested spawn.terminal renders Peek button");
@@ -554,14 +554,14 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.ok(find(leadTree, "t3-ins-session-err"), "expired session shows honest error state");
   assert.ok(strings(find(leadTree, "t3-ins-session-err")).includes("Session expired"));
 
-  // No-session task: never calls --session automatically, Resume disabled
+  // No-session task: never reads a session automatically, Resume disabled
   const execCountBefore = env.execs.length;
   env.currentProps = { overlayView: "inspector", slug: "ai", taskId: "tsk_w3", tab: "session", followUp: false, machine: null, overlay: "ov_ins_noses" };
   const noSesIns = new Project();
   const ncx = makeCx();
   noSesIns.init({}, ncx);
   await ncx.flush();
-  assert.equal(env.execs.length, execCountBefore, "no-session task does not auto-invoke --session");
+  assert.equal(env.execs.length, execCountBefore, "no-session task does not read its session by itself");
   assert.ok(find(noSesIns.render(ncx), "t3-ins-session-none"), "shows honest No session attached state");
 
   // A window kind this version dropped (a panel still on older code can ask for one) closes itself and draws nothing.
@@ -1439,7 +1439,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   {
     const layoutWith = (hidden, active) => ({ id: "root", children: [{ id: "work" }, { id: "panel", hidden, children: [{ id: "panel-body", active, children: [{ id: "panel-empty" }, { id: "project" }, { id: "review" }] }] }] });
     const svgs = (node, out = []) => { if (node && typeof node === "object") { if (node.kind === "svg") out.push(node.source); (node.items ?? []).forEach((c) => svgs(c, out)); } return out; };
-    const nexusReads = () => env.execs.filter(([c, a]) => c === "nexus" && (a[0] === "show" || (a[0] === "room" && !a.includes("--session")))).length;
+    const nexusReads = () => env.execs.filter(([c, a]) => c === "nexus" && (a[0] === "show" || (a[0] === "room" && a[1] === "show"))).length;
     const pp = new Project();
     let notifies = 0;
     const pcx = { ...makeCx(), notify: () => { notifies++; } };
@@ -1758,7 +1758,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
       if (args[0] === "requests") return ok({ requests: [] });
       if (args[0] === "show" && args[1] === "ai" && hold) await hold;
       if (args[0] === "show" && args[1] === "chief") return chiefShow ? ok({ ...SHOW_FIXTURE, dir: "/h/.projects/chief", manifest: { kind: "chief", slug: "chief", name: "Shepherd" }, lead: { terminal: "t204", status: "idle" }, workers: [], config, contextProfile: profile }) : { code: 1, stdout: "", stderr: "Error [NOT_FOUND]: project \"chief\" not found" };
-      if (args[0] === "room" && args[1] === "chief") return ok({ version: 1, project: "chief", agents: [], crew: [], contextEvents: [] });
+      if (args[0] === "room" && args[2] === "chief") return ok({ version: 1, project: "chief", agents: [], crew: [], contextEvents: [] });
       if (args[0] === "config") { config = { ...config, [args[3]]: args[4] }; return ok({ config, contextProfile: profile }); }
       return real.exec(cmd, args, opts);
     };

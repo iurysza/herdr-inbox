@@ -802,7 +802,7 @@ export default class Project extends View {
       if (res.code !== 0) this.rowError[key] = cliError(res);
       // Shown at once: until the reload lands, the old state would ask for a second press.
       else {
-        const next = { clockworkState: on ? "disabled" : "enabled", nextRunAt: on ? "" : String(parseJson(res)?.nextRunAt ?? "") }, turn = (roles) => roles.map((x) => (x.id === c.id ? { ...x, ...next } : x));
+        const raw = parseJson(res), next = { clockworkState: on ? "disabled" : "enabled", nextRunAt: on ? "" : String(raw?.role?.nextRunAt ?? raw?.nextRunAt ?? "") }, turn = (roles) => roles.map((x) => (x.id === c.id ? { ...x, ...next } : x));
         if (slug === this.project?.slug) this.room = { ...this.room, crew: turn(this.room.crew) };
         else this.schedule.crews.set(slug, turn(this.schedule.crews.get(slug) ?? []));
       }
@@ -2152,7 +2152,7 @@ export default class Project extends View {
         .when(Boolean(tr.sha), (el) => el.child(tipped(this, t, "t3-project-trust-sha", tr.sha, div().font_family(mono()).text_size(11).text_color(t.dim).child(tr.sha.slice(0, 12))))))
       .when(Boolean(tr.reason), (el) => el.child(div().id("t3-project-trust-reason").text_size(11).text_color(t.dim).child(tr.reason)))
       .when(tr.configured && !tr.trusted, (el) => el.child(div().id("t3-project-trust-hint").text_size(11).text_color(t.dim)
-        .child(`Approve in a terminal: nexus trust ${p.slug}`)));
+        .child(`Approve in a terminal: nexus trust approve ${p.slug}`)));
   }
 
   editSheetView(t, s, _cx) {

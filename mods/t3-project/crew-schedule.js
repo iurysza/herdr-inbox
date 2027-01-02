@@ -61,7 +61,8 @@ export function withSchedule(text, resolved, expr) {
   let role;
   try { role = JSON.parse(text); } catch { return { error: "role.json isn't valid JSON. Edit it below." }; }
   if (!role || typeof role !== "object" || Array.isArray(role)) return { error: "role.json isn't a role. Edit it below." };
-  const triggers = Array.isArray(role.triggers) && role.triggers.length ? role.triggers : Array.isArray(resolved?.triggers) ? resolved.triggers : [];
+  const triggers = (Array.isArray(role.triggers) && role.triggers.length ? role.triggers : Array.isArray(resolved?.triggers) ? resolved.triggers : [])
+    .map((x) => (typeof x === "string" ? { kind: x } : x)); // `crew show` may give the kinds alone
   const was = triggers.find((x) => x?.kind === "schedule"), rest = triggers.filter((x) => x?.kind !== "schedule");
   // Never none: nexus reads an empty list as the template's.
   const others = rest.length ? rest : [{ kind: "lead" }];

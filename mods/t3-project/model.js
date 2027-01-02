@@ -12,7 +12,7 @@ export const SECTIONS = [
 ];
 const SECTION_LABEL = Object.fromEntries(SECTIONS);
 
-/** The keys `nexus config set` takes from this page; `bootstrap` never (trust is `nexus trust`, in a terminal). */
+/** The keys `nexus config set` takes from this page; `bootstrap` never (trust is `nexus trust approve`, in a terminal). */
 export const CONFIG_KEYS = [
   { key: "lead.model", label: "Lead model", kind: "text" },
   { key: "workerDefaults.model", label: "Worker model", kind: "text" },
@@ -65,11 +65,11 @@ export function formatTokensDetail(bytes) {
     : `~${commas(tok)} tokens (${kb(b)} KB, ~4 B/tok)`;
 }
 
-/** `nexus list --json` as [{ slug, name, folders, spaces, leadStatus, workers }]. */
+/** `nexus list --json` as [{ slug, name, folders, spaces, leadStatus, workers }]; nexus 1 answers with the bare list. */
 export function normalizeList(raw) {
-  return arr(raw).filter((p) => str(p?.slug)).map((p) => ({
+  return (Array.isArray(raw) ? raw : arr(raw?.projects)).filter((p) => str(p?.slug)).map((p) => ({
     slug: p.slug, name: str(p.name) || p.slug, folders: arr(p.folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean),
-    spaces: arr(p.spaces).filter((s) => typeof s === "string"), leadStatus: str(p.leadStatus), workers: num(p.workerCount),
+    spaces: arr(p.spaces).filter((s) => typeof s === "string"), leadStatus: str(p.leadStatus), workers: num(p.workers ?? p.workerCount),
   }));
 }
 
@@ -252,7 +252,7 @@ export function configText(value) {
 
 /** `nexus config set` argv for one key, or an error for one this page doesn't set. Lists go comma-joined, "" clears. */
 export function configArgs(slug, key, value) {
-  if (!editableKey(key)) return { error: key === "bootstrap" ? "Bootstrap is approved in a terminal: nexus trust " + slug : `${key} isn't settable here.` };
+  if (!editableKey(key)) return { error: key === "bootstrap" ? "Bootstrap is approved in a terminal: nexus trust approve " + slug : `${key} isn't settable here.` };
   const spec = CONFIG_KEYS.find((k) => k.key === key), text = String(value ?? "").trim();
   if (spec.kind === "list") return { argv: ["config", "set", slug, key, text.split(",").map((s) => s.trim()).filter(Boolean).join(","), "--json"] };
   if (spec.kind === "bool" && text !== "true" && text !== "false") return { error: "Use true or false." };
@@ -277,8 +277,8 @@ export function pickChoice(slug, key, current, chosen) {
   return { write: true, argv, note: `Updated ${label} → ${chosen}` };
 }
 
-/** `nexus link` argv flipping a link's load: inline <-> reference. */
-export const linkArgs = (slug, label, load) => ["link", slug, label, "--load", load === "inline" ? "reference" : "inline", "--json"];
+/** `nexus link set` argv flipping a link's load: inline <-> reference. */
+export const linkArgs = (slug, label, load) => ["link", "set", slug, label, "--load", load === "inline" ? "reference" : "inline", "--json"];
 export const showArgs = (slug) => ["show", slug, "--json"];
 export const LIST_ARGS = ["list", "--json"];
 

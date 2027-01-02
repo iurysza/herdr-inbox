@@ -640,7 +640,7 @@ function renderFollowUpDrawer(view, t, agent) {
       .child(div().text_size(11).text_color(t.dim).pr(4).child("Task:"))
       .when(Boolean(f.cardId), (el) => el.child(modePill("same", `Same (${f.cardTitle || f.cardId})`)))
       .child(modePill("new", "New task title"))
-      // nexus follow-up always inherits parent.cardId when --card/--card-title are omitted, so "No task" only applies when the parent has none.
+      // A follow-up stays on its parent's card or names a new one, so "No task" only applies when the parent has none.
       .when(!f.cardId, (el) => el.child(modePill("none", "No task"))))
     .when(f.cardMode === "new", (el) => el.child(h_flex().h(28).px(8).rounded(6).border(1).border_color(t.border).bg(t.input).items_center()
       .child(Input.new(f.cardTitleInput).flex_1().h_full().text_size(12).text_color(t.foreground))))

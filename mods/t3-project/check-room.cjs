@@ -264,27 +264,27 @@ const fullRoomRaw = {
 
 // 4. Safe CLI argv builders (room, session, resume, follow-up) and fail-closed validation
 {
-  eq(r.roomArgs("agent-infra").argv, ["room", "agent-infra", "--json"]);
+  eq(r.roomArgs("agent-infra").argv, ["room", "show", "agent-infra", "--json"]);
   eq(r.roomArgs("agent-infra", { task: "tsk_1", limit: 25, offset: 50 }).argv, [
-    "room", "agent-infra", "--json", "--task", "tsk_1", "--limit", "25", "--offset", "50",
+    "room", "show", "agent-infra", "--json", "--task", "tsk_1", "--limit", "25", "--offset", "50",
   ]);
   assert.ok(r.roomArgs("--evil").error, "rejects flag-like slug");
   assert.ok(r.roomArgs("agent-infra", { task: "-x" }).error, "rejects flag-like taskId");
   assert.ok(r.roomArgs("agent-infra", { limit: 0 }).error, "rejects non-positive limit");
 
-  eq(r.roomSessionArgs("agent-infra", "tsk_w2").argv, ["room", "agent-infra", "--session", "tsk_w2", "--json"]);
+  eq(r.roomSessionArgs("agent-infra", "tsk_w2").argv, ["room", "session", "agent-infra", "tsk_w2", "--json"]);
   assert.ok(r.roomSessionArgs("agent-infra", "").error);
 
-  eq(r.roomResumeArgs("agent-infra", "tsk_lead_1", true).argv, ["room", "agent-infra", "--resume", "tsk_lead_1", "--json"], "Lead CLI uses same resume seam");
+  eq(r.roomResumeArgs("agent-infra", "tsk_lead_1", true).argv, ["room", "resume", "agent-infra", "tsk_lead_1", "--json"], "Lead CLI uses same resume seam");
   assert.ok(r.roomResumeArgs("agent-infra", "tsk_w3", false).error, "refuses resume when canResume is false");
 
   eq(
     r.followUpArgs("agent-infra", { fromTaskId: "tsk_w2", task: "Add pagination test", cardId: "crd_02", model: "agy/gemini-4-neon" }).argv,
-    ["follow-up", "agent-infra", "--from", "tsk_w2", "--task", "Add pagination test", "--card", "crd_02", "--model", "agy/gemini-4-neon", "--json"],
+    ["spawn", "agent-infra", "--from-task", "tsk_w2", "--task", "Add pagination test", "--card", "crd_02", "--model", "agy/gemini-4-neon", "--json"],
   );
   eq(
     r.followUpArgs("agent-infra", { fromTaskId: "tsk_lead_1", task: "Continue shift", cardTitle: "Shift #5" }).argv,
-    ["follow-up", "agent-infra", "--from", "tsk_lead_1", "--task", "Continue shift", "--card-title", "Shift #5", "--json"],
+    ["spawn", "agent-infra", "--from-task", "tsk_lead_1", "--task", "Continue shift", "--card-title", "Shift #5", "--json"],
     "Lead CLI follow-up uses same seam",
   );
   assert.ok(r.followUpArgs("agent-infra", { fromTaskId: "tsk_w2", task: "   " }).error, "empty task rejected");
@@ -576,7 +576,7 @@ const fullRoomRaw = {
   eq(r.crewRunArgs("ai", "reviewer").argv, ["crew", "run", "ai", "reviewer", "--trigger", "manual"]);
   eq(r.crewPauseArgs("ai", "reviewer").argv, ["crew", "pause", "ai", "reviewer"]);
   eq(r.crewResumeArgs("ai", "reviewer").argv, ["crew", "resume", "ai", "reviewer"]);
-  eq(r.crewSyncArgs("ai").argv, ["crew", "sync", "ai", "--apply", "--json"]);
+  eq(r.crewSyncArgs("ai").argv, ["crew", "sync", "ai", "--yes", "--json"]);
   eq(r.crewEnableArgs("ai", "janitor").argv, ["crew", "enable", "ai", "janitor", "--yes", "--json"]);
   eq(r.crewDisableArgs("ai", "janitor").argv, ["crew", "disable", "ai", "janitor", "--json"]);
   for (const bad of [r.crewRunArgs("ai", "--yes"), r.crewPauseArgs("", "reviewer"), r.crewResumeArgs("ai", "a/b"), r.crewSyncArgs("-x"), r.crewEnableArgs("ai", "--all"), r.crewEnableArgs("", "janitor"), r.crewDisableArgs("ai", "a/b"), r.crewAddArgs("", "hunt"), r.crewAddArgs("-x", "hunt"), r.crewAddArgs("ai", "--force"), r.crewAddArgs("ai", "a/b")]) assert.ok(bad.error && !bad.argv, "unsafe argv is refused");

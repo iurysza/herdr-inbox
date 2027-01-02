@@ -32,6 +32,9 @@ assert.deepEqual(change(scheduled, null, "every 6h"), { ...scheduled, triggers: 
 assert.deepEqual(change({ extends: "hunt" }, { triggers: scheduled.triggers }, "every 6h"), { extends: "hunt", triggers: [{ kind: "schedule", expr: "every 6h", quiet: "06:00-18:00" }, { kind: "lead" }] });
 assert.deepEqual(change({}, { triggers: [{ kind: "lead" }] }, "every 6h"), { triggers: [{ kind: "schedule", expr: "every 6h" }, { kind: "lead" }], quiet: true }, "newly scheduled works in the background");
 assert.deepEqual(change({ triggers: [{ kind: "schedule", expr: "x" }] }, null, ""), { triggers: [{ kind: "lead" }] }, "never empty, which would mean the template's");
+// nexus v2 names a resolved role's triggers alone, its schedule beside them.
+assert.deepEqual(change({ extends: "hunt" }, { triggers: ["schedule", "lead"], schedule: "0 21 * * *" }, "every 6h"), { extends: "hunt", triggers: [{ kind: "schedule", expr: "every 6h" }, { kind: "lead" }] });
+assert.deepEqual(change({ extends: "hunt" }, { triggers: ["schedule", "event"] }, ""), { extends: "hunt", triggers: [{ kind: "event" }] });
 assert.ok(m.withSchedule("{", null, "").error && m.withSchedule("[]", null, "").error);
 
 const quiet = (hours) => ({ triggers: [{ kind: "schedule", quiet: hours }] });

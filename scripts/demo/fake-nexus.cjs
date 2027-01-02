@@ -25,7 +25,7 @@ function readMode() {
 let whole;
 function readState() {
   whole = JSON.parse(fs.readFileSync(statePath, "utf8"));
-  const slug = process.argv[2] === "config" || process.argv[2] === "crew" ? process.argv[4] : process.argv[3];
+  const slug = ["config", "crew", "room"].includes(process.argv[2]) ? process.argv[4] : process.argv[3];
   return slug === "chief" && process.argv[2] !== "chief" && whole.chief ? whole.chief : whole;
 }
 
@@ -81,13 +81,13 @@ const mode = readMode();
 
 if (cmd === "list") {
   const s = readState();
-  console.log(JSON.stringify([{
+  console.log(JSON.stringify({ herdrAvailable: true, projects: [{
     slug: s.slug,
     name: s.name,
     dir: path.join(homeDir, ".projects", s.slug),
     folders: [{ path: path.join(homeDir, "code", s.slug), role: "primary" }],
     spaces: [s.spaceName, s.name, s.slug],
-  }, ...s.otherProjects.map(({ slug, name }) => ({ slug, name, folders: [], spaces: [] }))]));
+  }, ...s.otherProjects.map(({ slug, name }) => ({ slug, name, folders: [], spaces: [] }))] }));
   process.exit(0);
 }
 
@@ -202,7 +202,7 @@ if (cmd === "lead") {
 }
 
 if (cmd === "room") {
-  const slug = args[1];
+  const action = args[1], slug = args[2];
   const s = readState();
   if (mode === "legacy") {
     console.error("Error [UNKNOWN_COMMAND]: unknown command \"room\"");
@@ -217,7 +217,7 @@ if (cmd === "room") {
     process.exit(1);
   }
 
-  const sessionTaskId = flagValue(args, "--session");
+  const sessionTaskId = action === "session" ? args[3] : "";
   if (sessionTaskId) {
     const sess = s.sessions[sessionTaskId];
     if (!sess) {
@@ -232,7 +232,7 @@ if (cmd === "room") {
     process.exit(0);
   }
 
-  const resumeTaskId = flagValue(args, "--resume");
+  const resumeTaskId = action === "resume" ? args[3] : "";
   if (resumeTaskId) {
     const agent = s.agents.find((a) => a.taskId === resumeTaskId);
     if (!agent || !agent.canResume) {
@@ -247,6 +247,10 @@ if (cmd === "room") {
     process.exit(0);
   }
 
+  if (action !== "show") {
+    console.error(`Error [USAGE]: unknown room action "${action}"`);
+    process.exit(2);
+  }
   const taskFilter = flagValue(args, "--task");
   const limit = Number(flagValue(args, "--limit") || 40);
   const offset = Number(flagValue(args, "--offset") || 0);
@@ -267,20 +271,20 @@ if (cmd === "room") {
   process.exit(0);
 }
 
-if (cmd === "follow-up") {
+if (cmd === "spawn") {
   const slug = args[1];
   const s = readState();
   if (slug !== s.slug) {
     console.error(`Error [NOT_FOUND]: project "${slug}" not found`);
     process.exit(1);
   }
-  const fromTaskId = flagValue(args, "--from");
+  const fromTaskId = flagValue(args, "--from-task");
   const task = flagValue(args, "--task");
   const cardId = flagValue(args, "--card");
   const cardTitle = flagValue(args, "--card-title");
   const model = flagValue(args, "--model") || "agy/gemini-4-neon";
   if (!fromTaskId || !task) {
-    console.error("Error [INVALID_ARGS]: --from and --task are required");
+    console.error("Error [INVALID_ARGS]: --from-task and --task are required");
     process.exit(1);
   }
   const parent = s.agents.find((a) => a.taskId === fromTaskId);
@@ -311,10 +315,13 @@ if (cmd === "follow-up") {
   });
   writeState(s);
   console.log(JSON.stringify({
-    ok: true,
-    project: s.slug,
-    fromTaskId,
-    spawn: { terminal: term, taskId: nextId, cardId: resolvedCardId || undefined },
+    slug: s.slug,
+    terminal: term,
+    mode: "subagent",
+    title: task,
+    model,
+    taskId: nextId,
+    dryRun: false,
   }));
   process.exit(0);
 }
@@ -448,7 +455,7 @@ if (cmd === "crew" && ["run", "pause", "resume", "sync", "enable", "disable"].in
   }
   if (args[1] === "sync") for (const x of s.crew) if (x.schedule && ["none", "drift"].includes(x.clockworkState)) x.clockworkState = x.nextRunAt ? "scheduled" : "disabled";
   if (args[1] === "enable" && ["none", "drift"].includes(c.clockworkState)) {
-    console.error(`Error [USAGE]: the job must be synced first\nhint: nexus crew sync ${s.slug} --apply`);
+    console.error(`Error [USAGE]: the job must be synced first\nhint: nexus crew sync ${s.slug} --yes`);
     process.exit(1);
   }
   if (args[1] === "enable" || args[1] === "disable") {

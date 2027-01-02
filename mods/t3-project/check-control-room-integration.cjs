@@ -12,14 +12,18 @@ const { loadMod, makeCx, THEME } = require("./harness.cjs");
 const dir = __dirname;
 const repoRoot = path.resolve(dir, "../..");
 
-// The installed tools, else what these name: CONTROL_ROOM_NEXUS_DIR is a nexus checkout to build, CONTROL_ROOM_PILOT_BIN a binary.
+// The installed tools, else the binaries CONTROL_ROOM_NEXUS_BIN and CONTROL_ROOM_PILOT_BIN name.
 const onPath = (name) => (process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, name)).find((p) => fs.existsSync(p));
-const NEXUS_SRC = process.env.CONTROL_ROOM_NEXUS_DIR;
-const NEXUS_BIN = NEXUS_SRC ? null : onPath("nexus");
+const NEXUS_BIN = process.env.CONTROL_ROOM_NEXUS_BIN || onPath("nexus");
 const PILOT_BIN = process.env.CONTROL_ROOM_PILOT_BIN || onPath("pilot-sessions-native");
 
-if (!(NEXUS_SRC || NEXUS_BIN) || !PILOT_BIN) {
-  console.log("skipped: needs nexus and pilot-sessions-native on PATH, or CONTROL_ROOM_NEXUS_DIR and CONTROL_ROOM_PILOT_BIN");
+if (!NEXUS_BIN || !PILOT_BIN) {
+  console.log("skipped: needs nexus and pilot-sessions-native on PATH, or CONTROL_ROOM_NEXUS_BIN and CONTROL_ROOM_PILOT_BIN");
+  process.exit(0);
+}
+const nexusVersion = execFileSync(NEXUS_BIN, ["--version"], { encoding: "utf8" }).trim();
+if (!(Number(/(\d+)\./.exec(nexusVersion)?.[1]) >= 2)) {
+  console.log(`skipped: needs nexus 2, found ${nexusVersion}`);
   process.exit(0);
 }
 
@@ -266,16 +270,10 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     const stateFile = path.join(tmpDir, "fake-herdr.json");
     const binDir = setupIsolatedStubs(tmpDir, stateFile, alphaDir, betaDir);
 
-    // 1. The `nexus` under test, first on the isolated PATH (GOROOT unset so the Go on PATH matches its own).
+    // 1. The `nexus` under test, first on the isolated PATH.
     const nexusBin = path.join(binDir, "nexus");
-    if (NEXUS_SRC) {
-      const buildEnv = { ...process.env };
-      delete buildEnv.GOROOT;
-      execFileSync("go", ["-C", NEXUS_SRC, "build", "-o", nexusBin, "./cmd/nexus"], { env: buildEnv, stdio: "pipe" });
-    } else {
-      fs.copyFileSync(NEXUS_BIN, nexusBin);
-      fs.chmodSync(nexusBin, 0o755);
-    }
+    fs.copyFileSync(NEXUS_BIN, nexusBin);
+    fs.chmodSync(nexusBin, 0o755);
 
     // 2. Seed synthetic transcripts and index them with the REAL `pilot-sessions-native` binary into isolated XDG_CACHE_HOME.
     const piDir = path.join(fakeHome, ".pi", "agent", "sessions", "--work-alpha--");
@@ -578,7 +576,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.ok(delChip, "delegatedBy chip rendered");
     assert.ok(strings(delChip).some((s) => s.includes("Alpha Lead shift #1")), "qualified terminal delegator resolved to Lead title");
 
-    // Tab: Session -> real `nexus room alpha --session tsk_w2 --json` -> real `pilot-sessions-native`!
+    // Tab: Session -> real `nexus room session alpha tsk_w2 --json` -> real `pilot-sessions-native`!
     fire(find(w2Overview, "t3-ins-tab-session"), "on_click", {}, icx);
     await icx.flush();
     const w2SessionTree = ins.render(icx);
@@ -589,7 +587,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
       assert.ok(!sesText.includes(secret), `session UI must never show leaked secret/internal text: ${secret}`);
     }
 
-    // Explicit Resume -> real `nexus room alpha --resume tsk_w2 --json` -> real Pilot resumeArgv validation + stub hc!
+    // Explicit Resume -> real `nexus room resume alpha tsk_w2 --json` -> real Pilot resumeArgv validation + stub hc!
     fire(find(w2SessionTree, "t3-ins-resume"), "on_click", {}, icx);
     await icx.flush();
     const w2ResumedTree = ins.render(icx);
@@ -597,7 +595,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     assert.ok(find(w2ResumedTree, "t3-ins-resume-peek"), "Peek button rendered for resumed terminal");
     assert.match(ins.insResume.terminal, /^t\d+$/, "resumed terminal address parsed from real RoomResumeResult");
 
-    // Explicit Follow-up -> real `nexus follow-up alpha --from tsk_w2 --task ... --card crd_alpha_2 --json`!
+    // Explicit Follow-up -> real `nexus spawn alpha --from-task tsk_w2 --task ... --card crd_alpha_2 --json`!
     fire(find(w2ResumedTree, "t3-ins-followup"), "on_click", {}, icx);
     const fuForm = ins.render(icx);
     assert.equal(find(fuForm, "t3-fu-mode-none"), null, "No task pill hidden when parent has a card");
@@ -653,7 +651,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
     // Hold alpha's refresh in flight while switching to beta!
     const heldAlpha = [];
     execHook = (args, runNow) => {
-      if (args[1] === "alpha") heldAlpha.push(runNow);
+      if (args.includes("alpha")) heldAlpha.push(runNow);
       else runNow();
     };
     panel.load(cx, true);

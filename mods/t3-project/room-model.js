@@ -107,7 +107,7 @@ export function classifyRoomError(res) {
   return { kind: "error", message: clean || `nexus room exited with code ${res?.code ?? "?"}` };
 }
 
-/** Classify a failed `nexus room --session` read into an honest user-facing reason. */
+/** Classify a failed `nexus room session` read into an honest user-facing reason. */
 export function classifySessionError(res, agent) {
   const text = `${str(res?.stderr)}\n${str(res?.stdout)}`.trim();
   const first = text.split("\n").find((l) => /^Error\b/.test(l)) ?? text.split("\n")[0] ?? "";
@@ -302,7 +302,7 @@ function normalizeConsolidator(c) {
 }
 
 /**
- * Normalize `nexus room <slug> --json` (shared seam v1).
+ * Normalize `nexus room show <slug> --json` (shared seam v1).
  * Fails closed on invalid envelopes or cross-project responses; drops records without stable IDs.
  */
 export function normalizeRoom(raw, expectedSlug = "") {
@@ -325,7 +325,7 @@ export function normalizeRoom(raw, expectedSlug = "") {
   return { available: true, legacy: false, error: "", version: ROOM_VERSION, agents, memory, crew, crewTemplates, contextEvents, consolidator };
 }
 
-/** Normalize `nexus room <slug> --session <taskId> --json` -> { messages, truncated }. */
+/** Normalize `nexus room session <slug> <taskId> --json` -> { messages, truncated }. */
 export function normalizeSession(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const messages = arr(raw.messages)
@@ -335,9 +335,7 @@ export function normalizeSession(raw) {
 }
 
 /**
- * Normalize `nexus follow-up <slug> --from <taskId> ... --json`.
- * Real nexus nests spawn details under `raw.spawn` (`{ project, parentTaskId, cardId, spawn: { terminal, taskId, card, status, dryRun } }`);
- * also accepts flat fields as fallback. Fails closed on cross-project or parentTaskId mismatch.
+ * Normalize `nexus spawn <slug> --from-task <taskId> ... --json`: flat `{ slug, taskId, terminal, … }`, or nexus 1's details nested under `spawn`. Fails closed on cross-project or parentTaskId mismatch.
  */
 export function normalizeFollowUpResult(raw, expectedSlug = "", expectedParentId = "") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -360,7 +358,7 @@ export function normalizeFollowUpResult(raw, expectedSlug = "", expectedParentId
 }
 
 /**
- * Normalize `nexus room <slug> --resume <taskId> --json`.
+ * Normalize `nexus room resume <slug> <taskId> --json`.
  * Fails closed on cross-project or taskId mismatch.
  */
 export function normalizeResumeResult(raw, expectedSlug = "", expectedTaskId = "") {
@@ -427,7 +425,7 @@ export function normalizeReloadLeadResult(raw, expectedSlug = "") {
 
 // ---- Pagination helpers (N+1 probe capped at nexus's MaxRoomLimit = 200) ----
 
-/** Limit to send to `nexus room --limit` so N+1 detects whether another page exists without phantom Load More. */
+/** Limit to send to `nexus room show --limit` so N+1 detects whether another page exists without phantom Load More. */
 /** A Sessions list row's second line: role, terminal only when the title doesn't already name it, short model; never the raw harness. */
 export function agentRowMeta(a, lead, live) {
   const title = String(a?.title ?? "");
@@ -490,11 +488,11 @@ export function mergeNextPage(existingAgents, incomingAgents, pageSize) {
 
 // ---- Safe CLI argv builders (fail closed) ----
 
-/** `nexus room <slug> --json [--task <id>] [--limit <n>] [--offset <n>]`. */
+/** `nexus room show <slug> --json [--task <id>] [--limit <n>] [--offset <n>]`. */
 export function roomArgs(slug, opts = {}) {
   const s = safeId(slug);
   if (!s) return { error: "Missing or invalid project slug." };
-  const argv = ["room", s, "--json"];
+  const argv = ["room", "show", s, "--json"];
   if (opts.task != null && opts.task !== "") {
     const t = safeId(opts.task);
     if (!t) return { error: "Invalid task ID." };
@@ -513,19 +511,19 @@ export function roomArgs(slug, opts = {}) {
   return { argv };
 }
 
-/** `nexus room <slug> --session <taskId> --json`. Bounded read-only history. */
+/** `nexus room session <slug> <taskId> --json`. Bounded read-only history. */
 export function roomSessionArgs(slug, taskId) {
   const s = safeId(slug), t = safeId(taskId);
   if (!s || !t) return { error: "Missing project slug or task ID." };
-  return { argv: ["room", s, "--session", t, "--json"] };
+  return { argv: ["room", "session", s, t, "--json"] };
 }
 
-/** `nexus room <slug> --resume <taskId> --json`. Explicit action only; fails closed if !canResume. */
+/** `nexus room resume <slug> <taskId> --json`. Explicit action only; fails closed if !canResume. */
 export function roomResumeArgs(slug, taskId, canResume) {
   if (!canResume) return { error: "This session cannot be resumed." };
   const s = safeId(slug), t = safeId(taskId);
   if (!s || !t) return { error: "Missing project slug or task ID." };
-  return { argv: ["room", s, "--resume", t, "--json"] };
+  return { argv: ["room", "resume", s, t, "--json"] };
 }
 
 /** `nexus room resolve <slug> <taskId> --status <done|failed> [--note <text>] --json`. */
@@ -556,10 +554,10 @@ export const crewResumeArgs = (slug, id) => crewArgs("resume", slug, id);
 /** `nexus crew enable <slug> <id> --yes --json`: starts unattended runs, so only a person's click may run it. */
 export const crewEnableArgs = (slug, id) => crewArgs("enable", slug, id, ["--yes", "--json"]);
 export const crewDisableArgs = (slug, id) => crewArgs("disable", slug, id, ["--json"]);
-/** `nexus crew sync <slug> --apply --json`: writes the project's Clockwork jobs; a new one starts disabled. */
+/** `nexus crew sync <slug> --yes --json`: writes the project's Clockwork jobs; a new one starts disabled. */
 export function crewSyncArgs(slug) {
   const s = safeId(slug);
-  return s ? { argv: ["crew", "sync", s, "--apply", "--json"] } : { error: "Missing or invalid project slug." };
+  return s ? { argv: ["crew", "sync", s, "--yes", "--json"] } : { error: "Missing or invalid project slug." };
 }
 
 /** How a run came to be, for its badge. */
@@ -626,7 +624,7 @@ export function leadReloadArgs(slug) {
 }
 
 /**
- * `nexus follow-up <slug> --from <taskId> --task <text> [--card <id>|--card-title <title>] [--model <spec>] --json`.
+ * `nexus spawn <slug> --from-task <taskId> --task <text> [--card <id>|--card-title <title>] [--model <spec>] --json`.
  * Mutually exclusive cardId vs cardTitle; rejects empty task or unsafe IDs.
  * @param {string} slug
  * @param {{ fromTaskId?: string, task?: string, cardId?: string, cardTitle?: string, model?: string }} [opts]
@@ -638,7 +636,7 @@ export function followUpArgs(slug, opts = {}) {
   if (!from) return { error: "Missing source task ID." };
   const text = str(task).trim();
   if (!text) return { error: "Describe the follow-up first." };
-  const argv = ["follow-up", s, "--from", from, "--task", text];
+  const argv = ["spawn", s, "--from-task", from, "--task", text];
   const cid = str(cardId).trim(), ctitle = str(cardTitle).trim();
   if (cid && ctitle) return { error: "Choose either an existing task or a new task title, not both." };
   if (cid) {

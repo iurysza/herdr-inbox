@@ -4,6 +4,7 @@
 
 ## 2027-01-02
 
+- **Nexus** 现在配合 `nexus` 2 使用，你打开的项目所在的每台机器都需要它：旧版本无法加载 **Sessions** 和 **Crew**。在终端批准 bootstrap 的命令改为 `nexus trust approve <project>`（`t3-project`）。
 - **Ports** 换了新外观，与 **Nexus** 的风格一致。服务器按 **Pinned**、**Exposed**、**Local** 和 **Down** 分组，每行只有 **Preview**、**Copy link** 和 Expose 开关。点击一行或按 `→`，可看到它的链接、**Open in Zen**、二维码、**Annotate**、**Pin**、**Hide** 和 **Kill**。面板较窄时所有控件也放得下，以前 **Kill** 会被截掉（`t3-routes`）。
 - **Ports** 无法刷新时保留上次的列表，并在筛选旁显示 `Couldn't refresh`；悬停可查看原因和上次读取的时间。较早的读取晚到时，刚改动的行不再短暂变回原样（`t3-routes`）。
 

@@ -137,11 +137,11 @@ const show = {
   assert.equal(m.configArgs("ai", "herdr.defaultWorktree", "true").argv[4], "true");
   assert.ok(m.configArgs("ai", "herdr.defaultWorktree", "yes").error);
   assert.ok(m.configArgs("ai", "lead.model", "  ").error, "a model can't be empty");
-  assert.match(m.configArgs("ai", "bootstrap", "x").error, /nexus trust ai/);
+  assert.match(m.configArgs("ai", "bootstrap", "x").error, /nexus trust approve ai/);
   assert.ok(m.configArgs("ai", "policy.allowedModels", "x").error, "allowedModels isn't one of the six");
   assert.equal(m.editableKey("bootstrap"), false);
-  eq(m.linkArgs("ai", "tools.md", "reference"), ["link", "ai", "tools.md", "--load", "inline", "--json"]);
-  eq(m.linkArgs("ai", "tools.md", "inline"), ["link", "ai", "tools.md", "--load", "reference", "--json"]);
+  eq(m.linkArgs("ai", "tools.md", "reference"), ["link", "set", "ai", "tools.md", "--load", "inline", "--json"]);
+  eq(m.linkArgs("ai", "tools.md", "inline"), ["link", "set", "ai", "tools.md", "--load", "reference", "--json"]);
   assert.equal(m.configText(["a", "b"]), "a, b"); assert.equal(m.configText(false), "false"); assert.equal(m.configText(undefined), "");
 }
 
@@ -181,6 +181,8 @@ const show = {
     { name: "no slug" },
   ]);
   assert.equal(projects.length, 2);
+  eq(m.normalizeList({ herdrAvailable: true, projects: [{ slug: "ai", name: "Agent Infra", workers: 2 }] }).map((p) => [p.slug, p.workers]), [["ai", 2]], "nexus v2 wraps the list and counts in `workers`");
+  eq([null, {}, { projects: null }].map((raw) => m.normalizeList(raw).length), [0, 0, 0]);
   const at = (o) => plain(m.detectProject({ projects, root: "/h/.projects", ...o }));
   eq(at({ label: "inbox", spaceName: "Agent Infra" }), { slug: "inbox", by: "label" });
   eq(at({ label: "gone", spaceName: "Agent Infra" }), { slug: "ai", by: "space" }, "a label for no listed project falls through");
