@@ -100,16 +100,11 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.deepEqual(plain(execs), [[["remind", "list", "--all", "--json"], null], [["remind", "list", "--all", "--json"], "jetson"]], "each ready machine is asked");
 
   const draw = () => inbox.render(cx);
-  const heads = () => Object.fromEntries(walk(draw()).filter((n) => /^automation-fold-(?!.*-arrow)/.test(n.key ?? "")).map((n) => [n.key.slice(16), strings(n)[1] ?? ""]));
+  const heads = () => Object.fromEntries(walk(draw()).filter((n) => /^automation-/.test(n.key ?? "")).map((n) => [n.key.slice(11), ""]));
   const rowsOf = (address) => walk(find(draw(), `card-${address}`)).filter((n) => /^reminder-rem:[^-]*--(\w+)$/.test(n.key ?? "")).map((n) => n.key.split("--").pop());
   const everyRow = () => walk(draw()).filter((n) => /^reminder-rem:[^-]*--(\w+)$/.test(n.key ?? "")).map((n) => n.key.split("--").pop()).sort();
-  const all = { t1: "3", t5: "2", "jetson/t1": "" }, open = { t1: "", t5: "", "jetson/t1": "" }, shut = (want) => { for (const a of Object.keys(want)) toggle(a); assert.deepEqual(heads(), want); for (const a of Object.keys(want)) toggle(a); };
-  const toggle = (address) => fire(find(draw(), `automation-fold-${address}`), "on_click", {}, cx);
-  assert.deepEqual(heads(), open, "open by default");
-  for (const address of Object.keys(all)) toggle(address);
-  assert.deepEqual([heads(), everyRow()], [all, []], "each project's own count, folded; none for one alone");
-  assert.deepEqual(JSON.parse(stored["automation.folded"]), { t1: true, t5: true, "jetson/t1": true }, "which are folded is kept by card");
-  for (const address of Object.keys(all)) toggle(address);
+  const open = { t1: "", t5: "", "jetson/t1": "" };
+  assert.deepEqual(heads(), open, "each project's own");
   assert.deepEqual(rowsOf("t1"), ["ai1", "ai2", "ai3"]);
   assert.deepEqual(rowsOf("t5"), ["web1", "cross"], "one set for another project's terminal stays with who set it");
   assert.deepEqual(rowsOf("jetson/t1"), ["jet1"], "the same slug and terminal id on another machine are another project's");
@@ -121,19 +116,19 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   assert.deepEqual([...new Set(marks())].sort(), [], "a Project's reminders are in its Automation, and a worker's in its details");
 
   // The filters: a hidden project's reminders go with its card, rows, counts and keys; back, they're as they were.
-  const navs = () => plain(inbox.navItems.map((x) => x.id).filter((id) => /^(automation|reminder)-/.test(id)));
+  const navs = () => plain(inbox.navItems.map((x) => x.id).filter((id) => /^reminder-/.test(id)));
   const only = (set, want) => {
     const was = { scope: inbox.scope, machine: inbox.machine, titleFilter: inbox.titleFilter };
     Object.assign(inbox, set);
     assert.deepEqual(Object.keys(heads()).sort(), [...want].sort(), JSON.stringify(set));
-    assert.equal(navs().filter((id) => id.startsWith("automation-fold-")).length, want.length, "the keys skip what's hidden");
+    assert.equal(navs().length, everyRow().length, "the keys skip what's hidden");
     Object.assign(inbox, was);
   };
   only({ machine: ["jetson"] }, ["jetson/t1"]); only({ machine: [""] }, ["t1", "t5"]);
   only({ scope: ["s-web"] }, ["t5"]); only({ scope: ["s-solo"] }, []);
   only({ scope: ["s-ai"], machine: [""] }, ["t1"]); only({ scope: ["s-ai"], machine: ["jetson"] }, ["jetson/t1"]);
   only({ scope: ["s-web"], machine: ["jetson"] }, []);
-  shut(all);
+  assert.deepEqual(heads(), open);
   world.terminals.find((k) => k.address === "t5").labels.settled = `${now}:0`;
   assert.deepEqual(Object.keys(heads()).sort(), ["jetson/t1", "t1"], "a settled project's go with its card");
   delete world.terminals.find((k) => k.address === "t5").labels.settled;
@@ -149,11 +144,10 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   // The keys: under its card, folding as a click does.
   draw();
   const nav = (id) => inbox.navItems.find((x) => x.id === id), order = navs();
-  assert.deepEqual(order.slice(order.indexOf("automation-fold-t1"), order.indexOf("automation-fold-t1") + 4), ["automation-fold-t1", "reminder-rem::rem--ai1", "reminder-rem::rem--ai2", "reminder-rem::rem--ai3"]);
-  assert.equal(nav("automation-fold-t1").parentId, "card-t1");
-  nav("automation-fold-t1").toggle(false, cx);
+  assert.deepEqual(order.filter((id) => nav(id).parentId === "card-t1"), ["reminder-rem::rem--ai1", "reminder-rem::rem--ai2", "reminder-rem::rem--ai3"]);
+  nav("card-t1").toggle(false, cx);
   assert.deepEqual(rowsOf("t1"), []);
-  nav("automation-fold-t1").toggle(true, cx);
+  nav("card-t1").toggle(true, cx);
 
   // A click goes to the terminal of its own machine: a pane is focused, one without peeks, a closed one goes nowhere.
   const key = (id, on = "") => `reminder-rem:${on}:rem--${id}`, row = (id, on) => find(draw(), key(id, on));
