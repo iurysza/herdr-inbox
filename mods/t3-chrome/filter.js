@@ -1,8 +1,8 @@
 // Unified sidebar Filter, Grouping and Ordering popover in the brand bar, shared across Inbox, Spaces and Agents via t3.listsFilter.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
-import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
-import { FILTER_CENTER, t3Settings } from "./layout-settings.js";
+import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay, layout } from "herdr";
+import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
 import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
@@ -11,12 +11,13 @@ import { glow, keyLabel, tip } from "./tip.js";
 import { stop } from "./focus.js";
 import { filterElements, withFixedSwitches } from "./ui-surface.js";
 import { KEY } from "./store.js";
+import { sidebarParts } from "./sidebar.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { modStatus, programOf, namer } from "./name.js";
 import { choiceLabel, machineOf, machineChoices } from "./machine.js";
-import { crewAgents, crewLabels, crewRuns, descendants, notNews, ownStatus, subAgents, treeStatus } from "./tree.js";
+import { crewAgents, crewLabels, crewRuns, descendants, notNews, ownStatus, subAgents, terminalByAddress, treeStatus } from "./tree.js";
 import { hoverRow, subOpened, subLeft } from "./submenu.js";
 import { GROUPING_OPTIONS, ORDERING_OPTIONS, effectiveGrouping, groupingLabel, orderingLabel } from "./view-order.js";
 import {
@@ -30,12 +31,21 @@ const FILTER_ROW = 32;
 const FILTER_MAX_H = 520;
 // The search, the modes and their rule; then Grouping, Sorting and theirs. The submenus hang by these too.
 const HEAD_H = 79, DISPLAY_H = 2 * FILTER_ROW + 9;
+// The last row ↑/↓ walk, while a filter is on.
+const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
 // The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
 const CENTER_FACETS_W = 300;
 
+// The grouping in effect in the list the sidebar shows: unless one is chosen, Inbox has none and Agents its old sort.
+function groupingNow(filters, known) {
+  const inbox = sidebarParts(layout()).stack?.active === "inbox";
+  const fallback = inbox ? "none" : shared("agents.sort") === "grouped" ? "space" : "status";
+  return effectiveGrouping(filters.grouping ?? fallback, known, fallback);
+}
+
 // All or Projects, kept across both forms and every copy (mods share one JS context), so flipping placement keeps it.
-export const filterMode = () => globalThis.t3FilterMode === "projects" ? "projects" : "all";
-export function setFilterMode(view, mode, cx) {
+const filterMode = () => globalThis.t3FilterMode === "projects" ? "projects" : "all";
+function setFilterMode(view, mode, cx) {
   globalThis.t3FilterMode = mode;
   view.filterAt = -1;
   view.filterKeys = false;
@@ -44,10 +54,11 @@ export function setFilterMode(view, mode, cx) {
   view.subKeys = false;
   if (view.subState) subOpened(view.subState, null);
   view.customOpen = false;
+  view.rangeFocused = false;
   (mode === "projects" ? view.projectSearch : view.titleInput)?.focus();
   cx.notify();
 }
-export const switchFilterMode = (view, cx) => setFilterMode(view, otherMode(filterMode()), cx);
+const switchFilterMode = (view, cx) => setFilterMode(view, otherMode(filterMode()), cx);
 
 const searchInput = (view) => filterMode() === "projects" ? view.projectSearch : view.titleInput;
 const focusSearch = (view) => (searchInput(view) ?? view.filterFocus)?.focus();
@@ -59,21 +70,29 @@ function once(view, key) {
   return true;
 }
 export function filterTab(view, cx) { if (once(view, "tab")) switchFilterMode(view, cx); }
-export function filterClear(view, cx) {
+function filterClear(view, cx) {
   if (!once(view, "clear")) return;
   const dirty = hasActiveListsFilters(readListsFilter()) || Boolean(view.titleInput?.value?.()) || Boolean(view.projectSearch?.value?.());
   if (dirty) clearAllSidebarFilters(view, cx);
   focusSearch(view);
 }
 const closeSub = (view) => { view.subMenu = null; view.subAt = -1; view.subKeys = false; view.subOver = false; if (view.subState) subOpened(view.subState, null); };
+// The range's fields go with it: the keyboard in one returns to the search box, or the arrows would reach nothing.
+function closeRange(view) {
+  view.customOpen = false;
+  view.customError = null;
+  if (!view.rangeFocused) return;
+  view.rangeFocused = false;
+  focusSearch(view);
+}
 // Escape pops one thing (filter-mode.js escapeAction); the search box keeps the keyboard until the filter closes.
-export function filterEscape(view, cx, close) {
+function filterEscape(view, cx, close) {
   if (!once(view, "escape")) return;
   const input = searchInput(view);
   const act = escapeAction({ subMenu: view.subMenu, customOpen: view.customOpen, query: input?.value?.() });
   if (act === "close") { close(); cx.notify(); return; }
   if (act === "submenu") closeSub(view);
-  else if (act === "custom") { view.customOpen = false; view.customError = null; }
+  else if (act === "custom") closeRange(view);
   else { input.set_value(""); view.filterAt = -1; if (filterMode() === "all") writeListsFilter({ titleQuery: "" }); }
   focusSearch(view);
   cx.notify();
@@ -93,17 +112,16 @@ function typeIntoSearch(view, e, cx) {
   return true;
 }
 
-const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
-function navStep(e, at, n, allowVim = true) {
+function navStep(e, at, n) {
   if (!n) return -1;
-  const down = e.key === "down" || (ctrlOnly(e) && (e.key === "j" || e.key === "n")) || (allowVim && noMod(e) && !e.modifiers?.shift && e.key === "j");
-  const up = e.key === "up" || (ctrlOnly(e) && (e.key === "k" || e.key === "p")) || (allowVim && noMod(e) && !e.modifiers?.shift && e.key === "k");
+  const down = e.key === "down" || (ctrlOnly(e) && (e.key === "j" || e.key === "n"));
+  const up = e.key === "up" || (ctrlOnly(e) && (e.key === "k" || e.key === "p"));
   if (!down && !up) return -1;
   return down ? (at + 1) % n : (at <= 0 ? n : at) - 1;
 }
-const navRight = (e, allowVim = true) => (allowVim && (e.key === "right" || (noMod(e) && !e.modifiers?.shift && e.key === "l"))) || (ctrlOnly(e) && e.key === "l");
-const navLeft = (e, allowVim = true) => (allowVim && (e.key === "left" || (noMod(e) && !e.modifiers?.shift && e.key === "h"))) || (ctrlOnly(e) && e.key === "h");
+const navRight = (e) => e.key === "right" || (ctrlOnly(e) && e.key === "l");
+const navLeft = (e) => e.key === "left" || (ctrlOnly(e) && e.key === "h");
 
 export function initSidebarFilter(view, cx) {
   view.filterScroll = ScrollHandle.new();
@@ -134,18 +152,17 @@ export function initSidebarFilter(view, cx) {
   view.titleInput = InputState.new({ placeholder: "Search title, branch, space..." });
   view.titleInput.on("focus", (_e, cx) => { view.titleFocused = true; cx.notify(); });
   view.titleInput.on("blur", (_e, cx) => { view.titleFocused = false; cx.notify(); });
-  view.titleInput.on("change", (_e, cx) => { writeListsFilter({ titleQuery: view.titleInput.value().trim() }); cx.notify(); });
+  view.titleInput.on("change", (_e, cx) => { view.filterAt = -1; writeListsFilter({ titleQuery: view.titleInput.value().trim() }); cx.notify(); });
   view.titleInput.set_value(readListsFilter().titleQuery ?? "");
   view.titleInput.on("submit", (_e, cx) => {
     view.filterHandledSubmitAt = Date.now();
     const model = sidebarFilterModel();
     const items = sidebarFilterItems(view, model);
-    if (hasActiveListsFilters(model.filters)) items.push({ id: "clear", kind: "clear", label: "Clear filters" });
     if (view.subMenu && view.subKeys && view.subAt >= 0) {
       const knownMachines = model.known ?? [""];
       const opts = view.subMenu === "grouping" ? GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1) : ORDERING_OPTIONS;
       const opt = opts[view.subAt];
-      if (opt && view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx);
+      if (opt && view.subMenu === "grouping") pickSidebarGrouping(view, opt.id, cx, groupingNow(model.filters, knownMachines));
       else if (opt) pickSidebarOrdering(view, opt.id, cx);
       return;
     }
@@ -156,7 +173,7 @@ export function initSidebarFilter(view, cx) {
         ? GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1)
         : ORDERING_OPTIONS;
       const curId = item.value === "grouping"
-        ? effectiveGrouping(model.filters.grouping ?? "none", knownMachines, "none")
+        ? groupingNow(model.filters, knownMachines)
         : (model.filters.ordering ?? "priority");
       const hit = opts.findIndex((o) => o.id === curId);
       view.subMenu = item.value;
@@ -199,7 +216,7 @@ export function closeSidebarFilter(view) {
   view.projectScroll = null;
 }
 
-export function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
+function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
   view.filterOpen = !view.filterOpen;
   if (view.subState) subLeft(view.subState);
   view.subState = {};
@@ -222,6 +239,7 @@ export function toggleSidebarFilter(view, cx, { deferFocus = false } = {}) {
     view.subKeys = false;
     view.customOpen = false;
     view.customError = null;
+    view.rangeFocused = false;
   }
   if (!deferFocus) cx?.notify();
 }
@@ -231,8 +249,8 @@ function sidebarKnownMachines(linked, ags, sp) {
   return machineChoices(linked, withSpaces);
 }
 
-function sidebarEntries(sp, ps, now) {
-  const runs = agents(), all = terminals(), pins = shared(KEY.pins) ?? [];
+function sidebarEntries(runs, all, sp, ps, now) {
+  const pins = shared(KEY.pins) ?? [];
   const homeSpace = shared(KEY.home);
   const pinSet = new Set(Array.isArray(pins) ? pins : []);
   const nested = new Set(runs.flatMap((a) => descendants(all, a.address).map((k) => k.address)));
@@ -250,7 +268,7 @@ function sidebarEntries(sp, ps, now) {
   const spMachine = new Map(sp.map((s) => [s.id, s.machine ?? ""]));
   const tabChanged = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, c.changed_at || 0])));
   const under = subAgents(runs, all);
-  const nameOf = namer({ terminals: all, spaces: sp });
+  const nameOf = namer({ terminals: all, spaces: sp, agents: runs, panes: ps });
   return [...topRuns, ...modCards].map((a) => {
     const isMod = Boolean(/** @type {any} */ (a).mod);
     const kids = isMod ? [] : under(a.address);
@@ -326,15 +344,18 @@ function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machi
 
 export function sidebarFilterModel() {
   const now = Date.now();
-  const sp = spaces(), ps = panes(), ags = agents(), reportedMachines = machines();
-  const known = sidebarKnownMachines(reportedMachines, ags, sp);
-  const entries = sidebarEntries(sp, ps, now);
-  const filters = { ...effectiveListsFilter(readListsFilter(), known, sp), ...projectFacts(entries) };
-  return { now, sp, ps, known, reportedMachines, entries, filters };
+  const sp = spaces(), ps = panes(), runs = agents(), all = terminals(), reportedMachines = machines();
+  const known = sidebarKnownMachines(reportedMachines, runs, sp);
+  const entries = sidebarEntries(runs, all, sp, ps, now);
+  // Every agent, sub-agents too, as Agents and Inbox have it: entries are only the ones with a row.
+  const byAddress = terminalByAddress(all);
+  const facts = projectFacts(runs.map((a) => ({ space: a.space, ...projectLabels(byAddress.get(a.address)), ...crewLabels(byAddress.get(a.address)) })));
+  const filters = { ...effectiveListsFilter(readListsFilter(), known, sp), ...facts };
+  return { now, runs, all, sp, ps, known, reportedMachines, entries, filters };
 }
 
 // The kinds of crew narrow Crew, so the menu lists them once it is on; `everyCrew` lists them always, for herdr-ctl.
-function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, entries, filters }, { everyCrew = false } = {}) {
+function sidebarFilterSections(view, { now, runs, all, sp, ps, known, reportedMachines, entries, filters }, { everyCrew = false } = {}) {
   const count = (omit, pred) => entries.filter((e) => matchesAgentFilters(e, filters, now, omit) && pred(e)).length;
   const homeId = shared(KEY.home);
   const savedProjects = shared(KEY.projects) ?? [];
@@ -353,9 +374,9 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
-  quick.push(...crewFilterRows(crewRuns(agents(), terminals()), filters).filter((x) => everyCrew || x.kind !== "crewKind" || filters.crew === "only"));
+  quick.push(...crewFilterRows(crewRuns(runs, all), filters).filter((x) => everyCrew || x.kind !== "crewKind" || filters.crew === "only"));
   // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
-  if (filters.hideChief || terminals().some((k) => k.state === "live" && chiefLabels(k))) {
+  if (filters.hideChief || all.some((k) => k.state === "live" && chiefLabels(k))) {
     quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
   }
 
@@ -398,8 +419,9 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   return { quick, updated, agentRows, machineRows, projects, showProjects };
 }
 
-export function sidebarFilterItems(view, model) {
-  return filterNavOrder(filterMode(), sidebarFilterSections(view, model));
+function sidebarFilterItems(view, model) {
+  const rows = filterNavOrder(filterMode(), sidebarFilterSections(view, model));
+  return hasActiveListsFilters(model.filters) ? [...rows, CLEAR] : rows;
 }
 
 /** The filter for herdr-ctl (ui-surface.js): every switch the open filter lists, and the title search. Left alone while it is open. */
@@ -413,9 +435,8 @@ export function sidebarFilterElements(view) {
   ].map((el) => ({ ...el, busy })) };
 }
 
-export function pickSidebarGrouping(view, value, cx, current = null) {
-  const cur = current ?? readListsFilter().grouping ?? "none";
-  const next = cur === value ? "none" : value;
+function pickSidebarGrouping(view, value, cx, current) {
+  const next = current === value ? "none" : value;
   writeListsFilter({ grouping: next });
   if (next === "space") setShared("agents.sort", "grouped");
   else if (next === "status") setShared("agents.sort", "priority");
@@ -426,7 +447,7 @@ export function pickSidebarGrouping(view, value, cx, current = null) {
   cx.notify();
 }
 
-export function pickSidebarOrdering(view, value, cx) {
+function pickSidebarOrdering(view, value, cx) {
   writeListsFilter({ ordering: value });
   view.subMenu = null;
   view.subAt = -1;
@@ -435,30 +456,35 @@ export function pickSidebarOrdering(view, value, cx) {
   cx.notify();
 }
 
-export function applySidebarCustomRange(view, cx) {
+function applySidebarCustomRange(view, cx) {
   const parsed = parseDateRange(view.rangeFrom.value(), view.rangeTo.value());
   if (!parsed) {
     view.customError = "Use YYYY-MM-DD with From on or before To.";
     cx.notify();
     return;
   }
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   writeListsFilter({ updated: "custom", customRange: parsed });
   cx.notify();
 }
 
-export function clearAllSidebarFilters(view, cx) {
+function clearAllSidebarFilters(view, cx) {
+  view.filterAt = -1;
   view.titleInput?.set_value("");
   view.projectSearch?.set_value("");
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   clearListsFilter();
   cx.notify();
 }
 
-export function activateSidebarFilterItem(view, item, cx) {
+function activateSidebarFilterItem(view, item, cx) {
   if (!item) return;
+  applyFilterItem(view, item, cx);
+  // Rows come and go with the counts: the keys' highlight stays on the row they toggled.
+  if (view.filterKeys && view.filterAt >= 0) view.filterAt = sidebarFilterItems(view, sidebarFilterModel()).findIndex((x) => x.id === item.id);
+}
+
+function applyFilterItem(view, item, cx) {
   if (item.kind === "clear") return clearAllSidebarFilters(view, cx);
   if (item.kind === "submenu") {
     view.subMenu = view.subMenu === item.value ? null : item.value;
@@ -495,9 +521,10 @@ export function activateSidebarFilterItem(view, item, cx) {
   }
   if (item.kind === "updated") {
     if (item.value === "custom") {
-      view.customOpen = !view.customOpen;
-      view.customError = null;
-      if (view.customOpen) {
+      if (view.customOpen) closeRange(view);
+      else {
+        view.customOpen = true;
+        view.customError = null;
         const now = Date.now();
         view.rangeFrom.set_value(cur.customRange?.fromText ?? formatIsoDate(now - 7 * FILTER_DAY));
         view.rangeTo.set_value(cur.customRange?.toText ?? formatIsoDate(now));
@@ -505,8 +532,7 @@ export function activateSidebarFilterItem(view, item, cx) {
       cx.notify();
       return;
     }
-    view.customOpen = false;
-    view.customError = null;
+    closeRange(view);
     writeListsFilter({ updated: cur.updated === item.value ? null : item.value });
     cx.notify();
     return;
@@ -560,14 +586,16 @@ function filterSummary(filters, sp, agentsList) {
   return parts.length ? `Filter: ${parts.join(", ")}` : "Filter";
 }
 
-export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {}) {
+export function sidebarFilterTrigger(view, t, { cx = null } = /** @type {{ inbox?: boolean, cx?: any }} */ ({})) {
   const toggleAt = shared("t3.filterToggle") ?? 0;
   if (toggleAt && toggleAt !== (view.filterToggleSeen ?? 0)) {
     view.filterToggleSeen = toggleAt;
     toggleSidebarFilter(view, cx, { deferFocus: true });
   }
-  const model = sidebarFilterModel();
-  const { sp, ps, filters, entries } = model;
+  // Closed, the button needs no rows, only an unlisted program's name when one is chosen.
+  const sp = spaces(), ps = panes(), stored = effectiveListsFilter(readListsFilter(), sidebarKnownMachines(machines(), agents(), sp), sp);
+  const model = view.filterOpen || stored.agentFilter.length ? sidebarFilterModel() : null;
+  const filters = model?.filters ?? stored, entries = model?.entries ?? [];
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
   const scopedItems = filters.scope.map((id) => {
     const live = sp.find((s) => s.id === id);
@@ -632,27 +660,27 @@ export function sidebarFilterTrigger(view, t, { inbox = false, cx = null } = {})
         view.subKeys = false;
         view.customOpen = false;
         view.customError = null;
+        view.rangeFocused = false;
       }
       cx.notify();
     })
     .trigger(triggerBtn)
-    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover", inbox })));
+    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover" })));
 
   return { filters, filterW, trigger: tip(view, t, "sidebar-filter", summary, popover, { action: "t3-tabs.filter", off: Boolean(view.filterOpen), below: true }) };
 }
 
 // The filter's body, one for both forms: "popover" hangs under the brand bar's button, "center" is the popup t3-tabs opens
 // (filterPlacement). Same rows, keys and modes; the center form lays All out in two columns and gives Projects the whole list.
-export function filterBody(view, t, model, { form = "popover", inbox = false } = {}) {
+export function filterBody(view, t, model, { form = "popover" } = {}) {
   const { sp, ps, filters } = model, center = form === "center", mode = filterMode(), projectsMode = mode === "projects";
   const active = hasActiveListsFilters(filters);
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
-  const close = () => { if (center) closeOverlay(props().overlay); else view.filterOpen = false; };
+  const close = () => { if (center) closeOverlay(props().overlay); else { view.filterOpen = false; view.rangeFocused = false; } };
   const { quick, updated, agentRows, machineRows, projects, showProjects } = sidebarFilterSections(view, model);
   const knownMachines = model.known ?? [""];
   const groupingOptions = GROUPING_OPTIONS.filter((o) => o.id !== "machine" || knownMachines.length > 1);
-  const fallbackGrouping = inbox ? "none" : (shared("agents.sort") === "grouped" ? "space" : "status");
-  const activeGrouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, knownMachines, fallbackGrouping);
+  const activeGrouping = groupingNow(filters, knownMachines);
   const activeOrdering = filters.ordering ?? "priority";
   const subOptions = view.subMenu === "grouping" ? groupingOptions : view.subMenu === "ordering" ? ORDERING_OPTIONS : [];
 
@@ -833,6 +861,8 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
           .child(dateField("sidebar-filter-range-to", view.rangeTo, "To date")))
         .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
         .child(h_flex().gap(6).justify_end()
+          .child(button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
+            .on_click((_e, cx) => { cx.stop_propagation(); closeRange(view); cx.notify(); }))
           .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
             .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
     }
@@ -893,7 +923,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   addChild(div().id("sidebar-filter-bottom-pad").flex_none().h(4));
 
   const clearIdx = active ? navItems.length : -1;
-  if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
+  if (active) navItems.push(CLEAR);
   const clearLit = active && view.filterAt === clearIdx;
   const clearButton = () => tip(view, t, "sidebar-filter-clear", `Clear filters (${keyLabel("cmd-shift-backspace")})`,
     button(t, "sidebar-filter-clear", { size: "xs", text: "Clear filters", surface: "card", on: clearLit, hot: view.hot === "sidebar-filter-clear" })
@@ -990,15 +1020,14 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
       if (e.key === "tab" && !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt) { cx.stop_propagation(); filterTab(view, cx); return; }
       if (view.rangeFocused) return;
       // Bare letters type into the search box; rows walk by arrows and ctrl-j/k/n/p.
-      const allowVim = false;
       const justSubmitted = Date.now() - (view.filterHandledSubmitAt ?? 0) < 50;
       if (!inInput && typeIntoSearch(view, e, cx)) { cx.stop_propagation(); return; }
       if (view.subMenu && view.subKeys && subOptions.length > 0) {
-        if (navLeft(e, allowVim) || e.key === "left") {
+        if (navLeft(e)) {
           view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null);
           cx.stop_propagation(); cx.notify(); return;
         }
-        const subTo = navStep(e, view.subAt, subOptions.length, allowVim);
+        const subTo = navStep(e, view.subAt, subOptions.length);
         if (subTo >= 0) {
           view.subAt = subTo;
           cx.stop_propagation(); cx.notify(); return;
@@ -1010,11 +1039,11 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
           cx.stop_propagation(); return;
         }
       }
-      if ((navRight(e, allowVim) || e.key === "right") && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
+      if (navRight(e) && view.filterAt >= 0 && navItems[view.filterAt]?.kind === "submenu") {
         enterSubmenu(navItems[view.filterAt].value, cx);
         return;
       }
-      const to = navStep(e, view.filterAt, navItems.length, allowVim);
+      const to = navStep(e, view.filterAt, navItems.length);
       if (to >= 0) {
         view.filterAt = to;
         view.filterKeys = true;

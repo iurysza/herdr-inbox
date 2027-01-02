@@ -12,7 +12,6 @@ import { KEY, closedKey } from "./store.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf } from "./button.js";
 import { trigger } from "./trigger.js";
-import { namer } from "./name.js";
 import { choiceLabel } from "./machine.js";
 import { alpha } from "./color.js";
 import { hoverRow, subOpened, subLeft } from "./submenu.js";
@@ -27,6 +26,8 @@ const FILTER_ROW = 32;
 const FILTER_MAX_H = 480;
 // The search and its rule; the submenus hang by it.
 const HEAD_H = 49;
+// The last row ↑/↓ walk, while a filter is on.
+const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
@@ -87,16 +88,15 @@ export function activeFilterCount(filters) {
 export function inboxSearchResults(model, query) {
   query = fold(query);
   if (!query) return [];
-  const name = namer({ terminals: model.all, spaces: model.sp, panes: model.ps });
   const branches = new Map(model.ps.map((p) => [p.pane, p.branch]));
   return [...model.pinned, ...model.out, ...model.work, ...model.nap, ...model.put].flatMap((a) => {
-    const title = name(a);
+    const title = model.nameOf(a);
     const score = Math.max(matchQuality(title, query, true), 0.6 * matchQuality(branches.get(a.pane), query, false));
     return score ? [{ a, title, score }] : [];
   }).sort((x, y) => y.score - x.score);
 }
 
-export function agentChoices(known, entries) {
+function agentChoices(known, entries) {
   const byKey = new Map();
   for (const p of Array.isArray(known) ? known : []) {
     if (!p?.key || p.installed === false) continue;
@@ -109,8 +109,7 @@ export function agentChoices(known, entries) {
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
-export function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine, query = "" }) {
-  const q = query.trim().toLowerCase();
+function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine }) {
   const machines = normalizeMachines(machine);
   const open = sp
     .filter((s) => s.id !== homeId && (!machines.length || machines.includes(s.machine ?? "")))
@@ -119,10 +118,10 @@ export function projectChoices({ sp, ps, homeId, savedProjects, reportedMachines
     .filter((p) => !machines.length || machines.includes(p.machine ?? ""))
     .map((p) => ({ id: `${PROJECT_KEY_PREFIX}${p.machine ?? ""}\0${p.folder}`, kind: "project", name: p.name, machine: p.machine ?? "", spaceId: null, dormant: true }));
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id);
-  return [...open, ...dormant].sort(byName).filter((p) => !q || p.name.toLowerCase().includes(q));
+  return [...open, ...dormant].sort(byName);
 }
 
-export function visibleFilterSections(view, model) {
+function visibleFilterSections(view, model) {
   const { now, sp, ps, scope = [], known = [""], machine = [], reportedMachines = [], entries = [], filters } = model;
   const selectedMachines = normalizeMachines(machine);
   const count = (omit, pred) => entries.filter((e) => matchesFilters(e, filters, now, omit) && pred(e)).length;
@@ -177,7 +176,7 @@ export function visibleFilterSections(view, model) {
     return { id: `machine-${c}`, kind: "machine", machine: c, label: choiceLabel(c), rowCount, checked };
   }) : [];
 
-  const allProjects = visibleProjects(projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines, query: "" }).map((p) => {
+  const allProjects = visibleProjects(projectChoices({ sp, ps, homeId, savedProjects, reportedMachines, machine: selectedMachines }).map((p) => {
     const checked = scope.includes(p.id);
     const rowCount = p.spaceId ? count("scope", (e) => inScope(e.a.space, e.projectSlug, [p.spaceId], filters.spaceSlugs)) : 0;
     return { ...p, label: p.name, rowCount, checked };
@@ -195,10 +194,11 @@ export function inboxFilterItems(view, model) {
     { id: "grouping", kind: "submenu", value: "grouping", label: "Grouping" },
     { id: "ordering", kind: "submenu", value: "ordering", label: "Sorting" },
     ...quick, ...updated, ...agents, ...machineRows, ...projects,
+    ...(hasActiveFilters(model.filters) ? [CLEAR] : []),
   ];
 }
 
-export function pickInboxMachine(view, choice, cx) {
+function pickInboxMachine(view, choice, cx) {
   const current = normalizeMachines(view.machine);
   view.machine = choice == null ? []
     : current.includes(choice) ? current.filter((m) => m !== choice) : [...current, choice];
@@ -217,34 +217,34 @@ export function pickInboxSpace(view, s, _shift, cx) {
   cx.notify();
 }
 
-export function toggleNotSeen(view, cx) {
+function toggleNotSeen(view, cx) {
   view.notSeen = !view.notSeen;
   localStorage.setItem("filter.notSeen", String(view.notSeen));
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleLeadsOnly(view, cx) {
+function toggleLeadsOnly(view, cx) {
   view.leadsOnly = !view.leadsOnly;
   localStorage.setItem("filter.leads", String(view.leadsOnly));
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleProjectsOnly(view, cx) {
+function toggleProjectsOnly(view, cx) {
   view.projectsOnly = !view.projectsOnly;
   localStorage.setItem("filter.projects", String(view.projectsOnly));
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleHideChief(view, cx) {
+function toggleHideChief(view, cx) {
   view.hideChief = !view.hideChief;
   localStorage.setItem("filter.chief", String(view.hideChief));
   cx.notify();
 }
 
-export function toggleCrew(view, item, cx) {
+function toggleCrew(view, item, cx) {
   const next = pickCrew(view, item);
   view.crew = next.crew;
   view.crewKind = next.crewKind;
@@ -253,7 +253,7 @@ export function toggleCrew(view, item, cx) {
   cx.notify();
 }
 
-export function pickGrouping(view, value, cx) {
+function pickGrouping(view, value, cx) {
   const next = view.grouping === value ? "none" : value;
   view.grouping = next;
   localStorage.setItem("filter.grouping", next);
@@ -264,7 +264,7 @@ export function pickGrouping(view, value, cx) {
   cx.notify();
 }
 
-export function pickOrdering(view, value, cx) {
+function pickOrdering(view, value, cx) {
   view.ordering = value;
   localStorage.setItem("filter.ordering", value);
   view.subMenu = null;
@@ -274,11 +274,21 @@ export function pickOrdering(view, value, cx) {
   cx.notify();
 }
 
-export function pickUpdated(view, value, cx) {
+// Its fields go with it: the keyboard in one returns to the panel, or the arrows would reach nothing.
+function closeRange(view) {
+  view.customOpen = false;
+  view.customError = null;
+  if (!view.rangeFocused) return;
+  view.rangeFocused = false;
+  view.filterFocus?.focus();
+}
+
+function pickUpdated(view, value, cx) {
   if (value === "custom") {
-    view.customOpen = !view.customOpen;
-    view.customError = null;
-    if (view.customOpen) {
+    if (view.customOpen) closeRange(view);
+    else {
+      view.customOpen = true;
+      view.customError = null;
       const now = Date.now();
       const fromText = view.customRange?.fromText ?? formatIsoDate(now - 7 * FILTER_DAY);
       const toText = view.customRange?.toText ?? formatIsoDate(now);
@@ -289,8 +299,7 @@ export function pickUpdated(view, value, cx) {
     return;
   }
   view.updated = view.updated === value ? null : value;
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   localStorage.setItem("filter.updated", view.updated ?? "");
   view.limit = FIRST;
   cx.notify();
@@ -305,15 +314,14 @@ export function applyCustomRange(view, cx) {
   }
   view.customRange = parsed;
   view.updated = "custom";
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   localStorage.setItem("filter.range", JSON.stringify(parsed));
   localStorage.setItem("filter.updated", "custom");
   view.limit = FIRST;
   cx.notify();
 }
 
-export function toggleAgentFilter(view, key, cx) {
+function toggleAgentFilter(view, key, cx) {
   view.agentFilter = view.agentFilter.includes(key)
     ? view.agentFilter.filter((k) => k !== key)
     : [...view.agentFilter, key];
@@ -323,6 +331,8 @@ export function toggleAgentFilter(view, key, cx) {
 }
 
 export function clearAllFilters(view, cx) {
+  // The rows come back in other places: the highlight would be on whichever took Clear's.
+  view.scopeAt = -1;
   view.titleFilter = "";
   view.titleInput?.set_value("");
   view.search?.set_value("");
@@ -334,8 +344,7 @@ export function clearAllFilters(view, cx) {
   view.crewKind = null;
   view.updated = null;
   view.customRange = null;
-  view.customOpen = false;
-  view.customError = null;
+  closeRange(view);
   view.agentFilter = [];
   view.scope = [];
   view.machine = [];
@@ -583,6 +592,8 @@ export function inboxTop(view, t, model) {
             .child(dateField("filter-range-to", view.rangeTo, "To date")))
           .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
           .child(h_flex().gap(6).justify_end()
+            .child(button(t, "filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
+              .on_click((_e, cx) => { cx.stop_propagation(); closeRange(view); cx.notify(); }))
             .child(button(t, "filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
               .on_click((_e, cx) => { cx.stop_propagation(); applyCustomRange(view, cx); }))));
       }
@@ -642,7 +653,7 @@ export function inboxTop(view, t, model) {
     addChild(div().id("inbox-filter-bottom-pad").flex_none().h(4));
 
     const clearLit = active && view.scopeAt === navItems.length;
-    if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
+    if (active) navItems.push(CLEAR);
     const footer = () => h_flex().id("inbox-filter-footer").flex_none().border_t_1().border_color(t.border).p(4)
       .child(button(t, "filter-clear", { size: "xs", text: "Clear filters", surface: "card", on: clearLit, hot: view.hot === "filter-clear" })
         .on_hover(glow(view, "filter-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -702,7 +713,7 @@ export function inboxTop(view, t, model) {
         const inInput = Boolean(view.titleFocused || view.searching || view.rangeFocused);
         if (e.key === "escape") {
           if (view.subMenu) { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); cx.stop_propagation(); cx.notify(); return; }
-          if (view.customOpen) { view.customOpen = false; view.customError = null; view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
+          if (view.customOpen) { closeRange(view); view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
           if (inInput) {
             if (view.scopeAt < 0) view.scopeAt = 0;
             view.scopeKeys = true;
@@ -796,6 +807,7 @@ export function inboxTop(view, t, model) {
         view.subKeys = false;
         view.customOpen = false;
         view.customError = null;
+        view.rangeFocused = false;
       }
       cx.notify();
     })
