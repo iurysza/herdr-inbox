@@ -589,8 +589,10 @@ export function sidebarFilterTrigger(view, t, { cx = null } = /** @type {{ inbox
     view.filterToggleSeen = toggleAt;
     toggleSidebarFilter(view, cx, { deferFocus: true });
   }
-  const model = sidebarFilterModel();
-  const { sp, ps, filters, entries } = model;
+  // Closed, the button needs no rows, only an unlisted program's name when one is chosen.
+  const sp = spaces(), ps = panes(), stored = effectiveListsFilter(readListsFilter(), sidebarKnownMachines(machines(), agents(), sp), sp);
+  const model = view.filterOpen || stored.agentFilter.length ? sidebarFilterModel() : null;
+  const filters = model?.filters ?? stored, entries = model?.entries ?? [];
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
   const scopedItems = filters.scope.map((id) => {
     const live = sp.find((s) => s.id === id);

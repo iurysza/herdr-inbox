@@ -18,7 +18,7 @@ function open({ active = "inbox", agents = [], terminals = agents, panes = [], s
     shared: (k) => shared[k], setShared: (k, v) => { shared[k] = v; },
   });
   vm.runInContext(`${src}\nglobalThis.m = { initSidebarFilter, filterBody, sidebarFilterModel, sidebarFilterItems, sidebarFilterTrigger, activateSidebarFilterItem, applySidebarCustomRange, setFilterMode, readListsFilter };`, c);
-  const view = {}, t = new Proxy({}, { get: (_t, k) => String(k) });
+  const view = { fs: { modal: true, handles: new Map(), free: [], own: new Set() } }, t = new Proxy({}, { get: (_t, k) => String(k) });
   c.m.initSidebarFilter(view, cx);
   const draw = () => c.m.filterBody(view, t, c.m.sidebarFilterModel(), { form });
   return { c, m: c.m, view, t, shared, reads, draw, press: (key) => draw().handlers.on_key_down({ key, modifiers: {} }, cx) };
@@ -75,5 +75,13 @@ for (const pick of ["click", "enter"]) {
   const both = ["a", "b"].map((x) => agent(x, { tab: "t", title: "Fix the login page" }));
   const h = open({ agents: both, panes: [{ pane: "p-a", tab: "t", terminal: "a", branch: "main" }, { pane: "p-b", tab: "t", terminal: "b", branch: "login" }] });
   assert.deepEqual(kit.plain(h.m.sidebarFilterModel().entries.map((e) => e.title)), ["Fix the login page · main", "Fix the login page · login"]);
+}
+// Closed, the button draws from the stored filter alone: the brand bar draws often, and the rows are for the open filter.
+{
+  const h = open({ agents: [agent("a")] });
+  h.shared["t3.listsFilter"] = { notSeen: true };
+  for (const k of Object.keys(h.reads)) delete h.reads[k];
+  assert.ok(h.m.sidebarFilterTrigger(h.view, h.t, { cx }).filterW > 0);
+  assert.equal(h.reads.terminals, undefined, "no terminal is read");
 }
 console.log("ok: the brand bar's filter");
