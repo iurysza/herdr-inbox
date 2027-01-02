@@ -102,5 +102,11 @@ function inbox(agents, settings = {}, pins = []) {
     assert.deepEqual(kit.plain(h.view.landed), { key: "b", y: 400 - 10 - 32 - 65 + 200 });
   }
 
+  // A working Chief's seconds move on as a card's do.
+  {
+    const h = inbox([{ address: "chief", ago: 0.2, status: "working", labels: { "project.role": "chief" } }]);
+    h.draw();
+    assert.ok(h.view.clockAt <= Date.now() + 1000);
+  }
   console.log("ok: the Inbox's Undo, next card, drag, sweep and clock");
 })().catch((e) => { console.error(e); process.exit(1); });

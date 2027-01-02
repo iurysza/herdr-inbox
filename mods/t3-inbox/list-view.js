@@ -133,7 +133,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
       .opacity(away ? 0 : 1).transition("top", MOTION).transition("opacity", MOTION).child(drawn);
   };
   // When a drawn Working time next reads differently: by the second under a minute, then by the minute (status-mark.js took).
-  view.clockAt = Math.min(Infinity, ...[...pinned, ...busyRows].filter(running).map(started).filter((at) => at > 0 && at < Infinity).map((at) => {
+  view.clockAt = Math.min(Infinity, ...[...(model.chief ? [model.chief] : []), ...pinned, ...busyRows].filter(running).map(started).filter((at) => at > 0 && at < Infinity).map((at) => {
     const s = Math.max(0, Math.floor((now - at) / 1000));
     return at + (s < 60 ? s + 1 : (Math.floor(s / 60) + 1) * 60) * 1000;
   }));
