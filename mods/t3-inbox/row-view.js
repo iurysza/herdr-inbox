@@ -327,12 +327,12 @@ export function inboxRowView(view, t, model, actions, drag) {
           "Working", started(a) > 0 && started(a) < Infinity ? took(started(a), now) : null)
         : st === "blocked"
           ? pill(failed ? t.ansi1 : t.blocked, statusMark("mods/t3-inbox", t, failed ? "error" : "blocked", 16), attention ?? "Needs you", null)
-          : makeWokeMark(!keepWoke)
+          : makeWokeMark(!acting)
             || (st === "done"
               ? pill(t.ansi2, svg("mods/t3-inbox/icons/circle-check.svg").size(16).flex_none().text_color(t.ansi2), "Done")
               : div().id(`state-${a.address}`).flex_none().font_family(mono).min_w(24).text_right().child(since(a) > 0 ? ago(since(a), now) : ""));
     // Still at work when it wakes, it says both, as T3's row; hovered, Woke stays and Working makes way.
-    const status = !face.project && running(a) && woke(a) ? h_flex().gap(4).flex_none().items_center().child(word).child(makeWokeMark(!keepWoke)) : word;
+    const status = !face.project && running(a) && woke(a) ? h_flex().gap(4).flex_none().items_center().child(word).child(makeWokeMark(!acting)) : word;
     // T3's align="end" with its flip, here since Popover only clamps: right edges together if the menu fits left of the clock, else out over the sidebar.
     const clock = canNap && snoozeButton(view, t, a, { now, offer: napOffer, delay }, pick);
     // Keep controls in an absolute overlay over the right edge so hovering/focusing never reflows the line or shifts sibling buttons.
@@ -371,10 +371,9 @@ export function inboxRowView(view, t, model, actions, drag) {
       : swept(a) ? badge("settle")
       // Keep status in flow at its rest width and overlay controls on the card ground so hover/focus never shifts the row.
       : h_flex().id(`corner-${a.address}`).relative().h(20).gap(4).flex_none().items_center().justify_end()
-        .when(acting, (el) => el.on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); }))
         .child(div().flex_none().opacity(acting ? 0 : 1).when(!acting, (s) => s.transition("opacity", MOTION)).child(status))
         .child(h_flex().absolute().top(0).right(0).h(20).gap(4).items_center().rounded(RADIUS.sm)
-          .when(acting, (c) => c.pl(4).bg(groundOf(a, ghost)))
+          .when(acting, (c) => c.pl(4).bg(groundOf(a, ghost)).on_hover((on, cx) => { view.detailsHold = on ? a.address : null; cx.notify(); }))
           .when(keepWoke, (c) => c.child(makeWokeMark(true)))
           .child(controls));
     const { count: subCount, rows: workers, items } = subsOf(a);
@@ -494,9 +493,9 @@ export function inboxRowView(view, t, model, actions, drag) {
       : div().id(`state-${a.address}`).flex_none().font_family(mono).min_w(24).text_right().child(since(a) > 0 ? ago(since(a), now) : "");
     // Keep status in flow and overlay Settle/Un-settle on the card ground so hover/focus never shifts marks or fold chip.
     const corner = h_flex().id(`corner-${a.address}`).relative().h(20).gap(4).flex_none().items_center().justify_end()
-      .when(offer, (el) => el.on_hover((h, cx) => { view.detailsHold = h ? a.address : null; cx.notify(); }))
       .child(div().flex_none().opacity(offer ? 0 : 1).when(!offer, (s) => s.transition("opacity", MOTION)).child(word))
-      .child(div().absolute().top(0).right(0).h(20).rounded(RADIUS.sm).when(offer, (el) => el.pl(4).bg(groundOf(a, false)))
+      .child(div().absolute().top(0).right(0).h(20).rounded(RADIUS.sm)
+        .when(offer, (el) => el.pl(4).bg(groundOf(a, false)).on_hover((h, cx) => { view.detailsHold = h ? a.address : null; cx.notify(); }))
         .child(tip(view, t, actId, actLabel, h_flex().id(actId).h(20).w(22).mr(-4).flex_none().items_center().justify_center().rounded(6)
         .text_color(lit(actId, t.muted)).opacity(offer ? 1 : 0).transition("opacity", MOTION)
         .when(offer, (el) => el.on_hover(glow(view, actId)).role("button").accessibility_label(settled ? "Un-settle" : "Settle")
