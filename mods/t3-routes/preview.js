@@ -1,7 +1,7 @@
 // The Routes page's full-tab view: a route's page live (browser-view.js), or the same page in Plannotator, whose feedback goes to the route's agent by `hc send`.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, appHome, readTextFile, notify } from "herdr";
+import { exec, appHome, readTextFile, notify, settings } from "herdr";
 import { button } from "./button.js";
 import { blank } from "./parts.js";
 import { hairline, readout } from "./settings-card.js";
@@ -12,6 +12,7 @@ import { startPlannotatorSession, stopPlannotatorSession } from "./fb/fb-actions
 
 const MOD = "mods/t3-routes";
 const POLL_MS = 600;
+const mono = () => /** @type {string} */ (settings()?.font_family ?? "JetBrains Mono");
 const sessionScript = () => `${appHome()}/${MOD}/fb/plannotator-session.mjs`;
 
 export class RoutePreview extends BrowserView {
@@ -127,8 +128,8 @@ export class RoutePreview extends BrowserView {
         .child(tipped(view, t, "t3-routes-pv-title", shown, div().min_w(0).px(4).truncate().text_size(TEXT.title).font_medium().child(annotating ? r.title : this.nav.title || r.title), { grow: true, below: true }))
         .when(annotating && !op.error, (el) => el.child(tipped(view, t, "t3-routes-pv-chip", op.target ? `Notes go to ${op.target.name} when you send them` : "No agent: notes stay in Plannotator",
           div().min_w(0).truncate().px(4).text_size(TEXT.label).text_color(t.dim).child(op.target ? `Notes to ${op.target.name}` : "Notes stay here"), { shrink: true, below: true })))
-        .when(!annotating && this.zoom !== 1, (el) => el.child(readout("t3-routes-pv-zoom", `${Math.round(this.zoom * 100)}%`, t.dim)))
-        .when(this.nav.canBack || this.nav.canForward, (el) => el.child(icon("nav-back", "chevron-left", "Back in page (⌥←)", () => this.send({ t: "back" }), !this.nav.canBack)))
+        .when(!annotating, (el) => el.child(this.zoom !== 1 ? readout("t3-routes-pv-zoom", `${Math.round(this.zoom * 100)}%`, t.dim).font_family(mono()).w(36).text_right() : div().w(36).flex_none()))
+        .when(!annotating || this.nav.canBack || this.nav.canForward, (el) => el.child(icon("nav-back", "chevron-left", "Back in page (⌥←)", () => this.send({ t: "back" }), !this.nav.canBack)))
         .child(icon("reload", "refresh-cw", "Reload (⌘R)", (cx) => this.reload(cx)))
         .child(icon("zen", "external-link", "Open in Zen", () => o.openOut(annotating && op.session?.url ? op.session.url : shown)))
         .child(icon("copy", copied ? "check" : "copy", copied ? "Copied" : "Copy link", (cx) => o.copy(shown, cx)))
