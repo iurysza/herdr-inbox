@@ -92,4 +92,18 @@ for (const pick of ["click", "enter"]) {
   assert.deepEqual(ring("sidebar-filter-grouping"), ["accent", true]);
   assert.deepEqual(ring("sidebar-filter-ordering"), [undefined, false]);
 }
+// One Enter, one filter: the panel hears the key before the search box submits, even when the box hasn't said it has the keyboard.
+{
+  const h = open({ agents: [agent("lead", { labels: { "project.role": "lead", project: "x" } })] });
+  h.view.titleInput.focus();
+  h.view.filterAt = h.m.sidebarFilterItems(h.view, h.m.sidebarFilterModel()).findIndex((x) => x.id === "leads-only"); h.view.filterKeys = true;
+  assert.equal(h.view.titleFocused, false);
+  h.press("enter");
+  assert.equal(h.m.readListsFilter().leadsOnly, false, "the search box has it: the panel leaves it");
+  h.view.titleInput.fire("submit");
+  assert.equal(h.m.readListsFilter().leadsOnly, true);
+  h.view.filterFocus.focus(); h.view.filterHandledSubmitAt = 0;
+  h.press("enter");
+  assert.equal(h.m.readListsFilter().leadsOnly, false, "the panel has it: it acts");
+}
 console.log("ok: the brand bar's filter");

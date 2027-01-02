@@ -1059,7 +1059,8 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     .on_action("t3_filter_clear", (_e, cx) => { cx.stop_propagation(); filterClear(view, cx); })
     .on_mouse_up("left", () => { if (view.filterOpen && !view.rangeFocused && !view.titleFocused && !view.projectSearching) focusSearch(view); })
     .on_key_down((e, cx) => {
-      const inInput = Boolean(view.titleFocused || view.projectSearching || view.rangeFocused);
+      // Asked of the panel: an input tells of its focus late, and a key both answered would act twice.
+      const inInput = !view.filterFocus?.is_focused();
       if (e.key === "escape") { cx.stop_propagation(); filterEscape(view, cx, close); return; }
       if (e.key === "tab" && !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt) { cx.stop_propagation(); filterTab(view, cx); return; }
       if (view.rangeFocused) return;

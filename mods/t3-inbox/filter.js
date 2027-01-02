@@ -753,7 +753,8 @@ export function inboxTop(view, t, model) {
       .bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(14)
       .when(Boolean(view.filterFocus), (el) => el.track_focus(view.filterFocus))
       .on_key_down((e, cx) => {
-        const inInput = Boolean(view.titleFocused || view.searching || view.rangeFocused);
+        // Asked of the panel: an input tells of its focus late, and a key both answered would act twice.
+        const inInput = !view.filterFocus?.is_focused();
         if (e.key === "escape") {
           if (view.subMenu) { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); cx.stop_propagation(); cx.notify(); return; }
           if (view.customOpen) { closeRange(view); view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }

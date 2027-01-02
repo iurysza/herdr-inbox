@@ -27,7 +27,7 @@ assert.equal(items.at(-1).kind, "clear", "Clear filters can be entered");
 }
 {
   let focused = 0;
-  const v = view({ customOpen: true, rangeFocused: true, rangeFrom: input("2027-01-01"), rangeTo: input("2027-01-02"), filterFocus: { focus() { focused++; } } });
+  const v = view({ customOpen: true, rangeFocused: true, rangeFrom: input("2027-01-01"), rangeTo: input("2027-01-02"), filterFocus: { focus() { focused++; }, is_focused: () => focused > 0 } });
   m.applyCustomRange(v, cx);
   assert.deepEqual([v.updated, v.customOpen, v.rangeFocused, focused], ["custom", false, false, 1], "Enter in a date applies it and the panel has the keyboard");
   m.activateFilterItem(v, { kind: "updated", value: "today" }, cx);
@@ -37,7 +37,7 @@ assert.equal(items.at(-1).kind, "clear", "Clear filters can be entered");
 {
   let focused = 0;
   const t = new Proxy({}, { get: (_t, k) => String(k) });
-  const v = view({ fs: { modal: true, handles: new Map(), free: [], own: new Set() }, inline: { query: "", at: null }, scopeOpen: true, scopeAt: 0, customOpen: true, rangeFocused: true, rangeFrom: input(), rangeTo: input(), filterFocus: { focus() { focused++; } } });
+  const v = view({ fs: { modal: true, handles: new Map(), free: [], own: new Set() }, inline: { query: "", at: null }, scopeOpen: true, scopeAt: 0, customOpen: true, rangeFocused: true, rangeFrom: input(), rangeTo: input(), filterFocus: { focus() { focused++; }, is_focused: () => focused > 0 } });
   const draw = () => m.inboxTop(v, t, { ...model(), scope: [] });
   const press = (key) => kit.fire(kit.find(draw(), "inbox-scope-panel"), "on_key_down", { key, modifiers: {} }, cx);
   press("escape");
