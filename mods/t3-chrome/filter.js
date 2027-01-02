@@ -2,7 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay, layout } from "herdr";
-import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
+import { FILTER_CENTER, t3Settings } from "./layout-settings.js";
 import { FILTER_KEYS, escapeAction, typedChar, otherMode, rangeStep, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick, FILTER_TRIGGER_BADGE_W, filterTriggerWidth, popoverAnchorShift, popoverBodyHeight } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
@@ -29,7 +29,7 @@ import {
 
 const FILTER_ROW = 32;
 // The search, the modes and their rule; then Grouping, Sorting and theirs. The submenus hang by these too.
-const HEAD_H = 79, DISPLAY_H = 2 * FILTER_ROW + 9;
+const HEAD_H = 79;
 // The last row ↑/↓ walk, while a filter is on.
 const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
 // The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
