@@ -12,7 +12,7 @@ import { setPinned } from "./pins.js";
 import { alpha } from "./color.js";
 
 export function inboxDrag(view, t, model, actions) {
-  const { list, pins, pinned, put, out, busy, hidden, settledAt, working, entries, filters, viewing, napUntil, wake, napRows } = model;
+  const { list, pins, pinned, put, out, visibleOut = out, busy, hidden, settledAt, working, entries, filters, viewing, napUntil, wake, napRows } = model;
   const { settle, unsettle, unpinRow, go } = actions;
   const zoom = Number(settings()?.zoom) || 1;
   // Dragging, as T3's sidebar (Sidebar.drag.ts, Sidebar.pointer.ts): a press and a 6px move lifts a row, which follows the pointer
@@ -151,7 +151,7 @@ export function inboxDrag(view, t, model, actions) {
     view.sweep = { action, origin: a.address, at: e.position, moved: false, keys: [a.address] };
   };
   // Within the section it started in, as T3's.
-  const sweepList = () => view.sweep.action === "settle" ? (pins.includes(view.sweep.origin) ? pinned : out).filter((x) => !busy(x) && !x.mod) : view.sweep.action === "unsnooze" ? napRows : rows;
+  const sweepList = () => view.sweep.action === "settle" ? (pins.includes(view.sweep.origin) ? pinned : visibleOut).filter((x) => !busy(x) && !x.mod) : view.sweep.action === "unsnooze" ? napRows : rows;
   const sweepTo = (a, cx) => {
     const xs = sweepList().map((x) => x.address), i = xs.indexOf(view.sweep.origin), j = xs.indexOf(a.address);
     if (i < 0 || j < 0) return;

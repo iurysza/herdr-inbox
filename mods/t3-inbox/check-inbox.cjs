@@ -108,5 +108,16 @@ function inbox(agents, settings = {}, pins = []) {
     h.draw();
     assert.ok(h.view.clockAt <= Date.now() + 1000);
   }
+  // A sweep takes the rows it crosses, not those folded away between them.
+  {
+    const h = inbox([{ address: "a", ago: 1 }, { address: "b", ago: 2 }, { address: "c", ago: 3 }]);
+    const model = h.view.compute(context([]), false);
+    model.visibleOut = model.out.filter((a) => a.address !== "b");
+    h.view.sweep = { action: "settle", origin: "a", at: { x: 0, y: 0 }, moved: true, keys: ["a"] };
+    const drag = h.api.inboxDrag(h.view, t, model, h.api.inboxActions(h.view, model)), row = drag.row(element(), model.out[2], noop);
+    row.handlers.on_mouse_move({}, context([]));
+    assert.deepEqual(kit.plain(h.view.sweep.keys), ["a", "c"]);
+  }
+
   console.log("ok: the Inbox's Undo, next card, drag, sweep and clock");
 })().catch((e) => { console.error(e); process.exit(1); });
