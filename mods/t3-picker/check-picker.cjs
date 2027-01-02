@@ -22,7 +22,7 @@ const panes = [
 ];
 const shared = {}, calls = [], reads = {};
 const read = (name, list) => () => { reads[name] = (reads[name] ?? 0) + 1; return list(); };
-let terms = [];
+let terms = [], named;
 const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }) };
 const context = vm.createContext({
   View: class {}, div: element, svg: element, image: element, h_flex: element, v_flex: element, Input: { new: element },
@@ -32,7 +32,7 @@ const context = vm.createContext({
   focused: () => ({ pane: panes.find((p) => p.focused && spaces.find((s) => s.active).tabs.some((c) => c.id === p.tab)).pane }),
   run: (name, args) => calls.push([name, args]), theme: () => ({ done: "#done", selected: "#selected" }), props: () => ({ overlay: "o" }), closeOverlay() {},
   shared: (k) => { if (k === "t3-tabs.home") reads.home = (reads.home ?? 0) + 1; return shared[k]; }, setShared: (k, v) => { shared[k] = v; },
-  namer: () => (p) => p.program.name, programOf: (p) => p.program, modStatus: () => null, projectMark: element,
+  namer: (held) => { named = held; return (p) => p.program.name; }, programOf: (p) => p.program, modStatus: () => null, projectMark: element,
 });
 const src = ["color.js", "store.js", "tree.js", "status-mark.js", "list.js", "space-arrival.js", "zoom.js", "focus.js", "program.js", "palette.js", "main.js"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n").replace(/^import .*;\r?\n/gm, "").replace(/^export (function|const) /gm, "$1 ").replace("export default class", "globalThis.Mod = class");
 vm.runInContext(src, context);
@@ -145,6 +145,9 @@ terms[0].labels.snoozed = String(Date.now() - 1); assert.ok(done());
   assert.deepEqual(reads, { panes: 1, terminals: 1, spaces: 1, home: 1 });
   for (const p of panes) delete p.status;
 }
+// Same-named agents in a tab are told apart by their panes' branches, as the pane headers do.
+open().render();
+assert.equal(named.panes, panes);
 // Tab reaches the footer's New tab in…, as every control in a popup.
 assert.equal(find(open().render(), "picker-new").style.tab_index, 0);
 

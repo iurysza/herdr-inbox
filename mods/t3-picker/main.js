@@ -37,7 +37,7 @@ export default class Picker extends View {
   // space's, then its machine's, as New orders spaces, each space's in tab order; the pane you're in last. Typing, a name that
   // matches goes before a folder or space that does. `ps`, `all`: panes() and terminals(), read once a draw (each read copies them).
   items(ps = panes(), all = terminals()) {
-    const q = this.filter.trim().toLowerCase(), every = spaces(), runs = agents(), name = namer({ terminals: all, spaces: every, agents: runs }), kids = subAgents(runs, all), home = shared(KEY.home);
+    const q = this.filter.trim().toLowerCase(), every = spaces(), runs = agents(), name = namer({ terminals: all, spaces: every, agents: runs, panes: ps }), kids = subAgents(runs, all), home = shared(KEY.home);
     const mine = every.find((s) => s.active)?.machine ?? null;
     const rank = (s) => (s.active ? 0 : (s.machine ?? null) === mine ? 1 : 2);
     // Home has its own key and nothing to find.
