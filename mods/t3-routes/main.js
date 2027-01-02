@@ -86,10 +86,10 @@ export default class Routes extends View {
     const machine = sp?.machine ?? null, folders = sp ? spaceFolders(sp, panes()) : [], spaceName = sp?.name ?? "";
     const changed = machine !== this.machine || spaceName !== this.spaceName || folders.join(",") !== this.folders.join(",");
     // Another machine's cards share these keys (`port:4317`): none stays to be pressed as this one's.
-    if (machine !== this.machine) { this.routes = []; this.sel = this.open = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
+    if (machine !== this.machine) { this.routes = []; this.meta = normalizeMeta(null); this.sel = this.open = this.qr = this.confirmKill = null; this.problem = ""; this.loadedOnce = false; this.loadedAt = 0; cx.notify(); }
     this.machine = machine; this.spaceName = spaceName; this.folders = folders;
     if (!sp && this.filter === "space" && !this.loadedOnce) this.filter = "all";
-    if ((changed || Date.now() - this.loadedAt > FRESH) && !this.loading && ![...this.busy].some((k) => k.startsWith(busyKey({ machine, key: "" })))) this.load(cx, changed);
+    if ((changed || (!this.loading && Date.now() - this.loadedAt > FRESH)) && ![...this.busy].some((k) => k.startsWith(busyKey({ machine, key: "" })))) this.load(cx, changed);
   }
 
   // Read at the press, so the notes go to the terminal in front then.
