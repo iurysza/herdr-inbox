@@ -294,10 +294,10 @@ export default class Routes extends View {
     if (k === "escape") return this.back(cx);
     if (this.qr) {
       const qrRoute = this.routes.find((x) => x.key === this.qr), url = qrRoute?.tailnetUrl ?? "";
-      if (k === "left" || k === "right") { this.keyFocus = true; this.qrFocus = this.qrFocus === "copy" ? "close" : "copy"; cx.notify(); }
-      else if (k === "y") this.copy(url, cx);
-      else if (k === "enter" || k === "space") { this.keyFocus = true; if (this.qrFocus === "copy") this.copy(url, cx); else { this.qr = null; cx.notify(); } }
-      return true;
+      if (k === "left" || k === "right") { this.keyFocus = true; this.qrFocus = this.qrFocus === "copy" ? "close" : "copy"; cx.notify(); return true; }
+      if (k === "y") { this.copy(url, cx); return true; }
+      if (k === "enter" || k === "space") { this.keyFocus = true; if (this.qrFocus === "copy") this.copy(url, cx); else { this.qr = null; cx.notify(); } return true; }
+      return !(e.modifiers?.platform || e.modifiers?.control || /^(cmd|ctrl)-/.test(k));
     }
     if (this.confirmKill) {
       if (k === "left" || k === "right") { this.keyFocus = true; this.killFocus = this.killFocus === "cancel" ? "kill" : "cancel"; cx.notify(); return true; }
@@ -307,6 +307,7 @@ export default class Routes extends View {
         else { this.confirmKill = null; cx.notify(); }
         return true;
       }
+      return !(e.modifiers?.platform || e.modifiers?.control || /^(cmd|ctrl)-/.test(k));
     }
     if (k === "down" || k === "j" || k === "up" || k === "k" || k === "home" || k === "end") {
       this.keyFocus = true; this.focusAt = null;

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict"), fs = require("node:fs"), path = re
 const kit = require("../../shared/check-kit.js"), { find, walk, fire } = kit, el = kit.elements();
 
 const scrolls = [], bound = [], ran = [];
-let released = false, focused = null, watchCb = null;
+let released = false, focused = null, watchCb = null, stopped = 0;
 const makeHandle = () => { const h = { focus() { focused = h; }, is_focused: () => focused === h }; return h; };
 const ScrollHandle = { new: () => ({ scroll_to_item: (i) => scrolls.push(i), release: () => { released = true; } }) };
 
@@ -62,7 +62,7 @@ function load(file) {
 }
 
 const Routes = load(path.join(__dirname, "main.js")).default;
-const cx = { focus_handle: makeHandle, bind_keys: (b) => bound.push(...b), notify() {}, stop_propagation() {}, write_to_clipboard() {}, timer: { every() {}, after() {} }, spawn: (fn) => { void fn(cx); } };
+const cx = { focus_handle: makeHandle, bind_keys: (b) => bound.push(...b), notify() {}, stop_propagation() { stopped++; }, write_to_clipboard() {}, timer: { every() {}, after() {} }, spawn: (fn) => { void fn(cx); } };
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
 const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && walk(n).some((c) => c.style?.border === 2 && c.style?.border_color === "accent")); };
 
@@ -162,6 +162,16 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   assert.equal(page.copied, "https://mac.ts.net:3000/", "Enter on Copy link copies Tailnet URL");
   fire(page.render(cx), "on_key_down", { keystroke: "down" }, cx);
   assert.equal(page.sel, "port:3000", "arrows don't move selection behind QR sheet");
+  // Global Cmd/Ctrl chords propagate past the QR sheet instead of being trapped.
+  for (const ev of [
+    { keystroke: "cmd-w", modifiers: { platform: true } },
+    { keystroke: "cmd-1" },
+    { keystroke: "ctrl-tab", modifiers: { control: true } },
+  ]) {
+    stopped = 0;
+    fire(page.render(cx), "on_key_down", ev, cx);
+    assert.equal(stopped, 0, `${ev.keystroke} propagates while QR sheet is open`);
+  }
   tab();
   assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "Tab moves to Close");
   tab();
@@ -173,10 +183,32 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   assert.ok(hasRing(page.render(cx), "t3-routes-open-port-3000"), "closing QR returns ring to the list row");
 
   // Kill confirmation defaults to Cancel, cycles Cancel/Kill on Tab/arrows, and Enter never opens Preview.
-  page.preview.open = null; ran.length = 0;
+  page.filter = "space"; page.sel = "port:3000"; page.preview.open = null; ran.length = 0;
   fire(page.render(cx), "on_key_down", { keystroke: "x" }, cx);
   assert.ok(page.confirmKill, "x opens Kill confirmation");
   assert.ok(hasRing(page.render(cx), "t3-routes-kill-no-port-3000"), "Kill confirmation defaults to Cancel");
+  // Non-modifier background keys are blocked while Kill confirmation is open.
+  for (const k of ["2", "down", "j", "up", "k", "q", "a", "e", "h", "p", "r"]) {
+    stopped = 0;
+    fire(page.render(cx), "on_key_down", { keystroke: k }, cx);
+    assert.equal(stopped, 1, `${k} is swallowed while Kill confirmation is open`);
+  }
+  assert.equal(page.filter, "space", "filter keys do not switch filter during Kill confirmation");
+  assert.equal(page.sel, "port:3000", "list navigation does not move selection during Kill confirmation");
+  assert.equal(page.qr, null, "q does not open QR during Kill confirmation");
+  assert.equal(page.preview.open, null, "a does not open Annotate during Kill confirmation");
+  assert.equal(ran.length, 0, "background shortcuts do not run gateway actions during Kill confirmation");
+  assert.ok(page.confirmKill, "blocked keys leave Kill confirmation open");
+  // Global Cmd/Ctrl chords propagate past Kill confirmation.
+  for (const ev of [
+    { keystroke: "cmd-w", modifiers: { platform: true } },
+    { keystroke: "cmd-2" },
+    { keystroke: "ctrl-tab", modifiers: { control: true } },
+  ]) {
+    stopped = 0;
+    fire(page.render(cx), "on_key_down", ev, cx);
+    assert.equal(stopped, 0, `${ev.keystroke} propagates while Kill confirmation is open`);
+  }
   fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
   assert.equal(page.confirmKill, null, "Enter on Cancel dismisses confirmation");
   assert.equal(page.preview.open, null, "Enter during Kill confirmation does not open Preview");
