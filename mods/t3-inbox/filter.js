@@ -609,7 +609,7 @@ export function inboxTop(view, t, model) {
             .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
             .child(h_flex().gap(6).justify_end()
               .child(button(t, "filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
-                .on_click((_e, cx) => { cx.stop_propagation(); view.customOpen = false; view.customError = null; cx.notify(); }))
+                .on_click((_e, cx) => { cx.stop_propagation(); closeRange(view); cx.notify(); }))
               .child(button(t, "filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
                 .on_click((_e, cx) => { cx.stop_propagation(); applyCustomRange(view, cx); }))));
         }
