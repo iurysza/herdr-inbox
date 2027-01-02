@@ -366,27 +366,11 @@ function crewPage(view, t, profile, target) {
 }
 
 function projectPage(view, t, p) {
-  const preview = view.browser?.state?.preview?.id ?? "", links = p.files?.links ?? [], core = p.files?.core ?? [];
-  const docs = core.map((f, i) => (edge) => {
-    const node = `core:${f.abs || f.name}`, none = f.exists === false;
-    return openRow(t, `t3-ctx-core-${i}`, edge, { on: preview === node, label: `Preview ${f.name}`, act: (cx) => view.openContextFile(node, cx) })
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(none ? t.dim : t.foreground).child(f.name)).child(readout(null, none ? "not written yet" : formatTokens(f.bytes), t.dim));
-  });
   const folders = [...new Set([p.dir, ...(p.folders ?? [])].filter(Boolean))].map((path, i) => (edge) => tipped(view, t, `t3-ctx-folder-${i}`, view.machine ? "On another machine" : "Open in Finder", openRow(t, `t3-ctx-folder-${i}`, edge, { label: `Open ${path}`, act: view.machine ? null : () => view.openOut(path) })
     .child(svg(iconPath("folder")).size(14).flex_none().text_color(t.dim)).child(div().flex_1().min_w(0).truncate().text_size(13).child(shortHome(path)))));
-  const linkRows = links.map((l, i) => (edge) => {
-    const node = `link:${l.label || l.abs || l.url || l.name}`, where = l.abs || l.rel || l.name;
-    return tipped(view, t, `t3-ctx-link-${i}`, l.url || (l.broken ? `${where} (broken)` : `${where} · ${formatTokensDetail(l.bytes)}`), openRow(t, `t3-ctx-link-${i}`, edge, { on: !l.url && preview === node, label: `Open ${l.label || l.name}`, act: (cx) => (l.url ? view.openValidatedUrl(l.url) : view.openContextFile(node, cx)) })
-      .child(svg(iconPath(l.url ? "external-link" : "link")).size(14).flex_none().text_color(t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(l.broken ? t.dim : t.foreground).child(l.label || l.name))
-      .when(l.load === "inline", (el) => el.child(readout(null, "inline", t.dim)))
-      .child(readout(null, l.url ? "url" : l.broken ? "broken" : formatTokens(l.bytes), l.broken ? WARN : t.dim)));
-  });
-  return [pageHead(view, t, p.name || p.slug, ""),
-    sectionWith(t, "t3-ctx-sec-core", "Documents", [], ruled(t, "t3-ctx-core", docs.length ? docs : [quiet(t, "t3-ctx-core-none", "No project documents.")])),
-    sectionWith(t, "t3-ctx-sec-folders", "Folders", [], ruled(t, "t3-ctx-folders", folders.length ? folders : [quiet(t, "t3-ctx-folders-none", "No folders configured.")])),
-    sectionWith(t, "t3-ctx-sec-links", "Links", [], ruled(t, "t3-ctx-links", linkRows.length ? linkRows : [quiet(t, "t3-ctx-links-none", "No knowledge links configured.")])),
-    filesSection(view, t, p)];
+  return [view.width >= CONTEXT_SPLIT_WIDTH && pageHead(view, t, p.name || p.slug, ""),
+    filesSection(view, t, p),
+    folders.length > 0 && sectionWith(t, "t3-ctx-sec-folders", "Folders", [], ruled(t, "t3-ctx-folders", folders))];
 }
 
 // The tree's rows stand in the page itself: fb-view's own scroll list would trap the wheel.

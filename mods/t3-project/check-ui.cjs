@@ -981,12 +981,12 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     fire(find(ctxPanel.render(ccx), "t3-ctx-target-lead"), "on_click", {}, ccx);
     ctxPanel.openContextFile("core:/h/.projects/ai/ONBOARDING.md", ccx);
     cTree = ctxPanel.render(ccx);
-    // The project's page: its documents, folders, links and files.
+    // The project's page: its files, documents and links among them, and its folders.
     fire(find(cTree, "t3-ctx-target-project"), "on_click", {}, ccx);
     cTree = ctxPanel.render(ccx);
     assert.ok(!ctxPanel.browser.isPreviewOpen(), "picking another closes what was open for the last");
-    assert.ok(strings(find(cTree, "t3-ctx-core")).includes("ONBOARDING.md") && find(cTree, "t3-ctx-folders"));
-    assert.ok(strings(find(cTree, "t3-ctx-link-0")).includes("~225 tok"), "Opened on demand link displays tokens");
+    for (const name of ["ONBOARDING.md", "tools.md", "control-room.md"]) assert.equal(strings(find(cTree, "t3-ctx-page")).filter((x) => x === name).length, 1, `${name} is listed once`);
+    assert.ok(strings(find(cTree, "t3-ctx-folders")).includes("~/.projects/ai"), "the project's own folder opens from here");
     fire(find(cTree, "t3-ctx-target-lead"), "on_click", {}, ccx);
 
     // Preview prompt button: busy label, error display, then opens read-only compiled Lead prompt surviving refreshRoots
