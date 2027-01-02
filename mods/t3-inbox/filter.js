@@ -490,7 +490,7 @@ export function inboxTop(view, t, model) {
       const keyRing = view.scopeAt === idx && view.scopeKeys && !view.subKeys;
       return h_flex().id(`filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
         .when(lit && !keyRing, (r) => r.bg(t.selected))
-        .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+        .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
         .on_hover((over, cx) => {
           if (over) {
             if (view.scopeAt !== idx || view.scopeKeys) {
@@ -507,7 +507,7 @@ export function inboxTop(view, t, model) {
           (view.subRows ??= {})[kind] = e.bounds;
           hoverRow(subState, kind, e, cx, openSub);
         })
-        .role("button").accessibility_label(`${label}: ${valueLabel}`)
+        .role("button").accessibility_label(`${label}: ${valueLabel}`).when(keyRing, (r) => r.aria_active_descendant())
         .on_click((_e, cx) => {
           cx.stop_propagation();
           openSub(kind, view.subRows?.[kind], cx);
@@ -530,7 +530,7 @@ export function inboxTop(view, t, model) {
       const keyRing = lit && view.scopeKeys;
       const el = h_flex().id(`filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
         .when(lit && !keyRing, (r) => r.bg(t.selected))
-        .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+        .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
         .on_hover((over, cx) => {
           if (over) {
             if (view.scopeAt !== idx || view.scopeKeys) {
@@ -544,7 +544,7 @@ export function inboxTop(view, t, model) {
           }
         })
         .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
-        .role("button").accessibility_label(label)
+        .role("button").accessibility_label(label).aria_selected(checked).when(keyRing, (r) => r.aria_active_descendant())
         .on_click((_e, cx) => { cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; activateFilterItem(view, item, cx); })
         .child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl))
         .child(div().flex_1().min_w(0).truncate().when(medium || checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
@@ -686,7 +686,7 @@ export function inboxTop(view, t, model) {
     const clearLit = active && view.scopeAt === clearIdx;
     const clearKeyRing = clearLit && view.scopeKeys && !view.subKeys;
     const clearRow = h_flex().id("filter-clear").h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6)
-      .role("button").accessibility_label("Clear filters")
+      .role("button").accessibility_label("Clear filters").when(clearKeyRing, (el) => el.aria_active_descendant())
       .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))
       .when(active && clearLit && !clearKeyRing, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(clearKeyRing, (el) => el.bg(t.selected).border(2).border_color(t.accent).px(6).text_color(t.foreground))
@@ -717,12 +717,12 @@ export function inboxTop(view, t, model) {
           const keyRing = lit && view.subKeys;
           return h_flex().id(`filter-${menuKind}-${opt.id}`).h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
             .when(lit && !keyRing, (r) => r.bg(t.selected))
-            .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+            .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
             .on_hover((over, cx) => {
               if (over) { subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
               else if (view.subAt === si && !view.subKeys) { view.subAt = -1; cx.notify(); }
             })
-            .role("button").accessibility_label(opt.label)
+            .role("button").accessibility_label(opt.label).aria_selected(checked).when(keyRing, (r) => r.aria_active_descendant())
             .on_click((_e, cx) => {
               cx.stop_propagation();
               subLeft(subState);

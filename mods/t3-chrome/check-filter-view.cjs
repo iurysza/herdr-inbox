@@ -4,14 +4,14 @@ const kit = require("./check-kit.js");
 const element = kit.elements(), { find, strings } = kit;
 const src = kit.bundle((f) => fs.readFileSync(path.join(__dirname, f), "utf8"), "filter.js");
 
-const cx = { notify() {}, stop_propagation() {}, bind_keys() {}, spawn() {}, focus_handle: () => ({ focus() {}, is_focused: () => false }), timer: { after: () => ({ cancel() {} }) } };
+const cx = { notify() {}, stop_propagation() {}, bind_keys() {}, spawn() {}, focus_handle: () => { const h = { focus() { cx.held = h; }, is_focused: () => cx.held === h }; return h; }, timer: { after: () => ({ cancel() {} }) } };
 function open({ active = "inbox", agents = [], terminals = agents, panes = [], spaces = [], shared = {}, form = "center" } = {}) {
   const reads = {}, read = (name, list) => () => { reads[name] = (reads[name] ?? 0) + 1; return list; };
   const c = vm.createContext({
     div: () => element(), h_flex: () => element(), v_flex: () => element(), svg: (s) => element("svg", s), image: (s) => element("image", s),
     Popup: { new: (_id, child) => element("popup").child(child) }, Popover: { new: (id) => element("popover").id(id) }, Input: { new: () => element("input") }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     InputState: { new: () => { const on = {}; let value = ""; return { on(e, f) { on[e] = f; }, fire: (e) => on[e]({}, cx), value: () => value, set_value(v) { value = v; }, type(v) { value = v; on.change({}, cx); },
-      focus() { c.focused = this; }, set_selected_range() {} }; } },
+      focus() { c.focused = cx.held = this; }, set_selected_range() {} }; } },
     agents: read("agents", agents), terminals: read("terminals", terminals), panes: () => panes, spaces: () => spaces, machines: () => [], checking: () => true,
     settings: () => ({ zoom: 1 }), props: () => ({}), run() {}, closeOverlay() {}, window: () => ({}), keys: () => [],
     layout: () => ({ id: "sidebar", children: [{ id: "sidebar-lists", active, children: [] }] }),
@@ -83,5 +83,13 @@ for (const pick of ["click", "enter"]) {
   h.view.filterOpen = true; inDate();
   kit.fire(find(h.m.sidebarFilterTrigger(h.view, h.t, { cx }).trigger, "sidebar-filter-menu"), "on_open_change", false, cx);
   assert.deepEqual([h.view.filterOpen, h.view.rangeFocused], [false, false], "a press outside closes it");
+}
+// The row the arrows are on wears the layout's focus ring, and says so to assistive tech as the keyboard stays in the search box.
+{
+  const h = open({ agents: [agent("a")] });
+  const ring = (id) => { const s = find(h.draw(), id).style; return [s.border_color, "aria_active_descendant" in s]; };
+  h.press("down");
+  assert.deepEqual(ring("sidebar-filter-grouping"), ["accent", true]);
+  assert.deepEqual(ring("sidebar-filter-ordering"), [undefined, false]);
 }
 console.log("ok: the brand bar's filter");

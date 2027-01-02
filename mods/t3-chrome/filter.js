@@ -731,7 +731,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     const keyRing = view.filterAt === idx && view.filterKeys && !view.subKeys;
     return h_flex().id(`sidebar-filter-${kind}`).h(FILTER_ROW).mx(4).px(8).gap(8).flex_none().items_center().rounded(6).cursor_pointer()
       .when(lit && !keyRing, (r) => r.bg(t.selected))
-      .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+      .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
       .on_hover((over, cx) => {
         if (over) {
           if (view.filterAt !== idx || view.filterKeys) {
@@ -748,7 +748,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
         (view.subRows ??= {})[kind] = e.bounds;
         hoverRow(subState, kind, e, cx, openSub);
       })
-      .role("button").accessibility_label(`${label}: ${valueLabel}`)
+      .role("button").accessibility_label(`${label}: ${valueLabel}`).when(keyRing, (r) => r.aria_active_descendant())
       .on_click((_e, cx) => {
         cx.stop_propagation();
         openSub(kind, view.subRows?.[kind], cx);
@@ -772,7 +772,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     const keyRing = lit && view.filterKeys;
     const el = h_flex().id(`sidebar-filter-${item.id}`).h(FILTER_ROW).mx(4).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
       .when(lit && !keyRing, (r) => r.bg(t.selected))
-      .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+      .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
       .on_hover((over, cx) => {
         if (over) {
           if (submenuBlocksHover({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver })) return;
@@ -792,7 +792,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
         if (view.subMenu) hoverRow(subState, null, e, cx, openSub);
       })
       .on_mouse_down("left", (e) => { if (e?.position) view.lastPointer = e.position; })
-      .role("button").accessibility_label(label)
+      .role("button").accessibility_label(label).aria_selected(checked).when(keyRing, (r) => r.aria_active_descendant())
       .on_click((_e, cx) => {
         if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: view.lastPointer, subBox: subState.sub })) return;
         cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; view.subOver = false; activateSidebarFilterItem(view, item, cx);
@@ -957,10 +957,10 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   const clearLit = active && view.filterAt === clearIdx;
   const clearKeyRing = clearLit && view.filterKeys && !view.subKeys;
   const clearRow = h_flex().id("sidebar-filter-clear").h(FILTER_ROW).px(8).gap(center ? 8 : 10).flex_none().items_center().rounded(6)
-    .role("button").accessibility_label("Clear filters")
+    .role("button").accessibility_label("Clear filters").when(clearKeyRing, (el) => el.aria_active_descendant())
     .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))
     .when(active && clearLit && !clearKeyRing, (el) => el.bg(t.selected).text_color(t.foreground))
-    .when(clearKeyRing, (el) => el.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7).text_color(t.foreground))
+    .when(clearKeyRing, (el) => el.bg(t.selected).border(2).border_color(t.accent).px(6).text_color(t.foreground))
     .when(active, (el) => el.cursor_pointer().text_color(clearLit ? t.foreground : alpha(t.foreground, "e6"))
       .on_hover((over, cx) => {
         if (over) { if (view.filterAt !== clearIdx || view.filterKeys) { view.filterAt = clearIdx; view.filterKeys = false; cx.notify(); } }
@@ -1016,12 +1016,12 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
         const keyRing = lit && view.subKeys;
         return h_flex().id(`sidebar-filter-${menuKind}-${opt.id}`).h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6).cursor_pointer()
           .when(lit && !keyRing, (r) => r.bg(t.selected))
-          .when(keyRing, (r) => r.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7))
+          .when(keyRing, (r) => r.bg(t.selected).border(2).border_color(t.accent).px(6))
           .on_hover((over, cx) => {
             if (over) { view.subOver = true; subLeft(subState); if (view.subAt !== si || view.subKeys) { view.subAt = si; view.subKeys = false; cx.notify(); } }
             else if (view.subAt === si && !view.subKeys) { view.subAt = -1; cx.notify(); }
           })
-          .role("button").accessibility_label(opt.label)
+          .role("button").accessibility_label(opt.label).aria_selected(checked).when(keyRing, (r) => r.aria_active_descendant())
           .on_click((_e, cx) => {
             cx.stop_propagation();
             view.subClickAt = Date.now();
