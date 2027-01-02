@@ -67,5 +67,16 @@ function inbox(agents, settings = {}, pins = []) {
     assert.equal(h.view.notice?.live ?? false, false, "a refused Settle takes its notice down");
   }
 
+  // Putting away goes on to the card drawn next, Working at the top or the bottom, and never to crew without a pane.
+  for (const [workingPosition, next] of [["top", "work"], ["bottom", "b"]]) {
+    const h = inbox([{ address: "pin", ago: 1, focused: true }, { address: "b", ago: 2 }, { address: "work", ago: 3, status: "working" }], { workingPosition }, ["pin"]);
+    h.view.workOpen = h.view.workTopOpen = true;
+    h.props.home = "t3-tabs.home"; h.shared["t3.settings"].afterAway = "next";
+    const model = h.view.compute(context([]), false);
+    model.cards.splice(1, 0, { address: "peeked", peek: true });
+    h.act((cx) => h.api.inboxActions(h.view, model).settle([model.pinned[0]], cx));
+    assert.deepEqual(h.ran.at(-1), ["agent.focus", { terminal: next }], `Working at the ${workingPosition}`);
+  }
+
   console.log("ok: the Inbox's Undo, next card, drag, sweep and clock");
 })().catch((e) => { console.error(e); process.exit(1); });
