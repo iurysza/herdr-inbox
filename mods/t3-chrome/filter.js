@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay, layout } from "herdr";
 import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
-import { FILTER_KEYS, escapeAction, typedChar, otherMode, rangeStep, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
+import { FILTER_KEYS, escapeAction, typedChar, otherMode, rangeStep, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick, FILTER_TRIGGER_BADGE_W, filterTriggerWidth, popoverAnchorShift, popoverBodyHeight } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
@@ -28,13 +28,13 @@ import {
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
-const FILTER_MAX_H = 520;
 // The search, the modes and their rule; then Grouping, Sorting and theirs. The submenus hang by these too.
 const HEAD_H = 79, DISPLAY_H = 2 * FILTER_ROW + 9;
 // The last row ↑/↓ walk, while a filter is on.
 const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
 // The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
 const CENTER_FACETS_W = 300;
+const monoFont = () => settings()?.font_family ?? "JetBrains Mono";
 
 // The grouping in effect in the list the sidebar shows: unless one is chosen, Inbox has none and Agents its old sort.
 function groupingNow(filters, known) {
@@ -641,24 +641,26 @@ export function sidebarFilterTrigger(view, t, { cx = null } = /** @type {{ inbox
   const multiSpaces = onlySpaces && scopedItems.length > 1;
   const shownSpaces = multiSpaces ? scopedItems.slice(0, scopedItems.length <= 4 ? scopedItems.length : 3) : [];
   const extraSpaces = multiSpaces ? scopedItems.length - shownSpaces.length : 0;
-  const filterW = hasCountBadge ? 42
-    : multiSpaces ? 10 + shownSpaces.length * 14 + Math.max(0, shownSpaces.length - 1) * 2 + (extraSpaces > 0 ? 20 : 0)
-      : 28;
+  const filterW = filterTriggerWidth({ hasCountBadge, multiSpaces, shownSpacesCount: shownSpaces.length, extraSpaces });
+  const anchorShift = popoverAnchorShift(filterW);
+  const mono = monoFont();
 
   const triggerBtn = stop(view, t, "sidebar-filter", button(t, "sidebar-filter", {
     size: triggerSize,
-    wide: multiSpaces,
+    wide: multiSpaces || hasCountBadge,
     hot: view.hot === "sidebar-filter",
     on: view.filterOpen,
     label: summary,
-    ...(onlyMachine ? { color: t.accent } : {}),
-    ...(hasCountBadge ? { text: String(countTotal), color: t.accent } : {}),
+    ...(onlyMachine || hasCountBadge ? { color: t.accent } : {}),
     icon: onlySpaces ? undefined : onlyMachine ? (filters.machine[0] === "" ? "mods/t3-chrome/icons/monitor.svg" : "mods/t3-chrome/icons/server.svg") : "mods/t3-chrome/icons/list-filter.svg",
-  }).flex_none().when(multiSpaces, (el) => el.px(5)).on_hover(glow(view, "sidebar-filter"))
+  }).flex_none()
+    .when(hasCountBadge, (el) => el.w(FILTER_TRIGGER_BADGE_W).px(6).child(h_flex().min_w(16).flex_none().justify_center().font_family(mono).child(String(countTotal))))
+    .when(multiSpaces, (el) => el.w(filterW).px(5))
+    .on_hover(glow(view, "sidebar-filter"))
     .when(onlySpaces, (el) => el.child(multiSpaces
       ? h_flex().id("sidebar-filter-spaces").gap(2).items_center()
         .children(shownSpaces.map((s) => avatar(s.id, s.name, 14)))
-        .when(extraSpaces > 0, (row) => row.child(div().id("sidebar-filter-spaces-more").flex_none().pl(1).text_size(11).font_medium().text_color(t.muted).child(`+${extraSpaces}`)))
+        .when(extraSpaces > 0, (row) => row.child(div().id("sidebar-filter-spaces-more").min_w(18).flex_none().pl(1).text_right().text_size(11).font_medium().font_family(mono).text_color(t.muted).child(`+${extraSpaces}`)))
       : avatar(scopedItems[0].id, scopedItems[0].name, 16))), radiusOf(triggerSize));
 
   const popover = Popover.new("sidebar-filter-menu").anchor("top_left").open(Boolean(view.filterOpen))
@@ -690,15 +692,16 @@ export function sidebarFilterTrigger(view, t, { cx = null } = /** @type {{ inbox
       cx.notify();
     })
     .trigger(triggerBtn)
-    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover" })));
+    .when(Boolean(view.filterOpen && view.titleInput), (el) => el.content(filterBody(view, t, model, { form: "popover", anchorShift })));
 
   return { filters, filterW, trigger: tip(view, t, "sidebar-filter", summary, popover, { action: "t3-tabs.filter", off: Boolean(view.filterOpen), below: true }) };
 }
 
 // The filter's body, one for both forms: "popover" hangs under the brand bar's button, "center" is the popup t3-tabs opens
 // (filterPlacement). Same rows, keys and modes; the center form lays All out in two columns and gives Projects the whole list.
-export function filterBody(view, t, model, { form = "popover" } = {}) {
+export function filterBody(view, t, model, { form = "popover", anchorShift = 0 } = {}) {
   const { sp, ps, filters } = model, center = form === "center", mode = filterMode(), projectsMode = mode === "projects";
+  const mono = monoFont();
   const active = hasActiveListsFilters(filters);
   const avatar = (id, name, size) => projectMark("mods/t3-chrome", sp.find((s) => s.id === id) ?? { name: name ?? "" }, size, t, ps);
   const close = () => { if (center) closeOverlay(props().overlay); else { view.filterOpen = false; view.rangeFocused = false; } };
@@ -825,7 +828,8 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
       })
       .when(Boolean(iconEl), (r) => r.child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl)))
       .child(div().flex_1().min_w(0).truncate().when(checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
-      .when(rowCount !== null, (r) => r.child(div().flex_none().text_size(12).text_color(t.dim).child(String(rowCount))))
+      .child(h_flex().min_w(22).flex_none().items_center().justify_end().text_size(12).font_family(mono).text_color(t.dim)
+        .when(rowCount !== null, (r) => r.child(String(rowCount))))
       .child(h_flex().w(14).flex_none().items_center().justify_end()
         .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
     return also ? also(el) : el;
@@ -839,9 +843,10 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
     .child(svg("mods/t3-chrome/icons/search.svg").size(16).flex_none().text_color(t.dim))
     .child(Input.new(input).id(projectsMode ? "sidebar-filter-project-input" : "sidebar-filter-title-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground)
       .accessibility_label(projectsMode ? "Find a project" : "Filter by title"))
-    .when(Boolean(query), (el) => el.child(button(t, "sidebar-filter-title-clear", { size: "micro", icon: "mods/t3-chrome/icons/x.svg", label: projectsMode ? "Clear project search" : "Clear title filter", surface: "card", hot: view.hot === "sidebar-filter-title-clear" })
-      .mr(-4).on_hover(glow(view, "sidebar-filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { input?.set_value(""); if (!projectsMode) writeListsFilter({ titleQuery: "" }); cx.notify(); })));
+    .child(h_flex().w(20).h(20).flex_none().mr(-4).items_center().justify_center()
+      .when(Boolean(query), (el) => el.child(button(t, "sidebar-filter-title-clear", { size: "micro", icon: "mods/t3-chrome/icons/x.svg", label: projectsMode ? "Clear project search" : "Clear title filter", surface: "card", hot: view.hot === "sidebar-filter-title-clear" })
+        .on_hover(glow(view, "sidebar-filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { input?.set_value(""); if (!projectsMode) writeListsFilter({ titleQuery: "" }); cx.notify(); }))));
 
   const modeTab = (id, label) => tip(view, t, `sidebar-filter-mode-${id}`, label, button(t, `sidebar-filter-mode-${id}`, { size: "xs", text: label, surface: "card", on: mode === id, hot: view.hot === `sidebar-filter-mode-${id}` })
     .on_hover(glow(view, `sidebar-filter-mode-${id}`)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -849,7 +854,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
   // Popover: one scroller under Grouping and Sorting. Center: All's facets on the left, the projects on the right, each scrolling.
   const scroller = (id, handle) => v_flex().id(id).overflow_y_scroll().when(Boolean(handle), (el) => el.track_scroll(handle));
   const facetsBody = center ? scroller("sidebar-filter-scroll", view.filterScroll).flex_1().min_h(0)
-    : scroller("sidebar-filter-scroll", view.filterScroll).max_h(FILTER_MAX_H - HEAD_H - (projectsMode ? 0 : DISPLAY_H));
+    : scroller("sidebar-filter-scroll", view.filterScroll).h(popoverBodyHeight(projectsMode));
   const projectsBody = center ? scroller("sidebar-filter-projects", view.projectScroll).flex_1().min_h(0) : facetsBody;
   const counts = new Map();
   let into = facetsBody;
@@ -1109,7 +1114,7 @@ export function filterBody(view, t, model, { form = "popover" } = {}) {
 
   // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
   if (center) return mainPanel;
-  return h_flex().id("sidebar-filter-wrap").items_start()
+  return h_flex().id("sidebar-filter-wrap").items_start().when(anchorShift > 0, (el) => el.ml(anchorShift))
     .on_mouse_up("left", () => { if (view.filterOpen && !rangeStop(view) && !view.titleFocused && !view.projectSearching) focusSearch(view); })
     .child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
 }

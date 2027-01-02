@@ -28,6 +28,9 @@ const FILTER_MAX_H = 480;
 const HEAD_H = 49;
 // The last row ↑/↓ walk, while a filter is on.
 const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
+const FILTER_BADGE_W = 46;
+const IDLE_BTN_W = 46;
+const monoFont = () => settings()?.font_family ?? "JetBrains Mono";
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
@@ -458,6 +461,11 @@ export function inboxTop(view, t, model) {
   const multiSpaces = onlySpaces && scopedItems.length > 1;
   const shownSpaces = multiSpaces ? scopedItems.slice(0, scopedItems.length <= 4 ? scopedItems.length : 3) : [];
   const extraSpaces = multiSpaces ? scopedItems.length - shownSpaces.length : 0;
+  const mono = monoFont();
+  const filterW = hasCountBadge ? FILTER_BADGE_W
+    : multiSpaces ? 10 + shownSpaces.length * 14 + Math.max(0, shownSpaces.length - 1) * 2 + (extraSpaces > 0 ? 20 : 0)
+      : 28;
+  const anchorShift = Math.max(0, filterW - 28);
   const panel = () => {
     const { quick, updated, agents, machineRows, projects, showProjects } = visibleFilterSections(view, model);
     const knownMachines = model.known ?? [""];
@@ -566,7 +574,8 @@ export function inboxTop(view, t, model) {
         .on_click((_e, cx) => { cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; activateFilterItem(view, item, cx); })
         .when(Boolean(iconEl), (r) => r.child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl)))
         .child(div().flex_1().min_w(0).truncate().when(checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
-        .when(rowCount !== null, (r) => r.child(div().flex_none().text_size(12).text_color(t.dim).child(String(rowCount))))
+        .child(h_flex().min_w(22).flex_none().items_center().justify_end().text_size(12).font_family(mono).text_color(t.dim)
+          .when(rowCount !== null, (r) => r.child(String(rowCount))))
         .child(h_flex().w(14).flex_none().items_center().justify_end()
           .when(checked, (c) => c.child(svg("mods/t3-inbox/icons/check.svg").size(14).text_color(t.foreground))));
       return also ? also(el) : el;
@@ -577,11 +586,12 @@ export function inboxTop(view, t, model) {
       .on_mouse_down("left", (_e, cx) => { subOpened(subState, null); view.subMenu = null; view.titleInput.focus(); cx.stop_propagation(); })
       .child(svg("mods/t3-inbox/icons/search.svg").size(16).flex_none().text_color(t.dim))
       .child(Input.new(view.titleInput).id("filter-title-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground).accessibility_label("Filter by title"))
-      .when(Boolean(view.titleFilter), (el) => el.child(button(t, "filter-title-clear", { size: "micro", icon: "mods/t3-inbox/icons/x.svg", label: "Clear title filter", surface: "card", hot: view.hot === "filter-title-clear" })
-        .on_hover(glow(view, "filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { view.titleFilter = ""; view.titleInput.set_value(""); view.limit = FIRST; cx.notify(); })));
+      .child(h_flex().w(20).h(20).flex_none().mr(-4).items_center().justify_center()
+        .when(Boolean(view.titleFilter), (el) => el.child(button(t, "filter-title-clear", { size: "micro", icon: "mods/t3-inbox/icons/x.svg", label: "Clear title filter", surface: "card", hot: view.hot === "filter-title-clear" })
+          .on_hover(glow(view, "filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { view.titleFilter = ""; view.titleInput.set_value(""); view.limit = FIRST; cx.notify(); }))));
 
-    const scrollBody = v_flex().id("inbox-filter-scroll").max_h(FILTER_MAX_H - 124).overflow_y_scroll()
+    const scrollBody = v_flex().id("inbox-filter-scroll").h(FILTER_MAX_H - 124).overflow_y_scroll()
       .when(Boolean(view.filterScroll), (el) => el.track_scroll(view.filterScroll));
     const addChild = (el) => { scrollBody.child(el); childIndex++; };
 
@@ -819,7 +829,7 @@ export function inboxTop(view, t, model) {
       .when(active, (el) => el.child(footer()));
 
     // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
-    return h_flex().id("inbox-scope-wrap").items_start().child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
+    return h_flex().id("inbox-scope-wrap").items_start().when(anchorShift > 0, (el) => el.ml(anchorShift)).child(mainPanel).when(Boolean(subPanel), (el) => el.child(subPanel));
   };
 
   const filter = Popover.new("inbox-scope-menu").anchor("top_left").open(view.scopeOpen)
@@ -850,18 +860,20 @@ export function inboxTop(view, t, model) {
     })
     .trigger(stop(view, t, "inbox-scope", button(t, "inbox-scope", {
       size: triggerSize,
-      wide: multiSpaces,
+      wide: multiSpaces || hasCountBadge,
       hot: view.hot === "inbox-scope",
       on: view.scopeOpen,
       label: summary,
-      ...(onlyMachine ? { color: t.accent } : {}),
-      ...(hasCountBadge ? { text: String(countTotal), color: t.accent } : {}),
+      ...(onlyMachine || hasCountBadge ? { color: t.accent } : {}),
       icon: onlySpaces ? undefined : onlyMachine ? (selectedMachines[0] === "" ? "mods/t3-inbox/icons/monitor.svg" : "mods/t3-inbox/icons/server.svg") : "mods/t3-inbox/icons/list-filter.svg",
-    }).when(multiSpaces, (el) => el.px(5)).on_hover(glow(view, "inbox-scope"))
+    })
+      .when(hasCountBadge, (el) => el.w(FILTER_BADGE_W).px(6).child(h_flex().min_w(16).flex_none().justify_center().font_family(mono).child(String(countTotal))))
+      .when(multiSpaces, (el) => el.w(filterW).px(5))
+      .on_hover(glow(view, "inbox-scope"))
       .when(onlySpaces, (el) => el.child(multiSpaces
         ? h_flex().id("inbox-scope-spaces").gap(2).items_center()
           .children(shownSpaces.map((s) => avatar(s.id, s.name, 14)))
-          .when(extraSpaces > 0, (row) => row.child(div().id("inbox-scope-spaces-more").flex_none().pl(1).text_size(11).font_medium().text_color(t.muted).child(`+${extraSpaces}`)))
+          .when(extraSpaces > 0, (row) => row.child(div().id("inbox-scope-spaces-more").min_w(18).flex_none().pl(1).text_right().text_size(11).font_medium().font_family(mono).text_color(t.muted).child(`+${extraSpaces}`)))
         : avatar(scopedItems[0].id, scopedItems[0].name, 16))), radiusOf(triggerSize)))
     .when(view.scopeOpen, (el) => el.content(panel()));
 
@@ -876,26 +888,30 @@ export function inboxTop(view, t, model) {
     .child(svg("mods/t3-inbox/icons/search.svg").size(16).flex_none().text_color(t.dim))
     .child(Input.new(view.inlineInput).id("inbox-search-input").flex_1().min_w(0).h_full().text_size(14)
       .text_color(t.foreground).accessibility_label("Search Inbox"))
-    .when(Boolean(view.inline.query), (el) => el.child(stop(view, t, "inbox-search-clear", button(t, "inbox-search-clear", { size: "micro", icon: "mods/t3-inbox/icons/x.svg", label: "Clear search",
-      hot: view.hot === "inbox-search-clear" }).mr(-4).on_hover(glow(view, "inbox-search-clear"))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => view.clearInline(cx, true)), radiusOf("micro")))),
+    .child(h_flex().w(20).h(20).flex_none().mr(-4).items_center().justify_center()
+      .when(Boolean(view.inline.query), (el) => el.child(stop(view, t, "inbox-search-clear", button(t, "inbox-search-clear", { size: "micro", icon: "mods/t3-inbox/icons/x.svg", label: "Clear search",
+        hot: view.hot === "inbox-search-clear" }).on_hover(glow(view, "inbox-search-clear"))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => view.clearInline(cx, true)), radiusOf("micro"))))),
     6, { enter: () => view.inlineInput.focus() });
 
   const idleCount = model.idle?.length ?? 0;
-  const idleSize = idleCount > 0 ? "compact" : "sm";
   const idleLabel = idleCount > 0 ? `Next idle agent (${idleCount})` : "No idle agents";
   const idleBtn = tip(view, t, "inbox-idle-villager", idleLabel,
     stop(view, t, "inbox-idle-villager", button(t, "inbox-idle-villager", {
-      size: idleSize,
+      size: "compact",
+      wide: true,
       icon: "mods/t3-inbox/icons/idle-villager.svg",
+      iconSize: 14,
       label: idleLabel,
       hot: view.hot === "inbox-idle-villager",
       disabled: idleCount === 0,
-      ...(idleCount > 0 ? { text: String(idleCount), color: t.ansi3 } : {}),
-    }).on_hover(glow(view, "inbox-idle-villager"))
+      ...(idleCount > 0 ? { color: t.ansi3 } : {}),
+    }).w(IDLE_BTN_W).px(6)
+      .child(h_flex().min_w(16).flex_none().justify_center().font_family(mono).when(idleCount > 0, (el) => el.child(String(idleCount))))
+      .on_hover(glow(view, "inbox-idle-villager"))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .when(idleCount > 0, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); run("t3-tabs.idle-next"); })),
-    radiusOf(idleSize)),
+    radiusOf("compact")),
     idleCount > 0 ? { action: "t3-tabs.idle-next", below: true } : { below: true });
 
   const top = h_flex().id("inbox-top").h(32).px(8).gap(4).flex_none().items_center()

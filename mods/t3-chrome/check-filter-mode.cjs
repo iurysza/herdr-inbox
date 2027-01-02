@@ -1,7 +1,7 @@
 // filter-mode.js: Tab's two modes, what each lists, and which copy of t3-chrome answers Tab.
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 const src = fs.readFileSync(`${__dirname}/filter-mode.js`, "utf8").replace(/^export /gm, "");
-const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS, rangeStep, SUB_CLICK_GUARD, pointInBox, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick });");
+const m = vm.runInNewContext(src + "\n({ otherMode, matchProjects, filterNavOrder, tabAction, escapeAction, typedChar, FILTER_KEYS, rangeStep, SUB_CLICK_GUARD, pointInBox, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick, FILTER_TRIGGER_BASE_W, FILTER_TRIGGER_BADGE_W, POPOVER_ALL_BODY_H, POPOVER_DISPLAY_H, filterTriggerWidth, popoverAnchorShift, popoverBodyHeight });");
 
 assert.equal(m.otherMode("all"), "projects");
 assert.equal(m.otherMode("projects"), "all");
@@ -80,4 +80,14 @@ assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: "or
 assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: "grouping", subOver: false, subClickAt: 0, now: 1000, pos: outside, subBox }), false, "click on project row outside submenu works");
 assert.equal(m.submenuBlocksClick({ center: true, inProjects: true, subMenu: null, subOver: false, subClickAt: 800, now: 1000, pos: inside, subBox }), false, "click after guard expires works once submenu is closed");
 
-console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops, Cmd+K/clear keys, typing to search and submenu bleed isolation");
+// Popover layout-shift guards: fixed trigger widths, horizontal anchor compensation, and equal All/Projects height.
+assert.equal(m.filterTriggerWidth({}), m.FILTER_TRIGGER_BASE_W);
+assert.equal(m.filterTriggerWidth({ hasCountBadge: true }), m.FILTER_TRIGGER_BADGE_W);
+assert.equal(m.filterTriggerWidth({ multiSpaces: true, shownSpacesCount: 2, extraSpaces: 0 }), 40);
+assert.equal(m.filterTriggerWidth({ multiSpaces: true, shownSpacesCount: 3, extraSpaces: 2 }), 76);
+assert.equal(m.popoverAnchorShift(m.FILTER_TRIGGER_BASE_W), 0);
+assert.equal(m.popoverAnchorShift(m.FILTER_TRIGGER_BADGE_W), m.FILTER_TRIGGER_BADGE_W - m.FILTER_TRIGGER_BASE_W);
+assert.equal(m.popoverAnchorShift(20), 0, "never shifts left when narrower than base");
+assert.equal(m.popoverBodyHeight(false) + m.POPOVER_DISPLAY_H, m.popoverBodyHeight(true), "All and Projects reserve the same total popover height");
+
+console.log("ok: filter modes, project search, walk order, the one copy that answers Tab, Escape's pops, Cmd+K/clear keys, typing to search, submenu bleed isolation and popover layout stability");

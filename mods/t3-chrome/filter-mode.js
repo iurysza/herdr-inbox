@@ -83,3 +83,20 @@ export function submenuBlocksClick({ center, inProjects, subMenu, subOver, subCl
   if (subClickAt && now - subClickAt < SUB_CLICK_GUARD) return true;
   return Boolean(subMenu && pointInBox(pos, subBox));
 }
+
+// Popover layout stability: keep trigger width deterministic, compensate top_left popover anchor when the right-aligned
+// trigger widens, and reserve identical total height across All (display header + facets) and Projects modes.
+export const FILTER_TRIGGER_BASE_W = 28;
+export const FILTER_TRIGGER_BADGE_W = 46;
+export const POPOVER_ALL_BODY_H = 330;
+export const POPOVER_DISPLAY_H = 73;
+
+export function filterTriggerWidth({ hasCountBadge = false, multiSpaces = false, shownSpacesCount = 0, extraSpaces = 0 } = {}) {
+  if (hasCountBadge) return FILTER_TRIGGER_BADGE_W;
+  if (multiSpaces) return 10 + shownSpacesCount * 14 + Math.max(0, shownSpacesCount - 1) * 2 + (extraSpaces > 0 ? 20 : 0);
+  return FILTER_TRIGGER_BASE_W;
+}
+
+export const popoverAnchorShift = (triggerW) => Math.max(0, (triggerW ?? FILTER_TRIGGER_BASE_W) - FILTER_TRIGGER_BASE_W);
+
+export const popoverBodyHeight = (projectsMode) => projectsMode ? POPOVER_ALL_BODY_H + POPOVER_DISPLAY_H : POPOVER_ALL_BODY_H;
