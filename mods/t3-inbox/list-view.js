@@ -37,7 +37,7 @@ export function searchList(view, t, model, results) {
       .on_click((_e, cx) => view.submitInline(cx, a.address))
       .child(projectMark("mods/t3-inbox", space, 16, t, ps))
       .child(div().flex_1().min_w(0).truncate().font_medium().child(title))
-      .when(time > 0, (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(ago(time, now)))));
+      .when(time > 0, (el) => el.child(div().flex_none().font_family(settings()?.font_family ?? "JetBrains Mono").text_size(12).text_color(t.dim).child(ago(time, now)))));
   }
   if (!results.length) list.child(div().px(8).py(24).text_center().text_size(12).text_color(t.dim).child("No matching cards."));
   list.child(div().id("inbox-search-bottom-pad").flex_none().h(8 - STACK));
@@ -54,6 +54,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
   const { card, slim, go, navCard, navRows } = draw;
   const showMore = view.open && put.length > view.limit;
   const zoom = Number(settings()?.zoom) || 1;
+  const mono = settings()?.font_family ?? "JetBrains Mono";
   const lit = (id, color) => view.hot === id ? t.foreground : color;
   const scoped = sp.filter((s) => scope.includes(s.id));
   const lane = (section, xs, draw, spacing, endGap = true) => drag.lane(section, xs, draw, spacing, fly, endGap);
@@ -63,7 +64,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
     const header = h_flex().id(id).h(SHELF).mx(2).px(8).gap(8).flex_none().items_center()
       .text_size(12).font_medium().text_color(t.dim)
       .child(div().flex_1().child(label))
-      .child(div().font_normal().child(String(count)));
+      .child(div().font_normal().font_family(mono).min_w(16).text_right().child(String(count)));
     return stop(view, t, id, header.role("button").accessibility_label(`${open ? "Hide" : "Show"} ${label.toLowerCase()} agents`)
       .on_hover((on, cx) => {
         if (on) view.overShelf = id;
@@ -158,8 +159,9 @@ export function inboxList(view, t, model, drag, draw, cx) {
   };
   const summaryW = view.noticeSummaryW?.[noticeSummary], undoW = view.noticeUndoW?.[noticeUndo];
   const showSummary = !(view.noticeW != null && summaryW > 0 && undoW > 0 && summaryW + 4 + undoW > view.noticeW + 0.5);
+  const noticeReady = !standaloneNotice || (view.noticeW != null && summaryW > 0 && (!n.live || undoW > 0));
   const notice = standaloneNotice && h_flex().id(`undo-notice-${n.gen}`).absolute().left(0).right(0).top(-24).h(24).px(10).gap(4).items_center()
-    .bg(t.chrome).text_size(11).text_color(t.dim).opacity(n.shown ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
+    .bg(t.chrome).text_size(11).text_color(t.dim).opacity(n.shown && noticeReady ? 1 : 0).transition("opacity", { duration: 200, easing: "ease-out" })
     .on_size_change(noteW("noticeW", undefined, 20))
     .when(showSummary, (el) => el.child(div().id("undo-notice-summary").flex_none().whitespace_nowrap().child(noticeSummary)))
     // As T3's InlineButton: medium, foreground, underlined on hover.
@@ -232,7 +234,7 @@ export function inboxList(view, t, model, drag, draw, cx) {
       .text_size(12).font_medium().text_color(g.kind === "space" ? alpha(t.foreground, "e6") : t.dim)
       .when(Boolean(iconEl), (el) => el.child(iconEl))
       .child(div().flex_1().min_w(0).truncate().child(g.label))
-      .child(div().flex_none().font_normal().text_color(t.dim).child(String(g.members.length)))
+      .child(div().flex_none().font_normal().font_family(mono).min_w(16).text_right().text_color(t.dim).child(String(g.members.length)))
       .child(svg(`mods/t3-inbox/icons/chevron-${open ? "down" : "right"}.svg`).size(12).mr(-2).flex_none().text_color(view.overShelf === id ? t.foreground : t.dim));
     return stop(view, t, id, header.role("button").accessibility_label(`${open ? "Collapse" : "Expand"} ${g.label}`)
       .on_hover((on, cx) => {
