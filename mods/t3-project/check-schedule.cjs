@@ -200,7 +200,7 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   assert.ok(!has("t3-sched-role-chief-bridge_helper") && !has("t3-sched-asked"), "scheduled ones alone");
   assert.match(says("t3-sched-missing"), /Couldn't read: Down/);
   assert.deepEqual(walk(find(draw(), "t3-sched-tasks-card")).map((n) => n.key).filter((k) => /^t3-sched-task-[a-z-]+$/.test(k ?? "") && !/-(when|last|state)$/.test(k)), ["t3-sched-task-nightly-backup", "t3-sched-task-zeta-off"], "on first; crew and reminders aren't tasks");
-  assert.match(says("t3-sched-task-nightly-backup"), /Daily at 02:00, next in .* Failed 1h ago: exit code 1 On/);
+  assert.match(says("t3-sched-task-nightly-backup"), /Daily at 02:00, next in .* Failed 1h ago: exit code 1$/);
   await click("t3-sched-role-chief-bridge_composite-press-play");
   assert.deepEqual(calls()[0], ["crew", "run", "chief-bridge", "composite-press", "--trigger", "manual"], "in its own project");
   await click("t3-sched-role-chief-bridge_composite-press-toggle");
@@ -225,14 +225,14 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   assert.ok(!strings(draw()).includes("nightly-backup"));
   await click("t3-sched-kind-task"); assert.match(says("t3-sched-log-none"), /Jobs belong to no project All projects has them/); calls();
   await click("t3-sched-log-all"); assert.deepEqual(calls(), [["log", "--kind", "task", "--limit", "100", "--json"]]);
-  assert.match(says("t3-sched-page"), /nightly-backup Job exit code 1 4s failed/);
+  assert.match(says("t3-sched-page"), /nightly-backup exit code 1 4s failed/);
   await click("t3-sched-kind-all");
   const rows = () => walk(find(draw(), "t3-sched-page")).filter((n) => /^t3-sched-log-\d+-\d+$/.test(n.key ?? ""));
   assert.equal(rows().length, log.length);
   const rowOf = (name) => rows().find((n) => strings(n).includes(name));
-  assert.match(strings(rowOf("Janitor")).join(" "), /Janitor Crew AI Nothing changed since its last run \(all 3 .*\) skipped$/);
-  assert.match(strings(rowOf("Reviewer")).join(" "), /Reviewer Crew AI Looks right 2m ok$/);
-  assert.match(strings(rowOf("Reminder aa")).join(" "), /Reminder AI Check CI fired$/);
+  assert.match(strings(rowOf("Janitor")).join(" "), /Janitor AI Nothing changed since its last run \(all 3 .*\) skipped$/);
+  assert.match(strings(rowOf("Reviewer")).join(" "), /Reviewer AI Looks right 2m$/);
+  assert.match(strings(rowOf("Reminder aa")).join(" "), /Reminder aa AI Check CI$/);
   assert.match(strings(rowOf("Composite Press")).join(" "), /Chief needs a key blocked$/);
   assert.equal(rowOf("Janitor").handlers.on_click, undefined, "nothing to open");
   fire(rowOf("Front Page"), "on_click", {}, cx); await cx.flush();
