@@ -8,7 +8,7 @@ import { notePanelWidth } from "./titlebar.js";
 import { menuKeys, litProp, propsLit } from "./list.js";
 import { menuRow, menuHint, MENU_ROW } from "./menu-row.js";
 import { toggleLeft, sidebarParts } from "./sidebar.js";
-import { brand, BRAND_FIXED, BRAND_GAP } from "./brand.js";
+import { brand, BRAND_GAP } from "./brand.js";
 import { initSettings, settingsView } from "./settings.js";
 import { initShortcuts, shortcutsView } from "./shortcuts.js";
 import { KEY, closedKey } from "./store.js";
@@ -52,8 +52,6 @@ export default class WorkspaceChrome extends View {
   init(_props, cx) {
     // The panel head's tab widths, by id, and where its strip is scrolled (scroll-strip.js).
     this.surfaceWidths = {}; this.surfaceStrip = {};
-    // The brand's name width, unzoomed, written by brand() (brand.js) once drawn.
-    this.brandNameW = 0;
     // The footer Undo notice's available width and measured text widths (unzoomed logical px).
     this.noticeW = null; this.noticeSummaryW = {}; this.noticeUndoW = {};
     if (props()?.view === "settings") { this.listenTab(cx); return initSettings(this, cx); }
@@ -77,7 +75,7 @@ export default class WorkspaceChrome extends View {
     if (!props()?.footer && !props()?.part) {
       initSidebarFilter(this, cx);
       this.alignLayout(cx);
-      // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom or the name's width changes the file.
+      // The brand copy stays alive with the sidebar hidden; no redraw is needed until a zoom changes the file.
       if (!checking()) this.alignTimer = cx.timer.every(1000, cx => this.alignLayout(cx));
     }
   }
@@ -100,8 +98,7 @@ export default class WorkspaceChrome extends View {
     });
   }
 
-  // As T3's (AppSidebarLayout, SidebarBrandWidthProbe), in the one layout file the window reads: the macOS window buttons on the
-  // brand row's middle, and the sidebar never narrower than the brand row, so the name ends where the filter icon below does.
+  // As T3's (AppSidebarLayout), in the one layout file the window reads: the macOS window buttons on the brand row's middle.
   alignLayout(cx) {
     if (checking()) return;
     if (shared("layout") !== "herdr-inbox") return;
@@ -109,15 +106,11 @@ export default class WorkspaceChrome extends View {
     if (w?.visible === false || w?.platform !== "macos" || w.fullscreen || root?.titlebar !== "none" || !root.traffic_lights || this.layoutWriting) return;
     // Native buttons are unzoomed, centered 8px below y; the brand row's center is 20 logical px.
     const y = Math.round((12 + 20 * (zoom - 1)) * 1000) / 1000;
-    // After the name, T3's 4 + 2 × 28 + 12; never under T3's 208. Only once the name is measured: before that there is no row to fit.
-    const { rail } = sidebarParts(root);
-    const min = this.brandNameW && rail ? Math.max(208, Math.ceil(toggleLeft(w, root, zoom) + 28 + BRAND_GAP + BRAND_FIXED + this.brandNameW + 72)) : undefined;
     // Once per value: an update that rewrites the layout is aligned again, a failure isn't retried.
-    const seen = `${zoom}:${root.traffic_lights[1]}:${min}:${rail?.min}`;
+    const seen = `${zoom}:${root.traffic_lights[1]}`;
     if (this.layoutSeen === seen) return;
     this.layoutSeen = seen;
-    const lights = root.traffic_lights[1] !== y, fit = min !== undefined && rail.min !== min;
-    if (!lights && !fit) return;
+    if (root.traffic_lights[1] === y) return;
     this.layoutWriting = true;
     cx.spawn(async () => {
       try {
@@ -125,26 +118,11 @@ export default class WorkspaceChrome extends View {
         if (before === null) throw new Error("Couldn't read the layout file.");
         const saved = JSON.parse(before);
         if (saved.titlebar !== "none" || !saved.traffic_lights) return;
-        let after = before;
-        if (lights && saved.traffic_lights[1] !== y) {
-          saved.traffic_lights = [saved.traffic_lights[0], y];
-          after = after.replace(/("traffic_lights"\s*:\s*)\[[^\]]*\]/, (_match, key) => key + JSON.stringify(saved.traffic_lights));
-          if (JSON.stringify(JSON.parse(after)) !== JSON.stringify(saved)) throw new Error("Couldn't locate the layout's window buttons.");
-        }
-        const savedRail = fit ? sidebarParts(saved).rail : undefined;
-        if (fit && savedRail?.min !== min) {
-          if (typeof savedRail?.min !== "number") throw new Error("Couldn't locate the sidebar's minimum width.");
-          savedRail.min = min;
-          // Of every "min" in the file, the one whose edit gives exactly the intended layout: another node's is never touched.
-          const want = JSON.stringify(saved), text = after;
-          after = undefined;
-          for (const m of text.matchAll(/("min"\s*:\s*)-?\d+(?:\.\d+)?/g)) {
-            const tried = text.slice(0, m.index) + m[1] + min + text.slice(m.index + m[0].length);
-            if (JSON.stringify(JSON.parse(tried)) === want) { after = tried; break; }
-          }
-          if (after === undefined) throw new Error("Couldn't locate the sidebar's minimum width.");
-        }
-        if (after !== before) await writeTextFile(file, after, before);
+        if (saved.traffic_lights[1] === y) return;
+        saved.traffic_lights = [saved.traffic_lights[0], y];
+        const after = before.replace(/("traffic_lights"\s*:\s*)\[[^\]]*\]/, (_match, key) => key + JSON.stringify(saved.traffic_lights));
+        if (JSON.stringify(JSON.parse(after)) !== JSON.stringify(saved)) throw new Error("Couldn't locate the layout's window buttons.");
+        await writeTextFile(file, after, before);
       } catch (e) {
         notify({ title: "Couldn't fit the layout to the brand row", body: String(e), level: "error" });
       } finally { this.layoutWriting = false; }
@@ -222,15 +200,11 @@ export default class WorkspaceChrome extends View {
           .on_click(() => run("app.update")).child("Update"), 16))))));
     }
     // As T3's: past the macOS window buttons (layout traffic_lights) the sidebar's toggle, where it stays with the sidebar hidden
-    // (t3-tabs draws it there then, sidebar.js toggleLeft), then BRAND_GAP on Herdr's tile and name, then a place to drag the window,
+    // (t3-tabs draws it there then, sidebar.js toggleLeft), then BRAND_GAP on Herdr's tile, then a place to drag the window,
     // then the mode switch, 8 in from the edge.
     const w = window(), root = layout(), zoom = settings().zoom || 1, left = toggleLeft(w, root, zoom), inbox = sidebarParts(root).stack?.active === "inbox";
-    const { trigger: filterTrigger, filterW } = sidebarFilterTrigger(this, t, { inbox, cx });
-    // One look always, as T3's (brand.js): a click goes Home. The name gets what's left past the inset, the right padding, the toggle,
-    // BRAND_GAP, the rest of the button, the filter button and the mode switch; short of room it gives way whole, never the tile or the buttons.
-    const named = !this.brandW || this.brandW - left - 8 - 28 - BRAND_GAP - BRAND_FIXED - filterW - 28 >= (this.brandNameW || 0);
+    const { trigger: filterTrigger } = sidebarFilterTrigger(this, t, { inbox, cx });
     return focusRoot(this, h_flex().id("brand").size_full().bg(t.chrome).pl(left).pr(8).items_center()
-      .on_size_change((size, cx) => { const bw = size.width / zoom; if (this.brandW !== bw) { this.brandW = bw; cx.notify(); } })
       // T3's 28px title bar button.
       .child(tip(this, t, "sidebar-toggle", "Hide sidebar", stop(this, t, "sidebar-toggle", drawButton(t, "sidebar-toggle", {
         size: "sm", icon: "mods/t3-chrome/icons/panel-left.svg", label: "Hide sidebar", hot: this.hot === "sidebar-toggle" })
@@ -239,7 +213,7 @@ export default class WorkspaceChrome extends View {
         // It goes with the sidebar, before the pointer can report leaving it.
         .on_click(() => { this.hot = null; run("t3-tabs.toggle-sidebar"); }), radiusOf("sm")), { action: "t3-tabs.toggle-sidebar", below: true }))
       .child(div().w(BRAND_GAP).flex_none())
-      .child(brand(this, t, { named, zoom }))
+      .child(brand(this, t))
       .child(div().flex_1())
       .child(filterTrigger)
       // The mode a click shows: a tray for the Inbox, rows with their marks for the lists.
