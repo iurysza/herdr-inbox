@@ -27,6 +27,8 @@ const FILTER_ROW = 32;
 const QUICK_ICON = { leadsOnly: "mods/t3-inbox/icons/crown.svg", projectsOnly: "mods/t3-inbox/icons/folder-kanban.svg", hideChief: "mods/t3-inbox/icons/chief-shepherd.svg",
   crew: "mods/t3-inbox/icons/refresh-cw.svg", crewKind: "mods/t3-inbox/icons/refresh-cw.svg" };
 const FILTER_MAX_H = 480;
+// The last row ↑/↓ walk, while a filter is on.
+const CLEAR = { id: "clear", kind: "clear", label: "Clear filters" };
 
 const noMod = (e) => !e.modifiers?.control && !e.modifiers?.platform && !e.modifiers?.alt;
 const ctrlOnly = (e) => Boolean(e.modifiers?.control) && !e.modifiers?.platform && !e.modifiers?.alt && !e.modifiers?.shift;
@@ -194,6 +196,7 @@ export function inboxFilterItems(view, model) {
     { id: "grouping", kind: "submenu", value: "grouping", label: "Grouping" },
     { id: "ordering", kind: "submenu", value: "ordering", label: "Sorting" },
     ...quick, ...updated, ...agents, ...machineRows, ...projects,
+    ...(hasActiveFilters(model.filters) ? [CLEAR] : []),
   ];
 }
 
@@ -322,6 +325,8 @@ export function toggleAgentFilter(view, key, cx) {
 }
 
 export function clearAllFilters(view, cx) {
+  // The rows come back in other places: the highlight would be on whichever took Clear's.
+  view.scopeAt = -1;
   view.titleFilter = "";
   view.titleInput?.set_value("");
   view.search?.set_value("");
@@ -670,7 +675,7 @@ export function inboxTop(view, t, model) {
 
     // Sticky footer: Clear filters.
     const clearIdx = active ? navItems.length : -1;
-    if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
+    if (active) navItems.push(CLEAR);
     const clearLit = active && view.scopeAt === clearIdx;
     const clearKeyRing = clearLit && view.scopeKeys && !view.subKeys;
     const clearRow = h_flex().id("filter-clear").h(FILTER_ROW).px(8).gap(10).flex_none().items_center().rounded(6)
