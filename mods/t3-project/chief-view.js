@@ -2,7 +2,7 @@
 // what comes next. A row goes to its Lead or its Inbox thread; a stopped Lead can be woken and a stuck request closed.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { home, run, terminals } from "herdr";
+import { home, run, settings, terminals } from "herdr";
 import { button } from "./button.js";
 import { alpha } from "./color.js";
 import { isTerminalLive } from "./room-model.js";
@@ -18,6 +18,7 @@ import { TEXT } from "./tokens.js";
 
 const WORDS = { working: ["Working", STATUS_COLOR.running], blocked: ["Needs you", STATUS_COLOR.blocked], error: ["Failed", STATUS_COLOR.failed], done: ["Done", STATUS_COLOR.done] };
 const MINUTE = 60000;
+const mono = () => /** @type {string} */ (settings().font_family);
 const iconPath = (name) => `mods/t3-project/icons/${name}.svg`;
 const KIND_ICON = { reminder: "alarm-clock", crew: "repeat", job: "clock" };
 
@@ -63,11 +64,11 @@ const itemRow = (view, t, x, got, part, i, first, liveTerms) => (edge) => {
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(part === "needs" ? title : tipped(view, t, `${id}-title`, x.title, title.truncate(), { shrink: true }))
       .child(h_flex().min_w(0).gap(6).text_size(TEXT.body).line_height("16px").text_color(t.dim)
-        .when(soon && Boolean(w.clock), (el) => el.child(div().flex_none().text_color(t.muted).child(w.clock)))
+        .when(soon && Boolean(w.clock), (el) => el.child(div().flex_none().font_family(mono()).text_color(t.muted).child(w.clock)))
         .child(tipped(view, t, `${id}-about`, about, div().min_w(0).truncate().child(about), { shrink: true }))))
     .child(h_flex().h(18).flex_none().gap(6).items_center()
       .when(Boolean(w.badge), (el) => el.child(badge(t, `${id}-status`, w.badge, { color: w.late ? TONE.warn : TONE[w.tone] })))
-      .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim)))));
+      .when(Boolean(w.time), (el) => el.child(tipped(view, t, `${id}-time`, soon ? "" : w.clock, readout(`${id}-time-text`, w.time, w.late ? TONE.warn : t.dim).font_family(mono())))));
   return pressable(t, edge(v_flex().id(id)).min_w(0).px(12).py(8).gap(2), opens, x.title).child(row)
     .when(Boolean(why), (el) => el.child(h_flex().min_w(0).pl(24).text_size(TEXT.body).line_height("16px").text_color(t.dim)
       .child(tipped(view, t, `${id}-why`, whyFirstFull(first), div().min_w(0).child(`Why first: ${why}`), { grow: true }))))
@@ -93,7 +94,7 @@ const projectRow = (view, t, p, liveTerms) => (edge) => {
       .when(Boolean(p.thread) && live, (el) => el.child(tipped(view, t, `${id}-thread`, "Open its Inbox thread", button(t, `${id}-thread`, { icon: iconPath("inbox"), label: `Open ${p.name}'s Inbox thread`, surface: "card",
         act: (cx) => { cx.stop_propagation(); view.openValidatedUrl(p.thread); } }))))
       .when(!live, (el) => el.child(tipped(view, t, `${id}-wake`, `Start ${p.name}'s Lead`, button(t, `${id}-wake`, { text: busy ? "Waking…" : "Wake", icon: iconPath(busy ? "loader-circle" : "play"), label: `Wake ${p.name}'s Lead`, variant: "outline", surface: "card", disabled: busy,
-        act: (cx) => { cx.stop_propagation(); s.wake(p.slug, cx); } })))))
+        act: (cx) => { cx.stop_propagation(); s.wake(p.slug, cx); } }).min_w(80)))))
     .when(Boolean(s.errors[key]), (el) => el.child(problem(`${id}-err`, s.errors[key])));
 };
 
@@ -115,10 +116,10 @@ function overview(view, t, liveTerms) {
   const partial = got.gaps.length > 0, gaps = partial && gapsCard(t, got.gaps);
   if (!partial && !items && !got.scope.length) return empty("circle-check", "All clear", "Nothing needs you, nothing is in progress and nothing is coming up.");
   const first = s.current() ? got.first : null;
-  const section = (part, title, items, none, ...below) => sectionWith(t, `t3-chief-${part}`, title, [items.length > 0 && readout(`t3-chief-${part}-count`, String(items.length), t.dim)],
+  const section = (part, title, items, none, ...below) => sectionWith(t, `t3-chief-${part}`, title, [items.length > 0 && readout(`t3-chief-${part}-count`, String(items.length), t.dim).font_family(mono())],
     ruled(t, `t3-chief-${part}-card`, items.length ? items.map((x, i) => itemRow(view, t, x, got, part, i, x.id === first?.id ? first : null, liveTerms)) : [quiet(t, `t3-chief-${part}-none`, partial ? "None reported, but not everything could be read." : stale ? "None at the last read." : none)]), ...below);
   return [stale, gaps, section("needs", "Needs you", got.needs, "Nothing needs you."), section("active", "In progress", got.active, "Nothing is in progress."),
-    got.projects.length > 0 && sectionWith(t, "t3-chief-projects", "Projects", [readout("t3-chief-projects-count", String(got.projects.length), t.dim)], ruled(t, "t3-chief-projects-card", got.projects.map((p) => projectRow(view, t, p, liveTerms)))),
+    got.projects.length > 0 && sectionWith(t, "t3-chief-projects", "Projects", [readout("t3-chief-projects-count", String(got.projects.length), t.dim).font_family(mono())], ruled(t, "t3-chief-projects-card", got.projects.map((p) => projectRow(view, t, p, liveTerms)))),
     section("next", "Coming up", got.next, "Nexus has nothing coming up.", ...got.scope.map((text, i) => note(t, `t3-chief-scope-${i}`, text)))];
 }
 
