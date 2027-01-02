@@ -116,11 +116,7 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   const tab = (back = false) => fire(page.render(cx), back ? "on_action:t3_routes_shift_tab" : "on_action:t3_routes_tab", {}, cx);
   page.filter = "space"; page.sel = "port:3000"; page.keyFocus = true;
   tab();
-  assert.ok(hasRing(page.render(cx), "t3-routes-dash"), "Tab moves from list to dashboard button");
-  tab();
-  assert.ok(hasRing(page.render(cx), "t3-routes-refresh"), "next stop is Refresh");
-  tab();
-  assert.ok(hasRing(page.render(cx), "t3-routes-filter-space"), "next stop is This space filter");
+  assert.ok(hasRing(page.render(cx), "t3-routes-filter-space"), "Tab moves from list to This space filter");
   fire(page.render(cx), "on_key_down", { keystroke: "right" }, cx);
   assert.ok(hasRing(page.render(cx), "t3-routes-filter-all"), "Right moves to All filter");
   fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
@@ -129,11 +125,11 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   fire(page.render(cx), "on_key_down", { keystroke: "down" }, cx);
   assert.equal(page.sel, "port:4317");
   assert.ok(hasRing(page.render(cx), "t3-routes-open-port-4317"), "Down returns ring to the list");
-  // Shift+Tab from list wraps to the last stop (filter:hidden, or undo when shown).
+  // Shift+Tab from list wraps to the last stop (dash, or undo when shown).
   tab(true);
-  assert.ok(hasRing(page.render(cx), "t3-routes-filter-hidden"), "Shift+Tab wraps to last stop");
+  assert.ok(hasRing(page.render(cx), "t3-routes-dash"), "Shift+Tab moves from list to dashboard button");
   tab();
-  assert.ok(hasRing(page.render(cx), "t3-routes-open-port-4317"), "Tab wraps back to list");
+  assert.ok(hasRing(page.render(cx), "t3-routes-open-port-4317"), "Tab moves back to list");
   // Undo notice is reachable by Tab and triggered by Enter.
   page.notice = { text: "Hidden", action: "unhide", route: page.routes[0], spaceName: "Web", n: 1 };
   tab();
@@ -141,25 +137,14 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   ran.length = 0;
   fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
   await settle();
-  assert.equal(page.notice?.action, null, "Enter activates Undo");
+  assert.equal(page.notice, null, "Enter activates Undo");
   assert.ok(ran.some((a) => a[0] === "local-web-gateway" && a[2] === "unhide"), "Undo runs its gateway action");
-  // Empty space state reaches Show all ports by Tab and activates it with Enter.
-  const saved = page.routes;
-  page.routes = saved.map((r) => ({ ...r, pinned: false, inSpace: false }));
-  page.filter = "space"; page.sel = null;
-  tab(true);
-  assert.ok(hasRing(page.render(cx), "t3-routes-show-all"), "Shift+Tab reaches Show all ports when space is empty");
-  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
-  assert.equal(page.filter, "all", "Enter on Show all ports switches to All");
-  page.routes = saved;
 
-  // QR sheet traps Tab between Copy link and Close, activates them with Enter, and blocks background keys.
+  // QR sheet traps Tab on Close, activates it with Enter, and blocks background keys.
   page.sel = "port:3000"; page.keyFocus = true; page.copied = null;
   fire(page.render(cx), "on_key_down", { keystroke: "q" }, cx);
   assert.equal(page.qr, "port:3000");
-  assert.ok(hasRing(page.render(cx), "t3-routes-qr-copy"), "QR opens ringed on Copy link");
-  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
-  assert.equal(page.copied, "https://mac.ts.net:3000/", "Enter on Copy link copies Tailnet URL");
+  assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "QR opens ringed on Close");
   fire(page.render(cx), "on_key_down", { keystroke: "down" }, cx);
   assert.equal(page.sel, "port:3000", "arrows don't move selection behind QR sheet");
   // Global Cmd/Ctrl chords propagate past the QR sheet instead of being trapped.
@@ -173,11 +158,7 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
     assert.equal(stopped, 0, `${ev.keystroke} propagates while QR sheet is open`);
   }
   tab();
-  assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "Tab moves to Close");
-  tab();
-  assert.ok(hasRing(page.render(cx), "t3-routes-qr-copy"), "Tab wraps back to Copy link");
-  fire(page.render(cx), "on_key_down", { keystroke: "right" }, cx);
-  assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "Right moves to Close");
+  assert.ok(hasRing(page.render(cx), "t3-routes-qr-close"), "Tab keeps ring on Close");
   fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
   assert.equal(page.qr, null, "Enter on Close closes QR sheet");
   assert.ok(hasRing(page.render(cx), "t3-routes-open-port-3000"), "closing QR returns ring to the list row");
