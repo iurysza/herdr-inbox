@@ -112,6 +112,7 @@ export default class Routes extends View {
       if (res.code !== 0 || !doc || doc.ok === false) { this.problem = cliError(res); cx.notify(); return; }
       this.problem = ""; this.readAt = this.loadedAt; this.routes = normalizeRoutes(doc, machine); this.meta = normalizeMeta(doc);
       if (this.sel && !this.routes.some((r) => r.key === this.sel)) this.sel = null;
+      if (this.qr && !this.routes.some((r) => r.key === this.qr && r.tailnetUrl)) this.qr = null;
       // Another process there now, or none: what was asked no longer holds, and the new one was never asked about.
       if (this.confirmKill && !this.routes.some((r) => sameProcess(this.confirmKill, r))) this.confirmKill = null;
       cx.notify();
@@ -226,7 +227,7 @@ export default class Routes extends View {
     else if (k === "a") this.openAnnotate(r, cx);
     else if (k === "o") this.openOut(shareUrl(r));
     else if (k === "y") this.copy(shareUrl(r), cx);
-    else if (k === "q") { this.qr = r.key; cx.notify(); }
+    else if (k === "q") { if (r.tailnetUrl) { this.qr = r.key; cx.notify(); } }
     else if (k === "e") this.flip(r, cx);
     else if (k === "h") this.run(r.hidden ? "unhide" : "hide", r, cx);
     else if (k === "p") this.run(r.pinned ? "unpin" : "pin", r, cx);
