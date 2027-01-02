@@ -129,7 +129,13 @@ function seedProject(view) {
     assert.equal(isTabStop(tree, id), true, `${id} must be a tab stop`);
   }
 
+  // Switching tabs clears stale fs.last so re-entering focus lands on a live stop
+  view.fs.last = "t3-project-card-crd_1-board";
+  view.setTab("agents", cx);
+  assert.equal(view.fs.last, null, "setTab clears stale fs.last");
+
   // Left/Right arrow navigation on primary tab bar switches tabs and moves focus ring
+  view.setTab("cards", cx);
   view.fs.handles.get("t3-project-tab-cards").focus();
   fire(find(tree, "t3-project-toggle"), "on_key_down", { key: "right", keystroke: "right" }, cx);
   assert.equal(view.tab, "agents", "ArrowRight on Tasks tab switches to Sessions");

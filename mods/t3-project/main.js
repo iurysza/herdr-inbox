@@ -381,6 +381,7 @@ export default class Project extends View {
     this.previewReturnTab = null;
     this.stopEdit();
     this.picking = null;
+    if (this.fs) this.fs.last = null;
     if (cx && next === "crew") this.schedule.refresh(cx);
     if (next === "context") this.readContextRole(cx);
   }
