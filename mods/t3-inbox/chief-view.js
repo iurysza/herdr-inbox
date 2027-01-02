@@ -1,5 +1,6 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { settings } from "herdr";
 import { statusMark, STATUS_WORD } from "./status-mark.js";
 import { focusAgent } from "./zoom.js";
 import { leaveSidebar } from "./sidebar-nav.js";
@@ -22,6 +23,7 @@ export function chiefSlot(view, t, model, card = null) {
   const { chief: a, chiefFace: face, state, viewing } = model;
   if (!a) return null;
   return v_flex().id("inbox-chief-slot").flex_none().px(8).pt(8)
+    .on_size_change((size) => { view.chiefH = size.height / (Number(settings()?.zoom) || 1); })
     .child(card ?? compact(view, t, a, face, state(a), viewing(a)))
     .child(div().mt(8).mx(2).h(1).flex_none().bg(t.border));
 }

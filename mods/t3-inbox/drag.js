@@ -165,7 +165,7 @@ export function inboxDrag(view, t, model, actions) {
     if (!view.drag && !view.sweep && !view.back) return;
     if (window().active === false) return cancelDrag();
     const moved = (dragging && drop(cx)) || (Boolean(view.sweep?.moved) && applySweep(cx));
-    if (dragging) view.landed = { key: d.from, y: ghostTop() - TOP };
+    if (dragging) view.landed = { key: d.from, y: ghostTop() - TOP + (view.listScroll?.offset?.().y ?? 0) };
     if (dragging || view.sweep?.moved) view.dropped = Date.now();
     endDrag(!moved);
   };
@@ -176,7 +176,7 @@ export function inboxDrag(view, t, model, actions) {
     return false;
   };
 
-  const TOP = 32; // The top row above the list.
+  const TOP = 32 + (model.chief ? view.chiefH ?? 0 : 0); // The top row above the list, and the Chief's slot.
   const ghostTop = () => Math.max(TOP + LIST_TOP + 24, Math.min(d.y - d.grab, (view.height ?? Infinity) - d.height - 8));
   // Ends a drag or sweep, and hands the keyboard back to the pane that had it, unless the drop moved on to
   // another agent. Not FocusHandle.release(): that frees the handle, and the next drag would throw.

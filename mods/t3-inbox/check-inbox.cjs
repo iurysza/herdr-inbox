@@ -89,5 +89,18 @@ function inbox(agents, settings = {}, pins = []) {
   assert.equal(gap("priority"), "old", "under an unread Done, which leads whatever its age");
   assert.equal(gap("updated"), "unread", "by time alone when sorted so");
 
+  // Dropped, it slides on from where the pointer left it: below the Chief's slot, and as far down as the list is scrolled.
+  {
+    const h = inbox([{ address: "chief", ago: 1, labels: { "project.role": "chief" } }, { address: "a", ago: 2 }, { address: "b", ago: 3 }]);
+    const slot = kit.find(h.draw(), "inbox-chief-slot");
+    kit.fire(slot, "on_size_change", { height: 65, width: 280 }, context([]));
+    h.view.listScroll.offset = () => ({ x: 0, y: 200 });
+    h.view.drag = { from: "b", moved: true, height: 78, grab: 10, y: 400, target: null };
+    const model = h.view.compute(context([]), false), drag = h.api.inboxDrag(h.view, t, model, h.api.inboxActions(h.view, model));
+    const root = drag.root(element());
+    root.handlers["on_mouse_up:left"]({}, context([]));
+    assert.deepEqual(kit.plain(h.view.landed), { key: "b", y: 400 - 10 - 32 - 65 + 200 });
+  }
+
   console.log("ok: the Inbox's Undo, next card, drag, sweep and clock");
 })().catch((e) => { console.error(e); process.exit(1); });
