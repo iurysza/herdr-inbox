@@ -23,6 +23,10 @@ import {
 const MOD = "mods/t3-routes";
 // The focus each LOOK ms (no process); the list again each FRESH ms, only while the page is in front (ADR 0003).
 const LOOK = 1000, FRESH = 5000, WAIT = 15000, UNDO_MS = 6000, COPIED_MS = 1200;
+const ROUTES_KEYS = [
+  { keystroke: "tab", action: "t3_routes_tab", context: "T3Routes" },
+  { keystroke: "shift-tab", action: "t3_routes_shift_tab", context: "T3Routes" },
+];
 
 const zoom = () => Number(settings()?.zoom) || 1;
 const iconPath = (name) => `${MOD}/icons/${name}.svg`;
@@ -40,6 +44,7 @@ export default class Routes extends View {
     this.listScroll = ScrollHandle.new();
     this.closed = false;
     this.keyFocus = false;
+    this.focusAt = null;
     /** @type {any[]} */ this.routes = [];
     this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
@@ -53,10 +58,11 @@ export default class Routes extends View {
     this.preview = new RoutePreview({ focus: this.browserFocus, isClosed: () => this.closed, isShown: () => this.shown, onClose: (cx, focus) => { if (focus) this.handle.focus(); cx.notify(); } });
 
     if (checking()) return;
+    try { cx.bind_keys(ROUTES_KEYS); } catch {}
     this.preview.bindKeys(cx);
     watchPanelFocus(this, "routes", cx, () => {
       if (this.preview.isOpen()) return this.browserFocus;
-      this.keyFocus = true;
+      this.keyFocus = true; this.focusAt = null;
       if (!this.selected() && this.visible().length) { this.sel = this.visible()[0].key; this.reveal(this.sel); }
       return this.handle;
     });
@@ -230,6 +236,51 @@ export default class Routes extends View {
 
   setFilter(key, cx) { this.filter = key; this.listScroll?.scroll_to_item(0); cx.notify(); }
 
+  showAllAvailable() {
+    return Boolean(!this.sections().length && !(this.problem && !this.routes.length) && this.loadedOnce && this.filter === "space" && counts(this.routes).all);
+  }
+
+  stops() {
+    const out = [];
+    if (this.meta?.dashboardUrl) out.push("dash");
+    out.push("refresh");
+    for (const [k] of FILTERS) out.push(`filter:${k}`);
+    if (this.visible().length) out.push("list");
+    else if (this.showAllAvailable()) out.push("show-all");
+    if (this.notice?.action) out.push("undo");
+    return out;
+  }
+
+  activeStop() {
+    const list = this.stops();
+    if (this.focusAt && list.includes(this.focusAt)) return this.focusAt;
+    return list.includes("list") ? "list" : null;
+  }
+
+  ringAt(id) { return Boolean(this.keyFocus && this.handle?.is_focused() && !this.qr && !this.confirmKill && this.activeStop() === id); }
+
+  stepFocus(dir, cx) {
+    this.keyFocus = true;
+    const list = this.stops();
+    if (!list.length) return;
+    const cur = this.activeStop(), i = list.indexOf(cur);
+    const next = list[i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length];
+    this.focusAt = next === "list" ? null : next;
+    if (next === "list" && !this.selected() && this.visible().length) { this.sel = this.visible()[0].key; this.reveal(this.sel); }
+    cx.notify();
+  }
+
+  pressStop(stop, cx) {
+    if (stop === "dash") this.openOut(this.meta.dashboardUrl);
+    else if (stop === "refresh") this.load(cx, true);
+    else if (stop.startsWith("filter:")) this.setFilter(stop.slice(7), cx);
+    else if (stop === "show-all") {
+      this.focusAt = null;
+      this.setFilter("all", cx);
+      if (this.visible().length) { this.sel = this.visible()[0].key; this.reveal(this.sel); }
+    } else if (stop === "undo") { this.focusAt = null; this.undo(cx); }
+  }
+
   /** The picked row while it is listed, so no key reaches one out of sight. */
   selected() { return this.visible().find((r) => r.key === this.sel) ?? null; }
 
@@ -238,7 +289,7 @@ export default class Routes extends View {
     if (k === "escape") return this.back(cx);
     if (this.qr) return false;
     if (k === "down" || k === "j" || k === "up" || k === "k" || k === "home" || k === "end") {
-      this.keyFocus = true;
+      this.keyFocus = true; this.focusAt = null;
       if (!list.length) { cx.notify(); return true; }
       const i = list.findIndex((x) => x.key === this.sel), step = k === "down" || k === "j" ? 1 : -1;
       this.sel = (k === "home" ? list[0] : k === "end" ? list[list.length - 1]
@@ -246,6 +297,14 @@ export default class Routes extends View {
       this.reveal(this.sel);
       cx.notify();
       return true;
+    }
+    const at = this.activeStop();
+    if (at && at !== "list") {
+      if (at.startsWith("filter:") && (k === "left" || k === "right")) {
+        const i = FILTERS.findIndex(([fk]) => `filter:${fk}` === at);
+        if (i >= 0) { this.keyFocus = true; this.focusAt = `filter:${FILTERS[(i + (k === "right" ? 1 : -1) + FILTERS.length) % FILTERS.length][0]}`; cx.notify(); return true; }
+      }
+      if (k === "enter" || k === "space") { this.keyFocus = true; this.pressStop(at, cx); return true; }
     }
     const f = FILTERS[Number(k) - 1];
     if (f) { this.keyFocus = true; this.setFilter(/** @type {string} */ (f[0]), cx); return true; }
@@ -275,7 +334,10 @@ export default class Routes extends View {
       return root.child(this.preview.render(this, t, { wide: panelState().wide, toggleWide: () => toggleWide(), openOut: (u) => this.openOut(u), copy: (u, cx) => this.copy(u, cx), copied: this.copied }));
     }
     return root.track_focus(this.handle)
-      .on_mouse_down("left", (_e, cx) => { if (this.keyFocus) { this.keyFocus = false; cx.notify(); } })
+      .key_context("T3Routes")
+      .on_action("t3_routes_tab", (_e, cx) => { cx.stop_propagation(); this.stepFocus(1, cx); })
+      .on_action("t3_routes_shift_tab", (_e, cx) => { cx.stop_propagation(); this.stepFocus(-1, cx); })
+      .on_mouse_down("left", (_e, cx) => { if (this.keyFocus || this.focusAt) { this.keyFocus = false; this.focusAt = null; cx.notify(); } })
       .on_key_down((e, cx) => { if (this.key(e, cx)) cx.stop_propagation(); })
       .child(this.head(t))
       .child(this.bar(t))
@@ -285,8 +347,8 @@ export default class Routes extends View {
   }
 
   /** An icon alone; its press stays off the row under it. */
-  icon(t, id, icon, label, act, { disabled = false, below = false, name = label } = {}) {
-    return tipped(this, t, id, label, button(t, id, { icon: iconPath(icon), label: name, disabled, surface: "card", hot: this.hot === id, act: (cx) => { cx.stop_propagation(); act(cx); } }), { below });
+  icon(t, id, icon, label, act, { disabled = false, below = false, name = label, lit = false } = {}) {
+    return tipped(this, t, id, label, ring(button(t, id, { icon: iconPath(icon), label: name, disabled, surface: "card", hot: this.hot === id, act: (cx) => { cx.stop_propagation(); act(cx); } }), lit, t, 8), { below });
   }
 
   head(t) {
@@ -294,8 +356,8 @@ export default class Routes extends View {
       .child(svg(iconPath("radio-tower")).size(14).flex_none().text_color(t.accent))
       .child(div().id("t3-routes-title").flex_none().pl(4).font_semibold().child("Ports"))
       .child(div().id("t3-routes-machine").flex_1().min_w(0).pl(4).truncate().text_size(TEXT.body).text_color(t.dim).child(this.meta.machine ?? ""))
-      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true })))
-      .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true), { below: true }));
+      .when(Boolean(this.meta.dashboardUrl), (el) => el.child(this.icon(t, "t3-routes-dash", "globe", "Open the Tailnet dashboard", () => this.openOut(this.meta.dashboardUrl), { below: true, lit: this.ringAt("dash") })))
+      .child(this.icon(t, "t3-routes-refresh", "refresh-cw", "Refresh (r)", (cx) => this.load(cx, true), { below: true, lit: this.ringAt("refresh") }));
   }
 
   // A failed refresh is told here, in room of its own, so the rows it leaves standing don't move.
@@ -304,7 +366,8 @@ export default class Routes extends View {
     const clock = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
     return h_flex().id("t3-routes-bar").flex_none().w_full().max_w(760).mx_auto().min_w(0).px(8).pt(4).pb(8).gap(8).items_center().justify_between()
       .child(segmented(t, "t3-routes-filters", { items: FILTERS.map(([key, label]) => ({ key, label, count: n[key] })), value: this.filter,
-        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => this.setFilter(key, cx) }))
+        cellId: (key) => `t3-routes-filter-${key}`, pick: (key, cx) => this.setFilter(key, cx),
+        wrap: (cell, item) => ring(cell, this.ringAt(`filter:${item.key}`), t, 6) }))
       .when(Boolean(stale), (el) => el.child(tipped(this, t, "t3-routes-stale", `${this.problem[0].toUpperCase()}${this.problem.slice(1).replace(/\.$/, "")}. Last read at ${clock}.`,
         div().min_w(0).truncate().pr(5).text_size(TEXT.label).text_color(t.muted).child("Couldn't refresh"), { shrink: true, below: true })));
   }
@@ -338,7 +401,7 @@ export default class Routes extends View {
     if (this.filter === "hidden") return say("Nothing hidden");
     if (this.filter === "all" || !counts(this.routes).all) return say("No ports", "A web server shows here while it runs.");
     return say("No ports in this space", "A web server started in this space shows here.")
-      .child(button(t, "t3-routes-show-all", { text: "Show all ports", variant: "outline", surface: "card", act: (cx) => { this.filter = "all"; cx.notify(); } }));
+      .child(ring(button(t, "t3-routes-show-all", { text: "Show all ports", variant: "outline", surface: "card", act: (cx) => { this.setFilter("all", cx); } }), this.ringAt("show-all"), t, 8));
   }
 
   // On while exposed. None for a port that's down or that another tool exposes: there is nothing to switch.
@@ -351,7 +414,7 @@ export default class Routes extends View {
 
   row(t, r) {
     const id = idOf(r.key), sel = this.sel === r.key, open = this.isOpen(r), url = shareUrl(r), copied = this.copied === url, { state, text } = about(r), sw = this.toggle(t, r);
-    const lit = sel && this.keyFocus && Boolean(this.handle?.is_focused()) && !this.qr && !this.confirmKill;
+    const lit = sel && this.ringAt("list");
     return (edge) => edge(v_flex().id(`t3-routes-row-${id}`)).min_w(0)
       .child(h_flex().min_h(50).pl(8).pr(12).py(5).gap(6).min_w(0).items_center()
         .child(ring(h_flex().id(`t3-routes-open-${id}`).flex_1().min_w(0).px(4).py(4).gap(10).items_center().rounded(6).cursor_pointer()
@@ -397,7 +460,7 @@ export default class Routes extends View {
     return h_flex().id("t3-routes-notice-at").absolute().bottom(12).left(0).right(0).px(8).justify_center()
       .child(h_flex().id("t3-routes-notice").w_full().max_w(744).h(36).pl(12).pr(6).gap(8).items_center().rounded(8).bg(t.chrome).border_1().border_color(t.border).shadow_md()
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).child(u.text))
-        .when(Boolean(u.action), (el) => el.child(tipped(this, t, "t3-routes-undo", "Undo (⌘Z)", button(t, "t3-routes-undo", { text: "Undo", variant: "plain", surface: "card", act: (cx) => this.undo(cx) })))));
+        .when(Boolean(u.action), (el) => el.child(tipped(this, t, "t3-routes-undo", "Undo (⌘Z)", ring(button(t, "t3-routes-undo", { text: "Undo", variant: "plain", surface: "card", act: (cx) => this.undo(cx) }), this.ringAt("undo"), t, 8)))));
   }
 
   // The QR sheet: dark modules on white whatever the theme, as a camera reads it, two modules of quiet zone round it.

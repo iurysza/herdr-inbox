@@ -109,6 +109,50 @@ const hasRing = (tree, id) => { const n = find(tree, id); return Boolean(n && wa
   fire(page.render(cx), "on_mouse_down:left", {}, cx);
   assert.equal(hasRing(page.render(cx), "t3-routes-open-port-3000"), false, "mouse press hides keyboard ring");
 
+  // Tab and Shift+Tab are bound in T3Routes and cycle through head, filters, list and Undo without leaving Ports.
+  for (const [keystroke, action] of [["tab", "t3_routes_tab"], ["shift-tab", "t3_routes_shift_tab"]])
+    assert.ok(bound.some((b) => b.context === "T3Routes" && b.keystroke === keystroke && b.action === action), `${keystroke} bound`);
+  assert.equal(page.render(cx).style.key_context, "T3Routes");
+  const tab = (back = false) => fire(page.render(cx), back ? "on_action:t3_routes_shift_tab" : "on_action:t3_routes_tab", {}, cx);
+  page.filter = "space"; page.sel = "port:3000"; page.keyFocus = true;
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-dash"), "Tab moves from list to dashboard button");
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-refresh"), "next stop is Refresh");
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-filter-space"), "next stop is This space filter");
+  fire(page.render(cx), "on_key_down", { keystroke: "right" }, cx);
+  assert.ok(hasRing(page.render(cx), "t3-routes-filter-all"), "Right moves to All filter");
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  assert.equal(page.filter, "all", "Enter on a filter tab selects it");
+  // Down from a filter stop returns to the list and moves selection.
+  fire(page.render(cx), "on_key_down", { keystroke: "down" }, cx);
+  assert.equal(page.sel, "port:4317");
+  assert.ok(hasRing(page.render(cx), "t3-routes-open-port-4317"), "Down returns ring to the list");
+  // Shift+Tab from list wraps to the last stop (filter:hidden, or undo when shown).
+  tab(true);
+  assert.ok(hasRing(page.render(cx), "t3-routes-filter-hidden"), "Shift+Tab wraps to last stop");
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-open-port-4317"), "Tab wraps back to list");
+  // Undo notice is reachable by Tab and triggered by Enter.
+  page.notice = { text: "Hidden", action: "unhide", route: page.routes[0], spaceName: "Web", n: 1 };
+  tab();
+  assert.ok(hasRing(page.render(cx), "t3-routes-undo"), "Tab reaches Undo when notice is shown");
+  ran.length = 0;
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  await settle();
+  assert.equal(page.notice?.action, null, "Enter activates Undo");
+  assert.ok(ran.some((a) => a[0] === "local-web-gateway" && a[2] === "unhide"), "Undo runs its gateway action");
+  // Empty space state reaches Show all ports by Tab and activates it with Enter.
+  const saved = page.routes;
+  page.routes = saved.map((r) => ({ ...r, pinned: false, inSpace: false }));
+  page.filter = "space"; page.sel = null;
+  tab(true);
+  assert.ok(hasRing(page.render(cx), "t3-routes-show-all"), "Shift+Tab reaches Show all ports when space is empty");
+  fire(page.render(cx), "on_key_down", { keystroke: "enter" }, cx);
+  assert.equal(page.filter, "all", "Enter on Show all ports switches to All");
+  page.routes = saved;
+
   page.close();
   assert.equal(released, true, "close releases ScrollHandle");
   console.log("routes keyboard ok");
