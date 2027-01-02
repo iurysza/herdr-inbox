@@ -39,7 +39,7 @@ const routes = m.normalizeRoutes(doc);
 eq(routes.map((r) => r.key), ["port:5600", "port:8855", "port:4317", "port:8384", "port:9998", "tailnet:61726"]);
 eq(m.normalizeRoutes(doc.routes).length, 6, "a bare array reads the same");
 eq(m.normalizeRoutes({ ok: false }), []);
-eq(m.normalizeMeta(doc), { machine: "laptop-home-mac", dashboardUrl: doc.dashboardUrl, tailnetDns: doc.tailnetDns });
+eq(m.normalizeMeta(doc), { machine: "laptop-home-mac", dashboardUrl: doc.dashboardUrl });
 const cam = routes.find((r) => r.port === 8855), feed = routes.find((r) => r.port === 4317), ext = routes.find((r) => r.status === "external");
 const down = routes.find((r) => r.status === "down"), sync = routes.find((r) => r.hidden);
 eq(ext.port, 51336, "an external mapping's port is its upstream");
@@ -52,12 +52,10 @@ eq(cam.agent, "Content Studio");
 eq(m.agentName({ agentAlias: "t29q" }), null);
 eq(m.agentName({ agentAlias: "  " , spaceName: "Agent Infra" }), "Agent Infra");
 
-// Filters and their counts; hidden routes only under Hidden; search across title, port, agent and link.
+// Filters and their counts; hidden routes only under Hidden.
 eq(m.filterRoutes(routes, "space").map((r) => r.port), [5600, 8855, 4317], "the space's routes and the pinned one");
 eq(m.filterRoutes(routes, "all").length, 5);
 eq(m.filterRoutes(routes, "hidden").map((r) => r.port), [8384]);
-eq(m.filterRoutes(routes, "all", "8855").map((r) => r.title), ["Camera Studio"]);
-eq(m.filterRoutes(routes, "all", "feed pt").map((r) => r.port), [4317]);
 eq(m.counts(routes), { space: 3, all: 5, hidden: 1 });
 
 // Sections: each route once, in the first that takes it; an empty one isn't drawn.

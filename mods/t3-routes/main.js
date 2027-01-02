@@ -38,7 +38,7 @@ export default class Routes extends View {
     this.browserFocus = cx.focus_handle();
     this.closed = false;
     /** @type {any[]} */ this.routes = [];
-    this.meta = { machine: null, dashboardUrl: null, tailnetDns: null };
+    this.meta = normalizeMeta(null);
     this.filter = "space"; this.sel = null; this.problem = ""; this.loading = false; this.loadedAt = 0; this.loadedOnce = false;
     /** The row whose actions show. @type {string | null} */ this.open = null;
     /** Reads asked for, and when one last went well. */ this.reads = 0; this.readAt = 0;

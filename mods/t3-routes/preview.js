@@ -22,7 +22,6 @@ export class RoutePreview extends BrowserView {
     /** @type {null | { route: any, mode: "preview" | "annotate", url: string, target?: { address: string, name: string } | null, session?: any, error?: string, starting?: boolean }} */
     this.open = null;
     this.seq = 0;
-    this.copied = false;
   }
 
   isOpen() { return Boolean(this.open); }

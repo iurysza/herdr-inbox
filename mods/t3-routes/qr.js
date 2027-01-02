@@ -82,16 +82,16 @@ const MASKS = [
   (x, y) => ((x + y) % 2 + (x * y) % 3) % 2 === 0,
 ];
 
-/** The version a `text` needs at level M: the smallest from `min` that holds it, else 0 when 40 doesn't. */
-export function qrVersion(text, min = 1) {
+/** The version a `text` needs at level M: the smallest that holds it, else 0 when 40 doesn't. */
+export function qrVersion(text) {
   const len = utf8Bytes(text).length;
-  for (let v = Math.max(1, min); v <= 40; v++) if (4 + (v < 10 ? 8 : 16) + len * 8 <= dataCodewords(v) * 8) return v;
+  for (let v = 1; v <= 40; v++) if (4 + (v < 10 ? 8 : 16) + len * 8 <= dataCodewords(v) * 8) return v;
   return 0;
 }
 
 /** Rows of booleans for `text`; `mask` 0..7 forces one, else the lowest penalty wins. Null when the text is too long. */
-export function qrMatrix(text, { mask = -1, minVersion = 1 } = {}) {
-  const bytes = utf8Bytes(text), ver = qrVersion(text, minVersion);
+export function qrMatrix(text, { mask = -1 } = {}) {
+  const bytes = utf8Bytes(text), ver = qrVersion(text);
   if (!ver) return null;
   const capacity = dataCodewords(ver) * 8, bits = [];
   const put = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
