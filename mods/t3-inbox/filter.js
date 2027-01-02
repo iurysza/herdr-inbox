@@ -12,7 +12,6 @@ import { KEY, closedKey } from "./store.js";
 import { openMenu } from "./menu.js";
 import { button, radiusOf, DISABLED } from "./button.js";
 import { trigger } from "./trigger.js";
-import { namer } from "./name.js";
 import { choiceLabel } from "./machine.js";
 import { alpha } from "./color.js";
 import { hoverRow, subOpened, subLeft } from "./submenu.js";
@@ -89,10 +88,9 @@ export function activeFilterCount(filters) {
 export function inboxSearchResults(model, query) {
   query = fold(query);
   if (!query) return [];
-  const name = namer({ terminals: model.all, spaces: model.sp, panes: model.ps });
   const branches = new Map(model.ps.map((p) => [p.pane, p.branch]));
   return [...model.pinned, ...model.out, ...model.work, ...model.nap, ...model.put].flatMap((a) => {
-    const title = name(a);
+    const title = model.nameOf(a);
     const score = Math.max(matchQuality(title, query, true), 0.6 * matchQuality(branches.get(a.pane), query, false));
     return score ? [{ a, title, score }] : [];
   }).sort((x, y) => y.score - x.score);
