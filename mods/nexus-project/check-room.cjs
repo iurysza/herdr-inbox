@@ -492,6 +492,8 @@ const fullRoomRaw = {
   eq(pick(show, [dead], []), [null, "t3h0", false], "nor is the Lead nexus names, once nothing is live");
   eq(pick({ lead: { terminal: "t2zw" } }, [dead, session]), ["tsk_lead", "t3h0", true], "nexus show still naming the closed terminal");
   assert.equal(r.leadOnTerminal([request, session], "t3h0", live).taskId, "tsk_lead");
+  const cleanSession = { ...session, taskId: "tsk_lead_clean", title: "Agent Infra Lead" };
+  assert.equal(r.leadOnTerminal([request, cleanSession], "t3h0", live).taskId, "tsk_lead_clean");
 
   const groups = r.groupAgents([dead, session], live);
   eq(groups.map((g) => g.agents.map((a) => a.taskId)), [["tsk_lead"], ["shepherd-align"]], "a dead Lead's blocked request is former");

@@ -664,7 +664,8 @@ export function followUpArgs(slug, opts = {}) {
 
 /** The Lead's own session among the rows on `terminal`: older nexus also lists each request sent to the Lead as a Lead row. */
 export function leadOnTerminal(agents, terminal, liveTerms = []) {
-  const rank = (a) => [isAgentLive(a, liveTerms), a.title.startsWith("👑"), a.status === "running"].reduce((n, yes) => n * 2 + Number(yes), 0);
+  const isLeadTitle = (t) => t.startsWith("👑") || t.endsWith(" Lead");
+  const rank = (a) => [isAgentLive(a, liveTerms), isLeadTitle(a.title), a.status === "running"].reduce((n, yes) => n * 2 + Number(yes), 0);
   return arr(agents).filter((a) => isLeadAgent(a) && a.terminal === terminal)
     .sort((a, b) => rank(b) - rank(a) || byNewest(a, b))[0] ?? null;
 }
