@@ -482,7 +482,7 @@ function applyUpdates(profile, updates) {
   assert.equal(cm.isLeadContextDoc({ name: "ONBOARDING.md" }, proj), true);
   assert.equal(cm.isLeadContextDoc({ name: "MEMORY.md" }, proj), true);
   assert.equal(cm.isLeadContextDoc({ name: "STATE.md" }, proj), true);
-  assert.equal(cm.isLeadContextDoc({ name: "project.json" }, proj), false);
+  assert.equal(cm.isLeadContextDoc({ name: "nexus.json" }, proj), false);
   assert.equal(cm.isLeadContextDoc({ name: "report.md" }, proj), false);
 
   let dirty = { dirty: false, items: [] };
@@ -947,10 +947,10 @@ function applyUpdates(profile, updates) {
 
 // ---- The Chief keeps the skill it works nexus with ----
 {
-  const withProjects = (lead = {}) => cm.normalizeContextProfile({ ...RAW_PROFILE, skills: [...RAW_PROFILE.skills, ...["herdr", "projects", "remind"].map((name) => ({ name, dirName: name, category: "agent-workspace" }))],
+  const withProjects = (lead = {}) => cm.normalizeContextProfile({ ...RAW_PROFILE, skills: [...RAW_PROFILE.skills, ...["herdr", "nexus", "remind"].map((name) => ({ name, dirName: name, category: "agent-workspace" }))],
     categories: [...RAW_PROFILE.categories, "agent-workspace"], lead: { ...RAW_PROFILE.lead, ...lead } });
-  eq(cm.toggleChiefCategory(withProjects({ resolvedSkills: ["herdr", "projects", "remind"] }), "agent-workspace").updates, [{ key: "lead.excludeSkills", value: ["herdr", "remind"] }], "its category turns off around it");
-  eq(cm.toggleChiefCategory(withProjects({ resolvedSkills: ["projects"], excludeSkills: ["herdr", "remind"] }), "agent-workspace").updates, [{ key: "lead.excludeSkills", value: [] }], "and on again");
+  eq(cm.toggleChiefCategory(withProjects({ resolvedSkills: ["herdr", "nexus", "remind"] }), "agent-workspace").updates, [{ key: "lead.excludeSkills", value: ["herdr", "remind"] }], "its category turns off around it");
+  eq(cm.toggleChiefCategory(withProjects({ resolvedSkills: ["nexus"], excludeSkills: ["herdr", "remind"] }), "agent-workspace").updates, [{ key: "lead.excludeSkills", value: [] }], "and on again");
   eq([cm.splitModel("claude-code/opus:high"), cm.splitModel("ollama/qwen:7b")], [{ base: "claude-code/opus", level: "high" }, { base: "ollama/qwen:7b", level: "" }], "only a thinking level is split off a model");
 }
 

@@ -41,7 +41,7 @@ const eq = (a, b, msg) => (msg ? assert.deepEqual(plain(a), plain(b), msg) : ass
       id: "grp:core", name: "Core", kind: "folder", flat: false,
       children: [
         { id: "f:onb", name: "ONBOARDING.md", path: "/p/ONBOARDING.md", kind: "file" },
-        { id: "f:pj", name: "project.json", path: "/p/project.json", kind: "file", editable: false },
+        { id: "f:pj", name: "nexus.json", path: "/p/nexus.json", kind: "file", editable: false },
       ],
     },
     {

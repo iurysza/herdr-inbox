@@ -297,7 +297,7 @@ function harnessSection(view, t, profile, target) {
   const isLead = target.kind === "lead", role = activeHarnessContext(profile, isLead ? "lead" : "worker"), preview = view.browser?.state?.preview?.id ?? "";
   const name = harnessDisplayName(role?.harness || target.liveInfo?.harness || (isLead ? profile.lead.harness : profile.workerDefaults.harness)), files = role?.files ?? [];
   const rows = files.map((f, i) => (edge) => {
-    const skipped = Boolean(f.skippedReason), from = f.scope === "folder" ? (isLead ? "From folders in project.json (--add-dir)" : "From primary folder in project.json") : "";
+    const skipped = Boolean(f.skippedReason), from = f.scope === "folder" ? (isLead ? "From folders in nexus.json (--add-dir)" : "From primary folder in nexus.json") : "";
     const tip = [f.path, from, skipped && `Skipped: ${f.skippedReason}`, (!skipped || f.bytes > 0) && formatTokensDetail(f.bytes)].filter(Boolean).join(" · ");
     return tipped(view, t, `t3-ctx-hf-${i}`, tip, openRow(t, `t3-ctx-hf-${i}`, edge, { on: Boolean(f.path) && preview === `harness:file:${f.path}`, label: `Preview ${f.label}`, act: f.path && ((cx) => view.openHarnessFile(f, "file", cx)) })
       .child(div().min_w(0).truncate().text_size(13).text_color(skipped ? t.dim : t.foreground).child(f.label))

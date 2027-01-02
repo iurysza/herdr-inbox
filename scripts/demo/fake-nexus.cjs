@@ -40,7 +40,7 @@ function flagValue(args, name) {
 
 // nexus's contextProfile, worked out from the config as it stands (nexus: internal/app/context_profile.go).
 const SKILLS = {
-  "agent-workspace": ["herdr", "projects", "remind"],
+  "agent-workspace": ["herdr", "nexus", "remind"],
   development: ["android-cli", "coding-standards", "create-cli", "implicit-state-machines"],
   "development-workflow": ["git-worktrees", "pr-description", "tool-install"],
   research: ["activity-recap", "web-research"],

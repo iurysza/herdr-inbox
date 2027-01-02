@@ -24,7 +24,7 @@ const show = {
     links: [{ label: "tools.md", path: "/h/.agents/guides/tools.md", load: "reference", bytes: 900, exists: true, inlined: false }, { label: "gh", url: "https://github.com/x", load: "reference", bytes: 0, exists: true, inlined: false }] },
   bootstrapTrust: { configured: true, path: "/h/.projects/ai/bootstrap", exists: true, sha256: "abc123", trusted: false, mismatch: true, state: "mismatch", reason: "hash changed" },
   files: {
-    core: [{ name: "project.json", relPath: "project.json", absPath: "/h/.projects/ai/project.json", bytes: 3185, exists: true, editable: true, group: "core" },
+    core: [{ name: "nexus.json", relPath: "nexus.json", absPath: "/h/.projects/ai/nexus.json", bytes: 3185, exists: true, editable: true, group: "core" },
       { name: "ONBOARDING.md", relPath: "ONBOARDING.md", absPath: "/h/.projects/ai/ONBOARDING.md", bytes: 6400, exists: true, editable: true, group: "core" },
       { name: "STATE.md", relPath: "STATE.md", absPath: "/h/.projects/ai/STATE.md", bytes: 0, exists: false, editable: true, group: "core" }],
     links: [{ name: "tools.md", relPath: "/h/.agents/guides/tools.md", absPath: "/h/.agents/guides/tools.md", bytes: 900, exists: true, editable: true, group: "links", label: "tools.md", load: "reference" },
@@ -40,7 +40,7 @@ const show = {
   eq(Object.keys(p.config), ["lead.model", "workerDefaults.model", "herdr.workerMode", "herdr.defaultWorktree", "herdr.spaceName", "policy.blockedModels"], "only the six keys this page sets");
   assert.equal(p.budget.total, 12494); assert.equal(p.budget.estimated, false); assert.equal(p.budget.links[1].url, true);
   const [pj, onb, state] = p.files.core;
-  assert.equal(pj.editable, false, "project.json is nexus's, whatever the entry says");
+  assert.equal(pj.editable, false, "nexus.json is nexus's, whatever the entry says");
   assert.equal(onb.editable, true);
   assert.equal(state.editable, false, "a file that isn't there yet isn't edited from here");
   assert.equal(p.files.links[0].editable, false, "a generated guide (~/.agents) is never written from here");
@@ -72,7 +72,7 @@ const show = {
     knowledge: [{ label: "k", path: "/k.md", load: "inline" }] }, bootstrap: { state: "trusted", path: "/h/.projects/old/bootstrap" } }, "/h");
   assert.equal(p.budget, null, "no budget: the page works one out");
   assert.equal(p.config["lead.model"], "x"); assert.equal(p.config["herdr.defaultWorktree"], true);
-  eq(p.files.core.map((f) => f.name), ["project.json", "ONBOARDING.md", "STATE.md", "MEMORY.md", "hard-rules.md"]);
+  eq(p.files.core.map((f) => f.name), ["nexus.json", "ONBOARDING.md", "STATE.md", "MEMORY.md", "hard-rules.md"]);
   assert.equal(p.files.core[0].editable, false);
   assert.equal(p.trust.trusted, true); assert.equal(p.trust.configured, true);
   assert.equal(p.knowledge[0].load, "inline");
@@ -230,7 +230,7 @@ const show = {
     ["grp:links", "links/", false],
     ["grp:artifacts", "artifacts/", false],
   ]);
-  assert.equal(roots[0].children[0].icon, "lock", "read-only project.json shows lock icon");
+  assert.equal(roots[0].children[0].icon, "lock", "read-only nexus.json shows lock icon");
   assert.equal(roots[0].children[2].meta, "missing", "missing STATE.md shows missing");
   eq(roots[1].children[0].badges, [{ text: "inline", tone: "inline" }], "inline link gets inline badge");
   assert.equal(roots[1].children[2].kind, "url", "URL link maps to kind url");

@@ -181,7 +181,7 @@ function fileRow(f, group, home) {
     empty: f?.empty != null ? Boolean(f.empty) : exists && !url && !bundle && f?.bytes != null && num(f.bytes) === 0 };
 }
 
-export const CORE = ["project.json", "ONBOARDING.md", "STATE.md", "MEMORY.md", "hard-rules.md"];
+export const CORE = ["nexus.json", "ONBOARDING.md", "STATE.md", "MEMORY.md", "hard-rules.md"];
 
 /** `nexus show --json` as the page's project. An older nexus's show (manifest, projectDir, links) is read too, without a budget. */
 export function normalizeShow(raw, home = "") {
@@ -199,12 +199,12 @@ export function normalizeShow(raw, home = "") {
     links: arr(f.links).map((x) => fileRow(x, "links", home)),
     artifacts: arr(f.artifacts).map((x) => fileRow(x, "artifacts", home)),
   } : {
-    core: CORE.map((name) => fileRow({ name, relPath: name, absPath: dir ? `${dir}/${name}` : "", editable: name !== "project.json", exists: true }, "core", home)),
+    core: CORE.map((name) => fileRow({ name, relPath: name, absPath: dir ? `${dir}/${name}` : "", editable: name !== "nexus.json", exists: true }, "core", home)),
     links: arr(m.knowledge).map((k) => fileRow({ name: k.label, label: k.label, absPath: k.path, url: k.url, editable: true, load: k.load }, "links", home)),
     artifacts: [],
   };
-  // project.json is nexus's to write (nexus config set): read-only here whatever an entry says.
-  files.core = files.core.map((x) => x.name === "project.json" ? { ...x, editable: false } : x);
+  // nexus.json is nexus's to write (nexus config set): read-only here whatever an entry says.
+  files.core = files.core.map((x) => x.name === "nexus.json" ? { ...x, editable: false } : x);
   return { slug: str(m.slug) || str(raw?.slug), kind: str(m.kind) || str(raw?.kind), name: str(m.name) || str(m.slug), summary: str(m.summary), dir, board: normalizeBoard(raw),
     folders: arr(m.folders).map((f) => typeof f === "string" ? f : str(f?.path)).filter(Boolean),
     plannotatorPath: str(raw?.plannotatorProjectPath) || str(m.plannotator?.projectPath) || dir,

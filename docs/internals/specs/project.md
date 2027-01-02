@@ -18,7 +18,7 @@ The focused terminal with `project.role=chief`, and `project=chief` or no `proje
 
 It is a project page with its own tabs (`CHIEF_TABS`): **Overview | Schedule | Artifacts | Context | Changelog**. Schedule is the Crew tab (key `crew`), Artifacts the file browser. It hands work to Leads, so there are no Tasks, Sessions, Workers, worker config keys or Follow-up. A tab the page hasn't got falls back to its first. When `nexus show chief` fails, as on an older `nexus`, the head is `renderChiefHead`, Overview still works and the others say why they can't.
 
-- **Context** calls the Lead's page Chief and adds **Thinking**, the model's `:level` ending. The `projects` skill can't be turned off: its switch is locked and its category turns off around it. Its own `.md` harness files can be edited, generated ones can't.
+- **Context** calls the Lead's page Chief and adds **Thinking**, the model's `:level` ending. The `nexus` skill can't be turned off: its switch is locked and its category turns off around it. Its own `.md` harness files can be edited, generated ones can't.
 - The Chief's terminal is the person's chat, maybe open on a phone. No control here reloads or wakes it: `runLeadCommand` refuses, and the notice says changes apply when it next starts.
 
 Overview is `nexus chief brief --json`'s `overview` (`version: 1`, `commitments[]`, `upcoming[]`, `warnings[]`, optional `scope[]`) and `projects[]`, with `nexus requests --all --open --json` for the Leads' answers (`replySummary`, by `request:<project>:<taskId>`). Without the second the rows only lack the answers. Both are read every 15 s with the tab in front, 10 s at most, on the Chief's machine (`chief-state.js`, `chief-model.js`).
@@ -75,5 +75,5 @@ Overview is `nexus chief brief --json`'s `overview` (`version: 1`, `commitments[
 
 ## Writing files
 
-- `project.json` and anything under generated agent config (`~/.agents/`, `~/.pi/agent/`, `~/.codex/`, `~/.claude/`, `~/.config/opencode/`, `~/.gemini/config/`) open read-only: they are changed at their source.
+- `nexus.json` and anything under generated agent config (`~/.agents/`, `~/.pi/agent/`, `~/.codex/`, `~/.claude/`, `~/.config/opencode/`, `~/.gemini/config/`) open read-only: they are changed at their source.
 - Saves go through `writeTextFile` with the text read when Edit began as `expected`, so a file changed underneath fails the save instead of overwriting it.

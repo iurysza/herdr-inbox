@@ -1747,7 +1747,7 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
   {
     const cx = makeCx(), real = { ...env.herdr }, realTerms = env.liveTerminals, calls = [];
     let terminal = "t29a", hold = null, chiefShow = true, config = { "lead.model": "claude-code/opus:medium" }, profile = { ...CONTEXT_PROFILE_FIXTURE, categories: [...CONTEXT_PROFILE_FIXTURE.categories, "agent-workspace"],
-      skills: [...CONTEXT_PROFILE_FIXTURE.skills, { name: "projects", dirName: "projects", category: "agent-workspace", path: "/h/s/projects/SKILL.md" }], lead: { ...CONTEXT_PROFILE_FIXTURE.lead, resolvedSkills: [...CONTEXT_PROFILE_FIXTURE.lead.resolvedSkills, "projects"] } };
+      skills: [...CONTEXT_PROFILE_FIXTURE.skills, { name: "nexus", dirName: "nexus", category: "agent-workspace", path: "/h/s/nexus/SKILL.md" }], lead: { ...CONTEXT_PROFILE_FIXTURE.lead, resolvedSkills: [...CONTEXT_PROFILE_FIXTURE.lead.resolvedSkills, "nexus"] } };
     const chief = { address: "t204", id: "t204", state: "live", status: "idle", labels: { project: "chief", "project.role": "chief", "project.title": "Shepherd" } };
     env.liveTerminals = [...realTerms, chief, { address: "old", id: "old", state: "live", labels: { "project.role": "chief" } }, { address: "pc", id: "pc", state: "live", labels: { "project.role": "chief", project: "ai" } }];
     const brief = { projects: [{ slug: "ai", name: "AI", lead: "t28c", state: "idle" }], overview: { version: 1, commitments: [{ id: "request:ai:a1", project: "ai", title: "Pick a name", kind: "request", status: "needs-iury" }], upcoming: [], warnings: [] } };
@@ -1788,14 +1788,14 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     assert.deepEqual(plain(p.uiRead().elements.filter((x) => x.key.startsWith("context:")).map((x) => x.label)), ["Project", "Chief"]);
     p.setContextTarget("worker", cx); assert.ok(strings(draw()).every((x) => x !== "Workers"), "nor by asking for them");
     p.toggleContextOpen("cat:agent-workspace", cx);
-    assert.ok(!find(draw(), "t3-ctx-skill-toggle-projects").handlers.on_click, "the skill it works nexus with is locked");
-    assert.match(labelOf(p, "t3-ctx-skill-toggle-projects", cx), /needs this skill/);
-    calls.length = 0; p.toggleContextSkill("lead", "projects", cx); await cx.flush();
+    assert.ok(!find(draw(), "t3-ctx-skill-toggle-nexus").handlers.on_click, "the skill it works nexus with is locked");
+    assert.match(labelOf(p, "t3-ctx-skill-toggle-nexus", cx), /needs this skill/);
+    calls.length = 0; p.toggleContextSkill("lead", "nexus", cx); await cx.flush();
     assert.ok(!calls.some((x) => x.startsWith("config")), "whatever asks");
     await press("t3-ctx-thinking-high");
     assert.ok(calls.includes("config set chief lead.model claude-code/opus:high --json"));
     calls.length = 0; p.toggleContextMcp("lead", "notion", cx); await cx.flush();
-    assert.ok(calls.some((x) => x.startsWith("config set chief lead.")), "a switch saves to its project.json");
+    assert.ok(calls.some((x) => x.startsWith("config set chief lead.")), "a switch saves to its nexus.json");
     p.leadContextDirty = { dirty: true, items: ["mcps"], hasConfigChanges: true, hasDocChanges: false, docs: [] };
     assert.ok(find(draw(), "t3-ctx-apply"), "Chief gets Apply changes / reload bar");
     calls.length = 0; p.reloadLeadContext(cx); await cx.flush();

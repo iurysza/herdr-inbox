@@ -4,7 +4,7 @@
 
 ## 2027-01-02
 
-- **Nexus** 现在配合 `nexus` 2 使用，你打开的项目所在的每台机器都需要它：旧版本无法加载 **Sessions** 和 **Crew**。在终端批准 bootstrap 的命令改为 `nexus trust approve <project>`（`t3-project`）。
+- **Nexus** 现在配合 `nexus` 2 使用，你打开的项目所在的每台机器都需要它：旧版本无法加载 **Sessions** 和 **Crew**。在终端批准 bootstrap 的命令改为 `nexus trust approve <project>`。项目的设置文件现在是 `nexus.json`，Chief 始终保留的技能现在是 `nexus`（`t3-project`）。
 - **Ports** 换了新外观，与 **Nexus** 的风格一致。服务器按 **Pinned**、**Exposed**、**Local** 和 **Down** 分组，每行只有 **Preview**、**Copy link** 和 Expose 开关。点击一行或按 `→`，可看到它的链接、**Open in Zen**、二维码、**Annotate**、**Pin**、**Hide** 和 **Kill**。面板较窄时所有控件也放得下，以前 **Kill** 会被截掉（`t3-routes`）。
 - **Ports** 无法刷新时保留上次的列表，并在筛选旁显示 `Couldn't refresh`；悬停可查看原因和上次读取的时间。较早的读取晚到时，刚改动的行不再短暂变回原样（`t3-routes`）。
 
@@ -12,7 +12,7 @@
 
 - 在大屏幕上拖宽的右侧面板，换到小屏幕或放大缩放后，任何页面都不再超出窗口右边缘。它会自动收窄，为终端至少留出 320px，空间足够时恢复你设的宽度（`t3-tabs`）。
 - 聚焦 Chief 时，**Nexus** 现在是一个项目页面，有五个标签：**Overview**、**Schedule**、**Artifacts**、**Context** 和 **Changelog**。**Overview** 显示它跨项目的工作：**Needs you**、**In progress**、**Projects** 和 **Coming up**，负责人的答复显示在对应的请求下方。点击一行可前往它的负责人；负责人未运行时打开它的 Inbox 讨论。**Wake** 启动已停止的负责人。**Close request** 不再跟踪卡住的请求；此操作不能撤回，所以要按两次。某个来源读不到时页面会说明。**Why first** 一行写明建议先处理该项的理由（`t3-project`）。
-- Chief 的 **Context** 标签可更改模型、思考级别、技能、工具和 MCP 服务器，并编辑它的文件。`projects` 技能始终开启，因为 Chief 要靠它运行 `nexus`。更改在 Chief 下次启动时生效，页面不会重新加载它的对话。需要把 Chief 作为项目的 `nexus`；旧版本只有 **Overview** 可用（`t3-project`）。
+- Chief 的 **Context** 标签可更改模型、思考级别、技能、工具和 MCP 服务器，并编辑它的文件。`nexus` 技能始终开启，因为 Chief 要靠它运行 `nexus`。更改在 Chief 下次启动时生效，页面不会重新加载它的对话。需要把 Chief 作为项目的 `nexus`；旧版本只有 **Overview** 可用（`t3-project`）。
 - `nexus` 把 Chief 标记为项目后，它仍在 **Inbox** 顶部保留自己的一行（`t3-inbox`、`t3-chrome`、`t3-menu`）。
 
 ## 2026-12-31
@@ -126,7 +126,7 @@
 - **Project** 的 **Config** 不再因单击就修改 **Worker mode** 或 **Default worktree**（`t3-project`）。单击会在该行打开一个小选择条（`subagent` `tab` `space` 或 `true` `false`，当前值高亮，另有 `×`）；只有选择不同的值才会保存，随后该行显示 `Updated Worker mode → tab`。选择当前值、点 `×` 或按 Escape 会直接关闭，不做任何写入。
 - **Project** 页的 **Files** 标签现在使用共享文件浏览器（`shared/file-browser/`、`t3-project`）。`artifacts/` 按目录层级展示并自动折叠单子目录，`/` 实时筛选，支持 Vim 键位（`j`/`k` 移动、`h`/`l` 折叠与展开、`Enter` 预览或切换目录、`esc` 返回终端），底部操作栏提供 **Preview**（`↵`）、**Annotate**（`a`，后台独立运行 Plannotator 不阻塞面板）、**Neovim**（`e`）、**Default app**（`o`）、**Copy path**（`y`）和 **Edit**（`E`）。预览支持分栏与全屏切换（`f`）、源码视图（`s`）、前后文件切换（`[`/`]`）以及原位编辑（`cmd-s` 保存并刷新 16 KB 上下文预算）。
 - 项目卡片又回到一行（`t3-inbox`）。它的标记带一圈细边框，用来区分项目和普通 Space，取代了皇冠。名字后面紧跟子 agent 小标签（折叠时 `1 ▸`，展开时 `1 ▾`，有浅色描边，悬停变亮，提示为 `Show 1 agent` 或 `Hide 1 agent`）以及邮件和看板标记；右侧角落只放状态，悬停时换成置顶、稍后提醒和 Settle，什么都不会移动。有分支或说明时，仍显示在名字下方。Inbox 卡片不再显示 agent 对话数。悬停子 agent 行现在显示它自己的详情：名字、程序和状态及时长，如 `Working · 12m` 或 `Done · 3m ago`，而不是负责人的。
-- 右侧面板新增 **Project** 页（`t3-project`，`cmd-shift-j`，或面板 `+` 菜单里的 **Project**）。它跟随聚焦终端所在的 `proj` 项目（先看 `project=` 标签，再看 space，再看目录），显示项目名、负责人和 worker，以及 16 KB 上下文预算：一条按 Contract、Inline links、Onboarding、State、Memory 分段的进度条，接近上限变琥珀色，超出变红。**Files** 列出核心文件、`links/` 和 `artifacts/`：点一个就在面板里阅读，**Edit** 在原处修改（`cmd-s` 保存，Escape 返回），也可在外部打开。`project.json` 和 `~/.agents`、`~/.pi` 下的文件只能阅读。**Config** 可把每个链接在 inline 和 reference 间切换，设置 `proj config set` 允许的六个 `project.json` 键（`proj` 报错时显示在该行下方），并只读显示 bootstrap 信任状态：在终端里用 `proj trust <slug>` 批准。标题栏可打开项目的 Plannotator Inbox 和 Board。
+- 右侧面板新增 **Project** 页（`t3-project`，`cmd-shift-j`，或面板 `+` 菜单里的 **Project**）。它跟随聚焦终端所在的 `proj` 项目（先看 `project=` 标签，再看 space，再看目录），显示项目名、负责人和 worker，以及 16 KB 上下文预算：一条按 Contract、Inline links、Onboarding、State、Memory 分段的进度条，接近上限变琥珀色，超出变红。**Files** 列出核心文件、`links/` 和 `artifacts/`：点一个就在面板里阅读，**Edit** 在原处修改（`cmd-s` 保存，Escape 返回），也可在外部打开。`nexus.json` 和 `~/.agents`、`~/.pi` 下的文件只能阅读。**Config** 可把每个链接在 inline 和 reference 间切换，设置 `proj config set` 允许的六个 `nexus.json` 键（`proj` 报错时显示在该行下方），并只读显示 bootstrap 信任状态：在终端里用 `proj trust <slug>` 批准。标题栏可打开项目的 Plannotator Inbox 和 Board。
 - Inbox 卡片对齐了（`t3-inbox`）。项目卡片第一行只有名字和状态，子 agent 数量以及对话、邮件和看板标记移到低调的第二行，状态旁的空白不见了。悬停只把状态换成置顶、稍后提醒和 Settle，第二行一动不动。每行最后一个图标、时间、子 agent 的状态标记和悬停控件现在都止于同一条右边线。
 - 处理 Plannotator Board 卡片的 agent 现在会显示这张卡片（`t3-inbox`、`shared/plannotator.js`）。终端带有 `card=crd_…` 标签时（`proj spawn --card` 会设置），它的 Inbox 卡片、已处理行和子 agent 行会出现一个低调的灰色看板图标，悬停时变亮。提示是 `Open card on the board`，点击即在该机器的 Plannotator Board 上打开这张卡片（`<base>/#board&card=<id>`）。它占固定 16px 的位置，不会挪动标题或悬停控件。
 - Inbox 卡片更安静了（`t3-inbox`、`shared/plannotator.js`）。悬停卡片不再移动标题和标记：角落始终为置顶、稍后提醒和 Settle 留出位置，Settle 现在是一个对勾图标（提示仍是 Settle agent 和它的快捷键）。agent 对话数和 Plannotator 邮件标记改为低调的灰色，不再有蓝色底色和蓝点，让名字和状态成为主角。单行的项目卡片更高，皇冠也更贴近名字。

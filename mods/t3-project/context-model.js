@@ -1012,7 +1012,7 @@ export function toggleCrewSkills(text, profile, templateText, what, name) {
 export const resetCrewSkills = (text) => withRoleFields(text, Object.fromEntries(CREW_SKILL_FIELDS.map((f) => [f, null])));
 
 /** The skill the Chief works nexus with: it can't be turned off, by itself or with its category. */
-export const CHIEF_SKILL = "projects";
+export const CHIEF_SKILL = "nexus";
 
 /** toggleCategory for the Chief: CHIEF_SKILL's category turns off around it. */
 export function toggleChiefCategory(profile, category) {
@@ -1036,7 +1036,7 @@ export function splitModel(model) {
   return at > 0 && THINKING.includes(level) ? { base: text.slice(0, at), level } : { base: text, level: "" };
 }
 
-/** True when Lead or Worker defaults has any custom skill, tool or MCP override in project.json. */
+/** True when Lead or Worker defaults has any custom skill, tool or MCP override in nexus.json. */
 export function hasCustomOverrides(profile, target) {
   if (!profile || (target !== "lead" && target !== "worker")) return false;
   const tp = targetProfileOf(profile, target);

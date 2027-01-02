@@ -2099,7 +2099,7 @@ export default class Project extends View {
           .on_click((_e, cx) => { this.setTab(this.lastMainTab); cx.notify(); }).child("Done")))
       .child(this.group(t, "context", "Context links", links.length, v_flex().id("t3-project-links")
         .children(links.length ? links.map((l, i) => this.linkRow(t, l, i)) : [div().id("t3-project-links-none").px(28).py(4).text_size(12).text_color(t.dim).child("No links")])))
-      .child(this.group(t, "config", "project.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.filter((k) => !this.isChief() || !WORKER_KEYS.includes(k.key)).map((k) => this.keyRow(t, p, k)))))
+      .child(this.group(t, "config", "nexus.json", null, v_flex().id("t3-project-keys").children(CONFIG_KEYS.filter((k) => !this.isChief() || !WORKER_KEYS.includes(k.key)).map((k) => this.keyRow(t, p, k)))))
       .child(this.group(t, "trust", "Bootstrap", null, this.trustRow(t, p)));
   }
 

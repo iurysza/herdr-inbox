@@ -225,7 +225,7 @@ function seedProject({ projRoot, slug, name, workDir, tasks, memory, consolidato
   fs.mkdirSync(path.join(pDir, "artifacts", "reports"), { recursive: true });
   fs.mkdirSync(workDir, { recursive: true });
 
-  fs.writeFileSync(path.join(pDir, "project.json"), JSON.stringify({
+  fs.writeFileSync(path.join(pDir, "nexus.json"), JSON.stringify({
     schemaVersion: 1,
     slug,
     name,
