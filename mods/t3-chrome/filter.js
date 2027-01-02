@@ -2,18 +2,17 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, Input, InputState, ScrollHandle } from "gpui-base";
 import { agents, terminals, panes, spaces, machines, shared, setShared, checking, knownAgents, settings, props, run, closeOverlay } from "herdr";
-import { FILTER_CENTER, SETTINGS, t3Settings } from "./layout-settings.js";
+import { FILTER_CENTER, t3Settings } from "./layout-settings.js";
 import { FILTER_KEYS, escapeAction, typedChar, otherMode, matchProjects, filterNavOrder, submenuBlocksHover, submenuBlocksMove, submenuBlocksClick } from "./filter-mode.js";
 import { projectMark } from "./project.js";
 import { dormantProjects } from "./projects.js";
 import { programIcon } from "./program.js";
-import { glow, tip } from "./tip.js";
+import { glow, keyLabel, tip } from "./tip.js";
 import { stop } from "./focus.js";
 import { filterElements, withFixedSwitches } from "./ui-surface.js";
 import { KEY } from "./store.js";
 import { openMenu } from "./menu.js";
-import { button, radiusOf, DISABLED } from "./button.js";
-import { keycap } from "./palette.js";
+import { button, radiusOf } from "./button.js";
 import { alpha } from "./color.js";
 import { modStatus, programOf, namer } from "./name.js";
 import { choiceLabel, machineOf, machineChoices } from "./machine.js";
@@ -28,7 +27,9 @@ import {
 } from "./lists-filter.js";
 
 const FILTER_ROW = 32;
-const FILTER_MAX_H = 480;
+const FILTER_MAX_H = 520;
+// The search, the modes and their rule; then Grouping, Sorting and theirs. The submenus hang by these too.
+const HEAD_H = 79, DISPLAY_H = 2 * FILTER_ROW + 9;
 // The center form's left column: Grouping, Sorting and the facets; the projects take the rest.
 const CENTER_FACETS_W = 300;
 
@@ -332,7 +333,8 @@ export function sidebarFilterModel() {
   return { now, sp, ps, known, reportedMachines, entries, filters };
 }
 
-function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, entries, filters }) {
+// The kinds of crew narrow Crew, so the menu lists them once it is on; `everyCrew` lists them always, for herdr-ctl.
+function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, entries, filters }, { everyCrew = false } = {}) {
   const count = (omit, pred) => entries.filter((e) => matchesAgentFilters(e, filters, now, omit) && pred(e)).length;
   const homeId = shared(KEY.home);
   const savedProjects = shared(KEY.projects) ?? [];
@@ -351,7 +353,7 @@ function sidebarFilterSections(view, { now, sp, ps, known, reportedMachines, ent
   if (projectCount > 0 || filters.projectsOnly) {
     quick.push({ id: "projects-only", kind: "projectsOnly", label: "Projects only", rowCount: projectCount, checked: Boolean(filters.projectsOnly) });
   }
-  quick.push(...crewFilterRows(crewRuns(agents(), terminals()), filters));
+  quick.push(...crewFilterRows(crewRuns(agents(), terminals()), filters).filter((x) => everyCrew || x.kind !== "crewKind" || filters.crew === "only"));
   // The Chief sits outside the rows the other filters count: hiding it takes its slot and rule away.
   if (filters.hideChief || terminals().some((k) => k.state === "live" && chiefLabels(k))) {
     quick.push({ id: "hide-chief", kind: "hideChief", label: "Hide Chief", rowCount: null, checked: Boolean(filters.hideChief) });
@@ -407,7 +409,7 @@ export function sidebarFilterElements(view) {
   return { elements: [
     { key: "title", role: "textbox", label: "Search titles", value: model.filters.titleQuery ?? "",
       fill: (text) => { view.titleInput.set_value(text); writeListsFilter({ titleQuery: text }); } },
-    ...filterElements(withFixedSwitches((filters) => filterNavOrder("all", sidebarFilterSections(view, { ...model, filters })), model.filters), (item, cx) => activateSidebarFilterItem(view, item, cx)),
+    ...filterElements(withFixedSwitches((filters) => filterNavOrder("all", sidebarFilterSections(view, { ...model, filters }, { everyCrew: true })), model.filters), (item, cx) => activateSidebarFilterItem(view, item, cx)),
   ].map((el) => ({ ...el, busy })) };
 }
 
@@ -653,11 +655,6 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const activeGrouping = effectiveGrouping(filters.grouping ?? fallbackGrouping, knownMachines, fallbackGrouping);
   const activeOrdering = filters.ordering ?? "priority";
   const subOptions = view.subMenu === "grouping" ? groupingOptions : view.subMenu === "ordering" ? ORDERING_OPTIONS : [];
-  const subIconPath = (icon) => icon === "folder" ? "mods/t3-chrome/icons/folder.svg"
-    : icon === "clock" ? "mods/t3-chrome/icons/clock.svg"
-    : icon === "server" ? "mods/t3-chrome/icons/server.svg"
-    : icon === "arrow-up-wide-narrow" ? "mods/t3-chrome/icons/arrow-up-wide-narrow.svg"
-    : "mods/t3-chrome/icons/circle-dashed.svg";
 
   const navItems = [];
   // Each walked row's scroller and its place in it, so ↑/↓ keep it in view; center All has two.
@@ -689,7 +686,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     }
   };
 
-  const sectionHeader = (text, inProjects = false) => div().px(10).pt(6).pb(4).flex_none().text_size(12).font_medium().text_color(t.dim)
+  const sectionHeader = (text, inProjects = false) => div().px(12).pt(10).pb(4).flex_none().text_size(12).font_medium().text_color(t.dim)
     .on_mouse_move((e, cx) => {
       if (e?.position) view.lastPointer = e.position;
       if (submenuBlocksMove({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, pos: e?.position, subBox: subState.sub })) return;
@@ -739,7 +736,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     .child(displayRow("ordering", "Sorting", orderingLabel(activeOrdering)))
     .child(divider());
 
-  const filterRow = (item, { iconEl, label, rowCount = null, checked = false, medium = false, also = null, inProjects = false }) => {
+  const filterRow = (item, { iconEl = null, label, rowCount = null, checked = false, also = null, inProjects = false }) => {
     const idx = navItems.length;
     navItems.push(item);
     scrollIndices.set(idx, at());
@@ -773,8 +770,8 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
         if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: view.lastPointer, subBox: subState.sub })) return;
         cx.stop_propagation(); subOpened(subState, null); view.subMenu = null; view.subOver = false; activateSidebarFilterItem(view, item, cx);
       })
-      .child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl))
-      .child(div().flex_1().min_w(0).truncate().when(medium || checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
+      .when(Boolean(iconEl), (r) => r.child(h_flex().size(16).flex_none().items_center().justify_center().child(iconEl)))
+      .child(div().flex_1().min_w(0).truncate().when(checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(label))
       .when(rowCount !== null, (r) => r.child(div().flex_none().text_size(12).text_color(t.dim).child(String(rowCount))))
       .child(h_flex().w(14).flex_none().items_center().justify_end()
         .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
@@ -783,146 +780,113 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
 
   const input = projectsMode ? view.projectSearch : view.titleInput;
   const query = projectsMode ? (view.projectSearch?.value?.() ?? "") : filters.titleQuery;
-  const focusedInput = projectsMode ? view.projectSearching : view.titleFocused;
-  const placeTo = center ? "sidebar" : "center", placeLabel = center ? "Open filter in sidebar" : "Open filter in center";
-  const titleBox = h_flex().id("sidebar-filter-title-header").flex_none().pt(6).pb(2).gap(4).pr(4)
-    .child(h_flex().id("sidebar-filter-title-box").ml(4).flex_1().min_w(0).h(34).px(10).gap(8).items_center().rounded(8)
-      .border_1().border_color(focusedInput ? alpha(t.accent, "99") : t.border).bg(focusedInput ? alpha(t.foreground, "08") : t.popover)
-      .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
-      .on_mouse_down("left", (_e, cx) => { subOpened(subState, null); view.subMenu = null; input?.focus(); cx.stop_propagation(); })
-      .child(svg("mods/t3-chrome/icons/search.svg").size(16).flex_none().text_color(t.dim))
-      .child(Input.new(input).id(projectsMode ? "sidebar-filter-project-input" : "sidebar-filter-title-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground)
-        .accessibility_label(projectsMode ? "Find a project" : "Filter by title"))
-      .when(Boolean(query), (el) => el.child(button(t, "sidebar-filter-title-clear", { size: "micro", icon: "mods/t3-chrome/icons/x.svg", label: projectsMode ? "Clear project search" : "Clear title filter", surface: "card", hot: view.hot === "sidebar-filter-title-clear" })
-        .mr(-4).on_hover(glow(view, "sidebar-filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { input?.set_value(""); if (!projectsMode) writeListsFilter({ titleQuery: "" }); cx.notify(); }))))
-    .child(tip(view, t, "sidebar-filter-place", placeLabel, button(t, "sidebar-filter-place", { size: "sm", icon: center ? "mods/t3-chrome/icons/minimize-2.svg" : "mods/t3-chrome/icons/maximize-2.svg", label: placeLabel, surface: "card", hot: view.hot === "sidebar-filter-place" })
-      .flex_none().on_hover(glow(view, "sidebar-filter-place")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); setShared(SETTINGS, { ...shared(SETTINGS), filterPlacement: placeTo }); close(); cx.notify(); run("t3-tabs.filter"); }), { below: true }));
+  const titleBox = h_flex().id("sidebar-filter-title-box").flex_none().h(36).mt(4).px(12).gap(8).items_center()
+    .on_mouse_move((e, cx) => { if (view.subMenu) hoverRow(subState, null, e, cx, openSub); })
+    .on_mouse_down("left", (_e, cx) => { subOpened(subState, null); view.subMenu = null; input?.focus(); cx.stop_propagation(); })
+    .child(svg("mods/t3-chrome/icons/search.svg").size(16).flex_none().text_color(t.dim))
+    .child(Input.new(input).id(projectsMode ? "sidebar-filter-project-input" : "sidebar-filter-title-input").flex_1().min_w(0).h_full().text_size(14).text_color(t.foreground)
+      .accessibility_label(projectsMode ? "Find a project" : "Filter by title"))
+    .when(Boolean(query), (el) => el.child(button(t, "sidebar-filter-title-clear", { size: "micro", icon: "mods/t3-chrome/icons/x.svg", label: projectsMode ? "Clear project search" : "Clear title filter", surface: "card", hot: view.hot === "sidebar-filter-title-clear" })
+      .mr(-4).on_hover(glow(view, "sidebar-filter-title-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { input?.set_value(""); if (!projectsMode) writeListsFilter({ titleQuery: "" }); cx.notify(); })));
 
-  const modeTab = (id, label) => button(t, `sidebar-filter-mode-${id}`, { size: "xs", text: label, surface: "card", on: mode === id, hot: view.hot === `sidebar-filter-mode-${id}` })
+  const modeTab = (id, label) => tip(view, t, `sidebar-filter-mode-${id}`, label, button(t, `sidebar-filter-mode-${id}`, { size: "xs", text: label, surface: "card", on: mode === id, hot: view.hot === `sidebar-filter-mode-${id}` })
     .on_hover(glow(view, `sidebar-filter-mode-${id}`)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); setFilterMode(view, id, cx); });
-  const modeRow = h_flex().id("sidebar-filter-modes").flex_none().mx(4).pb(4).gap(4).items_center()
-    .child(modeTab("all", "All")).child(modeTab("projects", "Projects"))
-    .child(div().flex_1())
-    .when(!center, (el) => el.child(div().px(4).text_size(12).text_color(t.dim).child("Tab switches")));
-
+    .on_click((_e, cx) => { cx.stop_propagation(); setFilterMode(view, id, cx); }), { action: "t3-chrome.filter-mode", off: mode === id, below: true });
   // Popover: one scroller under Grouping and Sorting. Center: All's facets on the left, the projects on the right, each scrolling.
   const scroller = (id, handle) => v_flex().id(id).overflow_y_scroll().when(Boolean(handle), (el) => el.track_scroll(handle));
   const facetsBody = center ? scroller("sidebar-filter-scroll", view.filterScroll).flex_1().min_h(0)
-    : scroller("sidebar-filter-scroll", view.filterScroll).max_h(projectsMode ? FILTER_MAX_H - 96 : FILTER_MAX_H - 150);
+    : scroller("sidebar-filter-scroll", view.filterScroll).max_h(FILTER_MAX_H - HEAD_H - (projectsMode ? 0 : DISPLAY_H));
   const projectsBody = center ? scroller("sidebar-filter-projects", view.projectScroll).flex_1().min_h(0) : facetsBody;
   const counts = new Map();
   let into = facetsBody;
   const addChild = (el) => { into.child(el); counts.set(into, (counts.get(into) ?? 0) + 1); };
   const at = () => [into === facetsBody ? view.filterScroll : view.projectScroll, (counts.get(into) ?? 0)];
 
-  if (!projectsMode) addChild(sectionHeader("Filters"));
-  let firstSection = true;
-  const addSection = (draw) => { if (!firstSection) addChild(divider()); firstSection = false; draw(); };
-
   if (!projectsMode && quick.length > 0) {
-    addSection(() => {
-      for (const item of quick) {
-        addChild(filterRow(item, {
-          iconEl: svg(item.kind === "leadsOnly" ? "mods/t3-chrome/icons/crown.svg" : item.kind === "projectsOnly" ? "mods/t3-chrome/icons/folder-kanban.svg" : item.kind === "hideChief" ? "mods/t3-chrome/icons/chief-shepherd.svg" : item.kind === "crew" || item.kind === "crewKind" ? "mods/t3-chrome/icons/refresh-cw.svg" : "mods/t3-chrome/icons/mail.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
-          label: item.label,
-          rowCount: item.rowCount,
-          checked: item.checked,
-        }));
-      }
-    });
+    for (const item of quick) {
+      addChild(filterRow(item, {
+        label: item.label,
+        rowCount: item.rowCount,
+        checked: item.checked,
+      }));
+    }
   }
 
   if (!projectsMode && updated.length > 0) {
-    addSection(() => {
-      addChild(sectionHeader("Updated"));
-      for (const item of updated) {
-        addChild(filterRow(item, {
-          iconEl: svg("mods/t3-chrome/icons/clock.svg").size(16).text_color(item.checked ? t.foreground : t.muted),
-          label: item.label,
-          rowCount: item.rowCount,
-          checked: item.checked,
-        }));
-      }
-      if (view.customOpen) {
-        const dateField = (id, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.input).items_center()
-          .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
-          .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
-        addChild(v_flex().id("sidebar-filter-custom-range").mx(8).my(4).p(8).gap(6).flex_none().rounded(6).border_1().border_color(t.border).bg(t.chrome)
-          .child(h_flex().gap(6).items_center()
-            .child(dateField("sidebar-filter-range-from", view.rangeFrom, "From date"))
-            .child(div().text_size(12).text_color(t.dim).child("to"))
-            .child(dateField("sidebar-filter-range-to", view.rangeTo, "To date")))
-          .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
-          .child(h_flex().gap(6).justify_end()
-            .child(button(t, "sidebar-filter-range-cancel", { text: "Cancel", variant: "outline", size: "xs", surface: "card" }).cursor_pointer()
-              .on_click((_e, cx) => { cx.stop_propagation(); view.customOpen = false; view.customError = null; cx.notify(); }))
-            .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
-              .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
-      }
-    });
+    addChild(sectionHeader("Updated"));
+    for (const item of updated) {
+      addChild(filterRow(item, {
+        label: item.label,
+        rowCount: item.rowCount,
+        checked: item.checked,
+      }));
+    }
+    if (view.customOpen) {
+      const dateField = (id, state, ariaLabel) => h_flex().id(id).flex_1().min_w(0).h(28).px(8).rounded(6).border_1().border_color(t.border).bg(t.input).items_center()
+        .on_mouse_down("left", (_e, cx) => { state.focus(); cx.stop_propagation(); })
+        .child(Input.new(state).flex_1().min_w(0).h_full().text_size(12).text_color(t.foreground).accessibility_label(ariaLabel));
+      addChild(v_flex().id("sidebar-filter-custom-range").px(12).py(4).gap(6).flex_none()
+        .child(h_flex().gap(6).items_center()
+          .child(dateField("sidebar-filter-range-from", view.rangeFrom, "From date"))
+          .child(div().text_size(12).text_color(t.dim).child("to"))
+          .child(dateField("sidebar-filter-range-to", view.rangeTo, "To date")))
+        .when(Boolean(view.customError), (el) => el.child(div().text_size(11).text_color(t.ansi1).child(view.customError)))
+        .child(h_flex().gap(6).justify_end()
+          .child(button(t, "sidebar-filter-range-apply", { text: "Apply", variant: "primary", size: "xs", surface: "card" }).cursor_pointer()
+            .on_click((_e, cx) => { cx.stop_propagation(); applySidebarCustomRange(view, cx); }))));
+    }
   }
 
   if (!projectsMode && agentRows.length > 0) {
-    addSection(() => {
-      addChild(sectionHeader("Agent"));
-      for (const item of agentRows) {
-        const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-chrome/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
-        addChild(filterRow(item, {
-          iconEl: pic,
-          label: item.label,
-          rowCount: item.rowCount,
-          checked: item.checked,
-        }));
-      }
-    });
+    addChild(sectionHeader("Agent"));
+    for (const item of agentRows) {
+      const pic = programIcon(item.program, 16, item.checked ? t.foreground : t.muted) ?? svg("mods/t3-chrome/icons/circle-dashed.svg").size(16).text_color(item.checked ? t.foreground : t.dim);
+      addChild(filterRow(item, {
+        iconEl: pic,
+        label: item.label,
+        rowCount: item.rowCount,
+        checked: item.checked,
+      }));
+    }
   }
 
   if (!projectsMode && machineRows.length > 0) {
-    addSection(() => {
-      addChild(sectionHeader("Machine"));
-      for (const item of machineRows) {
-        const iconPath = item.machine === "" ? "mods/t3-chrome/icons/monitor.svg" : "mods/t3-chrome/icons/server.svg";
-        addChild(filterRow(item, {
-          iconEl: svg(iconPath).size(16).text_color(item.checked ? t.foreground : t.muted),
-          label: item.label,
-          rowCount: item.rowCount,
-          checked: item.checked,
-        }));
-      }
-    });
+    addChild(sectionHeader("Machine"));
+    for (const item of machineRows) {
+      addChild(filterRow(item, {
+        label: item.label,
+        rowCount: item.rowCount,
+        checked: item.checked,
+      }));
+    }
   }
 
   if (showProjects || projectsMode) {
-    if (center) { into = projectsBody; firstSection = true; }
+    if (center) into = projectsBody;
     const inProjects = center && !projectsMode;
     // Spacers, not padding: pt/pb on a scroller adds that much spurious scroll in GPUI.
     if (center && projectsMode) addChild(div().id("sidebar-filter-projects-top-pad").flex_none().h(6));
-    addSection(() => {
-      if (!projectsMode) addChild(sectionHeader("Project", inProjects));
-      if (projects.length > 0) {
-        for (const item of projects) {
-          addChild(filterRow(item, {
-            iconEl: avatar(item.spaceId, item.label, 16),
-            label: item.label,
-            rowCount: item.rowCount,
-            checked: item.checked,
-            medium: true,
-            inProjects,
-            also: (el) => el.when(Boolean(item.spaceId), (r) => r.on_mouse_down("right", (e, cx) => {
-              if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: e?.position ?? view.lastPointer, subBox: subState.sub })) return;
-              close();
-              openMenu(view, "space", { id: item.spaceId }, cx);
-              cx.notify();
-            })),
-          }));
-        }
-      } else {
-        addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child("No projects match"));
+    if (!projectsMode) addChild(sectionHeader("Project", inProjects));
+    if (projects.length > 0) {
+      for (const item of projects) {
+        addChild(filterRow(item, {
+          iconEl: avatar(item.spaceId, item.label, 16),
+          label: item.label,
+          rowCount: item.rowCount,
+          checked: item.checked,
+          inProjects,
+          also: (el) => el.when(Boolean(item.spaceId), (r) => r.on_mouse_down("right", (e, cx) => {
+            if (submenuBlocksClick({ center, inProjects, subMenu: view.subMenu, subOver: view.subOver, subClickAt: view.subClickAt, now: Date.now(), pos: e?.position ?? view.lastPointer, subBox: subState.sub })) return;
+            close();
+            openMenu(view, "space", { id: item.spaceId }, cx);
+            cx.notify();
+          })),
+        }));
       }
-    });
+    } else {
+      addChild(div().px(10).py(8).text_center().text_size(12).text_color(t.dim).child("No projects match"));
+    }
   }
   if (center && (showProjects || projectsMode)) addChild(div().id("sidebar-filter-projects-bottom-pad").flex_none().h(projectsMode ? 6 : 4));
   into = facetsBody;
@@ -931,31 +895,19 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
   const clearIdx = active ? navItems.length : -1;
   if (active) navItems.push({ id: "clear", kind: "clear", label: "Clear filters" });
   const clearLit = active && view.filterAt === clearIdx;
-  const clearKeyRing = clearLit && view.filterKeys && !view.subKeys;
-  const clearRow = h_flex().id("sidebar-filter-clear").h(FILTER_ROW).px(8).gap(center ? 8 : 10).flex_none().items_center().rounded(6)
-    .role("button").accessibility_label("Clear filters")
-    .when(!active, (el) => el.opacity(DISABLED).text_color(t.dim))
-    .when(active && clearLit && !clearKeyRing, (el) => el.bg(t.selected).text_color(t.foreground))
-    .when(clearKeyRing, (el) => el.bg(t.selected).border_1().border_color(alpha(t.foreground, "24")).px(7).text_color(t.foreground))
-    .when(active, (el) => el.cursor_pointer().text_color(clearLit ? t.foreground : alpha(t.foreground, "e6"))
-      .on_hover((over, cx) => {
-        if (over) { if (view.filterAt !== clearIdx || view.filterKeys) { view.filterAt = clearIdx; view.filterKeys = false; cx.notify(); } }
-        else if (view.filterAt === clearIdx && !view.filterKeys) { view.filterAt = -1; cx.notify(); }
-      })
-      .on_click((_e, cx) => { cx.stop_propagation(); clearAllSidebarFilters(view, cx); focusSearch(view); }))
-    .child(h_flex().size(16).flex_none().items_center().justify_center()
-      .child(svg("mods/t3-chrome/icons/x.svg").size(14).text_color(active ? t.muted ?? t.foreground : t.dim)))
-    .child(div().when(!center, (el) => el.flex_1().min_w(0)).truncate().child("Clear filters"))
-    .child(center ? keycap(t, "⇧⌘⌫") : div().flex_none().text_size(12).font_medium().text_color(t.dim).child("⇧⌘⌫"));
-
-  const centerHints = center ? h_flex().id("sidebar-filter-hints").gap(12).px(4).flex_none().items_center().text_size(12).text_color(t.dim)
-    .children([["Tab", "Mode"], ["Esc", "Pop"], ["⌘K", "Close"]].map(([k, what]) =>
-      h_flex().gap(4).items_center().child(keycap(t, k)).child(what))) : null;
+  const clearButton = () => tip(view, t, "sidebar-filter-clear", `Clear filters (${keyLabel("cmd-shift-backspace")})`,
+    button(t, "sidebar-filter-clear", { size: "xs", text: "Clear filters", surface: "card", on: clearLit, hot: view.hot === "sidebar-filter-clear" })
+      .on_hover(glow(view, "sidebar-filter-clear")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); clearAllSidebarFilters(view, cx); focusSearch(view); }), { below: true });
+  const modeRow = h_flex().id("sidebar-filter-modes").flex_none().mx(4).pb(6).gap(4).items_center()
+    .child(modeTab("all", "All")).child(modeTab("projects", "Projects"))
+    .child(div().flex_1())
+    .when(active, (el) => el.child(clearButton()));
 
   const menuKind = view.subMenu;
   const subPanel = menuKind && subOptions.length > 0 ? div().id(`sidebar-filter-subwrap-${menuKind}`)
-    .flex_none().when(!center, (el) => el.mt(83 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
-    .when(center, (el) => el.absolute().left(CENTER_FACETS_W).top(83 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
+    .flex_none().when(!center, (el) => el.mt(HEAD_H + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
+    .when(center, (el) => el.absolute().left(CENTER_FACETS_W).top(HEAD_H - 5 + (menuKind === "grouping" ? 0 : FILTER_ROW)).pl(4))
     .on_hover((over, cx) => {
       view.subOver = Boolean(over);
       if (over) {
@@ -1006,8 +958,6 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
             if (menuKind === "grouping") pickSidebarGrouping(view, opt.id, cx, activeGrouping);
             else if (menuKind === "ordering") pickSidebarOrdering(view, opt.id, cx);
           })
-          .child(h_flex().size(16).flex_none().items_center().justify_center()
-            .child(svg(subIconPath(opt.icon)).size(16).text_color(checked ? t.foreground : t.muted)))
           .child(div().flex_1().min_w(0).truncate().when(checked, (l) => l.font_medium()).text_color(checked || lit ? t.foreground : alpha(t.foreground, "e6")).child(opt.label))
           .child(h_flex().w(14).flex_none().items_center().justify_end()
             .when(checked, (c) => c.child(svg("mods/t3-chrome/icons/check.svg").size(14).text_color(t.foreground))));
@@ -1091,9 +1041,7 @@ export function filterBody(view, t, model, { form = "popover", inbox = false } =
     .when(center && !projectsMode, (el) => el.child(h_flex().id("sidebar-filter-columns").flex_1().min_h(0).items_start()
       .child(v_flex().id("sidebar-filter-facets").w(CENTER_FACETS_W).h_full().flex_none().border_r_1().border_color(t.border).child(displayHeader).child(facetsBody))
       .child(v_flex().id("sidebar-filter-projects-col").flex_1().min_w(0).h_full().child(projectsBody))))
-    .when(center && Boolean(subPanel), (el) => el.child(subPanel))
-    .when(!center, (el) => el.child(v_flex().id("sidebar-filter-footer").flex_none().border_t_1().border_color(t.border).p(4).child(clearRow)))
-    .when(center, (el) => el.child(h_flex().id("sidebar-filter-footer").flex_none().border_t_1().border_color(t.border).px(8).py(6).gap(8).items_center().justify_between().child(clearRow).child(centerHints)));
+    .when(center && Boolean(subPanel), (el) => el.child(subPanel));
 
   // Keep the submenu inside Popover's layout bounds so clicks in it are never treated as outside-click dismissals.
   if (center) return mainPanel;
