@@ -84,6 +84,16 @@ const entry = (o) => ({ ts: ago(10), kind: "crew", project: "ai", name: "janitor
   assert.deepEqual(calls(), [["log", "--project", "ai", "--kind", "crew", "--limit", "100", "--json"]]);
   assert.match(says("t3-sched-role-janitor"), /Janitor Daily at 21:00, next in .* Skipped 10m ago: nothing changed since its last run/);
   assert.match(says("t3-sched-role-reviewer"), /Reviewer When the Lead asks\. Ran 50m ago: approve/);
+  const janitor = p.room.crew.find((c) => c.id === "janitor"), had = { ...janitor };
+  const lastColour = (text) => walk(find(draw(), "t3-sched-role-janitor")).find((n) => n.items.some((x) => typeof x === "string" && x.startsWith(text))).style.text_color;
+  assert.equal(lastColour("Skipped"), THEME.muted);
+  janitor.running = 1;
+  assert.equal(lastColour("Running now"), undefined, "a run under way has no colour from a skip before it");
+  janitor.lastRun = { ...had.lastRun, at: ago(1), outcome: "violated" };
+  assert.equal(lastColour("Running now"), undefined, "nor from a failure");
+  janitor.running = 0;
+  assert.equal(lastColour("Ran"), "#d46a6a", "which shows once nothing runs");
+  Object.assign(janitor, had);
   assert.ok(find(find(draw(), "t3-sched-scheduled"), "t3-sched-role-janitor") && find(find(draw(), "t3-sched-asked"), "t3-sched-role-reviewer"), "a card each");
   assert.ok(has("t3-sched-role-janitor-toggle") && !has("t3-sched-role-reviewer-toggle"), "a switch only for a schedule");
   assert.ok(!has("t3-sched-role-memory-consolidator-play"), "nexus's own can't be run as a role");

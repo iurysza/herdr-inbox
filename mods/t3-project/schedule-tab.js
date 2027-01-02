@@ -83,7 +83,7 @@ const roleRow = (view, t, p, c, slug, liveTerms) => (edge) => {
           .child(div().min_w(0).truncate().text_size(13).line_height("18px").font_medium().child(c.title))
           .child(h_flex().min_w(0).gap_x(6).flex_wrap().text_size(12).line_height("16px").text_color(t.dim)
             .child(tipped(view, t, `${id}-when`, scheduleTip(c.schedule), div().min_w(0).truncate().when(c.paused || c.clockworkState === "drift", (el) => el.text_color(TONE.warn)).child(`${crewWhen(c)}.`)))
-            .child(tipped(view, t, `${id}-last`, last.text, div().min_w(0).truncate().when(last.tone === "bad", (el) => el.text_color(TONE.bad)).when(last.tone === "warn", (el) => el.text_color(t.muted)).child(c.running > 0 ? `${c.running > 1 ? `${c.running} running` : "Running"} now` : last.text), { shrink: true })))))
+            .child(tipped(view, t, `${id}-last`, last.text, div().min_w(0).truncate().when(!c.running && last.tone === "bad", (el) => el.text_color(TONE.bad)).when(!c.running && last.tone === "warn", (el) => el.text_color(t.muted)).child(c.running > 0 ? `${c.running > 1 ? `${c.running} running` : "Running"} now` : last.text), { shrink: true })))))
       .when(!crewBuiltIn(c), (el) => el.child(icon(view, t, `${id}-play`, busy && !turning ? "loader-circle" : "play", busy && !turning ? "Working…" : `Run ${c.title} now`, (cx) => view.crewAction("run", c.id, cx, slug), busy)))
       .when(crewIsScheduled(c), (el) => el.child(toggleSwitch(view, t, `${id}-toggle`, { on, name: c.title, locked: busy || down,
         label: turning ? "Updating schedule…" : down ? "Scheduler unavailable" : busy ? "Working…" : `Turn automatic schedule ${on ? "off" : "on"}`, act: (cx) => view.toggleCrewSchedule(c, cx, slug) }))))
