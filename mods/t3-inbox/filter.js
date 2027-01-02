@@ -756,7 +756,7 @@ export function inboxTop(view, t, model) {
         const inInput = Boolean(view.titleFocused || view.searching || view.rangeFocused);
         if (e.key === "escape") {
           if (view.subMenu) { view.subMenu = null; view.subAt = -1; view.subKeys = false; subOpened(subState, null); cx.stop_propagation(); cx.notify(); return; }
-          if (view.customOpen) { view.customOpen = false; view.customError = null; view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
+          if (view.customOpen) { closeRange(view); view.filterFocus?.focus(); cx.stop_propagation(); cx.notify(); return; }
           if (inInput) {
             if (view.scopeAt < 0) view.scopeAt = 0;
             view.scopeKeys = true;
@@ -850,6 +850,7 @@ export function inboxTop(view, t, model) {
         view.subKeys = false;
         view.customOpen = false;
         view.customError = null;
+        view.rangeFocused = false;
       }
       cx.notify();
     })
