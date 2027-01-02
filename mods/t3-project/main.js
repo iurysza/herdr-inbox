@@ -971,7 +971,7 @@ export default class Project extends View {
       this.agentQueryInput.set_value("");
       this.agentFilter = { status: "all", role: "all", cardId: "" };
       this.agentFilterOpen = false;
-      this.hoveredAgentId = "";
+      this.hoveredAgentId = ""; this.resolvingTaskId = "";
       this.crewSyncAgain.clear(); this.schedule.reset();
       this.dropCrewForms();
       this.changelogScope = "";

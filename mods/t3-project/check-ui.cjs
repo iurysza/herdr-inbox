@@ -1901,6 +1901,15 @@ process.on("exit", (code) => { if (!code && !finished) { console.error("the chec
     p.loadMoreAgents(cx); await cx.flush();
     assert.deepEqual([p.room.agents.length, p.roomHasMore], [45, false]);
 
+    env.gate = new Promise(() => {}); p.resolveAgent("ai", p.room.agents[0], cx); env.gate = null;
+    assert.ok(p.resolvingTaskId);
+    const list = p.projects; p.projects = [...list, { slug: "web", name: "web", folders: [], spaces: [] }];
+    env.liveTerminals = [...env.liveTerminals, { address: "tw", id: "tw", state: "live", labels: { project: "web" } }];
+    focus = "tw"; p.look(cx);
+    assert.deepEqual([p.at.slug, p.resolvingTaskId], ["web", ""], "another project's Resolve isn't held by it");
+    focus = "t29a"; p.look(cx); await cx.flush();
+    env.liveTerminals = env.liveTerminals.slice(0, -1);
+
     env.roomResponse = wasRoom; env.herdr.exec = wasExec; env.herdr.focused = wasFocused;
   }
 
