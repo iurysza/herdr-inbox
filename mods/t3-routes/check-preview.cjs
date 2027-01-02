@@ -44,5 +44,12 @@ const did = (name) => calls.filter((x) => x[0] === name);
   message.handlers.on_key_down({ key: "escape" }, cx);
   assert.deepEqual([message.style.track_focus, a.isOpen()], [a.focus, false], "Esc works with no page drawn");
 
+  started = { ok: true, url: "http://p/", stateFile: "/s", pid: 2 };
+  const h = make();
+  h.annotate(route, "http://a/", null, cx); shown = false; await settle();
+  assert.equal(did("load").length, 0, "not drawn while hidden");
+  shown = true; h.resume(cx);
+  assert.deepEqual(did("load"), [["load", "http://p/"]], "drawn once it's in front");
+
   console.log("routes preview ok");
 })().catch((e) => { console.error(e); process.exit(1); });

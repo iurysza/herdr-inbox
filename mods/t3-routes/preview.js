@@ -15,7 +15,7 @@ const POLL_MS = 600;
 const sessionScript = () => `${appHome()}/${MOD}/fb/plannotator-session.mjs`;
 
 export class RoutePreview extends BrowserView {
-  /** @param {{ focus: any, onClose: (cx: any) => void, isClosed: () => boolean }} host */
+  /** @param {{ focus: any, onClose: (cx: any) => void, isClosed: () => boolean, isShown: () => boolean }} host */
   constructor(host) {
     super({ focus: host.focus, isClosed: host.isClosed, keyContext: "RoutesBrowser", keyActions: "routes-browser" });
     this.host = host;
@@ -52,7 +52,8 @@ export class RoutePreview extends BrowserView {
       }
       if (!data?.ok || !data.url) { this.loading = false; this.open = { ...this.open, starting: false, error: data?.error || "Plannotator didn't start." }; cx.notify(); return; }
       this.open = { ...this.open, starting: false, session: { url: data.url, stateFile: data.stateFile, pid: data.pid, done: false } };
-      this.load(data.url, cx);
+      // Out of sight, the page waits for resume().
+      if (this.host.isShown()) this.load(data.url, cx); else this.loading = false;
       this.poll(seq, cx);
     });
   }
